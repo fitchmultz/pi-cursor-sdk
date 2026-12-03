@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Raise the minimum supported Pi version and the locked development Pi packages to 1.8.0.
+
 ## 0.5.48 - 2026-11-27
 
 <!-- npm-release:unreleased:start -->

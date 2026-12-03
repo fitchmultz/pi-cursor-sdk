@@ -15,7 +15,7 @@ CI resolves latest stable official Pi and maintained fork main once; supplied id
 --select-only installs the selected official graph for subsequent native platform checks and keeps
               its temporary host directory, which node_modules links into.
 
-Manual qualification: node scripts/ci-compatibility.mjs [--working-tree] [--official-only] [--versions 1.7.0]
+Manual qualification: node scripts/ci-compatibility.mjs [--working-tree] [--official-only] [--versions 1.8.0]
 Default manual invocation requires a clean checkout and checks official latest and current fork offline.
 --working-tree  Build an isolated snapshot of tracked and nonignored new files, without committing.
 --official-only Skip the fork clone/build.
@@ -24,7 +24,7 @@ Manual selection flags cannot be combined with --automation.
 
 Examples:
   node scripts/ci-compatibility.mjs --automation ../automation
-  node scripts/ci-compatibility.mjs --working-tree --official-only --versions 1.7.0
+  node scripts/ci-compatibility.mjs --working-tree --official-only --versions 1.8.0
 Exit codes: 0 success/help; 1 qualification or invalid argument failure.`);
   process.exit(0);
 }
@@ -66,7 +66,7 @@ if (automation) {
     PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}`,
     HOME: home, XDG_CONFIG_HOME: home, TMPDIR: join(root, "tmp"),
     PI_CODING_AGENT_DIR: join(home, "agent"), PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1",
-    PI_TELEMETRY: "0", PI_CURSOR_SETTING_SOURCES: "none", GIT_TERMINAL_PROMPT: "0", CI: "true",
+    PI_CURSOR_SETTING_SOURCES: "none", GIT_TERMINAL_PROMPT: "0", CI: "true",
     npm_config_registry: "https://registry.npmjs.org",
     npm_config_cache: process.env.npm_config_cache ?? join(root, "npm-cache"),
     npm_config_audit: "false", npm_config_fund: "false",

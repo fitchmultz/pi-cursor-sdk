@@ -36,7 +36,7 @@ function isolatedEnv(directory, extra = {}) {
 	mkdirSync(home, { recursive: true });
 	mkdirSync(temp, { recursive: true });
 	return { PATH: sealedNodePath(), HOME: home, TMPDIR: temp,
-		PI_CODING_AGENT_DIR: join(directory, "agent"), PI_TELEMETRY: "0", ...extra };
+		PI_CODING_AGENT_DIR: join(directory, "agent"), ...extra };
 }
 
 function runCatalog(root, receipt, directory, staged) {

@@ -31,7 +31,6 @@ jobs:
       contents: read
     env:
       PI_OFFLINE: '1'
-      PI_TELEMETRY: '0'
       PI_CURSOR_SETTING_SOURCES: none
     steps:
       - name: Require resolved latest hosts
@@ -84,7 +83,6 @@ jobs:
       contents: read
     env:
       PI_OFFLINE: '1'
-      PI_TELEMETRY: '0'
       PI_CURSOR_SETTING_SOURCES: none
     steps:
       - name: Require resolved latest hosts

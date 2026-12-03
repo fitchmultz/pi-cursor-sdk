@@ -124,7 +124,7 @@ export default function (pi) {
   pi.registerCommand("rpc_lifecycle_exit", { description: "Exit before answering", handler: async () => process.exit(0) });
 }
 `);
-	const baseEnv: NodeJS.ProcessEnv = { ...process.env, HOME: root, PI_OFFLINE: "1", PI_TELEMETRY: "0", PI_SKIP_VERSION_CHECK: "1" };
+	const baseEnv: NodeJS.ProcessEnv = { ...process.env, HOME: root, PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1" };
 	delete baseEnv.CURSOR_API_KEY;
 	return startRpc({
 		artifactDir: root,

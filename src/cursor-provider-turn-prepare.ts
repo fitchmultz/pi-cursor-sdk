@@ -321,6 +321,14 @@ async function prepareCursorLocalProviderTurn(
 				nativeToolsEnabled,
 				includePiBridgeGuidance,
 				includePiAskQuestionGuidance: false,
+				...(plan.mode === "incremental" && plan.systemPromptChanged
+					? {
+						previousContextFingerprint: sessionAgentLease.sendState.bootstrapped
+							? sessionAgentLease.sendState.contextFingerprint
+							: undefined,
+						previousSystemPrompt: sessionAgentLease.lastSanitizedSystemPrompt,
+					}
+					: {}),
 			};
 			if (plan.mode !== "bootstrap" || !resolveCursorToolManifestEnabled()) {
 				return promptOptions;
@@ -336,9 +344,6 @@ async function prepareCursorLocalProviderTurn(
 			};
 		};
 		let sendPlan = planCursorSessionSend(sessionAgentLease.sendState, context, params.request.nativeSourceRoles);
-		if (sessionAgentLease.created && sessionAgentLease.resumed && sendPlan.mode === "incremental") {
-			sendPlan = { mode: "bootstrap", resetAgent: false, reason: "process_resume" };
-		}
 		let promptOptions = buildPromptOptions(sendPlan);
 		let prompt = buildCursorSessionSendPrompt(context, promptOptions, sendPlan);
 		if (sendPlan.resetAgent) {
@@ -404,6 +409,9 @@ async function prepareCursorLocalProviderTurn(
 				})
 			: undefined;
 		if (liveRun) {
+			liveRun.onCleanCancel = () => {
+				void sessionAgentLease.commitSend(context, bootstrap);
+			};
 			liveRunForBridgeQueue = liveRun;
 			for (const request of queuedBridgeRequestsBeforeLiveRun.splice(0)) {
 				cursorLiveRuns.queueEvent(liveRun, { type: "bridge-tool", request });

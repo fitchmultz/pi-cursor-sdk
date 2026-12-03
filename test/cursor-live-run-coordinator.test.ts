@@ -569,10 +569,10 @@ describe("cursor live run coordinator", () => {
 	});
 
 	it.each([
-		{ label: "still running", settled: undefined, abandonsSdkRun: true },
-		{ label: "cancelled", settled: { kind: "cancelled", abortMessage: "Cancelled: Cursor SDK run was cancelled." }, abandonsSdkRun: false },
-		{ label: "failed", settled: { kind: "error", errorMessage: "run failed" }, abandonsSdkRun: false },
-	] as const)("releases unsuccessful ($label) session-bridge runs idempotently and abandons the session agent", async ({ settled, abandonsSdkRun }) => {
+		{ label: "still running", settled: undefined, abandonsSdkRun: true, abandonsSessionAgent: false },
+		{ label: "cancelled", settled: { kind: "cancelled", abortMessage: "Cancelled: Cursor SDK run was cancelled." }, abandonsSdkRun: false, abandonsSessionAgent: false },
+		{ label: "failed", settled: { kind: "error", errorMessage: "run failed" }, abandonsSdkRun: false, abandonsSessionAgent: true },
+	] as const)("releases unsuccessful ($label) session-bridge runs idempotently and abandons only on error", async ({ settled, abandonsSdkRun, abandonsSessionAgent }) => {
 		const { coordinator, deleteNativeToolDisplay, abandonSessionAgent } = makeCoordinator();
 		const sessionBridgeRun = makeBridgeRun("session-bridge", ["pending-tool"]);
 		const unsubscribe = vi.fn();
@@ -600,8 +600,24 @@ describe("cursor live run coordinator", () => {
 		// Only a run still running at release is cancelled and recorded as abandoned usage.
 		expect(sdkCancel).toHaveBeenCalledTimes(abandonsSdkRun ? 1 : 0);
 		expect(onAbandon).toHaveBeenCalledTimes(abandonsSdkRun ? 1 : 0);
-		expect(abandonSessionAgent).toHaveBeenCalledOnce();
-		expect(abandonSessionAgent).toHaveBeenCalledWith("scope-error");
+		if (abandonsSessionAgent) {
+			expect(abandonSessionAgent).toHaveBeenCalledOnce();
+			expect(abandonSessionAgent).toHaveBeenCalledWith("scope-error");
+		} else {
+			expect(abandonSessionAgent).not.toHaveBeenCalled();
+		}
+	});
+
+	it("abandons the session agent when cancelling a live run fails with a transport error", async () => {
+		const { coordinator, abandonSessionAgent } = makeCoordinator();
+		const run = startRun(coordinator, { scopeKey: "scope-dead-transport" });
+		const sdkCancel = vi.fn().mockRejectedValue(new Error("transport closed"));
+		coordinator.attachSdkRun(run, { cancel: sdkCancel });
+
+		await coordinator.release(run);
+
+		expect(sdkCancel).toHaveBeenCalledOnce();
+		expect(abandonSessionAgent).toHaveBeenCalledExactlyOnceWith("scope-dead-transport");
 	});
 
 	it.each([
@@ -615,7 +631,7 @@ describe("cursor live run coordinator", () => {
 		const sdkCancel = vi.fn().mockResolvedValue(undefined);
 		coordinator.attachSdkRun(run, { cancel: sdkCancel });
 		const settledCallers: string[] = [];
-		const callRelease = (caller: string) => coordinator.release(run).then(
+		const callRelease = (caller: string) => coordinator.release(run, { abandonAgent: true }).then(
 			() => { settledCallers.push(`${caller}: released`); },
 			(error: unknown) => { settledCallers.push(`${caller}: ${error instanceof Error ? error.message : String(error)}`); },
 		);
@@ -641,7 +657,7 @@ describe("cursor live run coordinator", () => {
 		expect(abandonSessionAgent).toHaveBeenCalledOnce();
 	});
 
-	it("suppresses process-level SDK abort errors while cancelling an abandoned live run", async () => {
+	it("suppresses process-level SDK abort errors while cancelling a live run without abandoning the agent", async () => {
 		const { coordinator, abandonSessionAgent } = makeCoordinator();
 		const run = startRun(coordinator, { scopeKey: "scope-abort" });
 		const sdkCancelError = makeCursorSdkAbortConnectError();
@@ -664,7 +680,7 @@ describe("cursor live run coordinator", () => {
 
 		expect(listenerCalled).toBe(false);
 		expect(sdkCancel).toHaveBeenCalledOnce();
-		expect(abandonSessionAgent).toHaveBeenCalledWith("scope-abort");
+		expect(abandonSessionAgent).not.toHaveBeenCalled();
 		expect(cursorSdkProcessGuardTestUtils.activeProviderTurnCount()).toBe(0);
 	});
 

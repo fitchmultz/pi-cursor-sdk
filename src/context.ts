@@ -23,6 +23,9 @@ export interface CursorPromptOptions {
 	nativeToolsEnabled?: boolean;
 	includePiBridgeGuidance?: boolean;
 	includePiAskQuestionGuidance?: boolean;
+	previousContextFingerprint?: string;
+	previousSystemPrompt?: string;
+	systemInstructionDelta?: string;
 }
 
 export const CURSOR_APPROX_CHARS_PER_TOKEN = 4;
@@ -137,7 +140,7 @@ function formatToolCall(toolCall: ToolCall): string {
 	return `Historical tool request (${getCursorReplayPromptLabel(toolCall.name)}, call ${toolCall.id}): ${args}`;
 }
 
-function sanitizeSystemPromptForCursor(systemPrompt: string): string {
+export function sanitizeSystemPromptForCursor(systemPrompt: string): string {
 	let sanitized = systemPrompt;
 	// Pi wraps its built-in tool catalog and rules in XML sections.
 	sanitized = sanitized.replace(
@@ -305,15 +308,6 @@ function serializeMessageForFingerprint(message: Message, index: number): string
 function serializeRawPiMessageForFingerprint(message: Context["messages"][number], index: number): string {
 	const role = (message as { role?: string }).role;
 	switch (role) {
-		case "system": {
-			const entry = message as {
-				content: unknown; sections?: unknown; toolsAdded?: unknown; toolsRemoved?: unknown;
-			};
-			return hashCursorContextValue(JSON.stringify({
-				role, content: entry.content, sections: entry.sections,
-				toolsAdded: entry.toolsAdded, toolsRemoved: entry.toolsRemoved,
-			}));
-		}
 		case "branchSummary": {
 			const entry = message as { summary?: string; fromId?: string; timestamp?: number };
 			return hashCursorContextValue(
@@ -365,11 +359,96 @@ function parseCursorContextFingerprint(fingerprint: string): CursorContextFinger
 }
 
 export function computeCursorContextFingerprint(context: Context): string {
+	const sanitizedSystemPrompt = sanitizeSystemPromptForCursor(resolveCursorPiContext(context).systemPrompt);
+	const conversationMessages = getCursorConversationMessages(context);
 	const payload: CursorContextFingerprintPayload = {
-		systemHash: hashCursorContextValue(JSON.stringify(resolveCursorPiContext(context))),
-		messageHashes: context.messages.map((message, index) => serializeRawPiMessageForFingerprint(message, index)),
+		systemHash: hashCursorContextValue(sanitizedSystemPrompt),
+		messageHashes: conversationMessages.map((message, index) => serializeRawPiMessageForFingerprint(message, index)),
 	};
 	return JSON.stringify(payload);
+}
+
+export function hasCursorSystemPromptChanged(previousFingerprint: string, context: Context): boolean {
+	const previous = parseCursorContextFingerprint(previousFingerprint);
+	if (!previous) return false;
+	const currentHash = hashCursorContextValue(
+		sanitizeSystemPromptForCursor(resolveCursorPiContext(context).systemPrompt),
+	);
+	return currentHash !== previous.systemHash;
+}
+
+function extractSystemMessageDeltaText(message: Context["messages"][number]): string[] {
+	const entry = message as {
+		role?: string;
+		content?: string | Array<{ type: string; text?: string }>;
+		sections?: Record<string, string | null>;
+	};
+	if (entry.role !== "system") return [];
+	const parts: string[] = [];
+	if (typeof entry.content === "string") {
+		const sanitized = sanitizeSystemPromptForCursor(entry.content);
+		if (sanitized) parts.push(sanitized);
+	} else if (Array.isArray(entry.content)) {
+		const joined = entry.content
+			.filter((block): block is { type: "text"; text: string } => block.type === "text" && typeof block.text === "string")
+			.map((block) => block.text)
+			.join("\n");
+		const sanitized = sanitizeSystemPromptForCursor(joined);
+		if (sanitized) parts.push(sanitized);
+	}
+	if (entry.sections && typeof entry.sections === "object") {
+		for (const [key, value] of Object.entries(entry.sections)) {
+			if (value === null) {
+				parts.push(`Removed section: ${key}`);
+			} else if (typeof value === "string") {
+				const sanitized = sanitizeSystemPromptForCursor(value);
+				if (sanitized) parts.push(sanitized);
+			}
+		}
+	}
+	return parts;
+}
+
+function findAppendedSystemMessages(context: Context, previousConversationCount: number): Context["messages"] {
+	let seenConversation = 0;
+	let startIndex = 0;
+	for (let index = 0; index < context.messages.length; index += 1) {
+		if ((context.messages[index] as { role?: string }).role === "system") continue;
+		seenConversation += 1;
+		if (seenConversation === previousConversationCount) {
+			startIndex = index + 1;
+			break;
+		}
+	}
+	return context.messages
+		.slice(startIndex)
+		.filter((message) => (message as { role?: string }).role === "system");
+}
+
+export function buildCursorSystemInstructionDelta(
+	context: Context,
+	previousFingerprint: string,
+	previousSystemPrompt?: string,
+): string | undefined {
+	const previous = parseCursorContextFingerprint(previousFingerprint);
+	if (previous && previous.messageHashes.length > 0) {
+		const appendedDeltaParts = findAppendedSystemMessages(context, previous.messageHashes.length)
+			.flatMap(extractSystemMessageDeltaText);
+		if (appendedDeltaParts.length > 0) {
+			return appendedDeltaParts.join(SECTION_SEPARATOR);
+		}
+	}
+	const currentSanitized = sanitizeSystemPromptForCursor(resolveCursorPiContext(context).systemPrompt);
+	if (!currentSanitized) return undefined;
+	if (!previousSystemPrompt) return currentSanitized;
+	const previousSanitized = sanitizeSystemPromptForCursor(previousSystemPrompt);
+	if (previousSanitized === currentSanitized) return undefined;
+	const previousParagraphs = new Set(previousSanitized.split(SECTION_SEPARATOR).map((part) => part.trim()).filter(Boolean));
+	const changedParagraphs = currentSanitized
+		.split(SECTION_SEPARATOR)
+		.map((part) => part.trim())
+		.filter((part) => part.length > 0 && !previousParagraphs.has(part));
+	return changedParagraphs.length > 0 ? changedParagraphs.join(SECTION_SEPARATOR) : currentSanitized;
 }
 
 /**
@@ -386,18 +465,18 @@ export function shouldBootstrapCursorContext(
 	if (!previous) return true;
 	const current = parseCursorContextFingerprint(computeCursorContextFingerprint(context));
 	if (!current) return true;
-	if (current.systemHash !== previous.systemHash) return true;
+	const conversationMessages = getCursorConversationMessages(context);
 	if (current.messageHashes.length < previous.messageHashes.length) return true;
 	if (current.messageHashes.length > previous.messageHashes.length) {
-		for (let index = previous.messageHashes.length; index < context.messages.length; index += 1) {
-			const role = (context.messages[index] as { role?: string }).role;
+		for (let index = previous.messageHashes.length; index < conversationMessages.length; index += 1) {
+			const role = (conversationMessages[index] as { role?: string }).role;
 			if (role === "branchSummary" || role === "compactionSummary") return true;
 		}
 	}
 	for (let index = 0; index < previous.messageHashes.length; index += 1) {
 		if (current.messageHashes[index] !== previous.messageHashes[index]) return true;
 	}
-	const appended = normalizePiContextMessages(context.messages.slice(previous.messageHashes.length));
+	const appended = normalizePiContextMessages(conversationMessages.slice(previous.messageHashes.length));
 	if (nativeSourceRoles) {
 		const messages = normalizePiContextMessages(context.messages);
 		const offset = messages.length - appended.length;
@@ -429,6 +508,9 @@ export function buildCursorIncrementalPrompt(context: Context, options: CursorPr
 	const sectionsBeforeMessages = [
 		"Continue the conversation using Cursor SDK capabilities only. Do not list, promise, or call pi-only tools from earlier context as if they were available.",
 	];
+	if (options.systemInstructionDelta) {
+		sectionsBeforeMessages.push(`Updated system instructions from pi:\n${options.systemInstructionDelta}`);
+	}
 	const latestUserMessageSections = pending
 		? messages.flatMap((message, index) => {
 			const text = index >= pending.start ? formatPromptMessage(message, index, options.nativeSourceRoles) : undefined;

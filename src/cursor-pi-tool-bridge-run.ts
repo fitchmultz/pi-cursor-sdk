@@ -36,10 +36,12 @@ import {
 	waitForProtocolFlush,
 } from "./cursor-pi-tool-bridge-mcp.js";
 import { asRecord, getFirstStringByKeys } from "./cursor-record-utils.js";
+import { buildCursorPiToolBridgeSurfaceSignature } from "./cursor-pi-tool-bridge-snapshot.js";
 
 export interface CursorPiToolBridgeRunHost {
 	registerRun(pathname: string, run: CursorPiToolBridgeRunImpl): Promise<string>;
 	unregisterRun(pathname: string, run: CursorPiToolBridgeRunImpl): Promise<void>;
+	buildSnapshot?(): CursorPiToolBridgeSnapshot;
 }
 
 const MCP_SERVER_VERSION = "0.1.0";
@@ -69,7 +71,7 @@ type ToolRequestHandlerState =
 export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 	readonly id: string;
 	readonly enabled: boolean;
-	readonly snapshot: CursorPiToolBridgeSnapshot;
+	snapshot: CursorPiToolBridgeSnapshot;
 	mcpServers?: Record<string, McpServerConfig>;
 
 	private readonly registry: CursorPiToolBridgeRunHost;
@@ -77,7 +79,8 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 	private readonly endpointPath: string;
 	private readonly runUuid: string;
 	private readonly callTimeoutMs: number;
-	private readonly knownMcpToolNames: ReadonlySet<string>;
+	private readonly knownMcpToolNames: Set<string>;
+	private snapshotSignature: string;
 	private readonly knownCursorMcpCallIds = new Set<string>();
 	private readonly pendingToolCallListeners = new Set<() => void>();
 	/** Unsettled calls in arrival order; only settlement removes them. */
@@ -110,6 +113,7 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 		this.endpointPath = `${MCP_ENDPOINT_ROOT}/${randomUUID()}/mcp`;
 		this.callTimeoutMs = resolveCursorPiToolBridgeCallTimeoutMs(env);
 		this.knownMcpToolNames = new Set(snapshot.tools.map((tool) => tool.mcpToolName));
+		this.snapshotSignature = buildCursorPiToolBridgeSurfaceSignature(snapshot);
 	}
 
 	async start(): Promise<void> {
@@ -165,6 +169,20 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 
 	setDebugRecorder(recorder?: CursorPiToolBridgeRunOptions["debugRecorder"]): void {
 		this.debugRecorder = recorder;
+	}
+
+	refreshSnapshot(): boolean {
+		if (!this.enabled || !this.registry.buildSnapshot) return false;
+		const nextSnapshot = this.registry.buildSnapshot();
+		const nextSignature = buildCursorPiToolBridgeSurfaceSignature(nextSnapshot);
+		if (nextSignature === this.snapshotSignature) return false;
+		this.snapshot = nextSnapshot;
+		this.snapshotSignature = nextSignature;
+		for (const tool of nextSnapshot.tools) {
+			this.knownMcpToolNames.add(tool.mcpToolName);
+		}
+		void this.mcpServer?.sendToolListChanged().catch(() => {});
+		return true;
 	}
 
 	private recordBridgeRaw(
@@ -279,7 +297,7 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 	private async createMcpServer(): Promise<void> {
 		const server = new McpProtocolServer(
 			{ name: "pi-cursor-sdk-tool-bridge", version: MCP_SERVER_VERSION },
-			{ capabilities: { tools: {} } },
+			{ capabilities: { tools: { listChanged: true } } },
 		);
 		const transport = new WebStandardStreamableHTTPServerTransport({
 			sessionIdGenerator: randomUUID,

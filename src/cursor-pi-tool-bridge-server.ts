@@ -88,12 +88,16 @@ export class CursorPiToolBridgeRegistry implements CursorPiToolBridge {
 		return resolveCursorPiToolBridgeEnabled(this.env);
 	}
 
-	getToolSurfaceSignature(): string {
-		if (!this.isEnabled()) return "bridge:off";
-		const snapshot = buildCursorPiToolBridgeSnapshot(this.pi, {
+	buildSnapshot(): ReturnType<typeof buildCursorPiToolBridgeSnapshot> {
+		if (!this.isEnabled()) return createEmptySnapshot();
+		return buildCursorPiToolBridgeSnapshot(this.pi, {
 			exposeOverlappingBuiltins: resolveCursorPiToolBridgeBuiltinsEnabled(this.env),
 		});
-		return buildCursorPiToolBridgeSurfaceSignature(snapshot);
+	}
+
+	getToolSurfaceSignature(): string {
+		if (!this.isEnabled()) return "bridge:off";
+		return buildCursorPiToolBridgeSurfaceSignature(this.buildSnapshot());
 	}
 
 	async createRun(options: CursorPiToolBridgeRunOptions = {}): Promise<CursorPiToolBridgeRun> {

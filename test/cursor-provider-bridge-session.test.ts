@@ -235,6 +235,61 @@ describe("streamCursor session agent", () => {
 		expect(mockedCreate).toHaveBeenCalledTimes(2);
 	});
 
+	it("reuses the session agent and refreshes bridge tools in place when Pi or MCP tools change", async () => {
+		const mockDispose = vi.fn().mockResolvedValue(undefined);
+		const initialTool = createTestToolInfo("mcp_alpha", Type.Object({ q: Type.String() }), "Alpha tool");
+		const addedTool = createTestToolInfo("mcp_beta", Type.Object({ id: Type.String() }), "Beta tool");
+		const activeTools = [initialTool.name];
+		const allTools = [initialTool];
+		registerBridgeForProviderTest({
+			active: activeTools,
+			tools: allTools,
+		});
+		const mockSend = vi.fn().mockImplementation(async (message: { text?: string }) =>
+			asMockCursorRun({
+				id: `run-${mockSend.mock.calls.length}`,
+				agentId: "agent-1",
+				status: "finished",
+				wait: vi.fn().mockResolvedValue({ id: `run-${mockSend.mock.calls.length}`, status: "finished", result: message.text ?? "" }),
+			}),
+		);
+		mockCreatedAgent({
+			agentId: "agent-1",
+			send: mockSend,
+			[Symbol.asyncDispose]: mockDispose,
+		});
+
+		const firstContext = makeContext();
+		const firstEvents = await collectEvents(streamCursor(makeModel(), firstContext, { apiKey: "test-key" }));
+		expect(getDoneEvent(firstEvents).reason).toBe("stop");
+
+		activeTools.push(addedTool.name);
+		allTools.push(addedTool);
+
+		const followUpContext = makeContext([
+			...firstContext.messages,
+			getDoneEvent(firstEvents).message,
+			{ role: "user", content: "Use beta tool", timestamp: 3 },
+		]);
+		const followUpEvents = await collectEvents(streamCursor(makeModel(), followUpContext, { apiKey: "test-key" }));
+		expect(getDoneEvent(followUpEvents).reason).toBe("stop");
+
+		expect(mockedCreate).toHaveBeenCalledTimes(1);
+		expect(mockDispose).not.toHaveBeenCalled();
+		expect(mockSend).toHaveBeenCalledTimes(2);
+		expect(mockSend.mock.calls[1]?.[0]?.text).not.toContain("Cursor SDK tool boundary:");
+		expect(mockSend.mock.calls[1]?.[0]?.text).toContain("User: Use beta tool");
+		expect(mockSend.mock.calls[1]?.[1]?.mcpServers?.pi_tools?.type).toBe("http");
+
+		const { client, transport } = await connectMcpClient(getPiToolsMcpUrlFromAgentCreateOptions(getCreatedAgentOptions()));
+		try {
+			expect((await client.listTools()).tools.map((entry) => entry.name)).toEqual(["pi__mcp_alpha", "pi__mcp_beta"]);
+		} finally {
+			await client.close();
+			await transport.close();
+		}
+	});
+
 	it("rebinds bridge onToolRequest when reusing the session agent on a follow-up turn", async () => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
 		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
@@ -359,5 +414,60 @@ describe("streamCursor session agent", () => {
 		expect(firstPrompt.text).toContain("See callable surfaces below.");
 		expect(firstPrompt.text).toContain("Cursor host/MCP");
 		expect(firstPrompt.text).not.toContain("pi__cursor_ask_question");
+	});
+
+	it("attaches the bridge when the first tool appears and reuses the agent for later tool changes", async () => {
+		const alpha = createTestToolInfo("mcp_alpha", Type.Object({ q: Type.String() }), "Alpha tool");
+		const beta = createTestToolInfo("mcp_beta", Type.Object({ id: Type.String() }), "Beta tool");
+		const activeTools: string[] = [];
+		registerBridgeForProviderTest({ active: activeTools, tools: [alpha, beta] });
+		const mockSend = vi.fn().mockImplementation(async (message: { text?: string }) =>
+			asMockCursorRun({
+				id: `run-${mockSend.mock.calls.length}`,
+				agentId: "agent-1",
+				status: "finished",
+				wait: vi.fn().mockResolvedValue({ id: `run-${mockSend.mock.calls.length}`, status: "finished", result: message.text ?? "" }),
+			}),
+		);
+		mockedCreate.mockImplementation(async () => asMockSdkAgent({
+			agentId: `agent-${mockedCreate.mock.calls.length}`,
+			send: mockSend,
+			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+		}));
+
+		const firstContext = makeContext();
+		const firstEvents = await collectEvents(streamCursor(makeModel(), firstContext, { apiKey: "test-key" }));
+		expect(getDoneEvent(firstEvents).reason).toBe("stop");
+		expect(mockedCreate).toHaveBeenCalledTimes(1);
+		expect(getCreatedAgentOptions(0)).not.toHaveProperty("mcpServers");
+
+		activeTools.push(alpha.name);
+		const secondContext = makeContext([
+			...firstContext.messages,
+			getDoneEvent(firstEvents).message,
+			{ role: "user", content: "Use alpha", timestamp: 3 },
+		]);
+		const secondEvents = await collectEvents(streamCursor(makeModel(), secondContext, { apiKey: "test-key" }));
+		expect(getDoneEvent(secondEvents).reason).toBe("stop");
+		expect(mockedCreate).toHaveBeenCalledTimes(2);
+		expect(getCreatedAgentOptions(1).mcpServers?.pi_tools?.type).toBe("http");
+
+		activeTools.push(beta.name);
+		const thirdContext = makeContext([
+			...secondContext.messages,
+			getDoneEvent(secondEvents).message,
+			{ role: "user", content: "Use beta", timestamp: 5 },
+		]);
+		const thirdEvents = await collectEvents(streamCursor(makeModel(), thirdContext, { apiKey: "test-key" }));
+		expect(getDoneEvent(thirdEvents).reason).toBe("stop");
+		expect(mockedCreate).toHaveBeenCalledTimes(2);
+
+		const { client, transport } = await connectMcpClient(getPiToolsMcpUrlFromAgentCreateOptions(getCreatedAgentOptions(1)));
+		try {
+			expect((await client.listTools()).tools.map((entry) => entry.name)).toEqual(["pi__mcp_alpha", "pi__mcp_beta"]);
+		} finally {
+			await client.close();
+			await transport.close();
+		}
 	});
 });

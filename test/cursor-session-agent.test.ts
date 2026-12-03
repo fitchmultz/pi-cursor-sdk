@@ -363,7 +363,10 @@ describe("cursor-session-agent", () => {
 			void lease.commitSend(context, false);
 		}
 		expect(lease.sendState).toMatchObject({ bootstrapped: true, incrementalSendCount: 20 });
+		expect(planCursorSessionSend(lease.sendState, context)).toEqual({ mode: "incremental", resetAgent: false, reason: "incremental" });
+		vi.stubEnv("PI_CURSOR_SDK_MAX_INCREMENTAL_SENDS", String(MAX_COMPLETED_INCREMENTAL_SENDS_BEFORE_REBOOTSTRAP));
 		expect(planCursorSessionSend(lease.sendState, context)).toEqual({ mode: "bootstrap", resetAgent: true, reason: "incremental_threshold" });
+		vi.unstubAllEnvs();
 
 		void lease.commitSend(context, true);
 		expect(lease.sendState).toMatchObject({ bootstrapped: true, incrementalSendCount: 0 });

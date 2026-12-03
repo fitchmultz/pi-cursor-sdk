@@ -144,14 +144,14 @@ describe("streamCursor native replay idle dispose", () => {
 		expect(error.reason).toBe("aborted");
 		expect(cursorProviderTestUtils.pendingCursorNativeRunCount()).toBe(0);
 		expect(nativeToolDisplayTestUtils.nativeToolResultCount()).toBe(0);
-		expect(mockDispose).toHaveBeenCalledTimes(1);
+		expect(mockDispose).not.toHaveBeenCalled();
 
 		resolveRun({ id: "run-1", status: "finished", result: "late result" });
 		await Promise.resolve();
 		await Promise.resolve();
 
 		expect(cursorProviderTestUtils.pendingCursorNativeRunCount()).toBe(0);
-		expect(mockDispose).toHaveBeenCalledTimes(1);
+		expect(mockDispose).not.toHaveBeenCalled();
 	});
 
 	it("cleans up pending native replay runs when the replay signal is already aborted before wait listener registration", async () => {
@@ -242,13 +242,13 @@ describe("streamCursor native replay idle dispose", () => {
 		expect(fakeSignal.addEventListener).not.toHaveBeenCalled();
 		expect(cursorProviderTestUtils.pendingCursorNativeRunCount()).toBe(0);
 		expect(nativeToolDisplayTestUtils.nativeToolResultCount()).toBe(0);
-		expect(mockDispose).toHaveBeenCalledTimes(1);
+		expect(mockDispose).not.toHaveBeenCalled();
 
 		resolveRun({ id: "run-1", status: "finished", result: "late result" });
 		await Promise.resolve();
 		await Promise.resolve();
 
 		expect(cursorProviderTestUtils.pendingCursorNativeRunCount()).toBe(0);
-		expect(mockDispose).toHaveBeenCalledTimes(1);
+		expect(mockDispose).not.toHaveBeenCalled();
 	});
 });

@@ -116,6 +116,9 @@ export async function sendCursorProviderTurn(sendParams: SendCursorProviderTurnP
 			},
 		};
 		throwIfAborted();
+		if (prepared.runtimeTarget === "local" && prepared.execution === "conversation" && prepared.sessionAgentLease.bridgeRun?.mcpServers) {
+			sendOptions.mcpServers = prepared.sessionAgentLease.bridgeRun.mcpServers;
+		}
 		if (prepared.runtimeTarget === "local" && prepared.execution === "conversation" && consumeCursorLocalForceOverride(prepared.localForce, params.scope.scopeKey)) {
 			sendOptions.local = { force: true };
 		}

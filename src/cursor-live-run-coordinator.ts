@@ -63,6 +63,7 @@ export interface CursorLiveRun {
 	sdkRun?: CursorLiveSdkRun;
 	accounting: CursorLiveRunAccountingState;
 	onAbandon?: () => Promise<void>;
+	onCleanCancel?: () => void;
 	pendingEvents: CursorLiveQueuedEvent[];
 	/** Bridge `piToolCallId`s queued by this run, retained after MCP delivery settles pending state. */
 	issuedBridgeToolCallIds: Set<string>;
@@ -103,6 +104,10 @@ export interface CursorLiveRunCoordinatorDeps {
 	abandonSessionAgent: (scopeKey: string | undefined) => Promise<void>;
 }
 
+export interface CursorLiveRunReleaseOptions {
+	abandonAgent?: boolean;
+}
+
 export interface CursorLiveRunCoordinator {
 	start(params: CursorLiveRunCreateParams): CursorLiveRun;
 	attachSdkRun(run: CursorLiveRun, sdkRun: CursorLiveSdkRun): void;
@@ -123,7 +128,7 @@ export interface CursorLiveRunCoordinator {
 	waitForProgress(run: CursorLiveRun, signal?: AbortSignal): Promise<void>;
 	withRunLease<T>(run: CursorLiveRun, signal: AbortSignal | undefined, body: () => Promise<T>): Promise<CursorLiveRunLeaseResult<T>>;
 	requestIdleDispose(run: CursorLiveRun): void;
-	release(run: CursorLiveRun): Promise<void>;
+	release(run: CursorLiveRun, options?: CursorLiveRunReleaseOptions): Promise<void>;
 	count(): number;
 }
 
@@ -159,6 +164,12 @@ async function cancelCursorLiveSdkRun(run: CursorLiveRun): Promise<void> {
 	} finally {
 		guard.dispose();
 	}
+}
+
+function isCursorAbortError(error: unknown): boolean {
+	return error instanceof Error
+		&& (error.name === "AbortError"
+			|| (error.name === "ConnectError" && error.cause instanceof Error && error.cause.name === "AbortError"));
 }
 
 /** Callers queue only behind a held lease; each grant hands the lease to the next caller in FIFO order. */
@@ -248,7 +259,7 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 				setIdleExpiry(state, { kind: "requested" });
 				return;
 			}
-			void coordinator.release(run).catch(() => {
+			void coordinator.release(run, { abandonAgent: true }).catch(() => {
 				// Idle dispose must not leave release failures as unhandled rejections.
 			});
 		}, deps.getIdleDisposeMs());
@@ -311,10 +322,10 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 	}
 
 	/** Enters `releasing` before any cleanup side effect so every caller shares one completion. */
-	function beginRelease(run: CursorLiveRun): Promise<void> {
+	function beginRelease(run: CursorLiveRun, options?: CursorLiveRunReleaseOptions): Promise<void> {
 		const completion = Promise.withResolvers<void>();
 		run.resources = { kind: "releasing", completion: completion.promise };
-		void releaseResources(run, run.outcome).then(
+		void releaseResources(run, run.outcome, options).then(
 			() => {
 				run.resources = { kind: "released", result: { status: "fulfilled", value: undefined } };
 				completion.resolve();
@@ -327,7 +338,11 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 		return completion.promise;
 	}
 
-	async function releaseResources(run: CursorLiveRun, outcome: CursorLiveRunOutcome): Promise<void> {
+	async function releaseResources(
+		run: CursorLiveRun,
+		outcome: CursorLiveRunOutcome,
+		options?: CursorLiveRunReleaseOptions,
+	): Promise<void> {
 		const state = getPrivateState(run);
 		for (const unsubscribe of state.pendingCallUnsubscribers ?? []) {
 			try { unsubscribe(); } catch {
@@ -351,6 +366,7 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 				// bridge disposal failure should not mask the provider result
 			}
 		}
+		let shouldAbandonAgent = options?.abandonAgent === true;
 		switch (outcome.kind) {
 			case "finished":
 				// The pooled agent stays reusable after a successful run.
@@ -359,21 +375,31 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 				const usageCompletion = run.onAbandon?.();
 				try {
 					await cancelCursorLiveSdkRun(run);
-				} catch {
-					// cancellation failure should not block session-agent abandonment
+				} catch (error) {
+					if (!isCursorAbortError(error)) shouldAbandonAgent = true;
 				}
 				await usageCompletion;
+				if (!shouldAbandonAgent && run.sdkRun) {
+					run.onCleanCancel?.();
+				}
 				break;
 			}
 			case "cancelled":
+				if (!shouldAbandonAgent && run.sdkRun) {
+					run.onCleanCancel?.();
+				}
+				break;
 			case "error":
+				shouldAbandonAgent = true;
 				break;
 			default: {
 				const _exhaustive: never = outcome;
 				return _exhaustive;
 			}
 		}
-		await deps.abandonSessionAgent(run.sessionAgentScopeKey);
+		if (shouldAbandonAgent) {
+			await deps.abandonSessionAgent(run.sessionAgentScopeKey);
+		}
 	}
 
 	const coordinator: CursorLiveRunCoordinator = {
@@ -562,10 +588,10 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 			if (isIdleExpiryEligible(run, state)) setIdleExpiry(state, { kind: "armed", timer: startIdleExpiryTimer(run, state) });
 		},
 
-		release(run): Promise<void> {
+		release(run, options): Promise<void> {
 			switch (run.resources.kind) {
 				case "open":
-					return beginRelease(run);
+					return beginRelease(run, options);
 				case "releasing":
 					return run.resources.completion;
 				case "released": {

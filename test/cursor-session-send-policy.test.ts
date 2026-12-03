@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import type { Context } from "@earendil-works/pi-ai";
 import { computeCursorContextFingerprint } from "../src/context.js";
 import type { SessionCursorAgentSendState } from "../src/cursor-session-agent.js";
@@ -19,6 +19,10 @@ describe("cursor-session-send-policy", () => {
 	};
 	const fingerprint = computeCursorContextFingerprint(priorContext);
 
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
 	it.each<{ name: string; state: SessionCursorAgentSendState; context: Context; expected: CursorSessionSendPlan }>([
 		{
 			name: "plans initial bootstrap without resetting the agent",
@@ -27,16 +31,16 @@ describe("cursor-session-send-policy", () => {
 			expected: { mode: "bootstrap", resetAgent: false, reason: "initial" },
 		},
 		{
-			name: "plans incremental sends below the rebootstrap threshold",
-			state: { bootstrapped: true, contextFingerprint: fingerprint, incrementalSendCount: MAX_COMPLETED_INCREMENTAL_SENDS_BEFORE_REBOOTSTRAP - 1 },
+			name: "plans incremental sends by default even at or above the legacy 20-send count",
+			state: { bootstrapped: true, contextFingerprint: fingerprint, incrementalSendCount: MAX_COMPLETED_INCREMENTAL_SENDS_BEFORE_REBOOTSTRAP },
 			context: followUpContext,
 			expected: { mode: "incremental", resetAgent: false, reason: "incremental" },
 		},
 		{
-			name: "plans agent reset and bootstrap at the incremental threshold",
-			state: { bootstrapped: true, contextFingerprint: fingerprint, incrementalSendCount: MAX_COMPLETED_INCREMENTAL_SENDS_BEFORE_REBOOTSTRAP },
+			name: "plans incremental sends by default at high send counts",
+			state: { bootstrapped: true, contextFingerprint: fingerprint, incrementalSendCount: 100 },
 			context: followUpContext,
-			expected: { mode: "bootstrap", resetAgent: true, reason: "incremental_threshold" },
+			expected: { mode: "incremental", resetAgent: false, reason: "incremental" },
 		},
 		{
 			name: "plans context-divergence bootstrap with agent reset",
@@ -45,7 +49,34 @@ describe("cursor-session-send-policy", () => {
 			expected: { mode: "bootstrap", resetAgent: true, reason: "context_divergence" },
 		},
 	])("$name", ({ state, context, expected }) => {
+		vi.stubEnv("PI_CURSOR_SDK_MAX_INCREMENTAL_SENDS", undefined);
 		expect(planCursorSessionSend(state, context)).toEqual(expected);
+	});
+
+	it("enforces PI_CURSOR_SDK_MAX_INCREMENTAL_SENDS when configured as a positive integer", () => {
+		vi.stubEnv("PI_CURSOR_SDK_MAX_INCREMENTAL_SENDS", "5");
+		expect(
+			planCursorSessionSend(
+				{ bootstrapped: true, contextFingerprint: fingerprint, incrementalSendCount: 4 },
+				followUpContext,
+			),
+		).toEqual({ mode: "incremental", resetAgent: false, reason: "incremental" });
+		expect(
+			planCursorSessionSend(
+				{ bootstrapped: true, contextFingerprint: fingerprint, incrementalSendCount: 5 },
+				followUpContext,
+			),
+		).toEqual({ mode: "bootstrap", resetAgent: true, reason: "incremental_threshold" });
+	});
+
+	it.each(["", "0", "-5", "1.5", "abc"])("ignores invalid PI_CURSOR_SDK_MAX_INCREMENTAL_SENDS value %j", (raw) => {
+		vi.stubEnv("PI_CURSOR_SDK_MAX_INCREMENTAL_SENDS", raw);
+		expect(
+			planCursorSessionSend(
+				{ bootstrapped: true, contextFingerprint: fingerprint, incrementalSendCount: 50 },
+				followUpContext,
+			),
+		).toEqual({ mode: "incremental", resetAgent: false, reason: "incremental" });
 	});
 
 	it("builds bootstrap and incremental prompts from the send plan", () => {

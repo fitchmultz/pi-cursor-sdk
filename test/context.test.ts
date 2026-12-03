@@ -575,7 +575,7 @@ describe("cursor session prompt assembly", () => {
 		expect(planCursorSessionSend(sendState, context).mode).toBe("bootstrap");
 	});
 
-	it("rebootstraps with current system instructions when the system context diverges", () => {
+	it("sends an incremental system-instruction update without resetting when system instructions change", () => {
 		const priorContext: Context = {
 			systemPrompt: "Previous invariant instruction.",
 			messages: [{ role: "user", content: "Hello", timestamp: 1 }],
@@ -592,8 +592,8 @@ describe("cursor session prompt assembly", () => {
 		const plan = planCursorSessionSend(sendState, context);
 		const prompt = buildCursorSessionSendPrompt(context, {}, plan);
 
-		expect(plan).toMatchObject({ mode: "bootstrap", reason: "context_divergence" });
-		expect(prompt.text).toContain("System instructions from pi:\nCurrent invariant instruction.");
+		expect(plan).toEqual({ mode: "incremental", resetAgent: false, reason: "incremental", systemPromptChanged: true });
+		expect(prompt.text).toContain("Updated system instructions from pi:\nCurrent invariant instruction.");
 		expect(prompt.text).not.toContain("Previous invariant instruction.");
 	});
 

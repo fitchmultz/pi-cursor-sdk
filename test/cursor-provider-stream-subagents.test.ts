@@ -53,7 +53,7 @@ describe("custom subagent config to ordinary provider turns", () => {
 			expect(send.mock.calls[0][0].text).toContain("prefer matching exposed pi__* tools using their listed names, schemas, and prompt guidelines");
 			expect(send.mock.calls[0][0].text).not.toContain("pi__subagent");
 			expect(send.mock.calls[0][0].text).not.toContain("private child instructions");
-			const divergent = { ...makeContext(), systemPrompt: "Updated parent context" };
+			const divergent = makeContext([{ role: "user", content: "Hello edited", timestamp: 1 }]);
 			await collectEvents(streamCursor(makeModel("fixture:fast"), divergent, { apiKey: "test-key" }));
 			expect(mockedCreate).toHaveBeenCalledTimes(2);
 			expect(mockedCreate.mock.calls[1][0].agents).toEqual(mockedCreate.mock.calls[0][0].agents);

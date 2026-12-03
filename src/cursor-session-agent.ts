@@ -9,7 +9,8 @@ import {
 	type CursorPiToolBridgeRun,
 	type CursorPiToolRequestHandler,
 } from "./cursor-pi-tool-bridge.js";
-import { computeCursorContextFingerprint } from "./context.js";
+import { computeCursorContextFingerprint, sanitizeSystemPromptForCursor } from "./context.js";
+import { resolveCursorPiContext } from "./cursor-pi-context.js";
 import { getCursorSessionScopeSnapshot, getCursorSessionScopeGeneration, getCursorSessionScopeKey, type CursorTurnScope } from "./cursor-session-scope.js";
 import {
 	captureCursorSessionAgentResumeOrigin,
@@ -48,6 +49,7 @@ export interface SessionCursorAgentLease {
 	storeIdentity: CursorSessionStoreIdentity;
 	/** Latest committed send state of the leased agent instance. */
 	readonly sendState: SessionCursorAgentSendState;
+	readonly lastSanitizedSystemPrompt?: string;
 	created: boolean;
 	resumed?: boolean;
 	resumeNotice?: string;
@@ -69,6 +71,7 @@ interface SessionCursorAgentInstance {
 	readonly releaseAgentClaim: () => void;
 	resumeNotice?: string;
 	sendState: SessionCursorAgentSendState;
+	lastSanitizedSystemPrompt?: string;
 }
 
 interface SessionCursorAgentCreatingEntry {
@@ -246,7 +249,8 @@ function buildApiKeyPoolKeyFingerprint(apiKey: string): string {
 
 function buildBridgePoolKeySuffix(registeredBridge: CursorPiToolBridge | undefined): string {
 	if (!registeredBridge) return "bridge:absent";
-	return registeredBridge.getToolSurfaceSignature();
+	if (!registeredBridge.isEnabled()) return "bridge:off";
+	return registeredBridge.getToolSurfaceSignature() === "bridge:empty" ? "bridge:on:empty" : "bridge:on";
 }
 
 function buildCustomSubagentPoolKeySuffix(agents: AgentOptions["agents"]): string[] {
@@ -358,6 +362,7 @@ function commitSessionAgentSend(
 	if (!getCurrentActiveEntry(instance)) return undefined;
 	const sendState = advanceSessionCursorAgentSendState(instance.sendState, context, bootstrapped);
 	instance.sendState = sendState;
+	instance.lastSanitizedSystemPrompt = sanitizeSystemPromptForCursor(resolveCursorPiContext(context).systemPrompt);
 	if (!resumeOrigin || !sendState.bootstrapped) return undefined;
 	return resumeOrigin.capture({
 		runtime: "local",
@@ -425,6 +430,7 @@ function leaseFromEntry(
 	const { instance } = entry;
 	// Each lease issues at most one send; its handle belongs to the session lineage current at issue.
 	const resumeOrigin = params.localResume === true ? captureCursorSessionAgentResumeOrigin(instance.scopeKey) : undefined;
+	instance.bridgeRun?.refreshSnapshot?.();
 	instance.bridgeRun?.setOnToolRequest(params.onBridgeToolRequest);
 	instance.bridgeRun?.setDebugRecorder(params.debugRecorder);
 	const resumeNotice = instance.resumeNotice;
@@ -439,6 +445,9 @@ function leaseFromEntry(
 		storeIdentity: instance.sessionStore.identity,
 		get sendState() {
 			return instance.sendState;
+		},
+		get lastSanitizedSystemPrompt() {
+			return instance.lastSanitizedSystemPrompt;
 		},
 		created,
 		resumed: instance.resumed,

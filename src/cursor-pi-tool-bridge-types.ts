@@ -68,6 +68,7 @@ export interface CursorPiToolBridgeRun {
 	isBridgeMcpToolCall(toolCall: unknown): boolean;
 	setOnToolRequest(handler?: CursorPiToolRequestHandler): void;
 	setDebugRecorder(recorder?: CursorSdkEventDebugRecorder): void;
+	refreshSnapshot?(): boolean;
 	cancel(reason: string): void;
 	/** Idempotent; every call settles only after the run's shared transport and endpoint cleanup does. */
 	dispose(): Promise<void>;

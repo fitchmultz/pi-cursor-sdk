@@ -80,7 +80,7 @@ describe("streamCursor incomplete native replay tools", () => {
 		expect(getEventsOfType(events, "toolcall_start")).toHaveLength(0);
 		expect(cursorProviderTestUtils.pendingCursorNativeRunCount()).toBe(0);
 		expect(cancelRun).toHaveBeenCalled();
-		expect(mockDispose).toHaveBeenCalledTimes(1);
+		expect(mockDispose).not.toHaveBeenCalled();
 	});
 
 	it("replays incomplete external Cursor tools as neutral cursor activity cards before final text", async () => {

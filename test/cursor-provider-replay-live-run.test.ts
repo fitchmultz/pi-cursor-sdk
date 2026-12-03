@@ -383,13 +383,111 @@ describe("streamCursor native replay live run", () => {
 		const steerEvents = await steerEventsPromise;
 		expect(steerEvents.some((event) => event.type === "error")).toBe(false);
 		expect(mockSend).toHaveBeenCalledTimes(2);
-		expect(mockedCreate).toHaveBeenCalledTimes(2);
+		expect(mockedCreate).toHaveBeenCalledTimes(1);
 
 		const steerPrompt = mockSend.mock.calls[1]?.[0] as { text?: string };
 		expect(steerPrompt.text).toContain("User: and push");
+		expect(steerPrompt.text).not.toContain("Cursor SDK tool boundary:");
+		expect(steerPrompt.text).not.toContain("User: Hello");
 		expect(collectTextDeltas(steerEvents)).not.toContain("Old run text that should not leak.");
 		const steerDone = getDoneEvent(steerEvents);
 		expect(steerDone.reason).toBe("stop");
+	});
+
+	it("keeps the session agent alive after user abort and sends the next turn incrementally", async () => {
+		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		await registerNativeToolDisplayForTest([]);
+
+		const run = deferredRunWait();
+		const cancelRun = vi.fn(async () => {
+			run.settle({ id: "run-2", status: "cancelled" });
+		});
+		let sendCallCount = 0;
+		const mockSend = vi.fn().mockImplementation(async (message: { text?: string }) => {
+			sendCallCount += 1;
+			if (sendCallCount === 1) {
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "finished",
+					wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "First reply." }),
+				});
+			}
+			if (sendCallCount === 2) {
+				return asMockCursorRun({
+					id: "run-2",
+					agentId: "agent-1",
+					status: "running",
+					wait: run.wait,
+					cancel: cancelRun,
+				});
+			}
+			return asMockCursorRun({
+				id: "run-3",
+				agentId: "agent-1",
+				status: "finished",
+				wait: vi.fn().mockResolvedValue({ id: "run-3", status: "finished", result: message.text ?? "" }),
+			});
+		});
+		mockCreatedAgent({ send: mockSend });
+
+		const firstContext = makeContext();
+		const firstEvents = await collectEvents(streamCursor(makeModel(), firstContext, { apiKey: "test-key" }));
+		const firstDone = getDoneEvent(firstEvents);
+
+		const secondContext = makeContext([
+			...firstContext.messages,
+			firstDone.message,
+			{ role: "user", content: "Long running task", timestamp: 2 },
+		]);
+		const controller = new AbortController();
+		const abortedPromise = collectEvents(streamCursor(makeModel(), secondContext, { apiKey: "test-key", signal: controller.signal }));
+		await vi.waitFor(() => expect(mockSend).toHaveBeenCalledTimes(2));
+		controller.abort();
+		const abortedEvents = await abortedPromise;
+		expect(abortedEvents.some((event) => event.type === "error" && event.reason === "aborted")).toBe(true);
+
+		const thirdContext = makeContext([
+			...secondContext.messages,
+			{ ...firstDone.message, content: [], stopReason: "aborted", timestamp: 3 },
+			{ role: "user", content: "Do something quick instead", timestamp: 4 },
+		]);
+		const thirdEvents = await collectEvents(streamCursor(makeModel(), thirdContext, { apiKey: "test-key" }));
+		expect(getDoneEvent(thirdEvents).reason).toBe("stop");
+		expect(mockedCreate).toHaveBeenCalledTimes(1);
+		expect(mockSend).toHaveBeenCalledTimes(3);
+		const thirdPrompt = mockSend.mock.calls[2]?.[0] as { text?: string };
+		expect(thirdPrompt.text).toContain("User: Do something quick instead");
+		expect(thirdPrompt.text).not.toContain("Cursor SDK tool boundary:");
+		expect(thirdPrompt.text).not.toContain("User: Hello");
+	});
+
+	it("replaces the session agent when send rejects with an abort before a run handle exists", async () => {
+		const controller = new AbortController();
+		let sendCallCount = 0;
+		const mockSend = vi.fn().mockImplementation(async (message: { text?: string }) => {
+			sendCallCount += 1;
+			if (sendCallCount === 1) {
+				controller.abort();
+				const error = new Error("This operation was aborted");
+				error.name = "AbortError";
+				throw error;
+			}
+			return asMockCursorRun({
+				id: "run-2",
+				agentId: "agent-2",
+				status: "finished",
+				wait: vi.fn().mockResolvedValue({ id: "run-2", status: "finished", result: message.text ?? "" }),
+			});
+		});
+		mockCreatedAgent({ send: mockSend });
+
+		const abortedEvents = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key", signal: controller.signal }));
+		expect(getErrorEvent(abortedEvents).reason).toBe("aborted");
+
+		const nextEvents = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
+		expect(getDoneEvent(nextEvents).reason).toBe("stop");
+		expect(mockedCreate).toHaveBeenCalledTimes(2);
 	});
 
 	it("does not let idle disposal release an active run while pre-send drain owns it", async () => {
@@ -436,7 +534,9 @@ describe("streamCursor native replay live run", () => {
 		await registerNativeToolDisplayForTest(registeredTools);
 
 		const run = deferredRunWait();
-		const cancelRun = vi.fn().mockResolvedValue(undefined);
+		const cancelRun = vi.fn(async () => {
+			run.settle({ id: "run-1", status: "cancelled" });
+		});
 		let sendCallCount = 0;
 		let firstOnDelta: CursorDeltaHandler | undefined;
 		const mockSend = vi.fn().mockImplementation(async (_message: { text?: string }, opts: { onDelta: CursorDeltaHandler }) => {
@@ -622,6 +722,6 @@ describe("streamCursor native replay live run", () => {
 		expect(getErrorEvent(scopedEvents).reason).toBe("aborted");
 		expect(cursorProviderTestUtils.pendingCursorNativeRunCount()).toBe(0);
 		expect(cancelRun).toHaveBeenCalledTimes(1);
-		expect(mockDispose).toHaveBeenCalledTimes(1);
+		expect(mockDispose).not.toHaveBeenCalled();
 	});
 });

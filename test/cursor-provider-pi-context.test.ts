@@ -11,7 +11,12 @@ import {
 import { registerCursorNativeToolDisplayState, __testUtils as nativeToolDisplayTestUtils } from "../src/cursor-native-tool-display-state.js";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 import { __testUtils } from "../src/cursor-provider.js";
-import { buildCursorPrompt, computeCursorContextFingerprint, shouldBootstrapCursorContext } from "../src/context.js";
+import {
+	buildCursorPrompt,
+	computeCursorContextFingerprint,
+	hasCursorSystemPromptChanged,
+	shouldBootstrapCursorContext,
+} from "../src/context.js";
 import { getActiveContextToolNames } from "../src/cursor-context-tools.js";
 import { resolveCursorPiContext } from "../src/cursor-pi-context.js";
 import { resolveCursorFacingSystemPrompt } from "../src/cursor-agents-context.js";
@@ -170,13 +175,47 @@ describe("installed Pi provider context boundary", () => {
 		expect(text).not.toContain("pi__inactive");
 	});
 
-	it("reboots when the current tool declaration changes", async () => {
-		mockSend();
+	it("reuses the session agent incrementally when only the tool declaration or <tools> block changes", async () => {
+		const sdkSend = mockSend();
 		const { send } = await boundary();
-		const input = { systemPrompt: "SYSTEM_SENTINEL", tools: [tool], messages: [user] };
-		await send(input);
-		await send({ ...input, tools: [{ ...tool, description: "CHANGED" }] });
-		expect(mockedCreate).toHaveBeenCalledTimes(2);
+		const promptWithToolsA = "Intro\n\n<tools>\n- tool_a: A\n\nAdditional tools may be available.\n</tools>\n\nFooter";
+		const promptWithToolsB = "Intro\n\n<tools>\n- tool_a: A\n- tool_b: B\n\nAdditional tools may be available.\n</tools>\n\nFooter";
+		const first = await send({ systemPrompt: promptWithToolsA, tools: [tool], messages: [user] });
+		await send({
+			systemPrompt: promptWithToolsB,
+			tools: [{ ...tool, description: "CHANGED" }],
+			messages: [user, first, { ...user, content: "FOLLOWUP_AFTER_TOOLS", timestamp: 2 }],
+		});
+		expect(mockedCreate).toHaveBeenCalledTimes(1);
+		expect(sdkSend).toHaveBeenCalledTimes(2);
+		expect(sdkSend.mock.calls[1][0].text).toContain("FOLLOWUP_AFTER_TOOLS");
+		expect(sdkSend.mock.calls[1][0].text).not.toContain("Cursor SDK tool boundary:");
+		expect(sdkSend.mock.calls[1][0].text).not.toContain("Updated system instructions from pi:");
+	});
+
+	it("sends a small incremental update instead of rebuilding the agent when Pi instruction sections change", async () => {
+		const sdkSend = mockSend();
+		const { send } = await boundary();
+		const firstMessages = [
+			{ role: "system", content: [{ type: "text", text: "BASE_INVARIANT" }], sections: { rule: "RULE_V1" }, timestamp: 0 },
+			user,
+		];
+		const first = await send({ messages: firstMessages } as unknown as ai.Context);
+		const secondMessages = [
+			...firstMessages,
+			first,
+			{ role: "system", content: "", sections: { rule: "RULE_V2" }, timestamp: 2 },
+			{ ...user, content: "FOLLOWUP_AFTER_SECTION", timestamp: 3 },
+		];
+		await send({ messages: secondMessages } as unknown as ai.Context);
+		expect(mockedCreate).toHaveBeenCalledTimes(1);
+		expect(sdkSend).toHaveBeenCalledTimes(2);
+		const secondText = sdkSend.mock.calls[1][0].text;
+		expect(secondText).not.toContain("Cursor SDK tool boundary:");
+		expect(secondText).not.toContain("BASE_INVARIANT");
+		expect(secondText).toContain("Updated system instructions from pi:");
+		expect(secondText).toContain("RULE_V2");
+		expect(secondText).toContain("FOLLOWUP_AFTER_SECTION");
 	});
 
 	it("preserves the legacy absent-tool snapshot distinction", () => {
@@ -270,13 +309,14 @@ describe("installed Pi provider context boundary", () => {
 		const state = { bootstrapped: true, contextFingerprint: computeCursorContextFingerprint(received[0]) };
 		expect(shouldBootstrapCursorContext(state, received[0])).toBe(false);
 		expect(computeCursorContextFingerprint(structuredClone(received[0]))).toBe(state.contextFingerprint);
-		for (const delta of [
-			{ content: "CHANGED_CONTENT" },
-			{ sections: { rule: "CHANGED_SECTION" } },
-			{ toolsAdded: [{ ...tool, description: "CHANGED_TOOL" }] },
+		for (const { delta, expectsSystemChange } of [
+			{ delta: { content: "CHANGED_CONTENT" }, expectsSystemChange: true },
+			{ delta: { sections: { rule: "CHANGED_SECTION" } }, expectsSystemChange: true },
+			{ delta: { toolsAdded: [{ ...tool, description: "CHANGED_TOOL" }] }, expectsSystemChange: false },
 		]) {
 			const changed = { messages: [...messages, { role: "system", content: "", timestamp: 5, ...delta }] } as unknown as ai.Context;
-			expect(shouldBootstrapCursorContext(state, changed)).toBe(true);
+			expect(shouldBootstrapCursorContext(state, changed)).toBe(false);
+			expect(hasCursorSystemPromptChanged(state.contextFingerprint, changed)).toBe(expectsSystemChange);
 		}
 	});
 });

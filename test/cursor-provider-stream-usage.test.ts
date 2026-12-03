@@ -118,7 +118,11 @@ describe("streamCursor usage accounting", () => {
 			return type === "pi-cursor-sdk:usage-v1" && record?.kind === "terminal" ? [record.status] : [];
 		});
 		expect(terminals).toEqual([terminal]);
-		expect(dispose).toHaveBeenCalledOnce();
+		if (reason === "error") {
+			expect(dispose).toHaveBeenCalledOnce();
+		} else {
+			expect(dispose).not.toHaveBeenCalled();
+		}
 	});
 
 	it("ignores returned RunResult usage for occupancy but persists its terminal-only facts", async () => {

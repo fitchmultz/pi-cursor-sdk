@@ -172,7 +172,9 @@ export class CursorRunFinalizer {
 		prepared.runtime.turnCoordinator.closeTraceBlock();
 		switch (classifyCursorRunEmission(outcome)) {
 			case "cancelled":
-				await prepared.lifecycle.abandon();
+				if (prepared.runtime.sdkRun) {
+					prepared.lifecycle.commitSend(context, prepared.meta.bootstrap);
+				}
 				this.pushTerminalError(partial, "aborted", getCursorRunAbortMessage(outcome));
 				break;
 			case "failed":
@@ -208,9 +210,10 @@ export class CursorRunFinalizer {
 			}),
 		));
 		const activeLiveRun = prepared?.runtime.liveRun;
+		const abortedBeforeRunHandle = aborted && !prepared?.runtime.sdkRun;
 		if (activeLiveRun?.resources.kind === "open") {
-			await cursorLiveRuns.release(activeLiveRun);
-		} else {
+			await cursorLiveRuns.release(activeLiveRun, !aborted || abortedBeforeRunHandle ? { abandonAgent: true } : undefined);
+		} else if (!aborted || abortedBeforeRunHandle) {
 			await prepared?.lifecycle.abandon();
 		}
 		this.safeCleanup(() => this.params.sdkEventDebug()?.recordError("provider_stream", error));

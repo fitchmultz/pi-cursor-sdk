@@ -1,11 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { McpServerConfig } from "@cursor/sdk";
 import type { Context, ToolResultMessage } from "@earendil-works/pi-ai";
-import {
-	type CallToolResult,
-	Server as McpProtocolServer,
-	WebStandardStreamableHTTPServerTransport,
-} from "@modelcontextprotocol/server";
+import { type CallToolResult, Server as McpProtocolServer } from "@modelcontextprotocol/server";
 import { bridgeToolExecutionAbortTracker } from "./cursor-pi-tool-bridge-abort.js";
 import {
 	buildCursorPiBridgeToolCallId,
@@ -36,6 +32,7 @@ import {
 	waitForProtocolFlush,
 } from "./cursor-pi-tool-bridge-mcp.js";
 import { asRecord, getFirstStringByKeys } from "./cursor-record-utils.js";
+import { CursorPiToolBridgeMcpSessions } from "./cursor-pi-tool-bridge-sessions.js";
 import { buildCursorPiToolBridgeSurfaceSignature } from "./cursor-pi-tool-bridge-snapshot.js";
 
 export interface CursorPiToolBridgeRunHost {
@@ -87,8 +84,7 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 	private readonly pendingByPiToolCallId = new Map<string, PendingBridgeCall>();
 	private toolRequestHandler: ToolRequestHandlerState;
 	private debugRecorder: CursorPiToolBridgeRunOptions["debugRecorder"];
-	private mcpServer?: McpProtocolServer;
-	private mcpTransport?: WebStandardStreamableHTTPServerTransport;
+	private mcpSessions?: CursorPiToolBridgeMcpSessions;
 	private toolCallCounter = 0;
 	private disposal?: Promise<void>;
 
@@ -118,7 +114,7 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 
 	async start(): Promise<void> {
 		if (!this.enabled) return;
-		await this.createMcpServer();
+		this.mcpSessions = new CursorPiToolBridgeMcpSessions(() => this.createMcpServer());
 		const endpointUrl = await this.registry.registerRun(this.endpointPath, this);
 		this.mcpServers = { [MCP_SERVER_NAME]: { type: "http", url: endpointUrl } };
 	}
@@ -145,10 +141,10 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 	}
 
 	async handleHttpRequest(request: Request, parsedBody?: unknown): Promise<Response> {
-		if (this.disposed || !this.mcpTransport) {
+		if (this.disposed || !this.mcpSessions) {
 			return Response.json({ error: "Cursor pi tool bridge run is disposed" }, { status: 410 });
 		}
-		return this.mcpTransport.handleRequest(request, { parsedBody });
+		return this.mcpSessions.handleRequest(request, { parsedBody });
 	}
 
 	takeQueuedToolRequests(): CursorPiBridgeToolRequest[] {
@@ -181,7 +177,7 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 		for (const tool of nextSnapshot.tools) {
 			this.knownMcpToolNames.add(tool.mcpToolName);
 		}
-		void this.mcpServer?.sendToolListChanged().catch(() => {});
+		this.mcpSessions?.notifyToolListChanged();
 		return true;
 	}
 
@@ -283,10 +279,7 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 		this.cancel("Cursor pi tool bridge run disposed");
 		this.pendingToolCallListeners.clear();
 		await waitForProtocolFlush();
-		await Promise.allSettled([
-			this.mcpTransport?.close(),
-			this.mcpServer?.close(),
-		]);
+		await this.mcpSessions?.close();
 		await this.registry.unregisterRun(this.endpointPath, this);
 		this.emitDiagnostic({
 			event: "run_disposed",
@@ -294,14 +287,11 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 		});
 	}
 
-	private async createMcpServer(): Promise<void> {
+	private createMcpServer(): McpProtocolServer {
 		const server = new McpProtocolServer(
 			{ name: "pi-cursor-sdk-tool-bridge", version: MCP_SERVER_VERSION },
 			{ capabilities: { tools: { listChanged: true } } },
 		);
-		const transport = new WebStandardStreamableHTTPServerTransport({
-			sessionIdGenerator: randomUUID,
-		});
 
 		// ponytail: server-side receipts only, not SDK/model consumption or ongoing
 		// connection health; upgrade when Cursor exposes public MCP lifecycle callbacks.
@@ -321,10 +311,7 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 				context.mcpReq.signal,
 			);
 		});
-
-		this.mcpServer = server;
-		this.mcpTransport = transport;
-		await server.connect(transport);
+		return server;
 	}
 
 	private enqueueToolRequest(mcpToolName: string, argsValue: unknown, cursorMcpCallId: string, signal?: AbortSignal): Promise<CallToolResult> {

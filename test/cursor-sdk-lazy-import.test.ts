@@ -176,6 +176,10 @@ function isAllowedBridgeRunStaticImport(relativePath: string): boolean {
 	return relativePath.endsWith("src/cursor-pi-tool-bridge-server.ts");
 }
 
+function isAllowedBridgeSessionsStaticImport(relativePath: string): boolean {
+	return relativePath.endsWith("src/cursor-pi-tool-bridge-run.ts");
+}
+
 function isAllowedCursorSdkDynamicImport(relativePath: string, specifier: string): boolean {
 	return relativePath.endsWith("src/cursor-session-store.ts") && specifier === "@cursor/sdk/sqlite";
 }
@@ -186,7 +190,7 @@ function isMcpRuntimeSpecifier(specifier: string): boolean {
 
 function isAllowedMcpRuntimeImport(relativePath: string, specifier: string): boolean {
 	return (
-		relativePath.endsWith("src/cursor-pi-tool-bridge-run.ts")
+		(relativePath.endsWith("src/cursor-pi-tool-bridge-run.ts") || relativePath.endsWith("src/cursor-pi-tool-bridge-sessions.ts"))
 		&& specifier === "@modelcontextprotocol/server"
 	) || (
 		relativePath.endsWith("src/cursor-pi-tool-bridge-server.ts")
@@ -210,6 +214,9 @@ function collectRuntimeSdkEdges(paths: string[] = sourceFiles(join(process.cwd()
 				}
 				if (specifier === "./cursor-pi-tool-bridge-run.js" && !isAllowedBridgeRunStaticImport(relativePath)) {
 					offenders.push(`${relativePath}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: runtime import bridge run implementation`);
+				}
+				if (specifier === "./cursor-pi-tool-bridge-sessions.js" && !isAllowedBridgeSessionsStaticImport(relativePath)) {
+					offenders.push(`${relativePath}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: runtime import bridge MCP sessions`);
 				}
 			}
 			if (ts.isExportDeclaration(node) && !isTypeOnlyExport(node, false)) {

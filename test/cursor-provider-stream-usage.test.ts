@@ -118,10 +118,10 @@ describe("streamCursor usage accounting", () => {
 			return type === "pi-cursor-sdk:usage-v1" && record?.kind === "terminal" ? [record.status] : [];
 		});
 		expect(terminals).toEqual([terminal]);
-		if (reason === "error") {
-			expect(dispose).toHaveBeenCalledOnce();
-		} else {
+		if (cancelled) {
 			expect(dispose).not.toHaveBeenCalled();
+		} else {
+			expect(dispose).toHaveBeenCalledOnce();
 		}
 	});
 

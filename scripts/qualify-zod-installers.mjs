@@ -28,7 +28,7 @@ function environment(root) {
 	mkdirSync(home, { recursive: true });
 	mkdirSync(temp, { recursive: true });
 	return {
-		PATH: process.env.PATH, HOME: home, TMPDIR: temp, PI_CODING_AGENT_DIR: join(root, "agent"), PI_TELEMETRY: "0",
+		PATH: process.env.PATH, HOME: home, TMPDIR: temp, PI_CODING_AGENT_DIR: join(root, "agent"),
 		npm_config_cache: join(root, "npm-cache"), npm_config_registry: "https://registry.npmjs.org/",
 	};
 }

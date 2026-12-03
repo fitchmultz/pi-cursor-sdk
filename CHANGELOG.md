@@ -4,7 +4,19 @@
 
 ## Unreleased
 
+## 0.5.49 - 2026-12-03
+
+<!-- npm-release:unreleased:start -->
 - Raise the minimum supported Pi version and the locked development Pi packages to 1.8.0.
+<!-- npm-release:unreleased:end -->
+
+- chore: bump Pi floor to 1.8.0 (PEA-241) (#545) ([ff78f04](https://github.com/fitchmultz/pi-cursor-sdk/commit/ff78f0484ac515f0df10b295a0489a9e556e6489))
+
+### What's Changed
+* chore: bump Pi floor to 1.8.0 (PEA-241) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/545
+
+
+**Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.48...v0.5.49
 
 ## 0.5.48 - 2026-11-27
 

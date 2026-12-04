@@ -61,7 +61,10 @@ function createSettings() {
 	};
 }
 const settings = new Map<string, ReturnType<typeof createSettings>>();
-let cliOwners = new WeakMap<object, ReturnType<typeof createCliSettings>>();
+const CLI_OWNERS_KEY = Symbol.for("pi-cursor-sdk.cli-owners.v1");
+type CliOwnersState = { owners: WeakMap<object, ReturnType<typeof createCliSettings>> };
+const processState = globalThis as typeof globalThis & { [CLI_OWNERS_KEY]?: CliOwnersState };
+const cliOwners = (processState[CLI_OWNERS_KEY] ??= { owners: new WeakMap() });
 let legacySettings = createSettings();
 
 export function getCursorSessionSettings(scopeKey?: string) {
@@ -86,10 +89,10 @@ export function registerCursorSessionSettings(pi: Pick<ExtensionAPI, "on">): voi
 		if (scopeKey) settings.delete(scopeKey);
 		scopeKey = cursorRuntimeSessionScopeKeyForManager(ctx.sessionManager);
 		legacySettings = getCursorSessionSettings(scopeKey);
-		// Reload creates a new ExtensionAPI but retains the same public manager and, through Pi's native
-		// ESM import, this module. Keep the run's one-shot CLI consumption without retaining dead managers.
-		cli = cliOwners.get(ctx.sessionManager) ?? cli;
-		cliOwners.set(ctx.sessionManager, cli);
+		// Reload creates a new ExtensionAPI and may re-evaluate this module while retaining the same
+		// public manager. Share owner-keyed CLI consumption process-wide without retaining dead managers.
+		cli = cliOwners.owners.get(ctx.sessionManager) ?? cli;
+		cliOwners.owners.set(ctx.sessionManager, cli);
 		legacySettings.cli = cli;
 		legacySettings.projectTrusted = getCursorSessionProjectTrusted(pi);
 	});
@@ -98,6 +101,6 @@ export function registerCursorSessionSettings(pi: Pick<ExtensionAPI, "on">): voi
 
 export function resetCursorSessionSettingsForTests(): void {
 	settings.clear();
-	cliOwners = new WeakMap();
+	cliOwners.owners = new WeakMap();
 	legacySettings = createSettings();
 }

@@ -454,29 +454,19 @@ test("real parent bridge tool launches a child before parent turn_end without jo
   });
 });
 
-async function shortIdleExtension(root) {
-  const idle = join(root, "short-idle.mjs");
-  await writeFile(idle, `import { __testUtils } from ${JSON.stringify(new URL("../dist/cursor-provider.js", import.meta.url).href)};
-      export default function(pi) {
-        __testUtils.setCursorNativeReplayIdleDisposeMs(20);
-        pi.on("session_shutdown", () => __testUtils.resetCursorNativeReplayIdleDisposeMs());
-      }`);
-  return idle;
-}
-
 for (const cleanup of ["answer", "abort", "shutdown", "deadline"]) {
   const title = cleanup === "answer"
     ? "real deferred bridged question survives idle abandonment and resumes the same SDK run"
     : `real pending bridge work still cleans up exactly once on ${cleanup}`;
   test(title, { timeout: 60000 }, async (t) => {
-    await captureNativeOutput(({ collect, retained }) => concurrentFixture(t, async ({ root, create }) => {
+    await captureNativeOutput(({ collect, retained }) => concurrentFixture(t, async ({ create }) => {
+      process.env.PI_CURSOR_LIVE_RUN_IDLE_DISPOSE_MS = "20";
       if (cleanup === "deadline") process.env.PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS = "500";
-      const idle = await shortIdleExtension(root);
       const entered = Promise.withResolvers();
       const answer = Promise.withResolvers();
       let actualToolCallId;
       let executionAborts = 0;
-      const owner = await create(`pending-${cleanup}`, { beforeExtensions: [idle], tool: async (id, _args, signal) => {
+      const owner = await create(`pending-${cleanup}`, { tool: async (id, _args, signal) => {
         actualToolCallId = id;
         const abort = () => { executionAborts++; answer.reject(new Error("owned execution aborted")); };
         signal.addEventListener("abort", abort, { once: true });

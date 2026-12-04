@@ -95,9 +95,12 @@ type CursorRuntimeContext = Pick<ExtensionContext, "cwd"> & Partial<Pick<Extensi
 
 type CursorStatusRefresh = (ctx: ExtensionContext) => void;
 
-// PI_CURSOR_LOCAL_FORCE is one-shot per extension module instance, independent of each CLI owner's
-// --cursor-local-force. The variable stays configured after consumption; only sends stop forcing.
-let envLocalForceConsumed = false;
+// PI_CURSOR_LOCAL_FORCE is one-shot per process across extension reloads, independent of each CLI
+// owner's --cursor-local-force. The variable stays configured after consumption; only sends stop forcing.
+const ENV_LOCAL_FORCE_KEY = Symbol.for("pi-cursor-sdk.env-local-force.v1");
+type EnvLocalForceState = { consumed: boolean };
+const processState = globalThis as typeof globalThis & { [ENV_LOCAL_FORCE_KEY]?: EnvLocalForceState };
+const envLocalForce = (processState[ENV_LOCAL_FORCE_KEY] ??= { consumed: false });
 
 function isCursorRuntimeEntryData(value: unknown): value is CursorRuntimeEntryData {
 	const record = asRecord(value);
@@ -206,8 +209,8 @@ export function consumeCursorLocalForceOverride(resolved: { value: boolean; sour
 		cli.localForce = "consumed";
 		return true;
 	}
-	if (resolved.source === "environment" && !envLocalForceConsumed) {
-		envLocalForceConsumed = true;
+	if (resolved.source === "environment" && !envLocalForce.consumed) {
+		envLocalForce.consumed = true;
 		return true;
 	}
 	return false;
@@ -528,7 +531,7 @@ export function resetCursorRuntimeStateForTests(): void {
 	cli.config = {};
 	cli.cloudEnvNames = undefined;
 	cli.localForce = "notRequested";
-	envLocalForceConsumed = false;
+	envLocalForce.consumed = false;
 	getCursorSessionSettings().runtime = undefined;
 	getCursorSessionSettings().cloudAcknowledged = false;
 }

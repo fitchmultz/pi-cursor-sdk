@@ -812,7 +812,7 @@ test("native request headers retain identity and other handlers' mutations; miss
 });
 
 test("native sibling CLI flags retain owned runtime, mode, fast and per-binding one-shot local force", { timeout: 60000 }, async (t) => {
-  await concurrentFixture(t, async ({ create }) => {
+  await concurrentFixture(t, async ({ create, copyExtension }) => {
     const a = await create("cli-A", { flags: {
       "cursor-runtime": "local", "cursor-mode": "plan", "cursor-fast": true, "cursor-local-force": true,
     } });
@@ -845,6 +845,24 @@ test("native sibling CLI flags retain owned runtime, mode, fast and per-binding 
     assert.equal(a.session.messages.at(-1).stopReason, "stop", a.session.messages.at(-1).errorMessage);
     assert.equal(state.sends.at(-1).force, undefined);
     assert.equal(state.sends.at(-1).mode, "plan");
+    try {
+      process.env.PI_CURSOR_LOCAL_FORCE = "1";
+      await a.session.prompt("environment local force fires once");
+      assert.equal(state.sends.at(-1).force, true);
+      await a.session.reload();
+      await a.session.prompt("reload does not rearm consumed environment force");
+      assert.equal(state.sends.at(-1).force, undefined);
+      await a.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+      const reevaluatedA = await create("cli-A-copy", {
+        cwd: a.cwd, manager: a.manager, extensionPath: await copyExtension("cli-A-copy"),
+        flags: { "cursor-runtime": "local", "cursor-local-force": true },
+      });
+      await reevaluatedA.session.prompt("separate module graph does not rearm consumed CLI or environment force");
+      assert.equal(state.sends.at(-1).force, undefined);
+    } finally {
+      const envForce = globalThis[Symbol.for("pi-cursor-sdk.env-local-force.v1")];
+      if (envForce) envForce.consumed = false;
+    }
   });
 });
 

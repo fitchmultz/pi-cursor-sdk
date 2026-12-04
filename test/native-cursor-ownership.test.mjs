@@ -852,12 +852,22 @@ test("native sibling CLI flags retain owned runtime, mode, fast and per-binding 
       await a.session.reload();
       await a.session.prompt("reload does not rearm consumed environment force");
       assert.equal(state.sends.at(-1).force, undefined);
-      await a.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
       const reevaluatedA = await create("cli-A-copy", {
         cwd: a.cwd, manager: a.manager, extensionPath: await copyExtension("cli-A-copy"),
-        flags: { "cursor-runtime": "local", "cursor-local-force": true },
+        flags: { "cursor-runtime": "local", "cursor-mode": "agent", "cursor-local-force": true },
       });
+      const sendsBeforeA = state.sends.length;
+      await a.session.prompt("A keeps plan mode after separate extension copy binds agent mode on same manager");
+      assert.equal(a.session.messages.at(-1).stopReason, "stop", a.session.messages.at(-1).errorMessage);
+      assert.equal(state.sends.length, sendsBeforeA + 1);
+      assert.equal(state.sends.at(-1).mode, "plan");
+      assert.equal(state.sends.at(-1).force, undefined);
+      await a.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+      const sendsBeforeCopy = state.sends.length;
       await reevaluatedA.session.prompt("separate module graph does not rearm consumed CLI or environment force");
+      assert.equal(reevaluatedA.session.messages.at(-1).stopReason, "stop", reevaluatedA.session.messages.at(-1).errorMessage);
+      assert.equal(state.sends.length, sendsBeforeCopy + 1);
+      assert.equal(state.sends.at(-1).mode, "agent");
       assert.equal(state.sends.at(-1).force, undefined);
     } finally {
       const envForce = globalThis[Symbol.for("pi-cursor-sdk.env-local-force.v1")];

@@ -3,6 +3,10 @@ name: Cursor release candidate qualification
 on:
   workflow_call:
     inputs:
+      automation-ref:
+        description: Shared automation commit resolved by the release planner
+        required: true
+        type: string
       source-ref:
         description: Exact candidate source commit
         required: true
@@ -41,7 +45,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: fitchmultz/.github
-          ref: 788061a362a34e0912b7c464d0ff0d854edb1805 # main
+          ref: ${{ inputs.automation-ref }}
           path: automation
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

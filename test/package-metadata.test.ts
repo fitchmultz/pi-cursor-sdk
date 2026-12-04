@@ -81,10 +81,11 @@ describe("package metadata cutover baselines", () => {
 		expect(changelogVersion).toBe(packageJson.version);
 	});
 
-	it("pairs all shared CI/release workflows and automation checkouts at one immutable revision", () => {
+	it("calls shared CI/release workflows at @main and resolves automation checkouts dynamically", () => {
 		type Invocation = { uses?: string; with?: Record<string, string> };
 		const workflowDir = join(process.cwd(), ".github", "workflows");
-		const refs: Array<string | undefined> = [];
+		let sharedCalls = 0;
+		let automationCheckouts = 0;
 		for (const file of readdirSync(workflowDir).filter((file) => /\.ya?ml$/.test(file))) {
 			const workflow = parse(readFileSync(join(workflowDir, file), "utf8")) as {
 				jobs: Record<string, Invocation & { steps?: Invocation[] }>;
@@ -92,17 +93,21 @@ describe("package metadata cutover baselines", () => {
 			for (const job of Object.values(workflow.jobs)) {
 				for (const invocation of [job, ...(job.steps ?? [])]) {
 					if (invocation.uses?.startsWith("fitchmultz/.github/")) {
-						refs.push(invocation.uses.split("@")[1]);
-						expect(invocation.with?.["automation-ref"], `${file}: shared workflow needs automation-ref`).toBeDefined();
+						sharedCalls += 1;
+						expect(invocation.uses.split("@")[1], `${file}: shared workflow should track @main`).toBe("main");
+						expect(invocation.with?.["automation-ref"], `${file}: shared workflow must not hardcode automation-ref`).toBeUndefined();
 					}
-					if (invocation.with?.["automation-ref"] !== undefined) refs.push(invocation.with["automation-ref"]);
-					if (invocation.with?.repository === "fitchmultz/.github") refs.push(invocation.with.ref);
+					if (invocation.with?.repository === "fitchmultz/.github") {
+						automationCheckouts += 1;
+						expect(invocation.with.ref, `${file}: automation checkout should use a resolved automation-ref`).toMatch(
+							/^\$\{\{\s*(needs\.(resolve|plan)\.outputs|inputs)\.automation-ref\s*\}\}$/,
+						);
+					}
 				}
 			}
 		}
-		expect(refs.length).toBeGreaterThan(0);
-		for (const ref of refs) expect(ref).toMatch(/^[a-f0-9]{40}$/);
-		expect(new Set(refs).size, `Mixed shared automation revisions: ${[...new Set(refs)].join(", ")}`).toBe(1);
+		expect(sharedCalls).toBeGreaterThan(0);
+		expect(automationCheckouts).toBeGreaterThan(0);
 	});
 
 	it("pins SDK, MCP/Hono, Pi, and TypeBox validation dependencies", () => {

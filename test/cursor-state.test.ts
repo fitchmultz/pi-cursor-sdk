@@ -113,7 +113,7 @@ function createCursorRuntimeHarness(options: {
 				}
 			: undefined,
 		sessionManager: options.sessionManager ?? {
-			getBranch: vi.fn<ExtensionContext["sessionManager"]["getBranch"]>(() => options.branch ?? []),
+			getBranch: vi.fn(() => options.branch ?? []),
 		},
 	});
 	registerCursorSessionScope(pi);

@@ -70,7 +70,7 @@ function createCursorRuntimeHarness(options: {
 		model: makeModel("gpt-5.5@1m"),
 		ui: { confirm },
 		sessionManager: {
-			getBranch: vi.fn<ExtensionContext["sessionManager"]["getBranch"]>(() => options.branch ?? []),
+			getBranch: vi.fn(() => options.branch ?? []),
 		},
 	});
 	registerCursorSessionScope(pi);

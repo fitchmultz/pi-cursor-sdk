@@ -51,7 +51,7 @@ function createHarness(branch: SessionEntry[] = []) {
 	const ctx = createExtensionTestContext({
 		model: makeModel("gpt-5.5@1m"),
 		sessionManager: {
-			getBranch: vi.fn<ExtensionContext["sessionManager"]["getBranch"]>(() => branch),
+			getBranch: vi.fn(() => branch),
 		},
 	});
 	registerCursorRuntimeControls(pi);

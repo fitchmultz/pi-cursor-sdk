@@ -50,7 +50,7 @@ function createFastHarness(options: { modelId?: string; branch?: SessionEntry[] 
 			? { ...makeModel(options.modelId), provider: "cursor", api: "cursor-sdk" }
 			: undefined,
 		sessionManager: {
-			getBranch: vi.fn<ExtensionContext["sessionManager"]["getBranch"]>(() => options.branch ?? []),
+			getBranch: vi.fn(() => options.branch ?? []),
 		},
 	});
 	registerCursorRuntimeControls(pi);

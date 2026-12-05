@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Preserve consumed one-shot `--cursor-local-force` and `PI_CURSOR_LOCAL_FORCE` state across extension module re-evaluation during `/reload`.
+
 ## 0.5.49 - 2026-12-03
 
 <!-- npm-release:unreleased:start -->

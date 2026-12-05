@@ -812,7 +812,7 @@ test("native request headers retain identity and other handlers' mutations; miss
 });
 
 test("native sibling CLI flags retain owned runtime, mode, fast and per-binding one-shot local force", { timeout: 60000 }, async (t) => {
-  await concurrentFixture(t, async ({ create }) => {
+  await concurrentFixture(t, async ({ create, copyExtension }) => {
     const a = await create("cli-A", { flags: {
       "cursor-runtime": "local", "cursor-mode": "plan", "cursor-fast": true, "cursor-local-force": true,
     } });
@@ -845,6 +845,34 @@ test("native sibling CLI flags retain owned runtime, mode, fast and per-binding 
     assert.equal(a.session.messages.at(-1).stopReason, "stop", a.session.messages.at(-1).errorMessage);
     assert.equal(state.sends.at(-1).force, undefined);
     assert.equal(state.sends.at(-1).mode, "plan");
+    try {
+      process.env.PI_CURSOR_LOCAL_FORCE = "1";
+      await a.session.prompt("environment local force fires once");
+      assert.equal(state.sends.at(-1).force, true);
+      await a.session.reload();
+      await a.session.prompt("reload does not rearm consumed environment force");
+      assert.equal(state.sends.at(-1).force, undefined);
+      const reevaluatedA = await create("cli-A-copy", {
+        cwd: a.cwd, manager: a.manager, extensionPath: await copyExtension("cli-A-copy"),
+        flags: { "cursor-runtime": "local", "cursor-mode": "agent", "cursor-local-force": true },
+      });
+      const sendsBeforeA = state.sends.length;
+      await a.session.prompt("A keeps plan mode after separate extension copy binds agent mode on same manager");
+      assert.equal(a.session.messages.at(-1).stopReason, "stop", a.session.messages.at(-1).errorMessage);
+      assert.equal(state.sends.length, sendsBeforeA + 1);
+      assert.equal(state.sends.at(-1).mode, "plan");
+      assert.equal(state.sends.at(-1).force, undefined);
+      await a.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+      const sendsBeforeCopy = state.sends.length;
+      await reevaluatedA.session.prompt("separate module graph does not rearm consumed CLI or environment force");
+      assert.equal(reevaluatedA.session.messages.at(-1).stopReason, "stop", reevaluatedA.session.messages.at(-1).errorMessage);
+      assert.equal(state.sends.length, sendsBeforeCopy + 1);
+      assert.equal(state.sends.at(-1).mode, "agent");
+      assert.equal(state.sends.at(-1).force, undefined);
+    } finally {
+      const envForce = globalThis[Symbol.for("pi-cursor-sdk.env-local-force.v1")];
+      if (envForce) envForce.consumed = false;
+    }
   });
 });
 

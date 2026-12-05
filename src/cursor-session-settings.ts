@@ -1,5 +1,5 @@
 import type { AgentModeOption } from "@cursor/sdk";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, SessionShutdownEvent, SessionStartEvent } from "@earendil-works/pi-coding-agent";
 import { processState } from "../shared/cursor-process-state.mjs";
 import type { CursorExplicitSdkConfig, CursorRuntime } from "./cursor-config.js";
 import { cursorRuntimeSessionScopeKeyForManager, getCursorSessionProjectTrusted } from "./cursor-session-scope.js";
@@ -64,11 +64,22 @@ function createSettings() {
 }
 const settings = new Map<string, ReturnType<typeof createSettings>>();
 let cliOwners = new WeakMap<object, ReturnType<typeof createCliSettings>>();
-// 0.5.50+ module copies share only SessionManager-keyed one-shot force consumption, keeping other
-// CLI flags isolated per extension binding.
-type ConsumedCliForceState = { managers: WeakSet<object> };
+// Share one-shot force consumption across module copies, keeping other CLI flags isolated per binding.
+type ConsumedCliForceState = { managers: WeakSet<object>; pendingReplacements?: Set<string> };
 const consumedCliForce = processState<ConsumedCliForceState>("pi-cursor-sdk.cli-local-force-consumed.v1", () => ({ managers: new WeakSet() }));
+const pendingForceReplacements = (consumedCliForce.pendingReplacements ??= new Set());
 let legacySettings = createSettings();
+
+function forceReplacementKey(event: SessionStartEvent | SessionShutdownEvent, ctx: ExtensionContext): string | undefined {
+	if (event.reason !== "new" && event.reason !== "resume" && event.reason !== "fork") return;
+	const file = ctx.sessionManager.getSessionFile();
+	const [previous, target] = event.type === "session_start"
+		? [event.previousSessionFile, file]
+		: [file, event.targetSessionFile];
+	// Require a persisted target session file so pure in-memory replacements cannot collide across runtimes.
+	if (!target) return;
+	return JSON.stringify([event.reason, previous ?? null, target]);
+}
 
 export function getCursorSessionSettings(scopeKey?: string) {
 	if (scopeKey === undefined) return legacySettings;
@@ -88,12 +99,16 @@ export function cursorSettingsScopeForContext(ctx: Partial<Pick<ExtensionContext
 export function registerCursorSessionSettings(pi: Pick<ExtensionAPI, "on">): void {
 	let scopeKey: string | undefined;
 	let cli = createCliSettings();
-	pi.on("session_start", (_event, ctx) => {
+	pi.on("session_start", (event, ctx) => {
 		if (scopeKey) settings.delete(scopeKey);
 		scopeKey = cursorRuntimeSessionScopeKeyForManager(ctx.sessionManager);
 		legacySettings = getCursorSessionSettings(scopeKey);
 		// Reload creates a new ExtensionAPI and may re-evaluate this module while retaining the same
-		// public manager. Keep each copy's CLI snapshot isolated, sharing only consumed local-force state.
+		// public manager. A replacement takes over the outgoing manager's consumption instead.
+		const replacement = forceReplacementKey(event, ctx);
+		if (replacement !== undefined && pendingForceReplacements.delete(replacement)) {
+			consumedCliForce.managers.add(ctx.sessionManager);
+		}
 		cli = cliOwners.get(ctx.sessionManager) ?? cli;
 		if (consumedCliForce.managers.has(ctx.sessionManager)) cli.localForce = "consumed";
 		cliOwners.set(ctx.sessionManager, cli);
@@ -101,7 +116,18 @@ export function registerCursorSessionSettings(pi: Pick<ExtensionAPI, "on">): voi
 		legacySettings.manager = ctx.sessionManager;
 		legacySettings.projectTrusted = getCursorSessionProjectTrusted(pi);
 	});
-	pi.on("session_shutdown", () => { if (scopeKey) settings.delete(scopeKey); });
+	pi.on("session_shutdown", (event, ctx) => {
+		const replacement = forceReplacementKey(event, ctx);
+		if (replacement !== undefined) {
+			if (consumedCliForce.managers.has(ctx.sessionManager)) {
+				pendingForceReplacements.add(replacement);
+			} else {
+				// Clear any orphaned handoff from a previous failed replacement on the same transition.
+				pendingForceReplacements.delete(replacement);
+			}
+		}
+		if (scopeKey) settings.delete(scopeKey);
+	});
 }
 
 export function markCursorCliLocalForceConsumed(scopeKey?: string): void {
@@ -123,5 +149,6 @@ export function resetCursorSessionSettingsForTests(): void {
 	settings.clear();
 	cliOwners = new WeakMap();
 	consumedCliForce.managers = new WeakSet();
+	pendingForceReplacements.clear();
 	legacySettings = createSettings();
 }

@@ -12,7 +12,7 @@ import { __testUtils as outputFilterTestUtils } from "../../shared/cursor-sdk-ou
 import { writeRawTestEvidence } from "./raw-test-evidence.mjs";
 
 export { state, storeRootOf };
-export const { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } = await import(
+export const { createAgentSession, createAgentSessionRuntime, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } = await import(
   process.env.PI_CURSOR_TEST_HOST ?? "@earendil-works/pi-coding-agent"
 );
 // Resolve the public Agent export relative to the actual selected host.
@@ -73,7 +73,7 @@ export async function concurrentFixture(t, run) {
     await symlink(join(repositoryRoot, "node_modules"), join(extensionPath, "node_modules"), "junction");
     return extensionPath;
   }
-  async function create(name, { cwd: inheritedCwd, tool, toolDescription, systemPrompt, model: inheritedModel, runtime, manager: inheritedManager, bind = true, preferences = [], flags = {}, compaction = {}, beforeExtensions = [], afterExtensions = [], extensionPath = repositoryRoot } = {}) {
+  async function create(name, { cwd: inheritedCwd, tool, toolDescription, systemPrompt, model: inheritedModel, runtime, manager: inheritedManager, sessionStartEvent, bind = true, preferences = [], flags = {}, compaction = {}, beforeExtensions = [], afterExtensions = [], extensionPath = repositoryRoot } = {}) {
     const cwd = inheritedCwd ?? join(root, name);
     await mkdir(cwd, { recursive: true });
     const settingsManager = SettingsManager.inMemory({
@@ -90,7 +90,7 @@ export async function concurrentFixture(t, run) {
     const manager = inheritedManager ?? SessionManager.create(cwd, join(root, "sessions"));
     for (const [type, data] of preferences) manager.appendCustomEntry(type, data);
     const { session } = await createAgentSession({
-      cwd, resourceLoader: loader, settingsManager, sessionManager: manager,
+      cwd, resourceLoader: loader, settingsManager, sessionManager: manager, sessionStartEvent,
       ...(runtime ? { modelRuntime: runtime } : {}),
       ...(inheritedModel ? { model: inheritedModel } : {}),
       customTools: [{ name: "fixture_bridge", label: "Fixture bridge", description: toolDescription ?? `Owned by ${name}`,

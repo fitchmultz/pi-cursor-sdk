@@ -4,6 +4,19 @@
 
 ## Unreleased
 
+## 0.5.52 - 2026-12-05
+
+<!-- npm-release:unreleased:start -->
+<!-- npm-release:unreleased:end -->
+
+- fix: preserve consumed --cursor-local-force across persisted session replacements (PCS-203) (#551) ([cda95a9](https://github.com/fitchmultz/pi-cursor-sdk/commit/cda95a9ed5c741655c69bdfc0d3ee4f79a97a1cf))
+
+### What's Changed
+* fix: preserve consumed --cursor-local-force across persisted session replacements (PCS-203) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/551
+
+
+**Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.51...v0.5.52
+
 ## 0.5.51 - 2026-12-05
 
 <!-- npm-release:unreleased:start -->

@@ -1,6 +1,6 @@
 import type { ModelListItem } from "@cursor/sdk";
 
-// Generated with @cursor/sdk@1.4.2 from 51 Cursor models.
+// Generated with @cursor/sdk@1.4.2 from 58 Cursor models.
 // Refresh with: npm run refresh:cursor-snapshots -- --write
 // Do not add secrets; this file stores public model metadata only.
 export const FALLBACK_MODEL_ITEMS = [
@@ -1392,7 +1392,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "low"
 					}
 				],
-				displayName: "Claude Haiku 5.5  Low No Thinking"
+				displayName: "Claude Haiku 5.5 Low No Thinking"
 			},
 			{
 				params: [
@@ -1409,7 +1409,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "medium"
 					}
 				],
-				displayName: "Claude Haiku 5.5  Medium No Thinking"
+				displayName: "Claude Haiku 5.5 Medium No Thinking"
 			},
 			{
 				params: [
@@ -1426,7 +1426,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "high"
 					}
 				],
-				displayName: "Claude Haiku 5.5  High No Thinking"
+				displayName: "Claude Haiku 5.5 High No Thinking"
 			},
 			{
 				params: [
@@ -1443,7 +1443,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "xhigh"
 					}
 				],
-				displayName: "Claude Haiku 5.5  Extra High No Thinking"
+				displayName: "Claude Haiku 5.5 Extra High No Thinking"
 			},
 			{
 				params: [
@@ -1460,7 +1460,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "max"
 					}
 				],
-				displayName: "Claude Haiku 5.5  Max No Thinking"
+				displayName: "Claude Haiku 5.5 Max No Thinking"
 			},
 			{
 				params: [
@@ -1562,7 +1562,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "low"
 					}
 				],
-				displayName: "Claude Haiku 5.5  Low"
+				displayName: "Claude Haiku 5.5 Low"
 			},
 			{
 				params: [
@@ -1579,7 +1579,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "medium"
 					}
 				],
-				displayName: "Claude Haiku 5.5  Medium"
+				displayName: "Claude Haiku 5.5 Medium"
 			},
 			{
 				params: [
@@ -1596,7 +1596,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "high"
 					}
 				],
-				displayName: "Claude Haiku 5.5  High"
+				displayName: "Claude Haiku 5.5 High"
 			},
 			{
 				params: [
@@ -1613,7 +1613,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "xhigh"
 					}
 				],
-				displayName: "Claude Haiku 5.5  Extra High"
+				displayName: "Claude Haiku 5.5 Extra High"
 			},
 			{
 				params: [
@@ -1630,7 +1630,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "max"
 					}
 				],
-				displayName: "Claude Haiku 5.5  Max"
+				displayName: "Claude Haiku 5.5 Max"
 			},
 			{
 				params: [
@@ -2176,10 +2176,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "false"
 					},
@@ -2200,10 +2196,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -2226,10 +2218,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "false"
 					},
@@ -2250,10 +2238,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -2276,10 +2260,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "false"
 					},
@@ -2300,10 +2280,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -2325,10 +2301,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -2351,10 +2323,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "false"
 					},
@@ -2376,10 +2344,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "false"
 					},
@@ -2400,10 +2364,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -2425,10 +2385,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -2451,10 +2407,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "false"
 					},
@@ -2476,10 +2428,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "false"
 					},
@@ -2500,10 +2448,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -2526,10 +2470,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "false"
 					},
@@ -2550,10 +2490,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -2575,10 +2511,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -2601,10 +2533,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "false"
 					},
@@ -2626,10 +2554,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "false"
 					},
@@ -2650,10 +2574,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -2675,10 +2595,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -2701,10 +2617,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -2726,10 +2638,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -2750,10 +2658,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -2776,10 +2680,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -2801,10 +2701,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -2825,10 +2721,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -2851,10 +2743,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -2876,10 +2764,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -2901,10 +2785,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -2925,10 +2805,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -2951,10 +2827,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -2976,10 +2848,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -3000,10 +2868,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -3026,10 +2890,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -3051,10 +2911,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -3075,10 +2931,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -3102,10 +2954,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -3127,10 +2975,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -3151,10 +2995,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -3237,29 +3077,12 @@ export const FALLBACK_MODEL_ITEMS = [
 						displayName: "Max"
 					}
 				]
-			},
-			{
-				id: "fast",
-				displayName: "Fast",
-				values: [
-					{
-						value: "false"
-					},
-					{
-						value: "true",
-						displayName: "Fast"
-					}
-				]
 			}
 		],
 		variants: [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "false"
 					},
@@ -3270,45 +3093,12 @@ export const FALLBACK_MODEL_ITEMS = [
 					{
 						id: "effort",
 						value: "low"
-					},
-					{
-						id: "fast",
-						value: "false"
 					}
 				],
 				displayName: "Claude Opus 4.8"
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
-					{
-						id: "thinking",
-						value: "false"
-					},
-					{
-						id: "context",
-						value: "300k"
-					},
-					{
-						id: "effort",
-						value: "low"
-					},
-					{
-						id: "fast",
-						value: "true"
-					}
-				],
-				displayName: "Claude Opus 4.8"
-			},
-			{
-				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -3320,45 +3110,12 @@ export const FALLBACK_MODEL_ITEMS = [
 					{
 						id: "effort",
 						value: "medium"
-					},
-					{
-						id: "fast",
-						value: "false"
 					}
 				],
 				displayName: "Claude Opus 4.8"
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
-					{
-						id: "thinking",
-						value: "false"
-					},
-					{
-						id: "context",
-						value: "300k"
-					},
-					{
-						id: "effort",
-						value: "medium"
-					},
-					{
-						id: "fast",
-						value: "true"
-					}
-				],
-				displayName: "Claude Opus 4.8"
-			},
-			{
-				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -3370,45 +3127,12 @@ export const FALLBACK_MODEL_ITEMS = [
 					{
 						id: "effort",
 						value: "high"
-					},
-					{
-						id: "fast",
-						value: "false"
 					}
 				],
 				displayName: "Claude Opus 4.8"
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
-					{
-						id: "thinking",
-						value: "false"
-					},
-					{
-						id: "context",
-						value: "300k"
-					},
-					{
-						id: "effort",
-						value: "high"
-					},
-					{
-						id: "fast",
-						value: "true"
-					}
-				],
-				displayName: "Claude Opus 4.8"
-			},
-			{
-				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -3420,45 +3144,12 @@ export const FALLBACK_MODEL_ITEMS = [
 					{
 						id: "effort",
 						value: "xhigh"
-					},
-					{
-						id: "fast",
-						value: "false"
 					}
 				],
 				displayName: "Claude Opus 4.8"
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
-					{
-						id: "thinking",
-						value: "false"
-					},
-					{
-						id: "context",
-						value: "300k"
-					},
-					{
-						id: "effort",
-						value: "xhigh"
-					},
-					{
-						id: "fast",
-						value: "true"
-					}
-				],
-				displayName: "Claude Opus 4.8"
-			},
-			{
-				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -3470,45 +3161,12 @@ export const FALLBACK_MODEL_ITEMS = [
 					{
 						id: "effort",
 						value: "max"
-					},
-					{
-						id: "fast",
-						value: "false"
 					}
 				],
 				displayName: "Claude Opus 4.8"
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
-					{
-						id: "thinking",
-						value: "false"
-					},
-					{
-						id: "context",
-						value: "300k"
-					},
-					{
-						id: "effort",
-						value: "max"
-					},
-					{
-						id: "fast",
-						value: "true"
-					}
-				],
-				displayName: "Claude Opus 4.8"
-			},
-			{
-				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -3520,45 +3178,12 @@ export const FALLBACK_MODEL_ITEMS = [
 					{
 						id: "effort",
 						value: "low"
-					},
-					{
-						id: "fast",
-						value: "false"
 					}
 				],
 				displayName: "Claude Opus 4.8"
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
-					{
-						id: "thinking",
-						value: "false"
-					},
-					{
-						id: "context",
-						value: "1m"
-					},
-					{
-						id: "effort",
-						value: "low"
-					},
-					{
-						id: "fast",
-						value: "true"
-					}
-				],
-				displayName: "Claude Opus 4.8"
-			},
-			{
-				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -3570,45 +3195,12 @@ export const FALLBACK_MODEL_ITEMS = [
 					{
 						id: "effort",
 						value: "medium"
-					},
-					{
-						id: "fast",
-						value: "false"
 					}
 				],
 				displayName: "Claude Opus 4.8"
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
-					{
-						id: "thinking",
-						value: "false"
-					},
-					{
-						id: "context",
-						value: "1m"
-					},
-					{
-						id: "effort",
-						value: "medium"
-					},
-					{
-						id: "fast",
-						value: "true"
-					}
-				],
-				displayName: "Claude Opus 4.8"
-			},
-			{
-				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -3620,45 +3212,12 @@ export const FALLBACK_MODEL_ITEMS = [
 					{
 						id: "effort",
 						value: "high"
-					},
-					{
-						id: "fast",
-						value: "false"
 					}
 				],
 				displayName: "Claude Opus 4.8"
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
-					{
-						id: "thinking",
-						value: "false"
-					},
-					{
-						id: "context",
-						value: "1m"
-					},
-					{
-						id: "effort",
-						value: "high"
-					},
-					{
-						id: "fast",
-						value: "true"
-					}
-				],
-				displayName: "Claude Opus 4.8"
-			},
-			{
-				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -3670,45 +3229,12 @@ export const FALLBACK_MODEL_ITEMS = [
 					{
 						id: "effort",
 						value: "xhigh"
-					},
-					{
-						id: "fast",
-						value: "false"
 					}
 				],
 				displayName: "Claude Opus 4.8"
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
-					{
-						id: "thinking",
-						value: "false"
-					},
-					{
-						id: "context",
-						value: "1m"
-					},
-					{
-						id: "effort",
-						value: "xhigh"
-					},
-					{
-						id: "fast",
-						value: "true"
-					}
-				],
-				displayName: "Claude Opus 4.8"
-			},
-			{
-				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -3720,45 +3246,12 @@ export const FALLBACK_MODEL_ITEMS = [
 					{
 						id: "effort",
 						value: "max"
-					},
-					{
-						id: "fast",
-						value: "false"
 					}
 				],
 				displayName: "Claude Opus 4.8"
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
-					{
-						id: "thinking",
-						value: "false"
-					},
-					{
-						id: "context",
-						value: "1m"
-					},
-					{
-						id: "effort",
-						value: "max"
-					},
-					{
-						id: "fast",
-						value: "true"
-					}
-				],
-				displayName: "Claude Opus 4.8"
-			},
-			{
-				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -3770,45 +3263,12 @@ export const FALLBACK_MODEL_ITEMS = [
 					{
 						id: "effort",
 						value: "low"
-					},
-					{
-						id: "fast",
-						value: "false"
 					}
 				],
 				displayName: "Claude Opus 4.8"
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
-					{
-						id: "thinking",
-						value: "true"
-					},
-					{
-						id: "context",
-						value: "300k"
-					},
-					{
-						id: "effort",
-						value: "low"
-					},
-					{
-						id: "fast",
-						value: "true"
-					}
-				],
-				displayName: "Claude Opus 4.8"
-			},
-			{
-				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -3820,45 +3280,12 @@ export const FALLBACK_MODEL_ITEMS = [
 					{
 						id: "effort",
 						value: "medium"
-					},
-					{
-						id: "fast",
-						value: "false"
 					}
 				],
 				displayName: "Claude Opus 4.8"
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
-					{
-						id: "thinking",
-						value: "true"
-					},
-					{
-						id: "context",
-						value: "300k"
-					},
-					{
-						id: "effort",
-						value: "medium"
-					},
-					{
-						id: "fast",
-						value: "true"
-					}
-				],
-				displayName: "Claude Opus 4.8"
-			},
-			{
-				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -3870,45 +3297,12 @@ export const FALLBACK_MODEL_ITEMS = [
 					{
 						id: "effort",
 						value: "high"
-					},
-					{
-						id: "fast",
-						value: "false"
 					}
 				],
 				displayName: "Claude Opus 4.8"
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
-					{
-						id: "thinking",
-						value: "true"
-					},
-					{
-						id: "context",
-						value: "300k"
-					},
-					{
-						id: "effort",
-						value: "high"
-					},
-					{
-						id: "fast",
-						value: "true"
-					}
-				],
-				displayName: "Claude Opus 4.8"
-			},
-			{
-				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -3920,45 +3314,12 @@ export const FALLBACK_MODEL_ITEMS = [
 					{
 						id: "effort",
 						value: "xhigh"
-					},
-					{
-						id: "fast",
-						value: "false"
 					}
 				],
 				displayName: "Claude Opus 4.8"
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
-					{
-						id: "thinking",
-						value: "true"
-					},
-					{
-						id: "context",
-						value: "300k"
-					},
-					{
-						id: "effort",
-						value: "xhigh"
-					},
-					{
-						id: "fast",
-						value: "true"
-					}
-				],
-				displayName: "Claude Opus 4.8"
-			},
-			{
-				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -3970,45 +3331,12 @@ export const FALLBACK_MODEL_ITEMS = [
 					{
 						id: "effort",
 						value: "max"
-					},
-					{
-						id: "fast",
-						value: "false"
 					}
 				],
 				displayName: "Claude Opus 4.8"
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
-					{
-						id: "thinking",
-						value: "true"
-					},
-					{
-						id: "context",
-						value: "300k"
-					},
-					{
-						id: "effort",
-						value: "max"
-					},
-					{
-						id: "fast",
-						value: "true"
-					}
-				],
-				displayName: "Claude Opus 4.8"
-			},
-			{
-				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -4020,45 +3348,12 @@ export const FALLBACK_MODEL_ITEMS = [
 					{
 						id: "effort",
 						value: "low"
-					},
-					{
-						id: "fast",
-						value: "false"
 					}
 				],
 				displayName: "Claude Opus 4.8"
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
-					{
-						id: "thinking",
-						value: "true"
-					},
-					{
-						id: "context",
-						value: "1m"
-					},
-					{
-						id: "effort",
-						value: "low"
-					},
-					{
-						id: "fast",
-						value: "true"
-					}
-				],
-				displayName: "Claude Opus 4.8"
-			},
-			{
-				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -4070,45 +3365,12 @@ export const FALLBACK_MODEL_ITEMS = [
 					{
 						id: "effort",
 						value: "medium"
-					},
-					{
-						id: "fast",
-						value: "false"
 					}
 				],
 				displayName: "Claude Opus 4.8"
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
-					{
-						id: "thinking",
-						value: "true"
-					},
-					{
-						id: "context",
-						value: "1m"
-					},
-					{
-						id: "effort",
-						value: "medium"
-					},
-					{
-						id: "fast",
-						value: "true"
-					}
-				],
-				displayName: "Claude Opus 4.8"
-			},
-			{
-				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -4120,10 +3382,6 @@ export const FALLBACK_MODEL_ITEMS = [
 					{
 						id: "effort",
 						value: "high"
-					},
-					{
-						id: "fast",
-						value: "false"
 					}
 				],
 				displayName: "Claude Opus 4.8",
@@ -4132,35 +3390,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
-						id: "thinking",
-						value: "true"
-					},
-					{
-						id: "context",
-						value: "1m"
-					},
-					{
-						id: "effort",
-						value: "high"
-					},
-					{
-						id: "fast",
-						value: "true"
-					}
-				],
-				displayName: "Claude Opus 4.8"
-			},
-			{
-				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -4171,45 +3400,12 @@ export const FALLBACK_MODEL_ITEMS = [
 					{
 						id: "effort",
 						value: "xhigh"
-					},
-					{
-						id: "fast",
-						value: "false"
 					}
 				],
 				displayName: "Claude Opus 4.8"
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
-					{
-						id: "thinking",
-						value: "true"
-					},
-					{
-						id: "context",
-						value: "1m"
-					},
-					{
-						id: "effort",
-						value: "xhigh"
-					},
-					{
-						id: "fast",
-						value: "true"
-					}
-				],
-				displayName: "Claude Opus 4.8"
-			},
-			{
-				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -4221,35 +3417,6 @@ export const FALLBACK_MODEL_ITEMS = [
 					{
 						id: "effort",
 						value: "max"
-					},
-					{
-						id: "fast",
-						value: "false"
-					}
-				],
-				displayName: "Claude Opus 4.8"
-			},
-			{
-				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
-					{
-						id: "thinking",
-						value: "true"
-					},
-					{
-						id: "context",
-						value: "1m"
-					},
-					{
-						id: "effort",
-						value: "max"
-					},
-					{
-						id: "fast",
-						value: "true"
 					}
 				],
 				displayName: "Claude Opus 4.8"
@@ -4335,10 +3502,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "false"
 					},
@@ -4359,10 +3522,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -4385,10 +3544,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "false"
 					},
@@ -4409,10 +3564,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -4435,10 +3586,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "false"
 					},
@@ -4459,10 +3606,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -4484,10 +3627,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -4510,10 +3649,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "false"
 					},
@@ -4535,10 +3670,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "false"
 					},
@@ -4559,10 +3690,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -4585,10 +3712,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "false"
 					},
@@ -4609,10 +3732,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "false"
@@ -4634,10 +3753,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -4660,10 +3775,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -4685,10 +3796,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -4709,10 +3816,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -4735,10 +3838,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -4760,10 +3859,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -4784,10 +3879,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -4810,10 +3901,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -4835,10 +3922,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -4860,10 +3943,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -4884,10 +3963,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -4910,10 +3985,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -4935,10 +4006,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -4960,10 +4027,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -4984,10 +4047,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -5011,10 +4070,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -5036,10 +4091,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -5061,10 +4112,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "thinking",
 						value: "true"
 					},
@@ -5085,10 +4132,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -5110,10 +4153,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "thinking",
 						value: "true"
@@ -5203,10 +4242,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "context",
 						value: "300k"
 					},
@@ -5223,10 +4258,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "context",
 						value: "300k"
@@ -5244,10 +4275,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "context",
 						value: "300k"
@@ -5266,10 +4293,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "context",
 						value: "300k"
 					},
@@ -5287,10 +4310,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "context",
 						value: "300k"
 					},
@@ -5307,10 +4326,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "context",
 						value: "300k"
@@ -5329,10 +4344,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "context",
 						value: "300k"
 					},
@@ -5349,10 +4360,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "context",
 						value: "300k"
@@ -5371,10 +4378,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "context",
 						value: "300k"
 					},
@@ -5391,10 +4394,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "context",
 						value: "300k"
@@ -5413,10 +4412,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "context",
 						value: "1m"
 					},
@@ -5433,10 +4428,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "context",
 						value: "1m"
@@ -5454,10 +4445,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "context",
 						value: "1m"
@@ -5477,10 +4464,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "context",
 						value: "1m"
 					},
@@ -5498,10 +4481,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "context",
 						value: "1m"
 					},
@@ -5518,10 +4497,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "context",
 						value: "1m"
@@ -5540,10 +4515,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			{
 				params: [
 					{
-						id: "cyber",
-						value: "false"
-					},
-					{
 						id: "context",
 						value: "1m"
 					},
@@ -5560,10 +4531,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "context",
 						value: "1m"
@@ -5581,10 +4548,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "context",
 						value: "1m"
@@ -5602,10 +4565,6 @@ export const FALLBACK_MODEL_ITEMS = [
 			},
 			{
 				params: [
-					{
-						id: "cyber",
-						value: "false"
-					},
 					{
 						id: "context",
 						value: "1m"
@@ -6543,7 +5502,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "low"
 					}
 				],
-				displayName: "Claude Sonnet 5.5  Low"
+				displayName: "Claude Sonnet 5.5 Low"
 			},
 			{
 				params: [
@@ -6556,7 +5515,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "medium"
 					}
 				],
-				displayName: "Claude Sonnet 5.5  Medium"
+				displayName: "Claude Sonnet 5.5 Medium"
 			},
 			{
 				params: [
@@ -6569,7 +5528,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "high"
 					}
 				],
-				displayName: "Claude Sonnet 5.5  High"
+				displayName: "Claude Sonnet 5.5 High"
 			},
 			{
 				params: [
@@ -6582,7 +5541,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "xhigh"
 					}
 				],
-				displayName: "Claude Sonnet 5.5  Extra High"
+				displayName: "Claude Sonnet 5.5 Extra High"
 			},
 			{
 				params: [
@@ -6595,7 +5554,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "max"
 					}
 				],
-				displayName: "Claude Sonnet 5.5  Max"
+				displayName: "Claude Sonnet 5.5 Max"
 			},
 			{
 				params: [
@@ -7004,7 +5963,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "low"
 					}
 				],
-				displayName: "Gemini 4 Argon  Low"
+				displayName: "Gemini 4 Argon Low"
 			},
 			{
 				params: [
@@ -7017,7 +5976,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "medium"
 					}
 				],
-				displayName: "Gemini 4 Argon  Medium"
+				displayName: "Gemini 4 Argon Medium"
 			},
 			{
 				params: [
@@ -7030,7 +5989,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "high"
 					}
 				],
-				displayName: "Gemini 4 Argon  High"
+				displayName: "Gemini 4 Argon High"
 			},
 			{
 				params: [
@@ -7123,7 +6082,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "low"
 					}
 				],
-				displayName: "Gemini 4 Carbon  Low"
+				displayName: "Gemini 4 Carbon Low"
 			},
 			{
 				params: [
@@ -7136,7 +6095,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "medium"
 					}
 				],
-				displayName: "Gemini 4 Carbon  Medium"
+				displayName: "Gemini 4 Carbon Medium"
 			},
 			{
 				params: [
@@ -7149,7 +6108,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "high"
 					}
 				],
-				displayName: "Gemini 4 Carbon  High"
+				displayName: "Gemini 4 Carbon High"
 			},
 			{
 				params: [
@@ -7246,7 +6205,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "low"
 					}
 				],
-				displayName: "Gemini 4 Hydrogen  Low"
+				displayName: "Gemini 4 Hydrogen Low"
 			},
 			{
 				params: [
@@ -7259,7 +6218,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "medium"
 					}
 				],
-				displayName: "Gemini 4 Hydrogen  Medium"
+				displayName: "Gemini 4 Hydrogen Medium"
 			},
 			{
 				params: [
@@ -7272,7 +6231,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "high"
 					}
 				],
-				displayName: "Gemini 4 Hydrogen  High"
+				displayName: "Gemini 4 Hydrogen High"
 			},
 			{
 				params: [
@@ -7285,7 +6244,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "xhigh"
 					}
 				],
-				displayName: "Gemini 4 Hydrogen  Extra High"
+				displayName: "Gemini 4 Hydrogen Extra High"
 			},
 			{
 				params: [
@@ -7395,7 +6354,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "low"
 					}
 				],
-				displayName: "Gemini 4 Neon  Low"
+				displayName: "Gemini 4 Neon Low"
 			},
 			{
 				params: [
@@ -7408,7 +6367,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "medium"
 					}
 				],
-				displayName: "Gemini 4 Neon  Medium"
+				displayName: "Gemini 4 Neon Medium"
 			},
 			{
 				params: [
@@ -7421,7 +6380,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "high"
 					}
 				],
-				displayName: "Gemini 4 Neon  High"
+				displayName: "Gemini 4 Neon High"
 			},
 			{
 				params: [
@@ -7434,7 +6393,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "xhigh"
 					}
 				],
-				displayName: "Gemini 4 Neon  Extra High"
+				displayName: "Gemini 4 Neon Extra High"
 			},
 			{
 				params: [
@@ -7643,9 +6602,6 @@ export const FALLBACK_MODEL_ITEMS = [
 	{
 		id: "gpt-5-mini",
 		displayName: "GPT-5 Mini",
-		aliases: [
-			"gpt-mini"
-		],
 		variants: [
 			{
 				params: [],
@@ -10258,6 +9214,3036 @@ export const FALLBACK_MODEL_ITEMS = [
 		]
 	},
 	{
+		id: "gpt-6-astra",
+		displayName: "GPT-6 Astra",
+		parameters: [
+			{
+				id: "context",
+				displayName: "Context",
+				values: [
+					{
+						value: "272k",
+						displayName: "272K"
+					},
+					{
+						value: "1m",
+						displayName: "1M"
+					}
+				]
+			},
+			{
+				id: "reasoning",
+				displayName: "Reasoning",
+				values: [
+					{
+						value: "low",
+						displayName: "Low"
+					},
+					{
+						value: "medium",
+						displayName: "Medium"
+					},
+					{
+						value: "high",
+						displayName: "High"
+					},
+					{
+						value: "xhigh",
+						displayName: "Extra High"
+					},
+					{
+						value: "max",
+						displayName: "Max"
+					}
+				]
+			},
+			{
+				id: "fast",
+				displayName: "Fast",
+				values: [
+					{
+						value: "false"
+					},
+					{
+						value: "true",
+						displayName: "Fast"
+					}
+				]
+			}
+		],
+		variants: [
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Astra Low"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Astra Low Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Astra Medium"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Astra Medium Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Astra High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Astra High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Astra Extra High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Astra Extra High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Astra Max"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Astra Max Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Astra 1M Low"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Astra 1M Low Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Astra 1M Medium",
+				isDefault: true
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Astra 1M Medium Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Astra 1M High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Astra 1M High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Astra 1M Extra High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Astra 1M Extra High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Astra 1M Max"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Astra 1M Max Fast"
+			}
+		]
+	},
+	{
+		id: "gpt-6-luna",
+		displayName: "GPT-6 Luna",
+		parameters: [
+			{
+				id: "context",
+				displayName: "Context",
+				values: [
+					{
+						value: "272k",
+						displayName: "272K"
+					},
+					{
+						value: "1m",
+						displayName: "1M"
+					}
+				]
+			},
+			{
+				id: "reasoning",
+				displayName: "Reasoning",
+				values: [
+					{
+						value: "none",
+						displayName: "None"
+					},
+					{
+						value: "low",
+						displayName: "Low"
+					},
+					{
+						value: "medium",
+						displayName: "Medium"
+					},
+					{
+						value: "high",
+						displayName: "High"
+					},
+					{
+						value: "xhigh",
+						displayName: "Extra High"
+					},
+					{
+						value: "max",
+						displayName: "Max"
+					}
+				]
+			},
+			{
+				id: "fast",
+				displayName: "Fast",
+				values: [
+					{
+						value: "false"
+					},
+					{
+						value: "true",
+						displayName: "Fast"
+					}
+				]
+			}
+		],
+		variants: [
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "none"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Luna None"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "none"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Luna None Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Luna Low"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Luna Low Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Luna Medium"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Luna Medium Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Luna High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Luna High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Luna Extra High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Luna Extra High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Luna Max"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Luna Max Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "none"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Luna 1M None"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "none"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Luna 1M None Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Luna 1M Low"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Luna 1M Low Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Luna 1M Medium",
+				isDefault: true
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Luna 1M Medium Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Luna 1M High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Luna 1M High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Luna 1M Extra High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Luna 1M Extra High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Luna 1M Max"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Luna 1M Max Fast"
+			}
+		]
+	},
+	{
+		id: "gpt-6-sol",
+		displayName: "GPT-6 Sol",
+		parameters: [
+			{
+				id: "context",
+				displayName: "Context",
+				values: [
+					{
+						value: "272k",
+						displayName: "272K"
+					},
+					{
+						value: "1m",
+						displayName: "1M"
+					}
+				]
+			},
+			{
+				id: "reasoning",
+				displayName: "Reasoning",
+				values: [
+					{
+						value: "none",
+						displayName: "None"
+					},
+					{
+						value: "low",
+						displayName: "Low"
+					},
+					{
+						value: "medium",
+						displayName: "Medium"
+					},
+					{
+						value: "high",
+						displayName: "High"
+					},
+					{
+						value: "xhigh",
+						displayName: "Extra High"
+					},
+					{
+						value: "max",
+						displayName: "Max"
+					}
+				]
+			},
+			{
+				id: "fast",
+				displayName: "Fast",
+				values: [
+					{
+						value: "false"
+					},
+					{
+						value: "true",
+						displayName: "Fast"
+					}
+				]
+			}
+		],
+		variants: [
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "none"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Sol None"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "none"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Sol None Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Sol Low"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Sol Low Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Sol Medium"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Sol Medium Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Sol High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Sol High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Sol Extra High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Sol Extra High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Sol Max"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Sol Max Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "none"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Sol 1M None"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "none"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Sol 1M None Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Sol 1M Low"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Sol 1M Low Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Sol 1M Medium",
+				isDefault: true
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Sol 1M Medium Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Sol 1M High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Sol 1M High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Sol 1M Extra High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Sol 1M Extra High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6 Sol 1M Max"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6 Sol 1M Max Fast"
+			}
+		]
+	},
+	{
+		id: "gpt-6.1-sol",
+		displayName: "GPT-6.1 Sol",
+		parameters: [
+			{
+				id: "context",
+				displayName: "Context",
+				values: [
+					{
+						value: "272k",
+						displayName: "272K"
+					},
+					{
+						value: "1m",
+						displayName: "1M"
+					}
+				]
+			},
+			{
+				id: "reasoning",
+				displayName: "Reasoning",
+				values: [
+					{
+						value: "low",
+						displayName: "Low"
+					},
+					{
+						value: "medium",
+						displayName: "Medium"
+					},
+					{
+						value: "high",
+						displayName: "High"
+					},
+					{
+						value: "xhigh",
+						displayName: "Extra High"
+					},
+					{
+						value: "max",
+						displayName: "Max"
+					}
+				]
+			},
+			{
+				id: "fast",
+				displayName: "Fast",
+				values: [
+					{
+						value: "false"
+					},
+					{
+						value: "true",
+						displayName: "Fast"
+					}
+				]
+			}
+		],
+		variants: [
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.1 Sol Low"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.1 Sol Low Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.1 Sol Medium"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.1 Sol Medium Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.1 Sol High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.1 Sol High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.1 Sol Extra High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.1 Sol Extra High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.1 Sol Max"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.1 Sol Max Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.1 Sol 1M Low"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.1 Sol 1M Low Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.1 Sol 1M Medium",
+				isDefault: true
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.1 Sol 1M Medium Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.1 Sol 1M High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.1 Sol 1M High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.1 Sol 1M Extra High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.1 Sol 1M Extra High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.1 Sol 1M Max"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.1 Sol 1M Max Fast"
+			}
+		]
+	},
+	{
+		id: "gpt-6.1-terra",
+		displayName: "GPT-6.1 Terra",
+		parameters: [
+			{
+				id: "context",
+				displayName: "Context",
+				values: [
+					{
+						value: "272k",
+						displayName: "272K"
+					},
+					{
+						value: "1m",
+						displayName: "1M"
+					}
+				]
+			},
+			{
+				id: "reasoning",
+				displayName: "Reasoning",
+				values: [
+					{
+						value: "none",
+						displayName: "None"
+					},
+					{
+						value: "low",
+						displayName: "Low"
+					},
+					{
+						value: "medium",
+						displayName: "Medium"
+					},
+					{
+						value: "high",
+						displayName: "High"
+					},
+					{
+						value: "xhigh",
+						displayName: "Extra High"
+					},
+					{
+						value: "max",
+						displayName: "Max"
+					}
+				]
+			},
+			{
+				id: "fast",
+				displayName: "Fast",
+				values: [
+					{
+						value: "false"
+					},
+					{
+						value: "true",
+						displayName: "Fast"
+					}
+				]
+			}
+		],
+		variants: [
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "none"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.1 Terra None"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "none"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.1 Terra None Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.1 Terra Low"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.1 Terra Low Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.1 Terra Medium"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.1 Terra Medium Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.1 Terra High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.1 Terra High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.1 Terra Extra High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.1 Terra Extra High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.1 Terra Max"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.1 Terra Max Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "none"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.1 Terra 1M None"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "none"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.1 Terra 1M None Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.1 Terra 1M Low"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.1 Terra 1M Low Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.1 Terra 1M Medium",
+				isDefault: true
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.1 Terra 1M Medium Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.1 Terra 1M High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.1 Terra 1M High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.1 Terra 1M Extra High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.1 Terra 1M Extra High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.1 Terra 1M Max"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.1 Terra 1M Max Fast"
+			}
+		]
+	},
+	{
+		id: "gpt-6.2-astra",
+		displayName: "GPT-6.2 Astra",
+		parameters: [
+			{
+				id: "context",
+				displayName: "Context",
+				values: [
+					{
+						value: "272k",
+						displayName: "272K"
+					},
+					{
+						value: "1m",
+						displayName: "1M"
+					}
+				]
+			},
+			{
+				id: "reasoning",
+				displayName: "Reasoning",
+				values: [
+					{
+						value: "low",
+						displayName: "Low"
+					},
+					{
+						value: "medium",
+						displayName: "Medium"
+					},
+					{
+						value: "high",
+						displayName: "High"
+					},
+					{
+						value: "xhigh",
+						displayName: "Extra High"
+					},
+					{
+						value: "max",
+						displayName: "Max"
+					}
+				]
+			},
+			{
+				id: "fast",
+				displayName: "Fast",
+				values: [
+					{
+						value: "false"
+					},
+					{
+						value: "true",
+						displayName: "Fast"
+					}
+				]
+			}
+		],
+		variants: [
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.2 Astra Low"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.2 Astra Low Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.2 Astra Medium"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.2 Astra Medium Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.2 Astra High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.2 Astra High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.2 Astra Extra High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.2 Astra Extra High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.2 Astra Max"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.2 Astra Max Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.2 Astra 1M Low"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.2 Astra 1M Low Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.2 Astra 1M Medium"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.2 Astra 1M Medium Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.2 Astra 1M High",
+				isDefault: true
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.2 Astra 1M High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.2 Astra 1M Extra High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.2 Astra 1M Extra High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.2 Astra 1M Max"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.2 Astra 1M Max Fast"
+			}
+		]
+	},
+	{
+		id: "gpt-6.2-sol",
+		displayName: "GPT-6.2 Sol",
+		parameters: [
+			{
+				id: "context",
+				displayName: "Context",
+				values: [
+					{
+						value: "272k",
+						displayName: "272K"
+					},
+					{
+						value: "1m",
+						displayName: "1M"
+					}
+				]
+			},
+			{
+				id: "reasoning",
+				displayName: "Reasoning",
+				values: [
+					{
+						value: "low",
+						displayName: "Low"
+					},
+					{
+						value: "medium",
+						displayName: "Medium"
+					},
+					{
+						value: "high",
+						displayName: "High"
+					},
+					{
+						value: "xhigh",
+						displayName: "Extra High"
+					},
+					{
+						value: "max",
+						displayName: "Max"
+					}
+				]
+			},
+			{
+				id: "fast",
+				displayName: "Fast",
+				values: [
+					{
+						value: "false"
+					},
+					{
+						value: "true",
+						displayName: "Fast"
+					}
+				]
+			}
+		],
+		variants: [
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.2 Sol Low"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.2 Sol Low Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.2 Sol Medium"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.2 Sol Medium Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.2 Sol High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.2 Sol High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.2 Sol Extra High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.2 Sol Extra High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.2 Sol Max"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.2 Sol Max Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.2 Sol 1M Low"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.2 Sol 1M Low Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.2 Sol 1M Medium"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.2 Sol 1M Medium Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.2 Sol 1M High",
+				isDefault: true
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.2 Sol 1M High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.2 Sol 1M Extra High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.2 Sol 1M Extra High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.2 Sol 1M Max"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.2 Sol 1M Max Fast"
+			}
+		]
+	},
+	{
 		id: "grok-4.5",
 		displayName: "Grok 4.5",
 		parameters: [
@@ -10593,7 +12579,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "false"
 					}
 				],
-				displayName: "Grok 4.7  Low"
+				displayName: "Grok 4.7 Low"
 			},
 			{
 				params: [
@@ -10610,7 +12596,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "true"
 					}
 				],
-				displayName: "Grok 4.7  Low Fast​​"
+				displayName: "Grok 4.7 Low Fast​​"
 			},
 			{
 				params: [
@@ -10627,7 +12613,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "false"
 					}
 				],
-				displayName: "Grok 4.7  Medium"
+				displayName: "Grok 4.7 Medium"
 			},
 			{
 				params: [
@@ -10644,7 +12630,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "true"
 					}
 				],
-				displayName: "Grok 4.7  Medium Fast​​"
+				displayName: "Grok 4.7 Medium Fast​​"
 			},
 			{
 				params: [
@@ -10661,7 +12647,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "false"
 					}
 				],
-				displayName: "Grok 4.7  High"
+				displayName: "Grok 4.7 High"
 			},
 			{
 				params: [
@@ -10678,7 +12664,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "true"
 					}
 				],
-				displayName: "Grok 4.7  High Fast​​"
+				displayName: "Grok 4.7 High Fast​​"
 			},
 			{
 				params: [
@@ -10695,7 +12681,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "false"
 					}
 				],
-				displayName: "Grok 4.7  Extra High"
+				displayName: "Grok 4.7 Extra High"
 			},
 			{
 				params: [
@@ -10712,7 +12698,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "true"
 					}
 				],
-				displayName: "Grok 4.7  Extra High Fast​​"
+				displayName: "Grok 4.7 Extra High Fast​​"
 			},
 			{
 				params: [
@@ -10729,7 +12715,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "false"
 					}
 				],
-				displayName: "Grok 4.7  Low"
+				displayName: "Grok 4.7 Low"
 			},
 			{
 				params: [
@@ -10746,7 +12732,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "true"
 					}
 				],
-				displayName: "Grok 4.7  Low Fast​​"
+				displayName: "Grok 4.7 Low Fast​​"
 			},
 			{
 				params: [
@@ -10763,7 +12749,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "false"
 					}
 				],
-				displayName: "Grok 4.7  Medium"
+				displayName: "Grok 4.7 Medium"
 			},
 			{
 				params: [
@@ -10780,7 +12766,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "true"
 					}
 				],
-				displayName: "Grok 4.7  Medium Fast​​"
+				displayName: "Grok 4.7 Medium Fast​​"
 			},
 			{
 				params: [
@@ -10797,7 +12783,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "false"
 					}
 				],
-				displayName: "Grok 4.7  High"
+				displayName: "Grok 4.7 High"
 			},
 			{
 				params: [
@@ -10814,7 +12800,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "true"
 					}
 				],
-				displayName: "Grok 4.7  High Fast​​",
+				displayName: "Grok 4.7 High Fast​​",
 				isDefault: true
 			},
 			{
@@ -10832,7 +12818,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "false"
 					}
 				],
-				displayName: "Grok 4.7  Extra High"
+				displayName: "Grok 4.7 Extra High"
 			},
 			{
 				params: [
@@ -10849,7 +12835,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "true"
 					}
 				],
-				displayName: "Grok 4.7  Extra High Fast​​"
+				displayName: "Grok 4.7 Extra High Fast​​"
 			}
 		]
 	},
@@ -11192,7 +13178,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "minimal"
 					}
 				],
-				displayName: "Muse Wonder  Minimal"
+				displayName: "Muse Wonder Minimal"
 			},
 			{
 				params: [
@@ -11205,7 +13191,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "low"
 					}
 				],
-				displayName: "Muse Wonder  Low"
+				displayName: "Muse Wonder Low"
 			},
 			{
 				params: [
@@ -11218,7 +13204,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "medium"
 					}
 				],
-				displayName: "Muse Wonder  Medium"
+				displayName: "Muse Wonder Medium"
 			},
 			{
 				params: [
@@ -11231,7 +13217,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "high"
 					}
 				],
-				displayName: "Muse Wonder  High"
+				displayName: "Muse Wonder High"
 			},
 			{
 				params: [
@@ -11244,7 +13230,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "xhigh"
 					}
 				],
-				displayName: "Muse Wonder  Extra High"
+				displayName: "Muse Wonder Extra High"
 			},
 			{
 				params: [
@@ -11257,7 +13243,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "max"
 					}
 				],
-				displayName: "Muse Wonder  Max"
+				displayName: "Muse Wonder Max"
 			},
 			{
 				params: [

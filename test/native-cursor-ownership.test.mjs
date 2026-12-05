@@ -3,7 +3,7 @@ import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promis
 import { join, toNamespacedPath } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
-import { concurrentFixture, retainNativeEvidence, SessionManager, setupNativeCursorHarness, state, storeRootOf } from "./helpers/native-cursor-harness.mjs";
+import { concurrentFixture, createAgentSessionRuntime, retainNativeEvidence, SessionManager, setupNativeCursorHarness, state, storeRootOf } from "./helpers/native-cursor-harness.mjs";
 
 setupNativeCursorHarness();
 
@@ -811,7 +811,7 @@ test("native request headers retain identity and other handlers' mutations; miss
   });
 });
 
-test("native sibling CLI flags retain owned runtime, mode, fast and per-binding one-shot local force", { timeout: 60000 }, async (t) => {
+test("native sibling CLI flags stay owned by their run across sibling binds and reload", { timeout: 60000 }, async (t) => {
   await concurrentFixture(t, async ({ create, copyExtension }) => {
     const a = await create("cli-A", { flags: {
       "cursor-runtime": "local", "cursor-mode": "plan", "cursor-fast": true, "cursor-local-force": true,
@@ -888,6 +888,61 @@ test("native sibling CLI flags retain owned runtime, mode, fast and per-binding 
       const envForce = globalThis[Symbol.for("pi-cursor-sdk.env-local-force.v1")];
       if (envForce) envForce.consumed = false;
     }
+  });
+});
+
+test("native CLI flags stay owned by their run across persisted new, resume and fork", { timeout: 60000 }, async (t) => {
+  await concurrentFixture(t, async ({ root, create }) => {
+    const name = "cli-persisted";
+    const cwd = join(root, name);
+    const agentDir = process.env.PI_CODING_AGENT_DIR;
+    await mkdir(cwd);
+    const flags = { "cursor-runtime": "local", "cursor-local-force": true };
+    const newManager = () => SessionManager.create(cwd, join(root, "sessions"));
+    const launch = (manager, failNext = { value: false }) => createAgentSessionRuntime(async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
+      if (failNext.value) {
+        failNext.value = false;
+        throw new Error("simulated replacement failure");
+      }
+      const { session } = await create(name, { cwd, manager: sessionManager, flags, sessionStartEvent });
+      return { session, services: { cwd, agentDir }, diagnostics: [] };
+    }, { cwd, agentDir, sessionManager: manager });
+    const send = async (runtime, prompt, force) => {
+      const before = state.sends.length;
+      await runtime.session.prompt(prompt);
+      const last = runtime.session.messages.at(-1);
+      assert.equal(last.stopReason, "stop", last.errorMessage);
+      assert.equal(state.sends.length, before + 1);
+      assert.equal(state.sends.at(-1).force, force, `${name}: ${prompt}`);
+    };
+
+    const original = newManager();
+    const runtime = await launch(original);
+    const originalFile = original.getSessionFile();
+    await send(runtime, "First send consumes force", true);
+    assert.deepEqual(await runtime.newSession(), { cancelled: false });
+    assert.notEqual(runtime.session.sessionManager, original);
+    await send(runtime, "New does not rearm force", undefined);
+    assert.deepEqual(await runtime.switchSession(originalFile), { cancelled: false });
+    assert.notEqual(runtime.session.sessionManager, original);
+    await send(runtime, "Resuming the original session does not rearm force", undefined);
+    const userEntry = runtime.session.sessionManager.getEntries().findLast(
+      (entry) => entry.type === "message" && entry.message.role === "user",
+    );
+    assert.equal((await runtime.fork(userEntry.id, { position: "at" })).cancelled, false);
+    await send(runtime, "Fork does not rearm force", undefined);
+
+    const failNext = { value: false };
+    const failing = await launch(newManager(), failNext);
+    await send(failing, "Consumed before failed replacement", true);
+    failNext.value = true;
+    await assert.rejects(() => failing.newSession(), /simulated replacement failure/);
+
+    const armed = await launch(newManager());
+    assert.deepEqual(await armed.newSession(), { cancelled: false });
+    assert.deepEqual(await armed.switchSession(originalFile), { cancelled: false });
+    await send(armed, "First send still consumes force after unrelated failed replacement", true);
+    await send(armed, "Second send does not force", undefined);
   });
 });
 

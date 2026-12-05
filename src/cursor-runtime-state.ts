@@ -101,14 +101,7 @@ type CursorStatusRefresh = (ctx: ExtensionContext) => void;
 // PI_CURSOR_LOCAL_FORCE is one-shot per process across 0.5.50+ extension reloads, independent of each
 // CLI owner's --cursor-local-force. The variable stays configured after consumption; only sends stop forcing.
 type EnvLocalForceState = { consumed: boolean };
-function isEnvLocalForceState(value: unknown): value is EnvLocalForceState {
-	return typeof (value as EnvLocalForceState | null)?.consumed === "boolean";
-}
-const envLocalForce = processState(
-	"pi-cursor-sdk.env-local-force.v1",
-	(): EnvLocalForceState => ({ consumed: false }),
-	isEnvLocalForceState,
-);
+const envLocalForce = processState<EnvLocalForceState>("pi-cursor-sdk.env-local-force.v1", () => ({ consumed: false }));
 
 function isCursorRuntimeEntryData(value: unknown): value is CursorRuntimeEntryData {
 	const record = asRecord(value);

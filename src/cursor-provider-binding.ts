@@ -51,11 +51,7 @@ interface RequestReceipt {
 }
 // Pi evaluates each extension instance with its own module graph. Hosts that share one
 // ModelRuntime keep the first instance's provider, so receipts must be visible process-wide.
-const requestOwners = processState(
-	"pi-cursor-sdk.provider-request-receipts.v1",
-	() => new WeakMap<object, RequestReceipt>(),
-	(value): value is WeakMap<object, RequestReceipt> => value instanceof WeakMap,
-);
+const requestOwners = processState("pi-cursor-sdk.provider-request-receipts.v1", () => new WeakMap<object, RequestReceipt>());
 export type CursorServedCatalogProvenance = CursorModelCatalogProvenance | { source: "unknown"; issue?: CursorModelFallbackIssue };
 // Released copies read and write the v1 `published`/`issue`/`metadata` fields and listener arguments.
 // `provenance` is additive; a copy that predates it sends only the issue, so the source it served is unknown.
@@ -72,16 +68,8 @@ interface CatalogSubscriber {
 // The channel is keyed by the raw native stream. Subscribers resolve that stream through
 // ModelRegistry.getRegisteredNativeProvider so composed and virtual-model wrappers still match,
 // including when a sibling registration replaces the provider after session_start.
-const catalogChannels = processState(
-	"pi-cursor-sdk.provider-catalog-channels.v1",
-	() => new WeakMap<object, CatalogChannel>(),
-	(value): value is WeakMap<object, CatalogChannel> => value instanceof WeakMap,
-);
-const catalogSubscribers = processState(
-	"pi-cursor-sdk.provider-catalog-subscribers.v1",
-	() => new Set<WeakRef<CatalogSubscriber>>(),
-	(value): value is Set<WeakRef<CatalogSubscriber>> => value instanceof Set,
-);
+const catalogChannels = processState("pi-cursor-sdk.provider-catalog-channels.v1", () => new WeakMap<object, CatalogChannel>());
+const catalogSubscribers = processState("pi-cursor-sdk.provider-catalog-subscribers.v1", () => new Set<WeakRef<CatalogSubscriber>>());
 function catalogChannelFor(stream: object): CatalogChannel {
 	let channel = catalogChannels.get(stream);
 	if (!channel) catalogChannels.set(stream, channel = { published: false });

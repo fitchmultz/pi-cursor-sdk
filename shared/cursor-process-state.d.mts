@@ -1,10 +1,9 @@
-export interface CursorProcessStateOptions<T> {
-	matches?: (value: unknown) => value is T;
+export interface CursorProcessStateOptions {
 	mirrorProcess?: boolean;
 }
 
 export declare function processState<T>(
 	key: string,
 	init: () => T,
-	options?: ((value: unknown) => value is T) | CursorProcessStateOptions<T>,
+	options?: CursorProcessStateOptions,
 ): T;

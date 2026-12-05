@@ -6,21 +6,13 @@ import { processState } from "./cursor-process-state.mjs";
 
 // Pi can reevaluate extension dependencies during reload. Share both the sink
 // ownership and async attribution scopes, not just a permanent-install flag.
-function isOutputFilterState(value) {
-	return Boolean(
-		value && typeof value === "object"
-		&& value.suppression instanceof AsyncLocalStorage
-		&& value.noticeOwner instanceof AsyncLocalStorage
-		&& typeof value.installs === "number",
-	);
-}
 const state = processState(
 	"pi-cursor-sdk:output-filter:v1",
 	() => ({
 		suppression: new AsyncLocalStorage(), noticeOwner: new AsyncLocalStorage(),
 		installs: 0, originals: undefined, sinks: undefined, processCleanup: undefined,
 	}),
-	{ matches: isOutputFilterState, mirrorProcess: true },
+	{ mirrorProcess: true },
 );
 const cursorSdkOutputSuppression = state.suppression;
 const noticeOwner = state.noticeOwner;

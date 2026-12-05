@@ -41,11 +41,7 @@ const state = {
 };
 type ScopeRecord = typeof state;
 const scopes = new Map<object, ScopeRecord>();
-const liveScopes = processState(
-	"pi-cursor-sdk.live-session-scopes.v1",
-	() => new Set<WeakRef<CursorSessionScopeExtensionApi>>(),
-	(value): value is Set<WeakRef<CursorSessionScopeExtensionApi>> => value instanceof Set,
-);
+const liveScopes = processState("pi-cursor-sdk.live-session-scopes.v1", () => new Set<WeakRef<CursorSessionScopeExtensionApi>>());
 const scopeChangeHandlers = new Map<object, CursorSessionScopeChangeHandler>();
 const scopeGenerations = new Map<string, number>([[ANONYMOUS_SESSION_SCOPE_KEY, 0]]);
 const projectTrustResolutionCwds = new Set<string>();

@@ -115,7 +115,7 @@ describe("Cursor SDK process output filter lifetime", () => {
 		expect(result.stdout).toBe("18:05:VISIBLE resumed work\n");
 	});
 
-	it("reuses validated processState records and mirrors legacy process slots when requested", () => {
+	it("reuses processState records and mirrors legacy process slots in both load orders", () => {
 		const key = "pi-cursor-sdk.test.process-state-mirror.v1";
 		const symbol = Symbol.for(key);
 		const host = globalThis as Record<symbol, unknown>;
@@ -123,29 +123,15 @@ describe("Cursor SDK process output filter lifetime", () => {
 		try {
 			const legacy = { count: 1 };
 			proc[symbol] = legacy;
-			const adopted = processState(
-				key,
-				() => ({ count: 2 }),
-				{
-					matches: (value): value is { count: number } => typeof (value as { count?: unknown } | null)?.count === "number",
-					mirrorProcess: true,
-				},
-			);
+			const adopted = processState(key, () => ({ count: 2 }), { mirrorProcess: true });
 			expect(adopted).toBe(legacy);
 			expect(host[symbol]).toBe(legacy);
-			host[symbol] = "corrupt";
-			proc[symbol] = "corrupt";
-			const replaced = processState(
-				key,
-				() => ({ count: 3 }),
-				{
-					matches: (value): value is { count: number } => typeof (value as { count?: unknown } | null)?.count === "number",
-					mirrorProcess: true,
-				},
-			);
-			expect(replaced).toEqual({ count: 3 });
-			expect(host[symbol]).toBe(replaced);
-			expect(proc[symbol]).toBe(replaced);
+			delete host[symbol];
+			delete proc[symbol];
+			const initialized = processState(key, () => ({ count: 3 }), { mirrorProcess: true });
+			expect(initialized).toEqual({ count: 3 });
+			expect(host[symbol]).toBe(initialized);
+			expect(proc[symbol]).toBe(initialized);
 		} finally {
 			delete host[symbol];
 			delete proc[symbol];

@@ -8,16 +8,10 @@ import process from "node:process";
  */
 export function processState(key, init, options) {
 	const symbol = Symbol.for(key);
-	const matches = typeof options === "function" ? options : options?.matches;
-	const mirrorProcess = typeof options === "object" && options !== null && options.mirrorProcess === true;
+	const mirrorProcess = options?.mirrorProcess === true;
 	const existing = globalThis[symbol] ?? (mirrorProcess ? process[symbol] : undefined);
-	if (existing !== undefined && (!matches || matches(existing))) {
-		globalThis[symbol] = existing;
-		if (mirrorProcess) process[symbol] = existing;
-		return existing;
-	}
-	const created = init();
-	globalThis[symbol] = created;
-	if (mirrorProcess) process[symbol] = created;
-	return created;
+	const value = existing ?? init();
+	globalThis[symbol] = value;
+	if (mirrorProcess) process[symbol] = value;
+	return value;
 }

@@ -67,14 +67,7 @@ let cliOwners = new WeakMap<object, ReturnType<typeof createCliSettings>>();
 // 0.5.50+ module copies share only SessionManager-keyed one-shot force consumption, keeping other
 // CLI flags isolated per extension binding.
 type ConsumedCliForceState = { managers: WeakSet<object> };
-function isConsumedCliForceState(value: unknown): value is ConsumedCliForceState {
-	return typeof value === "object" && value !== null && (value as ConsumedCliForceState).managers instanceof WeakSet;
-}
-const consumedCliForce = processState(
-	"pi-cursor-sdk.cli-local-force-consumed.v1",
-	(): ConsumedCliForceState => ({ managers: new WeakSet() }),
-	isConsumedCliForceState,
-);
+const consumedCliForce = processState<ConsumedCliForceState>("pi-cursor-sdk.cli-local-force-consumed.v1", () => ({ managers: new WeakSet() }));
 let legacySettings = createSettings();
 
 export function getCursorSessionSettings(scopeKey?: string) {

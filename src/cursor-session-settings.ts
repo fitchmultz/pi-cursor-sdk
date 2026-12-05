@@ -1,5 +1,6 @@
 import type { AgentModeOption } from "@cursor/sdk";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { processState } from "../shared/cursor-process-state.mjs";
 import type { CursorExplicitSdkConfig, CursorRuntime } from "./cursor-config.js";
 import { cursorRuntimeSessionScopeKeyForManager, getCursorSessionProjectTrusted } from "./cursor-session-scope.js";
 
@@ -65,10 +66,8 @@ const settings = new Map<string, ReturnType<typeof createSettings>>();
 let cliOwners = new WeakMap<object, ReturnType<typeof createCliSettings>>();
 // 0.5.50+ module copies share only SessionManager-keyed one-shot force consumption, keeping other
 // CLI flags isolated per extension binding.
-const CONSUMED_CLI_FORCE_KEY = Symbol.for("pi-cursor-sdk.cli-local-force-consumed.v1");
 type ConsumedCliForceState = { managers: WeakSet<object> };
-const processState = globalThis as typeof globalThis & { [CONSUMED_CLI_FORCE_KEY]?: ConsumedCliForceState };
-const consumedCliForce = (processState[CONSUMED_CLI_FORCE_KEY] ??= { managers: new WeakSet() });
+const consumedCliForce = processState<ConsumedCliForceState>("pi-cursor-sdk.cli-local-force-consumed.v1", () => ({ managers: new WeakSet() }));
 let legacySettings = createSettings();
 
 export function getCursorSessionSettings(scopeKey?: string) {
@@ -109,6 +108,15 @@ export function markCursorCliLocalForceConsumed(scopeKey?: string): void {
 	const state = getCursorSessionSettings(scopeKey);
 	state.cli.localForce = "consumed";
 	if (state.manager) consumedCliForce.managers.add(state.manager);
+}
+
+export function isCursorCliLocalForceConsumed(scopeKey?: string): boolean {
+	const state = getCursorSessionSettings(scopeKey);
+	if (state.manager && consumedCliForce.managers.has(state.manager)) {
+		state.cli.localForce = "consumed";
+		return true;
+	}
+	return state.cli.localForce === "consumed";
 }
 
 export function resetCursorSessionSettingsForTests(): void {

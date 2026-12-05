@@ -869,6 +869,21 @@ test("native sibling CLI flags retain owned runtime, mode, fast and per-binding 
       assert.equal(state.sends.length, sendsBeforeCopy + 1);
       assert.equal(state.sends.at(-1).mode, "agent");
       assert.equal(state.sends.at(-1).force, undefined);
+      const d1 = await create("cli-D-1", {
+        extensionPath: await copyExtension("cli-D-1"),
+        flags: { "cursor-runtime": "local", "cursor-local-force": true },
+      });
+      const d2 = await create("cli-D-2", {
+        cwd: d1.cwd, manager: d1.manager, extensionPath: await copyExtension("cli-D-2"),
+        flags: { "cursor-runtime": "local", "cursor-local-force": true },
+      });
+      await d1.session.prompt("pre-bound D1 consumes shared manager force once");
+      assert.equal(d1.session.messages.at(-1).stopReason, "stop", d1.session.messages.at(-1).errorMessage);
+      assert.equal(state.sends.at(-1).force, true);
+      await d1.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+      await d2.session.prompt("pre-bound D2 observes consumed manager force without rebinding");
+      assert.equal(d2.session.messages.at(-1).stopReason, "stop", d2.session.messages.at(-1).errorMessage);
+      assert.equal(state.sends.at(-1).force, undefined);
     } finally {
       const envForce = globalThis[Symbol.for("pi-cursor-sdk.env-local-force.v1")];
       if (envForce) envForce.consumed = false;

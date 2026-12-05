@@ -2,14 +2,18 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { isUtf8 } from "node:buffer";
 import { StringDecoder } from "node:string_decoder";
 import { stripVTControlCharacters } from "node:util";
+import { processState } from "./cursor-process-state.mjs";
 
 // Pi can reevaluate extension dependencies during reload. Share both the sink
 // ownership and async attribution scopes, not just a permanent-install flag.
-const STATE = Symbol.for("pi-cursor-sdk:output-filter:v1");
-const state = process[STATE] ??= {
-	suppression: new AsyncLocalStorage(), noticeOwner: new AsyncLocalStorage(),
-	installs: 0, originals: undefined, sinks: undefined, processCleanup: undefined,
-};
+const state = processState(
+	"pi-cursor-sdk:output-filter:v1",
+	() => ({
+		suppression: new AsyncLocalStorage(), noticeOwner: new AsyncLocalStorage(),
+		installs: 0, originals: undefined, sinks: undefined, processCleanup: undefined,
+	}),
+	{ mirrorProcess: true },
+);
 const cursorSdkOutputSuppression = state.suppression;
 const noticeOwner = state.noticeOwner;
 // ponytail: larger frames pass unchanged. Raise this cap for a captured larger

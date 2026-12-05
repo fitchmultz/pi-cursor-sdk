@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { parseArgs } from "@earendil-works/pi-coding-agent";
 import type { ExtensionHandler, ProjectTrustHandler, SessionInfoChangedEvent, SessionStartEvent, SessionShutdownEvent } from "@earendil-works/pi-coding-agent";
+import { processState } from "../shared/cursor-process-state.mjs";
 import { truncateCursorDisplayLine } from "./cursor-display-text.js";
 
 interface CursorSessionScopeExtensionApi {
@@ -40,9 +41,7 @@ const state = {
 };
 type ScopeRecord = typeof state;
 const scopes = new Map<object, ScopeRecord>();
-const LIVE_SCOPES_KEY = Symbol.for("pi-cursor-sdk.live-session-scopes.v1");
-const processState = globalThis as typeof globalThis & { [LIVE_SCOPES_KEY]?: Set<WeakRef<CursorSessionScopeExtensionApi>> };
-const liveScopes = processState[LIVE_SCOPES_KEY] ??= new Set<WeakRef<CursorSessionScopeExtensionApi>>();
+const liveScopes = processState("pi-cursor-sdk.live-session-scopes.v1", () => new Set<WeakRef<CursorSessionScopeExtensionApi>>());
 const scopeChangeHandlers = new Map<object, CursorSessionScopeChangeHandler>();
 const scopeGenerations = new Map<string, number>([[ANONYMOUS_SESSION_SCOPE_KEY, 0]]);
 const projectTrustResolutionCwds = new Set<string>();

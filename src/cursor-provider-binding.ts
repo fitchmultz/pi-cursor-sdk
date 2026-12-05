@@ -1,5 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Api, Context, Model, Provider, SimpleStreamOptions } from "@earendil-works/pi-ai";
+import { processState } from "../shared/cursor-process-state.mjs";
 import { cursorApiKeyAuth, normalizeCursorApiKey, resolveCursorCredentialApiKey } from "./cursor-api-key.js";
 import { parseEnvBoolean } from "./cursor-env-boolean.js";
 import { discoverModels, snapshotCursorModelMetadata, type CursorModelCatalogProvenance, type CursorModelFallbackIssue, type CursorModelMetadata } from "./model-discovery.js";
@@ -50,9 +51,7 @@ interface RequestReceipt {
 }
 // Pi evaluates each extension instance with its own module graph. Hosts that share one
 // ModelRuntime keep the first instance's provider, so receipts must be visible process-wide.
-const REQUEST_OWNERS_KEY = Symbol.for("pi-cursor-sdk.provider-request-receipts.v1");
-const processState = globalThis as typeof globalThis & ProviderProcessState;
-const requestOwners = (processState[REQUEST_OWNERS_KEY] ??= new WeakMap<object, RequestReceipt>());
+const requestOwners = processState("pi-cursor-sdk.provider-request-receipts.v1", () => new WeakMap<object, RequestReceipt>());
 export type CursorServedCatalogProvenance = CursorModelCatalogProvenance | { source: "unknown"; issue?: CursorModelFallbackIssue };
 // Released copies read and write the v1 `published`/`issue`/`metadata` fields and listener arguments.
 // `provenance` is additive; a copy that predates it sends only the issue, so the source it served is unknown.
@@ -69,15 +68,8 @@ interface CatalogSubscriber {
 // The channel is keyed by the raw native stream. Subscribers resolve that stream through
 // ModelRegistry.getRegisteredNativeProvider so composed and virtual-model wrappers still match,
 // including when a sibling registration replaces the provider after session_start.
-const CATALOG_CHANNELS_KEY = Symbol.for("pi-cursor-sdk.provider-catalog-channels.v1");
-const CATALOG_SUBSCRIBERS_KEY = Symbol.for("pi-cursor-sdk.provider-catalog-subscribers.v1");
-interface ProviderProcessState {
-	[REQUEST_OWNERS_KEY]?: WeakMap<object, RequestReceipt>;
-	[CATALOG_CHANNELS_KEY]?: WeakMap<object, CatalogChannel>;
-	[CATALOG_SUBSCRIBERS_KEY]?: Set<WeakRef<CatalogSubscriber>>;
-}
-const catalogChannels = (processState[CATALOG_CHANNELS_KEY] ??= new WeakMap<object, CatalogChannel>());
-const catalogSubscribers = (processState[CATALOG_SUBSCRIBERS_KEY] ??= new Set<WeakRef<CatalogSubscriber>>());
+const catalogChannels = processState("pi-cursor-sdk.provider-catalog-channels.v1", () => new WeakMap<object, CatalogChannel>());
+const catalogSubscribers = processState("pi-cursor-sdk.provider-catalog-subscribers.v1", () => new Set<WeakRef<CatalogSubscriber>>());
 function catalogChannelFor(stream: object): CatalogChannel {
 	let channel = catalogChannels.get(stream);
 	if (!channel) catalogChannels.set(stream, channel = { published: false });

@@ -223,6 +223,8 @@ describe("package metadata cutover baselines", () => {
 			}
 			expect(paths.has("shared/cursor-setting-sources.mjs")).toBe(true);
 			expect(paths.has("shared/cursor-setting-sources.d.mts")).toBe(true);
+			expect(paths.has("shared/cursor-process-state.mjs")).toBe(true);
+			expect(paths.has("shared/cursor-process-state.d.mts")).toBe(true);
 			expect(paths.has("shared/cursor-sensitive-text.mjs")).toBe(true);
 			expect(paths.has("shared/cursor-sensitive-text.d.mts")).toBe(true);
 			expect(paths.has("shared/cursor-sdk-event-debug-env.mjs")).toBe(true);

@@ -4,6 +4,7 @@ import {
 	__testUtils, installCursorSdkOutputFilter, installCursorSdkProcessOutputFilter,
 	isCursorSdkOutputSuppressed,
 } from "../src/cursor-sdk-output-filter.js";
+import { processState } from "../shared/cursor-process-state.mjs";
 import { prepareInstalledBootstrapEmitters } from "./helpers/cursor-sdk-bootstrap.js";
 import { collectOutput } from "./helpers/process-output.js";
 
@@ -112,5 +113,42 @@ describe("Cursor SDK process output filter lifetime", () => {
 		expect(result.error).toBeUndefined();
 		expect(result.status, result.stderr).toBe(0);
 		expect(result.stdout).toBe("18:05:VISIBLE resumed work\n");
+	});
+
+	it("reuses validated processState records and mirrors legacy process slots when requested", () => {
+		const key = "pi-cursor-sdk.test.process-state-mirror.v1";
+		const symbol = Symbol.for(key);
+		const host = globalThis as Record<symbol, unknown>;
+		const proc = process as unknown as Record<symbol, unknown>;
+		try {
+			const legacy = { count: 1 };
+			proc[symbol] = legacy;
+			const adopted = processState(
+				key,
+				() => ({ count: 2 }),
+				{
+					matches: (value): value is { count: number } => typeof (value as { count?: unknown } | null)?.count === "number",
+					mirrorProcess: true,
+				},
+			);
+			expect(adopted).toBe(legacy);
+			expect(host[symbol]).toBe(legacy);
+			host[symbol] = "corrupt";
+			proc[symbol] = "corrupt";
+			const replaced = processState(
+				key,
+				() => ({ count: 3 }),
+				{
+					matches: (value): value is { count: number } => typeof (value as { count?: unknown } | null)?.count === "number",
+					mirrorProcess: true,
+				},
+			);
+			expect(replaced).toEqual({ count: 3 });
+			expect(host[symbol]).toBe(replaced);
+			expect(proc[symbol]).toBe(replaced);
+		} finally {
+			delete host[symbol];
+			delete proc[symbol];
+		}
 	});
 });

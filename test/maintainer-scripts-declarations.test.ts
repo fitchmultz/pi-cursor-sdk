@@ -66,6 +66,7 @@ import {
 	suppressCursorSdkOutput,
 } from "../scripts/lib/cursor-sdk-output-filter.mjs";
 import { buildTerminalHtml, writeTerminalScreenshot } from "../scripts/lib/cursor-visual-render.mjs";
+import { processState } from "../shared/cursor-process-state.mjs";
 import { scrubSensitiveText } from "../shared/cursor-sensitive-text.mjs";
 import {
 	CURSOR_SETTING_SOURCES_ENV,
@@ -161,6 +162,11 @@ const _isOutputSuppressed: boolean = isCursorSdkOutputSuppressed();
 const _isStartupNoise: boolean = isCursorSdkStartupNoise("managed_skills.loaded");
 const _parsedJsonLines: unknown[] = parseJsonLines('{"ok":true}\n');
 const _failFactory: (prefix: string) => (message: string, secrets?: string | string[]) => never = createScriptFail;
+const _sharedProcessState: { ok: boolean } = processState(
+	"pi-cursor-sdk.test.declaration-check.v1",
+	() => ({ ok: true }),
+	(value): value is { ok: boolean } => typeof (value as { ok?: unknown } | null)?.ok === "boolean",
+);
 const _scrubbedFromShared: string = scrubSensitiveText("token", "token");
 const _settingSourcesEnv: "PI_CURSOR_SETTING_SOURCES" = CURSOR_SETTING_SOURCES_ENV;
 const _sdkEventDebugEnvNames: readonly string[] = CURSOR_SDK_EVENT_DEBUG_ENV_NAMES;

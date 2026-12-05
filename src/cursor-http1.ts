@@ -1,5 +1,6 @@
 import type { CursorSdkModule } from "./cursor-sdk-runtime.js";
 import type { CursorResolvedSetting } from "./cursor-config.js";
+import { processState } from "../shared/cursor-process-state.mjs";
 import { asRecord } from "./cursor-record-utils.js";
 import { getCursorSessionSettings } from "./cursor-session-settings.js";
 
@@ -13,15 +14,16 @@ type CursorHttp1Sdk = {
 	Cursor: Pick<CursorSdkModule["Cursor"], "configure">;
 };
 
-const CONFIGURED_CURSOR_KEY = Symbol.for("pi-cursor-sdk.http1-configuration.v1");
 type Http1Configuration = { cursor?: CursorHttp1Sdk["Cursor"] };
 // `cursor` is the SDK handle holding an extension-set `useHttp1ForAgent`; absent means the SDK default.
 // Every module copy, including released 0.5.11+ copies, shares this record so the last live session's
 // shutdown can reset it from any copy. Keep its key and shape, and mutate it in place: each copy keeps the
 // object it first read. Store only the handle. Released copies do not record the HTTP/1.1 preference
 // in this object, and each turn reapplies its resolved setting.
-const processState = globalThis as typeof globalThis & { [CONFIGURED_CURSOR_KEY]?: Http1Configuration };
-const configuration = processState[CONFIGURED_CURSOR_KEY] ??= {};
+function isHttp1Configuration(value: unknown): value is Http1Configuration {
+	return typeof value === "object" && value !== null;
+}
+const configuration = processState("pi-cursor-sdk.http1-configuration.v1", (): Http1Configuration => ({}), isHttp1Configuration);
 
 export function isCursorHttp1EntryData(value: unknown): value is CursorHttp1EntryData {
 	return typeof asRecord(value)?.enabled === "boolean";

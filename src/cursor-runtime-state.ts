@@ -1,5 +1,6 @@
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { fuzzyFilter, type AutocompleteItem } from "@earendil-works/pi-tui";
+import { processState } from "../shared/cursor-process-state.mjs";
 import {
 	getCursorCloudLifecycleArgumentCompletions,
 	registerCursorCloudLifecycleLedger,
@@ -42,6 +43,7 @@ import { getCursorSessionScopeSnapshot } from "./cursor-session-scope.js";
 import {
 	cursorSettingsScopeForContext,
 	getCursorSessionSettings,
+	isCursorCliLocalForceConsumed,
 	markCursorCliLocalForceConsumed,
 	saveCursorPreference,
 	type CursorPreferenceSaveOutcome,
@@ -98,10 +100,15 @@ type CursorStatusRefresh = (ctx: ExtensionContext) => void;
 
 // PI_CURSOR_LOCAL_FORCE is one-shot per process across 0.5.50+ extension reloads, independent of each
 // CLI owner's --cursor-local-force. The variable stays configured after consumption; only sends stop forcing.
-const ENV_LOCAL_FORCE_KEY = Symbol.for("pi-cursor-sdk.env-local-force.v1");
 type EnvLocalForceState = { consumed: boolean };
-const processState = globalThis as typeof globalThis & { [ENV_LOCAL_FORCE_KEY]?: EnvLocalForceState };
-const envLocalForce = (processState[ENV_LOCAL_FORCE_KEY] ??= { consumed: false });
+function isEnvLocalForceState(value: unknown): value is EnvLocalForceState {
+	return typeof (value as EnvLocalForceState | null)?.consumed === "boolean";
+}
+const envLocalForce = processState(
+	"pi-cursor-sdk.env-local-force.v1",
+	(): EnvLocalForceState => ({ consumed: false }),
+	isEnvLocalForceState,
+);
 
 function isCursorRuntimeEntryData(value: unknown): value is CursorRuntimeEntryData {
 	const record = asRecord(value);
@@ -119,7 +126,7 @@ export function getCursorCliConfig(scopeKey?: string): CursorExplicitSdkConfig {
 	const config = structuredClone(cli.config);
 	const envNames = parseExplicitCursorCloudEnvNames(cli.cloudEnvNames, "--cursor-cloud-env");
 	if (envNames) config.cloud = { ...config.cloud, envNames };
-	if (cli.localForce === "armed") config.local = { ...config.local, force: true };
+	if (cli.localForce === "armed" && !isCursorCliLocalForceConsumed(scopeKey)) config.local = { ...config.local, force: true };
 	return config;
 }
 
@@ -206,7 +213,7 @@ export function consumeCursorLocalForceOverride(resolved: { value: boolean; sour
 	if (!resolved.value) return false;
 	if (resolved.source === "cli") {
 		const cli = getCursorSessionSettings(scopeKey).cli;
-		if (cli.localForce !== "armed") return false;
+		if (cli.localForce !== "armed" || isCursorCliLocalForceConsumed(scopeKey)) return false;
 		markCursorCliLocalForceConsumed(scopeKey);
 		return true;
 	}

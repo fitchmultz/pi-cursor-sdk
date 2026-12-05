@@ -4,7 +4,21 @@
 
 ## Unreleased
 
+## 0.5.50 - 2026-12-05
+
+<!-- npm-release:unreleased:start -->
 - Preserve consumed one-shot `--cursor-local-force` and `PI_CURSOR_LOCAL_FORCE` state across extension module re-evaluation during `/reload`.
+<!-- npm-release:unreleased:end -->
+
+- test: drop redundant getBranch generic on vi.fn for overloaded fork API (#547) ([280b09c](https://github.com/fitchmultz/pi-cursor-sdk/commit/280b09c37b14c83167322c2c66d63c45d1b684e0))
+
+### What's Changed
+* Fix getBranch mock typing for fork SessionManager overload by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/547
+* ci: standardize fleet automation refs on @main by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/548
+* fix: preserve one-shot local force across reload module re-evaluation (PCS-202) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/549
+
+
+**Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.49...v0.5.50
 
 ## 0.5.49 - 2026-12-03
 

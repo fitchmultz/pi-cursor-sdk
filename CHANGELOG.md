@@ -4,6 +4,28 @@
 
 ## Unreleased
 
+## 0.5.51 - 2026-12-05
+
+<!-- npm-release:unreleased:start -->
+<!-- npm-release:unreleased:end -->
+
+<!-- npm-release:carried:start -->
+- Preserve consumed one-shot `--cursor-local-force` and `PI_CURSOR_LOCAL_FORCE` state across extension module re-evaluation during `/reload`.
+<!-- npm-release:carried:end -->
+
+- Supersedes unpublished 0.5.50 from 52dd497db558b550bd3de43152cd7215cc6876c6. Includes all changes since v0.5.49; the original release records remain unchanged.
+
+- refactor: extract shared processState helper for reload-safe state (PCS-202) (#550) ([3e8fc8d](https://github.com/fitchmultz/pi-cursor-sdk/commit/3e8fc8dfb25cf6155d2d6b332d49196465eaee30))
+
+### What's Changed
+* Fix getBranch mock typing for fork SessionManager overload by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/547
+* ci: standardize fleet automation refs on @main by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/548
+* fix: preserve one-shot local force across reload module re-evaluation (PCS-202) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/549
+* refactor: extract shared processState helper for reload-safe state (PCS-202) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/550
+
+
+**Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.49...v0.5.51
+
 ## 0.5.50 - 2026-12-05
 
 <!-- npm-release:unreleased:start -->

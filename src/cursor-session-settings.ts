@@ -76,10 +76,9 @@ function forceReplacementKey(event: SessionStartEvent | SessionShutdownEvent, ct
 	const [previous, target] = event.type === "session_start"
 		? [event.previousSessionFile, file]
 		: [file, event.targetSessionFile];
-	// Require persisted session file paths so overlapping or failed in-memory replacements
-	// cannot collide with or suppress force in an unrelated runtime sharing the same cwd.
-	if (!previous || !target) return;
-	return JSON.stringify([event.reason, previous, target]);
+	// Require a persisted target session file so pure in-memory replacements cannot collide across runtimes.
+	if (!target) return;
+	return JSON.stringify([event.reason, previous ?? null, target]);
 }
 
 export function getCursorSessionSettings(scopeKey?: string) {
@@ -118,9 +117,14 @@ export function registerCursorSessionSettings(pi: Pick<ExtensionAPI, "on">): voi
 		legacySettings.projectTrusted = getCursorSessionProjectTrusted(pi);
 	});
 	pi.on("session_shutdown", (event, ctx) => {
-		if (consumedCliForce.managers.has(ctx.sessionManager)) {
-			const replacement = forceReplacementKey(event, ctx);
-			if (replacement !== undefined) pendingForceReplacements.add(replacement);
+		const replacement = forceReplacementKey(event, ctx);
+		if (replacement !== undefined) {
+			if (consumedCliForce.managers.has(ctx.sessionManager)) {
+				pendingForceReplacements.add(replacement);
+			} else {
+				// Clear any orphaned handoff from a previous failed replacement on the same transition.
+				pendingForceReplacements.delete(replacement);
+			}
 		}
 		if (scopeKey) settings.delete(scopeKey);
 	});

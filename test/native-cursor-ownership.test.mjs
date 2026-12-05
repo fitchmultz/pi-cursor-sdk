@@ -938,6 +938,26 @@ test("native CLI flags stay owned by their run across persisted new, resume and 
     failNext.value = true;
     await assert.rejects(() => failing.newSession(), /simulated replacement failure/);
 
+    // Orphaned handoff from a failed persisted /resume must not consume an unconsumed runtime's same F -> T resume.
+    const resumeTarget = newManager();
+    const resumeTargetRuntime = await launch(resumeTarget);
+    const resumeTargetFile = resumeTarget.getSessionFile();
+    await send(resumeTargetRuntime, "Seed resume target", true);
+    const failingResume = await launch(SessionManager.open(originalFile), failNext);
+    await send(failingResume, "Consumed before failed resume", true);
+    failNext.value = true;
+    await assert.rejects(() => failingResume.switchSession(resumeTargetFile), /simulated replacement failure/);
+
+    const armedOnSameSource = await launch(SessionManager.open(originalFile));
+    assert.deepEqual(await armedOnSameSource.switchSession(resumeTargetFile), { cancelled: false });
+    await send(armedOnSameSource, "Armed runtime retains force after prior failed resume on same F -> T", true);
+
+    // In-memory (--no-session) -> persisted /resume must not rearm consumed CLI force.
+    const inMemory = await launch(SessionManager.inMemory(cwd));
+    await send(inMemory, "In-memory first send consumes force", true);
+    assert.deepEqual(await inMemory.switchSession(originalFile), { cancelled: false });
+    await send(inMemory, "In-memory -> persisted resume does not rearm force", undefined);
+
     const armed = await launch(newManager());
     assert.deepEqual(await armed.newSession(), { cancelled: false });
     assert.deepEqual(await armed.switchSession(originalFile), { cancelled: false });

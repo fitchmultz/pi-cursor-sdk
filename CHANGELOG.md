@@ -4,6 +4,20 @@
 
 ## Unreleased
 
+## 0.5.54 - 2026-12-07
+
+<!-- npm-release:unreleased:start -->
+<!-- npm-release:unreleased:end -->
+
+- chore(deps-dev): bump cross-spawn from 7.0.6 to 7.1.2 (#546) ([3e79a3a](https://github.com/fitchmultz/pi-cursor-sdk/commit/3e79a3a31ddbc6e73c86f41c767cd2cd581326cc))
+
+### What's Changed
+* chore(deps-dev): bump cross-spawn from 7.0.6 to 7.1.2 by @dependabot[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/546
+* chore(deps): override transitive minimatch to 11.0.10 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/553
+
+
+**Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.53...v0.5.54
+
 ## 0.5.53 - 2026-12-07
 
 <!-- npm-release:unreleased:start -->

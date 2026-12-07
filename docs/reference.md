@@ -630,7 +630,7 @@ If no matching cached catalog is available in a cache-only phase, auth is missin
 
 The fallback snapshot includes models exposed by the reviewed `Cursor.models.list()` output, including Grok, Composer, Cursor's GPT-5.6 Luna/Sol/Terra models, Claude, Gemini, and Kimi families. Recommended local/smoke runs use `cursor/grok-4.6`. Pi's separate `openai-codex` catalog is owned by Pi itself and includes native `gpt-5.6-luna`, `gpt-5.6-sol`, and `gpt-5.6-terra` support. The exact checked-in Cursor snapshot lives in `src/cursor-fallback-models.generated.ts`, whose generated header records the `@cursor/sdk` version and model count. It is refreshed from the authenticated live catalog with the repository's `scripts/refresh-cursor-model-snapshots.mjs` maintainer script (see [Development](https://github.com/fitchmultz/pi-cursor-sdk/blob/main/docs/development.md)). The refresh and check commands run from a source checkout and fetch the live catalog; check mode verifies the generated fallback without writing, and checkpoint-derived default context windows live separately in `src/bundled-context-windows.ts`.
 
-See the [dated catalog history](https://github.com/fitchmultz/pi-cursor-sdk/blob/main/docs/cursor-model-ux-spec.md#refresh-current-cursor-matrix) for earlier catalog observations.
+See the [dated catalog history](https://github.com/fitchmultz/pi-cursor-sdk/blob/e0f4f319b3ea191cdb97935781031c74f935780b/docs/cursor-model-ux-spec.md#refresh-current-cursor-matrix) for earlier catalog observations.
 
 Actual Cursor runs still need a key from `/login`, `CURSOR_API_KEY`, or `--api-key`. If you add auth after startup, run `/cursor-refresh-models` to refresh the full live Cursor model catalog without restarting pi.
 

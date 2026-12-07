@@ -4,6 +4,19 @@
 
 ## Unreleased
 
+## 0.5.53 - 2026-12-07
+
+<!-- npm-release:unreleased:start -->
+<!-- npm-release:unreleased:end -->
+
+- chore(docs): audit, enforce, and ablate unstructured agent docs (#552) ([dff1504](https://github.com/fitchmultz/pi-cursor-sdk/commit/dff150475c3d0346a2b740a6c63dfa972b0c6d37))
+
+### What's Changed
+* chore(docs): audit, enforce, and ablate unstructured agent docs by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/552
+
+
+**Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.52...v0.5.53
+
 ## 0.5.52 - 2026-12-05
 
 <!-- npm-release:unreleased:start -->

@@ -33,7 +33,7 @@ cleanup() {
 trap cleanup EXIT
 
 print_help() {
-	printf '%s\n' 'Partial live smoke runner for pi-cursor-sdk (subset of docs/cursor-live-smoke-checklist.md).
+	printf '%s\n' 'Partial live smoke runner for pi-cursor-sdk (see docs/development.md).
 
 Use offline checks and retained evidence first. This multi-check helper is optional;
 prefer one meaningful changed-behavior check on a representative environment.
@@ -64,7 +64,7 @@ Coverage:
   - JSONL assistant usage validation
 
 Not covered here:
-  - canonical rendered-PNG visual smoke; collect separately with docs/cursor-native-tool-visual-audit.md
+  - canonical rendered-PNG visual smoke; collect separately with npm run smoke:visual -- --help
   - bridge MCP
   - standalone native replay
   - abort/cancel cleanup

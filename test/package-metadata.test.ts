@@ -343,4 +343,28 @@ describe("package metadata cutover baselines", () => {
 			expect(packageJson.peerDependencies[packageName]).toBe("*");
 		}
 	});
+
+	it("keeps tracked agent rules and docs free of shadowed CLAUDE.md, stale plan dirs, and broken relative links", () => {
+		const tracked = execFileSync("git", ["ls-files"], { cwd: process.cwd(), encoding: "utf8" })
+			.trim()
+			.split(/\r?\n/)
+			.filter(Boolean);
+		const trackedSet = new Set(tracked);
+		for (const file of tracked) {
+			if (file === "CLAUDE.md" || file.endsWith("/CLAUDE.md")) {
+				const prefix = file.slice(0, -"CLAUDE.md".length);
+				expect(trackedSet.has(`${prefix}AGENTS.md`), `shadowed ${file} alongside ${prefix}AGENTS.md`).toBe(false);
+			}
+			expect(
+				/^docs\/(?:plans|reviews|investigations)\//.test(file),
+				`stale artifact path tracked in git: ${file}`,
+			).toBe(false);
+			if (!file.endsWith(".md") || file === "CHANGELOG.md") continue;
+			const markdown = readFileSync(join(process.cwd(), file), "utf8");
+			for (const match of markdown.matchAll(/\]\((?!https?:\/\/|mailto:|#)([^)\s#]+\.md)(?:#[^)\s]*)?\)/g)) {
+				const target = resolve(dirname(join(process.cwd(), file)), match[1]!);
+				expect(isPathWithin(process.cwd(), target) && existsSync(target), `${file} -> ${match[1]}`).toBe(true);
+			}
+		}
+	});
 });

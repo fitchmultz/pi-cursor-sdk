@@ -4,7 +4,7 @@
 
 ## Unreleased
 
-- Require Pi 1.9.0 or later. When aliases are enabled, Pi lists canonical Cursor models first and prefers them for fuzzy matches (PEA-243).
+- Require Pi 1.9.0 or later. When aliases are enabled, `--list-models` lists canonical Cursor models before aliases, and `/model` search favors them on close matches (PEA-243).
 - Remove the remaining Windows-specific runtime workarounds. Windows is not supported (PEA-243).
 
 ## 0.5.54 - 2026-12-07

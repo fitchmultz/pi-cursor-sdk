@@ -1,11 +1,11 @@
 import { resolve } from "node:path";
 import { parseArgs } from "@earendil-works/pi-coding-agent";
-import type { ExtensionHandler, ProjectTrustHandler, SessionInfoChangedEvent, SessionStartEvent, SessionShutdownEvent } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext, ExtensionHandler, ProjectTrustHandler, SessionInfoChangedEvent, SessionStartEvent, SessionShutdownEvent } from "@earendil-works/pi-coding-agent";
 import { processState } from "../shared/cursor-process-state.mjs";
 import { truncateCursorDisplayLine } from "./cursor-display-text.js";
 
 interface CursorSessionScopeExtensionApi {
-	getSessionName?(): string | undefined;
+	getSessionName(): string | undefined;
 	on(event: "project_trust", handler: ProjectTrustHandler): void;
 	on(event: "session_start", handler: ExtensionHandler<SessionStartEvent>): void;
 	on(event: "session_info_changed", handler: ExtensionHandler<SessionInfoChangedEvent>): void;
@@ -58,19 +58,13 @@ function scopeKeyFor(record: ScopeRecord): string {
 	return record.runtimeOwner === undefined ? persistent : `${persistent}\0runtime:${record.runtimeOwner}`;
 }
 
-export function cursorSessionScopeKeyForManager(manager: {
-	getSessionFile?(): string | undefined | null;
-	getSessionId?(): string | undefined;
-}): string {
+export function cursorSessionScopeKeyForManager(manager: Pick<ExtensionContext["sessionManager"], "getSessionFile" | "getSessionId">): string {
 	return persistentScopeKeyFor({
-		sessionFile: manager.getSessionFile?.() ?? undefined, sessionId: manager.getSessionId?.(),
+		sessionFile: manager.getSessionFile(), sessionId: manager.getSessionId(),
 	});
 }
 
-export function cursorRuntimeSessionScopeKeyForManager(manager: {
-	getSessionFile?(): string | undefined | null;
-	getSessionId?(): string | undefined;
-}): string {
+export function cursorRuntimeSessionScopeKeyForManager(manager: Pick<ExtensionContext["sessionManager"], "getSessionFile" | "getSessionId">): string {
 	const persistent = cursorSessionScopeKeyForManager(manager);
 	const owner = runtimeOwners.get(manager);
 	return owner === undefined ? persistent : `${persistent}\0runtime:${owner}`;
@@ -95,7 +89,6 @@ export function getCursorSessionScopeSnapshot(pi?: object): CursorTurnScope {
 
 // Pi 1.5.0 AgentSession.dispose() invalidates ExtensionAPI calls; getSessionName then throws the stale-context error below.
 export function isCursorExtensionDisposed(pi: Pick<CursorSessionScopeExtensionApi, "getSessionName">): boolean {
-	if (typeof pi.getSessionName !== "function") return false;
 	try {
 		pi.getSessionName();
 		return false;
@@ -202,11 +195,11 @@ export function registerCursorSessionScope(pi: CursorSessionScopeExtensionApi): 
 		if (!runtimeOwners.has(ctx.sessionManager)) runtimeOwners.set(ctx.sessionManager, nextRuntimeOwner++);
 		setCursorSessionScope(
 			ctx.cwd,
-			ctx.sessionManager?.getSessionFile?.() ?? undefined,
-			ctx.sessionManager?.getSessionId?.() ?? undefined,
-			ctx.isProjectTrusted?.() === true
+			ctx.sessionManager.getSessionFile(),
+			ctx.sessionManager.getSessionId(),
+			ctx.isProjectTrusted()
 				&& (trustedCwds.has(resolve(ctx.cwd)) || projectTrustResolutionCwds.has(resolve(ctx.cwd)) || isCliProjectTrustApproved()),
-			ctx.sessionManager?.getSessionName?.() ?? undefined,
+			ctx.sessionManager.getSessionName(),
 			runtimeOwners.get(ctx.sessionManager),
 		);
 		Object.assign(record, state);

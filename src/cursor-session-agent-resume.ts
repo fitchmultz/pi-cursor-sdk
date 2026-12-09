@@ -474,8 +474,8 @@ export function registerCursorSessionAgentResume(pi: CursorSessionAgentResumeExt
 		state.runtimeScopeKey = scope.scopeKey;
 		state.scopeKey = scope.persistentScopeKey ?? scope.scopeKey;
 		statesByScope.set(scope.scopeKey, state);
-		state.sessionFile = ctx.sessionManager.getSessionFile?.() ?? undefined;
-		state.sessionId = ctx.sessionManager.getSessionId?.() ?? undefined;
+		state.sessionFile = ctx.sessionManager.getSessionFile();
+		state.sessionId = ctx.sessionManager.getSessionId();
 		state.cwd = ctx.cwd;
 		state.repoRoot = resolveCursorSessionRepoRoot(ctx.cwd);
 		state.unownedUserEntryIds = new Set(ctx.sessionManager.getBranch().flatMap((entry) =>

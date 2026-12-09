@@ -292,7 +292,9 @@ function registerModelItems(items: ModelListItem[], metadataMap = metadataByPiMo
 		);
 		metadataMap.set(piModelId, metadata);
 		const alias = selectionModelId === item.id ? undefined : selectionModelId;
-		return toModelConfig(metadata, getModelName(item, context, alias, fastOverride));
+		const model = toModelConfig(metadata, getModelName(item, context, alias, fastOverride));
+		// Pi sorts lower ranks first; canonical rows default to rank 0.
+		return alias === undefined ? model : { ...model, rank: 1 };
 	});
 }
 

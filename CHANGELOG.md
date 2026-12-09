@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- Require Pi 1.9.0 or later. When aliases are enabled, `--list-models` lists canonical Cursor models before aliases, and `/model` search favors them on close matches (PEA-243).
+- Remove the remaining Windows-specific runtime workarounds. Windows is not supported (PEA-243).
+
 ## 0.5.54 - 2026-12-07
 
 <!-- npm-release:unreleased:start -->
@@ -947,7 +950,7 @@ These changes are carried into 0.5.2; this section does not record a successful 
 
 ### Breaking Changes
 
-- Bare `ctx.modelRegistry.complete(...)` and `ctx.modelRegistry.streamSimple(...)` calls are unsupported for Cursor models because they lack native session ownership receipts. Custom compaction and other integrations must use the owning AgentSession's stream path or an independent child AgentSession; bind/refresh/reload does not migrate bare calls. See [embedding migration guidance](docs/reference.md#embedded-sessions-report-concurrent-cursor-turns).
+- Bare `ctx.modelRegistry.complete(...)` and `ctx.modelRegistry.streamSimple(...)` calls are unsupported for Cursor models because they lack native session ownership receipts. Custom compaction and other integrations must use the owning AgentSession's stream path or an independent child AgentSession; bind/refresh/reload does not migrate bare calls. See [embedding migration guidance](https://github.com/fitchmultz/pi-cursor-sdk/blob/main/docs/reference.md#embedded-sessions-report-concurrent-cursor-turns).
 
 ### Changed
 
@@ -1618,7 +1621,7 @@ These changes are carried into 0.5.2; this section does not record a successful 
 ### Added
 
 - Add Cursor SDK **`agent` / `plan` mode** controls: `--cursor-mode agent|plan` for one run, `/cursor-mode agent|plan` (persisted in the session), and `/cursor-mode` to show current mode. Default is `agent`. Plan-mode `createPlan` / `updateTodos` activity stays display-only in pi replay.
-- Add a bootstrap **callable tool surfaces** block on the first Cursor send (default on). It summarizes Cursor host tools, exposed `pi__*` bridge tools for the run, and that configured Cursor MCP servers are discovered at runtime. Disable with `PI_CURSOR_TOOL_MANIFEST=0`. See [cursor-tool-surfaces.md](docs/cursor-tool-surfaces.md).
+- Add a bootstrap **callable tool surfaces** block on the first Cursor send (default on). It summarizes Cursor host tools, exposed `pi__*` bridge tools for the run, and that configured Cursor MCP servers are discovered at runtime. Disable with `PI_CURSOR_TOOL_MANIFEST=0`. See [cursor-tool-surfaces.md](https://github.com/fitchmultz/pi-cursor-sdk/blob/main/docs/cursor-tool-surfaces.md).
 - Add maintainer `/cursor-tools` to print the effective callable-surface manifest for the current session.
 
 ### Changed

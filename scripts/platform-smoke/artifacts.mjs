@@ -300,9 +300,8 @@ function validatePlatformArtifactBundle(bundle) {
 			!Object.hasOwn(file, "contentBase64") || !Object.hasOwn(file, "size") ||
 			!isCanonicalPlatformBundlePath(file.path) || scanForSecrets(file.path).length > 0 ||
 			!isTransportableTextPath(file.path) || !Number.isSafeInteger(file.size) || file.size < 0 || file.size > MAX_BUNDLE_FILE_BYTES) return undefined;
-		const comparisonPath = process.platform === "win32" ? file.path.toLowerCase() : file.path;
-		if (paths.has(comparisonPath)) return undefined;
-		paths.add(comparisonPath);
+		if (paths.has(file.path)) return undefined;
+		paths.add(file.path);
 		pathComponents += file.path.split("/").length;
 		if (pathComponents > MAX_BUNDLE_PATH_COMPONENTS) return undefined;
 		aggregateBytes += file.size;

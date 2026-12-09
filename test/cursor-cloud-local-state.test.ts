@@ -30,8 +30,8 @@ describe("Cursor cloud local state identity", () => {
 
 		expect(env).toEqual({
 			PATH: "/bin",
-			GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : devNull,
-			GIT_CONFIG_SYSTEM: process.platform === "win32" ? "NUL" : devNull,
+			GIT_CONFIG_GLOBAL: devNull,
+			GIT_CONFIG_SYSTEM: devNull,
 			GIT_CONFIG_NOSYSTEM: "1",
 			GIT_NO_REPLACE_OBJECTS: "1",
 		});

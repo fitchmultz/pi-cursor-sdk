@@ -5,16 +5,12 @@ export function sameFileIdentity(left: { dev: number; ino: number }, right: { de
 	return left.dev === right.dev && left.ino === right.ino;
 }
 
-export function noFollowFlag(): number {
-	return process.platform !== "win32" && typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
-}
-
 export function openExistingRegularFileNoFollow(path: string, flags: number): number {
 	const before = lstatSync(path);
 	if (!before.isFile()) throw new Error("path is not a regular file");
 	let fd: number | undefined;
 	try {
-		fd = openSync(path, flags | noFollowFlag());
+		fd = openSync(path, flags | constants.O_NOFOLLOW);
 		const opened = fstatSync(fd);
 		const after = lstatSync(path);
 		if (!opened.isFile() || !after.isFile() || !sameFileIdentity(before, opened) || !sameFileIdentity(opened, after)) {
@@ -31,7 +27,7 @@ export function openExistingRegularFileNoFollow(path: string, flags: number): nu
 
 /** Creates a private regular file without replacing or following an existing path. */
 export function createRegularFileExclusive(path: string, flags: number, mode: number): number {
-	const fd = openSync(path, flags | constants.O_CREAT | constants.O_EXCL | noFollowFlag(), mode);
+	const fd = openSync(path, flags | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, mode);
 	try {
 		const opened = fstatSync(fd);
 		const after = lstatSync(path);
@@ -78,19 +74,19 @@ export function appendDurableFrame(path: string, data: unknown, validate?: (fram
 		fd = openExistingRegularFileNoFollow(path, constants.O_RDWR | constants.O_APPEND);
 	}
 	try {
-		if (process.platform !== "win32") fchmodSync(fd, 0o600);
+		fchmodSync(fd, 0o600);
 		const frame = `${JSON.stringify(data)}\n`;
 		if (fstatSync(fd).size + Buffer.byteLength(frame) > 16 * 1024 * 1024) throw new Error("journal exceeds size limit");
 		writeFileSync(fd, frame);
 		fsyncSync(fd);
-		if (created && process.platform !== "win32") {
+		if (created) {
 			const directoryFd = openSync(dirname(path), constants.O_RDONLY);
 			try { fsyncSync(directoryFd); } finally { closeSync(directoryFd); }
 		}
 	} finally { closeSync(fd); }
 }
 
-/** Opens a read-write descriptor (required for Windows FlushFileBuffers) without following a swapped-in symlink. */
+/** Opens a read-write descriptor without following a swapped-in symlink. */
 export function fsyncExistingRegularFile(path: string): boolean {
 	let fd: number | undefined;
 	try {

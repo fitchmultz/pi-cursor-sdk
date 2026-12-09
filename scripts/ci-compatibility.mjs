@@ -10,12 +10,14 @@ import { pathToFileURL } from "node:url";
 
 const args = process.argv.slice(2);
 if (args.includes("--help") || args.includes("-h")) {
+  const packageJson = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  const piFloor = packageJson.devDependencies["@earendil-works/pi-coding-agent"];
   console.log(`Usage: node scripts/ci-compatibility.mjs --automation PATH [--official-version VERSION] [--fork-ref SHA] [--select-only]
 CI resolves latest stable official Pi and maintained fork main once; supplied identities stay frozen.
 --select-only installs the selected official graph for subsequent native platform checks and keeps
               its temporary host directory, which node_modules links into.
 
-Manual qualification: node scripts/ci-compatibility.mjs [--working-tree] [--official-only] [--versions 1.8.0]
+Manual qualification: node scripts/ci-compatibility.mjs [--working-tree] [--official-only] [--versions ${piFloor}]
 Default manual invocation requires a clean checkout and checks official latest and current fork offline.
 --working-tree  Build an isolated snapshot of tracked and nonignored new files, without committing.
 --official-only Skip the fork clone/build.
@@ -24,7 +26,7 @@ Manual selection flags cannot be combined with --automation.
 
 Examples:
   node scripts/ci-compatibility.mjs --automation ../automation
-  node scripts/ci-compatibility.mjs --working-tree --official-only --versions 1.8.0
+  node scripts/ci-compatibility.mjs --working-tree --official-only --versions ${piFloor}
 Exit codes: 0 success/help; 1 qualification or invalid argument failure.`);
   process.exit(0);
 }

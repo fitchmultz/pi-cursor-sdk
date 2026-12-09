@@ -10,7 +10,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 const artifactsModule = "../scripts/platform-smoke/artifacts.mjs";
 
 function run(command: string, args: string[], env = process.env, cwd = process.cwd()) {
-	return spawnSync(command, args, { cwd, encoding: "utf8", env, shell: process.platform === "win32" && command === "npm" });
+	return spawnSync(command, args, { cwd, encoding: "utf8", env });
 }
 
 function encodeBinaryText(value: string, encoding: "utf16le" | "utf16be" | "utf32le" | "utf32be") {
@@ -33,7 +33,6 @@ function encodeBinaryText(value: string, encoding: "utf16le" | "utf16be" | "utf3
 describe("platform smoke artifact transport", () => {
 	// Cold native compilation has a 30s cap; keep it outside individual test deadlines.
 	beforeAll(async () => {
-		if (process.platform === "win32") return;
 		const { extractPlatformArtifactBundle, formatPlatformArtifactBundle } = await import(artifactsModule);
 		const out = mkdtempSync(join(tmpdir(), "platform-extractor-ready-"));
 		try {
@@ -72,7 +71,7 @@ describe("platform smoke artifact transport", () => {
 				const bundle = buildPlatformArtifactBundle(root, "evidence");
 				expect.soft(bundle.files.map((file: { path: string }) => file.path), fixture.name).toEqual(["evidence/bundle-redaction-violations.json"]);
 				const result = extractPlatformArtifactBundle(out, formatPlatformArtifactBundle(bundle));
-				if (process.platform !== "win32") expect.soft(result.violations, fixture.name).toContainEqual({ file: path, violation: fixture.violation });
+				expect.soft(result.violations, fixture.name).toContainEqual({ file: path, violation: fixture.violation });
 				expect.soft(existsSync(join(out, "evidence", path)), fixture.name).toBe(false);
 			} finally {
 				vi.unstubAllEnvs();
@@ -143,13 +142,11 @@ describe("platform smoke artifact transport", () => {
 			const bundle = buildPlatformArtifactBundle(root, "evidence");
 			expect(bundle.files).toHaveLength(4);
 			const result = extractPlatformArtifactBundle(out, formatPlatformArtifactBundle(bundle));
-			expect(result.ok).toBe(process.platform !== "win32");
-			if (process.platform !== "win32") {
-				for (const [path, content] of Object.entries(inputs)) expect(readFileSync(join(out, "evidence", path))).toEqual(Buffer.from(content));
-				expect(JSON.parse(readFileSync(join(out, "evidence/pretty.json"), "utf8"))).toEqual(record);
-				expect(result.violations).toEqual([]);
-				expect(scanArtifacts(out)).toEqual([]);
-			}
+			expect(result.ok).toBe(true);
+			for (const [path, content] of Object.entries(inputs)) expect(readFileSync(join(out, "evidence", path))).toEqual(Buffer.from(content));
+			expect(JSON.parse(readFileSync(join(out, "evidence/pretty.json"), "utf8"))).toEqual(record);
+			expect(result.violations).toEqual([]);
+			expect(scanArtifacts(out)).toEqual([]);
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 			rmSync(out, { recursive: true, force: true });
@@ -165,13 +162,10 @@ describe("platform smoke artifact transport", () => {
 			const files = Object.entries(inputs).map(([path, text]) => ({ path, size: Buffer.byteLength(text), contentBase64: Buffer.from(text).toString("base64") }));
 			const result = extractPlatformArtifactBundle(root, formatPlatformArtifactBundle({ files }));
 			expect(result.ok).toBe(false);
-			expect(result.extraction).toBe(process.platform === "win32" ? "rejected" : "committed");
+			expect(result.extraction).toBe("committed");
 			expect(bundleExtractedCheck("bundle-extracted", result).error).toBe(
-				process.platform === "win32"
-					? "extraction rejected"
-					: "extraction committed (2 structured artifact violations)",
+				"extraction committed (2 structured artifact violations)",
 			);
-			if (process.platform === "win32") return;
 			for (const [path, content] of Object.entries(inputs)) expect(readFileSync(join(root, path), "utf8")).toBe(content);
 			expect(scanArtifacts(root)).toContainEqual({ file: "metadata.json", violation: "invalid JSON" });
 			expect(scanArtifacts(root)).toContainEqual({ file: "session.jsonl", violation: "invalid JSONL at line 2" });
@@ -219,7 +213,7 @@ describe("platform smoke artifact transport", () => {
 			const bundle = buildPlatformArtifactBundle(root, "evidence");
 			expect(bundle.files.map((file: { path: string }) => file.path)).toEqual(["evidence/bundle-redaction-violations.json"]);
 			const result = extractPlatformArtifactBundle(out, formatPlatformArtifactBundle(bundle));
-			if (process.platform !== "win32") expect(result.violations.length).toBeGreaterThan(0);
+			expect(result.violations.length).toBeGreaterThan(0);
 			expect(existsSync(join(out, "evidence/metadata.json"))).toBe(false);
 			expect(existsSync(join(out, "evidence/session.jsonl"))).toBe(false);
 		} finally {
@@ -243,10 +237,8 @@ describe("platform smoke artifact transport", () => {
 			expect(findings).toContainEqual({ file: "leak.bin", violation: "CURSOR_API_KEY literal found" });
 			expect(bundle.files).toHaveLength(1);
 			expect(bundle.files[0]!.path).toBe("evidence/bundle-redaction-violations.json");
-			expect(extracted.ok).toBe(process.platform !== "win32");
-			if (process.platform !== "win32") {
-				expect(extracted.violations).toContainEqual({ file: "leak.bin", violation: "CURSOR_API_KEY literal found" });
-			}
+			expect(extracted.ok).toBe(true);
+			expect(extracted.violations).toContainEqual({ file: "leak.bin", violation: "CURSOR_API_KEY literal found" });
 			expect(existsSync(join(out, "evidence", "leak.bin"))).toBe(false);
 		} finally {
 			if (previousKey === undefined) delete process.env.CURSOR_API_KEY;
@@ -347,7 +339,7 @@ describe("platform smoke artifact transport", () => {
 			expect(findings).toContainEqual({ file: "[redacted].txt", violation: "CURSOR_API_KEY literal found" });
 			expect(Object.hasOwn(bundle, "root")).toBe(false);
 			expect(serialized).not.toContain(key);
-			expect(extractPlatformArtifactBundle(out, formatPlatformArtifactBundle(bundle)).ok).toBe(process.platform !== "win32");
+			expect(extractPlatformArtifactBundle(out, formatPlatformArtifactBundle(bundle)).ok).toBe(true);
 			expect(JSON.stringify(readdirSync(out, { recursive: true }))).not.toContain(key);
 
 			const pathContent = Buffer.from("safe");
@@ -396,11 +388,7 @@ describe("platform smoke artifact transport", () => {
 
 			expect(findings).toContainEqual({ file: ".env.local", violation: "CURSOR_API_KEY literal found" });
 			expect(bundle.files.map((file: { path: string }) => file.path)).toEqual(["evidence/bundle-redaction-violations.json"]);
-			if (process.platform !== "win32") {
-				expect(extracted.violations).toContainEqual({ file: ".env.local", violation: "CURSOR_API_KEY literal found" });
-			} else {
-				expect(extracted.ok).toBe(false);
-			}
+			expect(extracted.violations).toContainEqual({ file: ".env.local", violation: "CURSOR_API_KEY literal found" });
 			expect(existsSync(join(out, "evidence", ".env.local"))).toBe(false);
 		} finally {
 			if (previousKey === undefined) delete process.env.CURSOR_API_KEY;
@@ -546,7 +534,7 @@ while (true) {
 		}
 	}, 20_000);
 
-	it.skipIf(process.platform === "win32")("round-trips local-resume session, debug, and runtime evidence through the canonical bundle", async () => {
+	it("round-trips local-resume session, debug, and runtime evidence through the canonical bundle", async () => {
 		const { buildPlatformArtifactBundle, extractPlatformArtifactBundle, formatPlatformArtifactBundle } = await import(artifactsModule);
 		const root = mkdtempSync(join(tmpdir(), "local-resume-bundle-source-"));
 		const out = mkdtempSync(join(tmpdir(), "local-resume-bundle-out-"));
@@ -649,8 +637,8 @@ while (true) {
 			}
 			recordPhase("compressed-write");
 			expect(readLimitReasons(bundle)).toContain("platform artifact bundle exceeds compressed limit");
-			expect(extractPlatformArtifactBundle(out, stdoutText).ok).toBe(process.platform !== "win32");
-			expect(existsSync(join(out, "evidence", "bundle-limit-exceeded.json"))).toBe(process.platform !== "win32");
+			expect(extractPlatformArtifactBundle(out, stdoutText).ok).toBe(true);
+			expect(existsSync(join(out, "evidence", "bundle-limit-exceeded.json"))).toBe(true);
 			recordPhase("extract");
 		} finally {
 			rmSync(root, { recursive: true, force: true });
@@ -707,19 +695,14 @@ while (true) {
 			expect(existsSync(join(out, "partial", "first.txt"))).toBe(false);
 			expect(readdirSync(out)).toEqual([]);
 
-			// The large members are otherwise valid; Windows controllers reject nonempty extraction.
-			expect(extractPlatformArtifactBundle(out, envelope({ files }, 1)).ok).toBe(process.platform !== "win32");
-			if (process.platform !== "win32") {
-				for (const file of files) expect(readFileSync(join(out, file.path)).equals(content)).toBe(true);
-			} else {
-				expect(readdirSync(out)).toEqual([]);
-			}
+			expect(extractPlatformArtifactBundle(out, envelope({ files }, 1)).ok).toBe(true);
+			for (const file of files) expect(readFileSync(join(out, file.path)).equals(content)).toBe(true);
 		} finally {
 			rmSync(out, { recursive: true, force: true });
 		}
 	}, 15_000);
 
-	it.skipIf(process.platform === "win32")("accepts only the exact root bundle path and rejects static and racing final symlinks", async () => {
+	it("accepts only the exact root bundle path and rejects static and racing final symlinks", async () => {
 		const root = mkdtempSync(join(tmpdir(), "bundle-nofollow-test-"));
 		const outside = mkdtempSync(join(tmpdir(), "bundle-nofollow-outside-"));
 		const chunkScript = resolve("scripts/platform-smoke/artifact-bundle-chunk.mjs");
@@ -812,7 +795,7 @@ while (Date.now() < end) {
 		const outsideSentinel = join(outside, "sentinel.gz");
 		try {
 			writeFileSync(outsideSentinel, "outside-writer-sentinel");
-			if (process.platform !== "win32") symlinkSync(outsideSentinel, ".platform-artifact-bundle.gz");
+			symlinkSync(outsideSentinel, ".platform-artifact-bundle.gz");
 			const artifacts = join(root, "artifacts");
 			mkdirSync(artifacts, { recursive: true });
 			const terminal = randomBytes(150_000).toString("hex");
@@ -856,8 +839,8 @@ while (Date.now() < end) {
 			expect(fetched.ok).toBe(true);
 			expect(offsets).toEqual(Array.from({ length: Math.ceil(compressed.length / (32 * 1024)) }, (_, index) => index * 32 * 1024));
 			expect(runOptions).toEqual(offsets.map(() => ({ timeout: 120_000, sync: false, config: {} })));
-			expect(extractPlatformArtifactBundle(out, fetched.stdout).ok).toBe(process.platform !== "win32");
-			if (process.platform !== "win32") expect(readFileSync(join(out, "artifacts", "terminal.ansi"), "utf8")).toBe(terminal);
+			expect(extractPlatformArtifactBundle(out, fetched.stdout).ok).toBe(true);
+			expect(readFileSync(join(out, "artifacts", "terminal.ansi"), "utf8")).toBe(terminal);
 
 			writeFileSync(join(chunkRoot, metadata.path), compressed);
 			const chunkCli = run(process.execPath, [

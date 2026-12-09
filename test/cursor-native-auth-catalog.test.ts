@@ -248,7 +248,7 @@ it("filters SDK alias rows from getAvailable by default while keeping CLI and pe
 		saveModelListCache(fingerprintApiKey("synthetic-alias-filter"), [{
 			id: "native-canonical",
 			displayName: "Native Canonical",
-			aliases: ["native-alias"],
+			aliases: ["native-zalias"],
 			parameters: [
 				{ id: "context", displayName: "Context", values: [{ value: "1m", displayName: "1M" }] },
 				{ id: "fast", displayName: "Fast", values: [{ value: "true", displayName: "True" }, { value: "false", displayName: "False" }] },
@@ -273,11 +273,11 @@ it("filters SDK alias rows from getAvailable by default while keeping CLI and pe
 			"native-canonical@1m:fast",
 			"native-canonical@1m:slow",
 		]);
-		expect(resolveCliModel({ cliProvider: "cursor", cliModel: "native-alias@1m", modelRuntime: runtime }).model?.id).toBe("native-alias@1m");
+		expect(resolveCliModel({ cliProvider: "cursor", cliModel: "native-zalias@1m", modelRuntime: runtime }).model?.id).toBe("native-zalias@1m");
 
 		const sessionManager = SessionManager.inMemory(root);
 		sessionManager.appendMessage({ role: "user", content: "Saved alias session", timestamp: 1 });
-		sessionManager.appendModelChange("cursor", "native-alias@1m");
+		sessionManager.appendModelChange("cursor", "native-zalias@1m");
 		const settingsManager = SettingsManager.inMemory();
 		const resourceLoader = new DefaultResourceLoader({
 			cwd: root,
@@ -300,21 +300,23 @@ it("filters SDK alias rows from getAvailable by default while keeping CLI and pe
 			tools: [],
 		});
 		expect(modelFallbackMessage).toBeUndefined();
-		expect(session.model?.id).toBe("native-alias@1m");
+		expect(session.model?.id).toBe("native-zalias@1m");
 		session.dispose();
 
 		vi.stubEnv("PI_CURSOR_MODEL_ALIASES", "1");
 		await registry.refresh({ providers: ["cursor"], allowNetwork: false });
-		expect((await resolveModelScopeWithDiagnostics(["cursor/native-alias@1m"], runtime)).scopedModels.map((entry) => entry.model.id)).toEqual([
-			"native-alias@1m",
+		const ranks = (await runtime.getAvailable("cursor")).map(({ id, rank }) => [id, rank ?? 0]);
+		expect(ranks).toEqual([
+			["native-canonical@1m", 0],
+			["native-canonical@1m:fast", 0],
+			["native-canonical@1m:slow", 0],
+			["native-zalias@1m", 1],
+			["native-zalias@1m:fast", 1],
+			["native-zalias@1m:slow", 1],
 		]);
-		expect((await runtime.getAvailable("cursor")).map((m) => m.id)).toEqual([
-			"native-canonical@1m",
-			"native-canonical@1m:fast",
-			"native-canonical@1m:slow",
-			"native-alias@1m",
-			"native-alias@1m:fast",
-			"native-alias@1m:slow",
+		expect(resolveCliModel({ cliProvider: "cursor", cliModel: "native-", modelRuntime: runtime }).model?.id).toMatch(/^native-canonical@1m/);
+		expect((await resolveModelScopeWithDiagnostics(["cursor/native-zalias@1m"], runtime)).scopedModels.map((entry) => entry.model.id)).toEqual([
+			"native-zalias@1m",
 		]);
 	} finally { await pi.runSessionShutdown(); }
 });

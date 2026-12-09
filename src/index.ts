@@ -23,7 +23,7 @@ import { registerCursorUsageLedger } from "./cursor-usage-ledger.js";
 import { registerCursorUsageCommand } from "./cursor-usage-command.js";
 
 type CursorExtensionApi =
-	& Pick<ExtensionAPI, "registerProvider" | "registerCommand" | "on">
+	& Pick<ExtensionAPI, "registerProvider" | "registerCommand" | "on" | "getSettings">
 	& Parameters<typeof registerCursorSessionScope>[0]
 	& Parameters<typeof registerCursorSessionAgentLifecycle>[0]
 	& Parameters<typeof registerCursorSessionAgentLineage>[0]

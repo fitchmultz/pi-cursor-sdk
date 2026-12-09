@@ -30,7 +30,7 @@ describe("cursor-durable-fs", () => {
 		expect(fsyncExistingRegularFile(join(tempDir, "missing.txt"))).toBe(false);
 	});
 
-	it.skipIf(process.platform === "win32")("rejects a symlink without opening or modifying its target", () => {
+	it("rejects a symlink without opening or modifying its target", () => {
 		tempDir = mkdtempSync(join(tmpdir(), "cursor-durable-fs-symlink-"));
 		const outsideDir = mkdtempSync(join(tmpdir(), "cursor-durable-fs-target-"));
 		try {

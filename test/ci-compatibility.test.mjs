@@ -11,13 +11,16 @@ import { sealedNodePath } from "../scripts/lib/cursor-smoke-env.mjs";
 import { writeRawTestEvidence } from "./helpers/raw-test-evidence.mjs";
 
 const script = fileURLToPath(new URL("../scripts/ci-compatibility.mjs", import.meta.url));
+const packageJson = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+const piFloor = packageJson.devDependencies["@earendil-works/pi-coding-agent"];
 for (const flag of ["-h", "--help"]) {
   test(`compatibility ${flag} works outside a checkout without installing or probing`, () => {
     const cwd = mkdtempSync(join(tmpdir(), "compat-help-"));
     try {
       const result = spawnSync(process.execPath, [script, flag], { cwd, encoding: "utf8" });
       assert.equal(result.status, 0, result.stderr);
-      assert.match(result.stdout, /--working-tree --official-only --versions 1\.8\.0/);
+      const example = `  node scripts/ci-compatibility.mjs --working-tree --official-only --versions ${piFloor}`;
+      assert.ok(result.stdout.split("\n").includes(example), result.stdout);
       assert.match(result.stdout, /Exit codes:/);
     } finally { rmSync(cwd, { recursive: true, force: true }); }
   });
@@ -51,7 +54,6 @@ for (const scenario of [undefined, "build", "verify", "native", "forwarded"]) {
     const cwd = mkdtempSync(join(tmpdir(), "compat-command-"));
     t.after(() => rmSync(cwd, { recursive: true, force: true }));
     const log = join(cwd, "phases.jsonl");
-    const packageJson = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
     mkdirSync(join(cwd, "scripts"));
     for (const file of ["ci-compatibility-native.mjs", "ci-compatibility-phases.mjs"]) {
       writeFileSync(join(cwd, "scripts", file), readFileSync(new URL(`../scripts/${file}`, import.meta.url)));

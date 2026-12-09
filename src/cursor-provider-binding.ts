@@ -15,7 +15,7 @@ import { captureCursorRequestProjection, resolveCursorRequestProvenance, type Cu
 import type { CursorSdkOutputNoticeHandler } from "./cursor-sdk-output-filter.js";
 
 export const CURSOR_PROVIDER_OWNERSHIP_ERROR = "Cursor provider ownership is unavailable: this request does not belong to the active Cursor registration. Reload this session's extensions to restore its Cursor registration; use independent ModelRuntime instances for sibling sessions.";
-type BindingExtension = Pick<ExtensionAPI, "on" | "registerProvider" | "appendEntry"> & { getSessionName?(): string | undefined };
+type BindingExtension = Pick<ExtensionAPI, "on" | "registerProvider" | "appendEntry" | "getSessionName">;
 type ProviderBindingState = "registered" | "active" | "closed";
 interface SharedProviderBinding {
 	get active(): boolean;

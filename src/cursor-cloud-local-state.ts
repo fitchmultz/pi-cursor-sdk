@@ -75,9 +75,8 @@ function buildCursorCloudGitEnvironment(source: NodeJS.ProcessEnv, isolateConfig
 		env[name] = value;
 	}
 	if (isolateConfig) {
-		const configNullDevice = process.platform === "win32" ? "NUL" : devNull;
-		env.GIT_CONFIG_GLOBAL = configNullDevice;
-		env.GIT_CONFIG_SYSTEM = configNullDevice;
+		env.GIT_CONFIG_GLOBAL = devNull;
+		env.GIT_CONFIG_SYSTEM = devNull;
 		env.GIT_CONFIG_NOSYSTEM = "1";
 	}
 	env.GIT_NO_REPLACE_OBJECTS = "1";
@@ -501,7 +500,7 @@ export function inspectCursorCloudLocalState(
 		};
 	}
 	const status = runGit(cwd, [
-		...(process.platform === "win32" ? [] : ["-c", "core.fileMode=true"]),
+		"-c", "core.fileMode=true",
 		"-c", "core.fsmonitor=false", "--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=none",
 	]);
 	const indexFlags = runGit(cwd, ["ls-files", "-v", "--", ":/"]);

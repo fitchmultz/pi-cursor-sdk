@@ -21,9 +21,7 @@ describe("custom persistent store native filesystem boundary", () => {
 		rmSync(home, { recursive: true, force: true });
 	});
 
-	it.each(process.platform === "win32"
-		? ["relative", "C:relative", "\\root-relative", "\\\\?\\C:\\device", "\\\\server\\share\\", "C:\\x\\..\\y", "C:\\x\\.\\y"]
-		: ["relative", "/", "~/root", "/tmp/../root", "/tmp/./root", "/tmp/null\0root"])(
+	it.each(["relative", "/", "~/root", "/tmp/../root", "/tmp/./root", "/tmp/null\0root"])(
 		"fails closed for invalid persistent root %s but ignores it for fileless storage", async (storeRoot) => {
 			const open = vi.fn(async () => ({ dispose: async () => {} }) as unknown as LocalAgentStore & { dispose(): Promise<void> });
 			const getter = vi.fn(() => join(home, "default"));
@@ -53,7 +51,7 @@ describe("custom persistent store native filesystem boundary", () => {
 			rmSync(blocked, { recursive: true, force: true });
 			const isFile = component.startsWith("index");
 			symlinkSync(component.startsWith("dangling") ? join(home, "absent") : isFile ? marker : outside,
-				blocked, isFile ? "file" : process.platform === "win32" ? "junction" : "dir");
+				blocked, isFile ? "file" : "dir");
 			const open = vi.spyOn(SqliteLocalAgentStore, "open");
 			await expect(openCursorSessionStoreForScope({ cwd: home, scopeKey: "safe", persistent: true, storeRoot: custom })).rejects.toThrow(/link|nonregular/);
 			expect(open).not.toHaveBeenCalled();
@@ -61,7 +59,7 @@ describe("custom persistent store native filesystem boundary", () => {
 		},
 	);
 
-	it.skipIf(process.platform === "win32")("restricts only owned destinations and rejects shared or nonwritable custom ancestors", async () => {
+	it("restricts only owned destinations and rejects shared or nonwritable custom ancestors", async () => {
 		const parent = join(home, "unchanged-parent");
 		mkdirSync(parent, { mode: 0o755 });
 		const custom = join(parent, "custom");
@@ -111,8 +109,7 @@ describe("custom persistent store native filesystem boundary", () => {
 			getDefaultStateRoot: () => { throw new Error("custom must not derive default"); },
 			openSqliteStore: async (sdkOptions) => {
 				opened = await SqliteLocalAgentStore.open(sdkOptions);
-				// Windows cannot unlink an open SQLite file. Close the real public
-				// store first; the owner must still reject the missing captured leaf
+				// Close the fixture store before removing its captured leaf; the owner must still reject the missing captured leaf
 				// and dispose this same returned store (SDK disposal is idempotent).
 				await opened.dispose();
 				rmSync(join(sdkOptions.stateRoot, "index.db"));
@@ -132,7 +129,7 @@ describe("custom persistent store native filesystem boundary", () => {
 		}
 	});
 
-	it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("rejects a root-owned destination without chmod or SQLite side effects", async () => {
+	it.skipIf(process.getuid?.() === 0)("rejects a root-owned destination without chmod or SQLite side effects", async () => {
 		const before = statSync("/usr");
 		const open = vi.spyOn(SqliteLocalAgentStore, "open");
 		await expect(openCursorSessionStoreForScope({ cwd: home, scopeKey: "unowned", persistent: true, storeRoot: "/usr" })).rejects.toThrow("not owned by the current user");
@@ -140,10 +137,9 @@ describe("custom persistent store native filesystem boundary", () => {
 		expect(statSync("/usr").mode).toBe(before.mode);
 	});
 
-	it("uses native separators for fully qualified roots rather than treating POSIX backslashes as Windows paths", async () => {
-		const named = join(home, process.platform === "win32" ? "native-slashes" : "native\\literal");
-		const input = process.platform === "win32" ? named.replaceAll("\\", "/") : named;
-		const selected = await openCursorSessionStoreForScope({ cwd: home, scopeKey: "native", persistent: true, storeRoot: input });
+	it("uses native separators for fully qualified roots and preserves literal backslashes", async () => {
+		const named = join(home, "native\\literal");
+		const selected = await openCursorSessionStoreForScope({ cwd: home, scopeKey: "native", persistent: true, storeRoot: named });
 		try { expect(selected.sessionStore.identity.stateRoot.startsWith(realpathSync(named))).toBe(true); }
 		finally { await selected.sessionStore.dispose(); }
 	});

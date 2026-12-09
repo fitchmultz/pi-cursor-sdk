@@ -398,6 +398,7 @@ function createHarnessEventApi(): EventHarness {
 	};
 
 	return {
+		getSessionName: vi.fn(() => undefined),
 		on: on as MockFn<HarnessOn>,
 		invokeEvent,
 		invokeEventWithContext,

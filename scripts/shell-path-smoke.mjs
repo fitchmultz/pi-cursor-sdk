@@ -6,7 +6,6 @@
  * the result. One block sets a bash path, one leaves it unset, and one loads no
  * extension. The expected SHELL is that setting, or Pi's own default when the
  * setting is unset. It is not computed by calling the override under test.
- * Windows is the exception: the override does not write, so SHELL stays pinned.
  */
 import { spawn } from "node:child_process";
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -66,8 +65,7 @@ Options:
 Output:
   One probe line per block plus the expectation it was checked against.
   An explicit bash shellPath must be applied verbatim. An unset shellPath must
-  become Pi's platform default. On Windows the override does not write, so both
-  of those blocks keep the pinned starting shell. The control always does.
+  become Pi's platform default. The control keeps the pinned starting shell.
 
 Exit codes:
   0  every block matched its expectation
@@ -75,8 +73,7 @@ Exit codes:
 
 Cost:
   No model turn. Each block starts Pi and exits from session_start once SHELL
-  is visible. The offline unit tests cover the override, including the Windows
-  skip, when no real Pi process is needed.`);
+  is visible. The offline unit tests cover the override without a Pi process.`);
 }
 
 function parseArgs(argv) {
@@ -121,8 +118,7 @@ function findHostBash() {
  * from `applyPiShellToCursorProcess`, so a no-op override fails this check.
  * `shellPath` null means Pi's unset default (`piDefaultShell`).
  */
-export function expectedAppliedShell(shellPath, startingShell, platform, piDefaultShell) {
-	if (platform === "win32") return startingShell;
+export function expectedAppliedShell(shellPath, piDefaultShell) {
 	return shellPath ?? piDefaultShell;
 }
 
@@ -261,7 +257,7 @@ async function main(argv = process.argv.slice(2)) {
 			console.log(`--- ${block.label} ---`);
 			const expectedShell = block.control
 				? startingShell
-				: expectedAppliedShell(block.shellPath, startingShell, process.platform, piDefaultShell);
+				: expectedAppliedShell(block.shellPath, piDefaultShell);
 			const result = await runPi(
 				[
 					// -ne keeps extension discovery out of every block, so an install

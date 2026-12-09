@@ -21,7 +21,7 @@ import { readInstalledPackageDistText } from "./helpers/installed-package.js";
 
 const originalRipgrepPath = process.env.CURSOR_RIPGREP_PATH;
 const platformPackage = `@cursor/sdk-${process.platform}-${process.arch}`;
-const rgBinaryName = process.platform === "win32" ? "rg.exe" : "rg";
+const rgBinaryName = "rg";
 
 afterEach(() => {
 	if (originalRipgrepPath === undefined) delete process.env.CURSOR_RIPGREP_PATH;

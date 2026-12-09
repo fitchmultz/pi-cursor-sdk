@@ -15,6 +15,10 @@ interface CursorShellEnvExtensionApi {
  */
 export function registerCursorShellEnv(pi: CursorShellEnvExtensionApi): void {
 	pi.on("session_start", () => {
-		applyPiShellToCursorProcess(pi.getSettings().shellPath);
+		try {
+			applyPiShellToCursorProcess(pi.getSettings().shellPath);
+		} catch {
+			// Advisory only: unreadable Pi settings leave Cursor's shell choice unchanged.
+		}
 	});
 }

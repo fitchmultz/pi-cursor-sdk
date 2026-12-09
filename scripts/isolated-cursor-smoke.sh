@@ -291,7 +291,7 @@ if [[ -n "${SECRETS_FILE:-}" && -f "$SECRETS_FILE" ]]; then
 elif [[ -z "${CURSOR_API_KEY:-}" && -x "$REAL_HOME/.local/bin/secrets" ]]; then
 	# Keep the fetched key out of npm's environment, even if an empty key was exported.
 	unset CURSOR_API_KEY
-	CURSOR_API_KEY="$("$REAL_HOME/.local/bin/secrets" get CURSOR_API_KEY 2>/dev/null || true)"
+	CURSOR_API_KEY="$(HOME="$REAL_HOME" "$REAL_HOME/.local/bin/secrets" get CURSOR_API_KEY 2>/dev/null || true)"
 fi
 
 NODE_BIN="$(smoke_resolve_node_cmd)"

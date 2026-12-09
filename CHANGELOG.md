@@ -4,8 +4,21 @@
 
 ## Unreleased
 
+## 0.5.55 - 2026-12-09
+
+<!-- npm-release:unreleased:start -->
 - Require Pi 1.9.0 or later. When aliases are enabled, `--list-models` lists canonical Cursor models before aliases, and `/model` search favors them on close matches (PEA-243).
 - Remove the remaining Windows-specific runtime workarounds. Windows is not supported (PEA-243).
+<!-- npm-release:unreleased:end -->
+
+- Use the secrets helper for isolated Cursor smoke auth (#554) ([6650434](https://github.com/fitchmultz/pi-cursor-sdk/commit/66504348016d3371bc05433baf6804c989619572))
+
+### What's Changed
+* Use the secrets helper for isolated Cursor smoke auth by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/554
+* Rank canonical Cursor models ahead of aliases on Pi 1.9.0 (PEA-243) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/555
+
+
+**Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.54...v0.5.55
 
 ## 0.5.54 - 2026-12-07
 

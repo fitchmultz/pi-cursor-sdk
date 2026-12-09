@@ -97,6 +97,7 @@ export function createPiHarness(options: PiHarnessOptions = {}): PiHarness {
 
 	return {
 		...eventApi,
+		getSettings: vi.fn<ExtensionAPI["getSettings"]>(() => ({ shellPath: "/bin/sh" })),
 		registerProvider,
 		registerFlag: vi.fn<ExtensionAPI["registerFlag"]>(),
 		registerCommand: vi.fn<ExtensionAPI["registerCommand"]>((name: string, command) => {

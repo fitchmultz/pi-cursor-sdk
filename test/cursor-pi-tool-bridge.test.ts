@@ -265,14 +265,6 @@ describe("cursor pi tool bridge flags and snapshots", () => {
 		}
 	});
 
-	it("wraps Windows bridge bash abort markers without breaking compound shell commands", () => {
-		const command = __testUtils.buildWindowsBridgeBashAbortCommandForTests("if true; then echo ok; fi", "bridge_call_1");
-
-		expect(command).toBe("export PI_CURSOR_BRIDGE_TOOL_CALL_ID=bridge_call_1; if true; then echo ok; fi");
-		expect(command).toContain("PI_CURSOR_BRIDGE_TOOL_CALL_ID=bridge_call_1");
-		expect(command).not.toMatch(/^PI_CURSOR_BRIDGE_TOOL_CALL_ID=bridge_call_1 if /);
-	});
-
 	it("builds bounded provider-facing bridge tool call IDs", () => {
 		const runUuid = "c2417032-9686-40f2-bd3c-a763fbaa7693";
 		const firstId = buildCursorPiBridgeToolCallId(runUuid, 1);

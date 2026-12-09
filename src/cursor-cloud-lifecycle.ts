@@ -240,13 +240,13 @@ function appendDurableCloudLifecycleEntry(data: CursorCloudLifecycleEntryData, a
 			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
 			fd = openExistingRegularFileNoFollow(path, flags);
 		}
-		if (process.platform !== "win32") fchmodSync(fd, 0o600);
+		fchmodSync(fd, 0o600);
 		const { size } = fstatSync(fd);
 		const lastByte = Buffer.allocUnsafe(1);
 		const needsFrameBoundary = size > 0 && readSync(fd, lastByte, 0, 1, size - 1) === 1 && lastByte[0] !== 0x0a;
 		writeFileSync(fd, `${needsFrameBoundary ? "\n" : ""}${JSON.stringify(entry)}\n`);
 		fsyncSync(fd);
-		if (created && process.platform !== "win32") {
+		if (created) {
 			directoryFd = openSync(dirname(path), "r");
 			fsyncSync(directoryFd);
 		}

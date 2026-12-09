@@ -231,7 +231,7 @@ describe("Cursor cloud lifecycle ledger", () => {
 		}
 	});
 
-	it.skipIf(process.platform === "win32")("rejects a symlinked lifecycle journal without reading or modifying its target", async () => {
+	it("rejects a symlinked lifecycle journal without reading or modifying its target", async () => {
 		resetCloudLifecycleTestState();
 		const tempDir = mkdtempSync(join(tmpdir(), "cursor-cloud-journal-nofollow-"));
 		const outsideDir = mkdtempSync(join(tmpdir(), "cursor-cloud-journal-target-"));
@@ -307,7 +307,7 @@ describe("Cursor cloud lifecycle ledger", () => {
 			expect(recordCursorCloudLifecycleRun({ agentId: cloudAgentId(), branches: [] })).toBe(true);
 			const ledgerLines = readFileSync(ledgerPath, "utf8").trim().split(/\r?\n/);
 			expect(existsSync(firstSessionFile)).toBe(false);
-			if (process.platform !== "win32") expect(statSync(ledgerPath).mode & 0o777).toBe(0o600);
+			expect(statSync(ledgerPath).mode & 0o777).toBe(0o600);
 			expect(ledgerLines[0]).toBe('{"partial":');
 			expect(JSON.parse(ledgerLines[1]!)).toMatchObject({
 				version: 1,
@@ -370,7 +370,7 @@ describe("Cursor cloud lifecycle ledger", () => {
 
 			expect(recordCursorCloudLifecycleRun({ agentId: cloudAgentId(), branches: [] })).toBe(true);
 			const ledgerLines = readFileSync(ledgerPath, "utf8").trim().split(/\r?\n/);
-			if (process.platform !== "win32") expect(statSync(ledgerPath).mode & 0o777).toBe(0o600);
+			expect(statSync(ledgerPath).mode & 0o777).toBe(0o600);
 			expect(ledgerLines[0]).toBe('{"partial":');
 			expect(JSON.parse(ledgerLines[1]!)).toMatchObject({
 				version: 1,

@@ -53,14 +53,6 @@ describe("platform artifact bundle boundaries", () => {
 		expect(readdirSync(out)).toEqual([]);
 	});
 
-	it.skipIf(process.platform !== "win32")("fails closed before mutating nonempty bundles on Windows controllers", async () => {
-		const { extractPlatformArtifactBundle, formatPlatformArtifactBundle } = await import(artifactsModule);
-		const out = tempDir("platform-windows-extraction-disabled-");
-
-		expect(extractPlatformArtifactBundle(out, formatPlatformArtifactBundle(bundle("artifacts/evidence.txt")))).toEqual({ ok: false, violations: [], extraction: "rejected" });
-		expect(readdirSync(out)).toEqual([]);
-	});
-
 	it.each([
 		"", ".", "..", "/absolute.txt", "C:/drive.txt", "C:\\drive.txt", "dir\\file.txt",
 		"dir//file.txt", "dir/./file.txt", "dir/../file.txt", "dir/", `${"a/".repeat(2048)}file.txt`,
@@ -102,7 +94,7 @@ describe("platform artifact bundle boundaries", () => {
 		expect(readdirSync(out)).toEqual([]);
 	});
 
-	it.skipIf(process.platform === "win32")("fails closed on file and directory symlinks without following them", async () => {
+	it("fails closed on file and directory symlinks without following them", async () => {
 		const { buildPlatformArtifactBundle, scanArtifacts } = await import(artifactsModule);
 		const root = tempDir("platform-symlink-root-");
 		const outside = tempDir("platform-symlink-target-");
@@ -124,7 +116,7 @@ describe("platform artifact bundle boundaries", () => {
 		expect(evidence.reasons).toEqual(["non-regular-entry"]);
 	});
 
-	it.skipIf(process.platform === "win32")("rejects intermediate root links and never reports or bundles bytes from a racing nested ancestor", async () => {
+	it("rejects intermediate root links and never reports or bundles bytes from a racing nested ancestor", async () => {
 		const { buildPlatformArtifactBundle, scanArtifacts } = await import(artifactsModule);
 		const root = tempDir("platform-traversal-race-");
 		const outside = tempDir("platform-traversal-race-outside-");
@@ -192,7 +184,7 @@ while (true) {
 		expect(readdirSync(out)).toEqual([]);
 	});
 
-	it.skipIf(process.platform === "win32")("rejects symlinked output, parent, and final destinations without changing outside files", async () => {
+	it("rejects symlinked output, parent, and final destinations without changing outside files", async () => {
 		const { extractPlatformArtifactBundle, formatPlatformArtifactBundle } = await import(artifactsModule);
 		const root = tempDir("platform-destination-links-");
 		const outside = tempDir("platform-destination-outside-");
@@ -223,7 +215,7 @@ while (true) {
 		expect(readdirSync(outside)).toEqual(["sentinel.txt"]);
 	});
 
-	it.skipIf(process.platform === "win32")("fails closed while a destination parent races with an outside symlink", async () => {
+	it("fails closed while a destination parent races with an outside symlink", async () => {
 		const { extractPlatformArtifactBundle, formatPlatformArtifactBundle } = await import(artifactsModule);
 		const out = tempDir("platform-destination-race-");
 		const outside = tempDir("platform-destination-race-outside-");
@@ -268,7 +260,7 @@ while (true) {
 		expect(readdirSync(outside).sort()).toEqual(sentinelPaths.map((path) => path.slice("parent/".length)).sort());
 	});
 
-	it.skipIf(process.platform === "win32")("rolls back through a parent descriptor after the opened directory moves outside", () => {
+	it("rolls back through a parent descriptor after the opened directory moves outside", () => {
 		const out = tempDir("platform-moved-parent-");
 		const outside = tempDir("platform-moved-parent-outside-");
 		const parent = join(out, "parent");
@@ -303,7 +295,7 @@ while (true) {
 		expect(readdirSync(escaped)).toEqual([]);
 	}, 20_000);
 
-	it.skipIf(process.platform === "win32")("pins the output root while its host path races with an outside symlink", async () => {
+	it("pins the output root while its host path races with an outside symlink", async () => {
 		const { extractPlatformArtifactBundle, formatPlatformArtifactBundle } = await import(artifactsModule);
 		const container = tempDir("platform-output-root-race-");
 		const out = join(container, "output");
@@ -349,7 +341,7 @@ while (true) {
 		expect(readFileSync(join(outside, "sentinel.txt"), "utf8")).toBe("outside-sentinel");
 	});
 
-	it.skipIf(process.platform === "win32")("extracts a large frame without a stdin pipe deadlock", async () => {
+	it("extracts a large frame without a stdin pipe deadlock", async () => {
 		const out = tempDir("platform-native-large-frame-");
 		const moduleUrl = new URL("../scripts/platform-smoke/artifact-anchored-extract.mjs", import.meta.url).href;
 		const code = String.raw`
@@ -384,7 +376,7 @@ console.log(JSON.stringify({ outcome: writeExtractedFilesAnchored(out, files, ls
 		}
 	}, 25_000);
 
-	it.skipIf(process.platform === "win32")("has the native helper validate the complete frame before mutation", async () => {
+	it("has the native helper validate the complete frame before mutation", async () => {
 		const { writeExtractedFilesAnchored } = await import("../scripts/platform-smoke/artifact-anchored-extract.mjs");
 		const out = tempDir("platform-native-frame-");
 		const root = lstatSync(out);
@@ -397,7 +389,7 @@ console.log(JSON.stringify({ outcome: writeExtractedFilesAnchored(out, files, ls
 		expect(readdirSync(out)).toEqual([]);
 	});
 
-	it.skipIf(process.platform === "win32")("distinguishes helper rollback from controller spawn failure at the descriptor limit", () => {
+	it("distinguishes helper rollback from controller spawn failure at the descriptor limit", () => {
 		const out = tempDir("platform-native-low-fd-");
 		const moduleUrl = new URL("../scripts/platform-smoke/artifact-anchored-extract.mjs", import.meta.url).href;
 		const code = String.raw`
@@ -490,11 +482,7 @@ console.log(JSON.stringify({ rollback, exhausted, spawn: { outcome, files: readd
 
 		expect(result.files).toHaveLength(1);
 		expect(result.files[0].path).toBe("artifacts/bundle-limit-exceeded.json");
-		expect(extractPlatformArtifactBundle(out, stdout).ok).toBe(process.platform !== "win32");
-		if (process.platform !== "win32") {
-			expect(JSON.parse(readFileSync(join(out, result.files[0].path), "utf8")).reasons).toEqual(["invalid-path-prefix"]);
-		} else {
-			expect(readdirSync(out)).toEqual([]);
-		}
+		expect(extractPlatformArtifactBundle(out, stdout).ok).toBe(true);
+		expect(JSON.parse(readFileSync(join(out, result.files[0].path), "utf8")).reasons).toEqual(["invalid-path-prefix"]);
 	});
 });

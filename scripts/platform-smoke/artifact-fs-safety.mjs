@@ -51,8 +51,7 @@ export function openRegularFileNoFollow(path, parentDirectories = []) {
 	if (!reverifyDirectories(parentDirectories)) throw new Error("parent directory changed before file open");
 	let descriptor;
 	try {
-		const noFollow = process.platform !== "win32" && typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
-		descriptor = openSync(path, constants.O_RDONLY | noFollow);
+		descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
 		const opened = fstatSync(descriptor);
 		const after = lstatSync(path);
 		if (!opened.isFile() || !after.isFile() || after.isSymbolicLink() || !sameFileIdentity(before, opened) ||
@@ -114,11 +113,6 @@ export function boundedFileSnapshot(path, maxBytes = MAX_BUNDLE_FILE_BYTES, pare
 export function openTrustedDirectory(path, { immutable = false, created = false } = {}) {
 	const before = lstatSync(path);
 	if (!before.isDirectory() || before.isSymbolicLink()) throw new Error("trusted directory target is not a real directory");
-	if (process.platform === "win32") {
-		const after = lstatSync(path);
-		if (!after.isDirectory() || after.isSymbolicLink() || !sameFileIdentity(before, after)) throw new Error("trusted directory target changed");
-		return { path, stat: after, immutable, created };
-	}
 	let descriptor;
 	try {
 		descriptor = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
@@ -137,10 +131,6 @@ function closeDirectory(directory) {
 	if (directory?.descriptor !== undefined) closeSync(directory.descriptor);
 }
 
-function samePath(left, right) {
-	return process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right;
-}
-
 function canonicalTraversalRoot(root) {
 	const lexicalRoot = resolve(root);
 	const final = lstatSync(lexicalRoot);
@@ -149,7 +139,7 @@ function canonicalTraversalRoot(root) {
 	for (const lexicalBase of [resolve(process.cwd()), resolve(tmpdir())]) {
 		const rel = relative(lexicalBase, lexicalRoot);
 		if (isAbsolute(rel) || rel === ".." || rel.startsWith(`..${sep}`)) continue;
-		if (samePath(actualRoot, resolve(realpathSync(lexicalBase), rel))) return actualRoot;
+		if (actualRoot === resolve(realpathSync(lexicalBase), rel)) return actualRoot;
 	}
 	throw new Error("artifact root is outside a trusted canonical base");
 }
@@ -255,8 +245,7 @@ function preflightExtraction(outputDir, files) {
 }
 
 /** Write prevalidated `{path, content}` files through descriptor-relative POSIX extraction and return
- * the `writeExtractedFilesAnchored` outcome; a destination that fails preflight is `rejected`.
- * Windows controllers reject nonempty extraction because Node lacks handle-relative creation. */
+ * the `writeExtractedFilesAnchored` outcome; a destination that fails preflight is `rejected`. */
 export function writeExtractedFiles(outputDir, files) {
 	let preflight;
 	let outcome = "rejected";
@@ -277,8 +266,7 @@ export function writeBundleSpillFile(path, content) {
 	let stat;
 	let failure;
 	try {
-		const noFollow = process.platform === "win32" ? 0 : constants.O_NOFOLLOW;
-		descriptor = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollow, 0o600);
+		descriptor = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
 		stat = fstatSync(descriptor);
 		const afterOpen = lstatSync(path);
 		if (!stat.isFile() || !afterOpen.isFile() || afterOpen.isSymbolicLink() || !sameFileIdentity(stat, afterOpen)) {

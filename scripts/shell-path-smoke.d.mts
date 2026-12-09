@@ -3,8 +3,6 @@ export const PROBE_SOURCE: string;
 
 export declare function expectedAppliedShell(
 	shellPath: string | null,
-	startingShell: string,
-	platform: string,
 	piDefaultShell: string,
 ): string;
 

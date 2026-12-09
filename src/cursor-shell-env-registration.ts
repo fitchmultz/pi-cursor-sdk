@@ -3,7 +3,7 @@ import { applyPiShellToCursorProcess } from "./cursor-shell-env.js";
 
 interface CursorShellEnvExtensionApi {
 	/** Throws until Pi initializes the extension runtime. */
-	getSettings?(): ReturnType<ExtensionAPI["getSettings"]>;
+	getSettings(): ReturnType<ExtensionAPI["getSettings"]>;
 	on(event: "session_start", handler: ExtensionHandler<SessionStartEvent>): void;
 }
 
@@ -15,10 +15,6 @@ interface CursorShellEnvExtensionApi {
  */
 export function registerCursorShellEnv(pi: CursorShellEnvExtensionApi): void {
 	pi.on("session_start", () => {
-		try {
-			applyPiShellToCursorProcess(pi.getSettings?.().shellPath);
-		} catch {
-			// Advisory only: an unreadable shell path leaves Cursor's own choice.
-		}
+		applyPiShellToCursorProcess(pi.getSettings().shellPath);
 	});
 }

@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import {
 	CURSOR_PI_TOOL_BRIDGE_DIAGNOSTIC_PREFIX,
 	type CursorPiToolBridgeDiagnosticEvent,
@@ -42,46 +41,6 @@ const bridges = new Map<object, CursorPiToolBridgeRegistry>();
 const activeCallsByPi = new Map<object, Set<string>>();
 let registeredCursorPiToolBridge: CursorPiToolBridgeRegistry | undefined;
 
-const WINDOWS_BRIDGE_ABORT_ENV = "PI_CURSOR_BRIDGE_TOOL_CALL_ID";
-
-function buildWindowsBridgeBashAbortCommand(command: string, marker: string): string {
-	return `export ${WINDOWS_BRIDGE_ABORT_ENV}=${marker}; ${command}`;
-}
-
-function installWindowsBridgeBashAbortMarker(event: { toolCallId: string; toolName: string; input: unknown }): string | undefined {
-	if (process.platform !== "win32" || event.toolName !== "bash") return undefined;
-	if (typeof event.input !== "object" || event.input === null || !("command" in event.input)) return undefined;
-	const input = event.input as { command?: unknown };
-	if (typeof input.command !== "string" || input.command.length === 0) return undefined;
-	const marker = event.toolCallId.replace(/[^A-Za-z0-9_.:-]/g, "_");
-	input.command = buildWindowsBridgeBashAbortCommand(input.command, marker);
-	return marker;
-}
-
-function killWindowsBridgeBashMarkerTree(marker: string | undefined): void {
-	if (process.platform !== "win32" || !marker) return;
-	const encodedMarker = Buffer.from(marker, "utf8").toString("base64");
-	const script = `
-$marker = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encodedMarker}'))
-$needle = '${WINDOWS_BRIDGE_ABORT_ENV}=' + $marker
-$seen = @{}
-function Stop-Tree([int]$ProcessId) {
-  if ($seen.ContainsKey($ProcessId)) { return }
-  $seen[$ProcessId] = $true
-  Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $ProcessId } | ForEach-Object { Stop-Tree $_.ProcessId }
-  Stop-Process -Id $ProcessId -Force -ErrorAction SilentlyContinue
-}
-Get-CimInstance Win32_Process -Filter "Name = 'bash.exe' OR Name = 'sh.exe'" |
-  Where-Object { $_.CommandLine -and $_.CommandLine.Contains($needle) } |
-  ForEach-Object { Stop-Tree $_.ProcessId }
-`;
-	spawnSync("powershell.exe", ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script], {
-		stdio: "ignore",
-		timeout: 3_000,
-		windowsHide: true,
-	});
-}
-
 export function registerCursorPiToolBridge(pi: CursorPiToolBridgeExtensionApi): CursorPiToolBridge {
 	const previous = bridges.get(pi);
 	if (previous) {
@@ -102,13 +61,9 @@ export function registerCursorPiToolBridge(pi: CursorPiToolBridgeExtensionApi): 
 				: undefined;
 		}
 		activeCalls.add(event.toolCallId);
-		const windowsAbortMarker = installWindowsBridgeBashAbortMarker(event);
 		const trackingStarted = bridgeToolExecutionAbortTracker.track(event.toolCallId, {
 			signal: ctx.signal,
-			abort: () => {
-				ctx.abort();
-				killWindowsBridgeBashMarkerTree(windowsAbortMarker);
-			},
+			abort: () => ctx.abort(),
 			cancelPending: (reason) => {
 				bridge.cancelPendingPiToolCallId(event.toolCallId, reason);
 			},
@@ -153,7 +108,6 @@ export const __testUtils = {
 	getActiveBridgeToolExecutionAbortCount() {
 		return bridgeToolExecutionAbortTracker.getActiveCount();
 	},
-	buildWindowsBridgeBashAbortCommandForTests: buildWindowsBridgeBashAbortCommand,
 	emitBridgeToolExecutionProcessAbortSignalForTests(signal: NodeJS.Signals) {
 		bridgeToolExecutionAbortTracker.emitProcessAbortSignalForTests(signal);
 	},

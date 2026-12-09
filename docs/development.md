@@ -24,7 +24,7 @@ Keep the exact SDK peer `zod@4.6.6` external at the package root and keep the br
 
 ### Host compatibility
 
-CI qualifies latest stable official Pi and current `fitchmultz/pi` `main` (`npm run check:compat` locally; `node scripts/ci-compatibility.mjs --automation <path>` in CI; or `node scripts/ci-compatibility.mjs --working-tree --official-only --versions 1.8.0` for uncommitted snapshot checks). Apple Silicon macOS additionally runs `node --test test/platform-smoke-live-runner-pty.test.mjs` with native `node-pty`.
+CI qualifies latest stable official Pi and current `fitchmultz/pi` `main` (`npm run check:compat` locally; `node scripts/ci-compatibility.mjs --automation <path>` in CI; or `node scripts/ci-compatibility.mjs --working-tree --official-only --versions 1.9.0` for uncommitted snapshot checks). Apple Silicon macOS additionally runs `node --test test/platform-smoke-live-runner-pty.test.mjs` with native `node-pty`.
 
 ### Fallback catalog snapshots
 

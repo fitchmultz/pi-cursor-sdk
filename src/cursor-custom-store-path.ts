@@ -3,19 +3,17 @@ import {
 	openSync, realpathSync, type Stats,
 } from "node:fs";
 import { isAbsolute, join, parse, resolve, sep } from "node:path";
-import { noFollowFlag, openExistingRegularFileNoFollow, sameFileIdentity } from "./cursor-durable-fs.js";
+import { openExistingRegularFileNoFollow, sameFileIdentity } from "./cursor-durable-fs.js";
 
 /** Lexical only: capture selection before acquisition awaits; fileless callers skip it. */
 export function normalizeCursorCustomStoreRoot(value: string): string {
 	const root = parse(value).root;
-	const components = value.slice(root.length).split(process.platform === "win32" ? /[\\/]/ : sep);
-	if (!isAbsolute(value) || !root || value.includes("\0") || components.some(part => part === "." || part === "..") ||
-		(process.platform === "win32" && (!/^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+[\\/]?)$/.test(root) ||
-			/^[\\/]{2}[?.][\\/]/.test(value)))) {
-		throw new Error("Cursor local storeRoot must be a native fully qualified absolute path without dot components or device prefixes");
+	const components = value.slice(root.length).split(sep);
+	if (!isAbsolute(value) || !root || value.includes("\0") || components.some(part => part === "." || part === "..")) {
+		throw new Error("Cursor local storeRoot must be a fully qualified absolute path without dot components");
 	}
 	const normalized = resolve(value);
-	if (normalized === resolve(root)) throw new Error("Cursor local storeRoot must not be a filesystem or share root");
+	if (normalized === resolve(root)) throw new Error("Cursor local storeRoot must not be a filesystem root");
 	return normalized;
 }
 
@@ -30,7 +28,6 @@ function statIfPresent(path: string): Stats | undefined {
 
 function assertDirectory(path: string, stat: Stats, privateDirectory: boolean, afterShared: boolean): void {
 	if (!stat.isDirectory()) invalid(path, "contains a link or non-directory");
-	if (process.platform === "win32") return;
 	const uid = process.getuid!();
 	if (privateDirectory || afterShared) {
 		if (stat.uid !== uid) invalid(path, "is not owned by the current user");
@@ -41,18 +38,16 @@ function assertDirectory(path: string, stat: Stats, privateDirectory: boolean, a
 }
 
 function restrictPrivateDirectory(path: string, before: Stats): void {
-	if (process.platform !== "win32") {
-		const fd = openSync(path, constants.O_RDONLY | noFollowFlag());
-		try {
-			const opened = fstatSync(fd);
-			if (!opened.isDirectory() || !sameFileIdentity(before, opened) || !sameFileIdentity(opened, lstatSync(path))) {
-				invalid(path, "changed while opening");
-			}
-			fchmodSync(fd, 0o700);
-			const after = lstatSync(path);
-			if (!after.isDirectory() || !sameFileIdentity(opened, after)) invalid(path, "changed while restricting permissions");
-		} finally { closeSync(fd); }
-	}
+	const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+	try {
+		const opened = fstatSync(fd);
+		if (!opened.isDirectory() || !sameFileIdentity(before, opened) || !sameFileIdentity(opened, lstatSync(path))) {
+			invalid(path, "changed while opening");
+		}
+		fchmodSync(fd, 0o700);
+		const after = lstatSync(path);
+		if (!after.isDirectory() || !sameFileIdentity(opened, after)) invalid(path, "changed while restricting permissions");
+	} finally { closeSync(fd); }
 	accessSync(path, constants.W_OK | constants.X_OK);
 }
 
@@ -79,7 +74,7 @@ export function prepareCursorCustomStoreRoot(selectedRoot: string): string {
 		const leaf = index === components.length - 1;
 		let stat = statIfPresent(path);
 		if (stat?.isSymbolicLink()) {
-			if (process.platform === "win32" || leaf || afterShared || stat.uid !== 0) invalid(path, "contains a link or non-directory");
+			if (leaf || afterShared || stat.uid !== 0) invalid(path, "contains a link or non-directory");
 			const target = realpathSync(path);
 			assertTrustedSystemTarget(target);
 			path = target;
@@ -92,7 +87,7 @@ export function prepareCursorCustomStoreRoot(selectedRoot: string): string {
 		}
 		assertDirectory(path, stat, leaf, afterShared);
 		if (leaf) restrictPrivateDirectory(path, stat);
-		if (process.platform !== "win32" && stat.uid === 0 && (stat.mode & 0o022) !== 0) afterShared = true;
+		if (stat.uid === 0 && (stat.mode & 0o022) !== 0) afterShared = true;
 	}
 	return path;
 }
@@ -124,7 +119,7 @@ export function guardCursorCustomStorePath(customRoot: string, stateRoot: string
 				continue;
 			}
 			if (!stat.isFile() || stat.nlink !== 1) invalid(file, "contains a linked or nonregular SQLite file");
-			if (process.platform !== "win32" && (stat.uid !== process.getuid!() || (stat.mode & 0o022))) {
+			if (stat.uid !== process.getuid!() || (stat.mode & 0o022)) {
 				invalid(file, "contains an unowned or shared SQLite file");
 			}
 			const before = originalLeaves.get(file);
@@ -136,9 +131,7 @@ export function guardCursorCustomStorePath(customRoot: string, stateRoot: string
 	};
 	checkLeaves();
 	// ponytail: the public SDK uses pathname/lazy checkpoint opens. This guards
-	// current-user private contents, not hostile same-user/admin races. Windows
-	// rejects Node-visible links/junctions but has no ACL hardening/O_NOFOLLOW
-	// equivalent here; use an ACL-protected root. Upgrade with public native APIs.
+	// current-user private contents, not hostile same-user/admin races.
 	return { verify() {
 		if (prepareCursorCustomStoreRoot(customRoot) !== customRoot) invalid(customRoot, "changed canonical identity");
 		for (const { path, stat } of directories) {

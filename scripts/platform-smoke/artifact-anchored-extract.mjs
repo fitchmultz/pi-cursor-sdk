@@ -109,10 +109,7 @@ function writePosix(outputDir, files, expectedRoot) {
  * - `rejected`: refused before any destination entry was created.
  * - `rolled-back`: failed after creating entries and removed every entry it created.
  * - `rollback-incomplete`: failed, and an entry it created could not be confirmed removed.
- * - `unknown`: the native helper ended without reporting, so created entries may remain.
- * Node has no handle-relative Windows creation API, so Windows controllers fail closed before
- * mutating nonempty bundles. */
+ * - `unknown`: the native helper ended without reporting, so created entries may remain. */
 export function writeExtractedFilesAnchored(outputDir, files, expectedRoot) {
-	if (process.platform === "win32") return files.length === 0 ? "committed" : "rejected";
 	return writePosix(outputDir, files, expectedRoot);
 }

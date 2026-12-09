@@ -145,6 +145,7 @@ export type HarnessEventInvokeResult<E extends HarnessEventName> = E extends key
 	: void;
 
 export interface EventHarness {
+	getSessionName: MockFn<ExtensionAPI["getSessionName"]>;
 	on: MockFn<HarnessOn>;
 	invokeEvent: <E extends HarnessEventName>(
 		event: E,
@@ -207,6 +208,7 @@ export interface EventHarness {
 }
 
 export interface PiHarness extends EventHarness {
+	getSettings: MockFn<ExtensionAPI["getSettings"]>;
 	registerProvider: ExtensionAPI["registerProvider"];
 	registerFlag: MockFn<ExtensionAPI["registerFlag"]>;
 	registerCommand: MockFn<ExtensionAPI["registerCommand"]>;

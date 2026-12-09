@@ -190,7 +190,7 @@ describe("Cursor cloud local state safety", () => {
 		});
 	});
 
-	it.skipIf(process.platform === "win32")("detects mode-only changes even when core.fileMode is disabled", () => {
+	it("detects mode-only changes even when core.fileMode is disabled", () => {
 		initTrackedRepo(fixture.root);
 		git(fixture.root, ["config", "core.fileMode", "false"]);
 		chmodSync(join(fixture.root, "src", "file.txt"), 0o755);

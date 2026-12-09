@@ -49,13 +49,15 @@ Usage:
 Environment:
   REPO                          Repo under test (default: script parent directory).
   ISOLATED                      Artifact root (default: /tmp/pi-cursor-sdk-isolated-<timestamp>).
-  REAL_HOME                     Source for auth.json (default: $HOME).
+  REAL_HOME                     Base for auth.json and the secrets helper (default: $HOME).
   AUTH_JSON                     Path to pi auth.json to seed isolated HOME (default: ~/.pi/agent/auth.json).
   PI_LIVE_TIMEOUT               Per live pi check timeout in seconds (default: 45).
   PI_BIN                        Optional pi command/path to resolve from the parent PATH (default: pi).
   SKIP_LIVE=1                   Run unit tests + pack only; skip live Cursor calls.
   SKIP_UNIT=1                   Skip repo unit tests (live checks only).
-  CURSOR_API_KEY                Optional fallback when auth.json lacks cursor provider.
+  CURSOR_API_KEY                Optional fallback when auth.json lacks cursor provider;
+                                read from $REAL_HOME/.local/bin/secrets if empty or unset.
+  SECRETS_FILE                  Optional shell fixture. If it exists, source it instead of calling the helper.
 
 Prerequisites:
   SKIP_LIVE=1: node, npm, env, tar on PATH; pi is not required.
@@ -281,11 +283,15 @@ if [[ "${1:-}" == "--self-test" ]]; then
 	exit 0
 fi
 
-if [[ -f "${SECRETS_FILE:-$REAL_HOME/.secrets}" ]]; then
+if [[ -n "${SECRETS_FILE:-}" && -f "$SECRETS_FILE" ]]; then
 	set +u
 	# shellcheck disable=SC1090
-	source "${SECRETS_FILE:-$REAL_HOME/.secrets}"
+	source "$SECRETS_FILE"
 	set -u
+elif [[ -z "${CURSOR_API_KEY:-}" && -x "$REAL_HOME/.local/bin/secrets" ]]; then
+	# Keep the fetched key out of npm's environment, even if an empty key was exported.
+	unset CURSOR_API_KEY
+	CURSOR_API_KEY="$("$REAL_HOME/.local/bin/secrets" get CURSOR_API_KEY 2>/dev/null || true)"
 fi
 
 NODE_BIN="$(smoke_resolve_node_cmd)"

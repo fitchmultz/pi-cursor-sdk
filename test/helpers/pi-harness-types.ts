@@ -31,15 +31,20 @@ import type { TSchema } from "typebox";
 // Replay fixtures store tool results in Pi's JSON transcript, not arbitrary host objects.
 export type RegisteredTool = ToolDefinition<TSchema, JsonValue | undefined, unknown>;
 
-export type ExtensionContextOverrides = Omit<Partial<ExtensionContext>, "sessionManager" | "ui"> & {
+export type ExtensionContextOverrides = Omit<
+	Partial<ExtensionContext>,
+	"agentDir" | "sessionManager" | "ui"
+> & {
+	agentDir?: string;
 	sessionManager?: Partial<ExtensionContext["sessionManager"]>;
 	ui?: Partial<ExtensionContext["ui"]>;
 };
 
 export type ExtensionCommandContextOverrides = Omit<
 	Partial<ExtensionCommandContext>,
-	"sessionManager" | "ui"
+	"agentDir" | "sessionManager" | "ui"
 > & {
+	agentDir?: string;
 	sessionManager?: Partial<ExtensionCommandContext["sessionManager"]>;
 	ui?: Partial<ExtensionCommandContext["ui"]>;
 };

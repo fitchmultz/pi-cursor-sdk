@@ -108,11 +108,13 @@ function createMinimalExtensionUi(): ExtensionContext["ui"] {
 
 function createMinimalExtensionContextInternal(overrides: ExtensionContextOverrides = {}): ExtensionToolContext {
 	const cwd = overrides.cwd ?? process.cwd();
+	const agentDir = overrides.agentDir ?? `${cwd}/.pi-agent`;
 	const base = {
 		ui: createMinimalExtensionUi(),
 		mode: "tui" as const,
 		hasUI: true,
 		cwd,
+		agentDir,
 		sessionManager: createMinimalSessionManager(cwd, overrides.sessionManager),
 		modelRegistry: getSharedTestModelRegistry(),
 		model: makeModel("composer-2.5"),
@@ -140,24 +142,30 @@ function createMinimalExtensionContextInternal(overrides: ExtensionContextOverri
 			throw new Error("Background tool runs require a native session in this test harness.");
 		}),
 	};
-	return {
+	// Return-type checking supports the official and fork fixture superset.
+	const context = {
 		...base,
 		...overrides,
+		agentDir,
 		ui: {
 			...base.ui,
 			...overrides.ui,
 		},
 		sessionManager: base.sessionManager,
 	};
+	return context;
 }
 
 function createMinimalExtensionCommandContextInternal(
 	overrides: ExtensionCommandContextOverrides = {},
 ): ExtensionCommandContext {
 	const base = createMinimalExtensionContextInternal(overrides);
-	return {
+	const agentDir = overrides.agentDir ?? `${base.cwd}/.pi-agent`;
+	// Return-type checking supports the official and fork fixture superset.
+	const context = {
 		...base,
 		...overrides,
+		agentDir,
 		getSystemPromptOptions:
 			overrides.getSystemPromptOptions ?? vi.fn(() => createDefaultSystemPromptOptions(base.cwd)),
 		waitForIdle: overrides.waitForIdle ?? vi.fn(async () => undefined),
@@ -172,6 +180,7 @@ function createMinimalExtensionCommandContextInternal(
 		},
 		sessionManager: base.sessionManager,
 	};
+	return context;
 }
 
 export function createExtensionTestContext(ctxOverrides: ExtensionContextOverrides = {}): ExtensionToolContext {

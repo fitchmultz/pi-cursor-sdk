@@ -75,7 +75,7 @@ describe("Cursor ripgrep path", () => {
 
 		// Absolute CURSOR_RIPGREP_PATH wins; otherwise platform-package lookup, then PATH, then configure.
 		expect(bundle).toContain("CURSOR_RIPGREP_PATH");
-		expect(bundle).toContain("resolveRipgrepFromPath");
+		expect(bundle).toMatch(/\("rg",\[\]\)\.cmd;return"rg"!==/);
 		expect(bundle).toContain("excludedWorkspaceDir");
 		expect(bundle).toContain('throw new Error("configureRipgrepPath: path must not be empty")');
 		expect(bundle).toContain("Ripgrep path not configured. Call configureRipgrepPath() at startup.");

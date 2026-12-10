@@ -17,7 +17,7 @@ it("initializes real native Bash parsing before SDK import when Pi lives outside
 	vi.stubEnv("CURSOR_TREE_SITTER_VENDOR_DIR", undefined);
 	// Neither the launcher nor the Node executable can reach this extension's node_modules.
 	process.argv[1] = join(dirname(process.execPath), "pi-sibling", "cli.js");
-	// Installed SDK 1.4.2 also searches from its own module directory, so the real entry finds the parsers unaided.
+	// The installed SDK also searches from its own module directory, so the real entry finds the parsers unaided.
 	expect(loadInstalledCursorParsers(sdkEntry).map((parser) => parser.available)).toEqual([true, true]);
 	// An SDK module path that cannot reach node_modules either, as in the SDK's Bun entry below,
 	// leaves only the extension's vendor env.

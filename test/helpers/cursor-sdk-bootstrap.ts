@@ -91,7 +91,10 @@ export async function prepareInstalledBootstrapEmitters() {
 		${toolMap.getText(ast)}, ${unsupported.getText(ast)}, ${defaultLogger.getText(ast)};
 		${ownEvent.getText(ast)}; ${hookDefinition.getText(ast)}; ${hooks.getText(ast)}; ${eventHooks.getText(ast)};
 		({ convertHook: ${hooks.name!.text}, convertEvents: ${eventHooks.name!.text} })`;
-	const parserWarning = find(ts.isStringLiteral, "shell-parser: tree-sitter natives are unavailable").text;
+	const parserWarning = /"(shell-parser: tree-sitter natives are unavailable[^"]+)"/.exec(
+		modules.factorySource("../shell-exec/dist/api/shell-parser.js"),
+	)?.[1];
+	if (!parserWarning) throw new Error("Installed shell-parser warning changed");
 	const pathNamespaceName = pathNamespace.text, fsNamespaceName = fsNamespace.text;
 	const readerName = (reader.expression as ts.Identifier).text;
 
@@ -114,7 +117,8 @@ export async function prepareInstalledBootstrapEmitters() {
 			if (previous.term === undefined) delete process.env.TERM; else process.env.TERM = previous.term;
 		}
 		const contextFactory = Object.values(core).filter((value): value is () => any => typeof value === "function" && value.length === 0);
-		const loggerFactory = Object.values(logger).filter((value): value is (name: string) => any => typeof value === "function");
+		const loggerFactory = Object.values(logger).filter((value): value is (name: string) => any =>
+			typeof value === "function" && value.length === 1 && typeof value("probe")?.info === "function");
 		if (contextFactory.length !== 1 || loggerFactory.length !== 1) throw new Error("Installed context/logger exports changed");
 		let readerCalls = 0;
 		const plugin = runInNewContext(pluginSource, {

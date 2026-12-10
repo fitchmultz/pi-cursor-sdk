@@ -1375,18 +1375,16 @@ describe("cursor pi tool bridge URL host and port", () => {
 		// policy fields it reads, and call it as the executor's getMcpServerBlockInfo does.
 		const { declarations } = installedCursorModuleDeclarations(modules.factorySource("./src/agent/local-executor.ts"));
 		const decisions = [...declarations.values()].filter((node) => ts.isFunctionDeclaration(node) &&
-			["useCorePolicy", "disableAll", "allowedMcpServers", "allowUserOverrideMcpServers", "deniedMcpServers"]
+			["allowedMcpServers", "allowUserOverrideMcpServers", "deniedMcpServers", "offMcpServerRules"]
 				.every((field) => node.getText().includes(field)));
 		expect(decisions).toHaveLength(1);
-		const blocked = modules.observeFactoryBinding<(
+		const allowed = modules.observeFactoryBinding<(
 			server: { url: string },
 			config: { allowedMcpServers: Array<{ serverUrl: string }>; allowUserOverrideMcpServers: boolean },
-			options: { useCorePolicy: true },
 		) => boolean>("./src/agent/local-executor.ts", decisions[0]!.name!.text);
-		const admitted = (serverUrl: string, host: string, port: number) => !blocked(
+		const admitted = (serverUrl: string, host: string, port: number) => allowed(
 			{ url: `http://${host}:${port}/cursor-pi-tool-bridge/non-secret-fixture/mcp` },
 			{ allowedMcpServers: [{ serverUrl }], allowUserOverrideMcpServers: false },
-			{ useCorePolicy: true },
 		);
 		// A wildcard inside the port number is not a URL the SDK can parse, so the rule admits no bridge URL.
 		for (const port of [8000, 8009, 8010]) expect(admitted("http://localhost:800*/mcp", "localhost", port)).toBe(false);

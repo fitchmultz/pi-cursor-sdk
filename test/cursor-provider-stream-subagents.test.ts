@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-	resetCursorProviderTestState, mockedCreate, mockCreatedAgent, makeContext, makeModel, collectEvents,
+	resetCursorProviderTestState, getCreatedAgentOptions, mockedCreate, mockCreatedAgent, makeContext, makeModel, collectEvents,
 	registerBridgeForProviderTest, createTestToolInfo,
 } from "./helpers/cursor-provider-harness.js";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
@@ -44,23 +44,23 @@ describe("custom subagent config to ordinary provider turns", () => {
 			const events = await collectEvents(streamCursor(makeModel("fixture:fast"), makeContext(), { apiKey: "test-key" }));
 			expect(events.at(-1)?.type, JSON.stringify(events.at(-1))).toBe("done");
 			const name = trusted ? "project" : "user";
-			expect(mockedCreate.mock.calls[0][0].agents).toEqual({ [name]: {
+			expect(getCreatedAgentOptions().agents).toEqual({ [name]: {
 				description: "Review", prompt: "private child instructions", model: { id: "fixture", params: [
 					{ id: "fast", value: "false" }, { id: "reasoning", value: "high" },
 				] },
 			} });
-			expect(mockedCreate.mock.calls[0][0].model).toEqual({ id: "fixture", params: [{ id: "fast", value: "true" }, { id: "reasoning", value: "none" }] });
+			expect(getCreatedAgentOptions().model).toEqual({ id: "fixture", params: [{ id: "fast", value: "true" }, { id: "reasoning", value: "none" }] });
 			expect(send.mock.calls[0][0].text).toContain("prefer matching exposed pi__* tools using their listed names, schemas, and prompt guidelines");
 			expect(send.mock.calls[0][0].text).not.toContain("pi__subagent");
 			expect(send.mock.calls[0][0].text).not.toContain("private child instructions");
 			const divergent = { ...makeContext(), systemPrompt: "Updated parent context" };
 			await collectEvents(streamCursor(makeModel("fixture:fast"), divergent, { apiKey: "test-key" }));
 			expect(mockedCreate).toHaveBeenCalledTimes(2);
-			expect(mockedCreate.mock.calls[1][0].agents).toEqual(mockedCreate.mock.calls[0][0].agents);
+			expect(getCreatedAgentOptions(1).agents).toEqual(getCreatedAgentOptions().agents);
 			writeFileSync(trusted ? projectPath : userPath, JSON.stringify({ subagents: { [name]: { ...entry, prompt: "updated instructions" } } }));
 			await collectEvents(streamCursor(makeModel("fixture:fast"), divergent, { apiKey: "test-key" }));
 			expect(mockedCreate).toHaveBeenCalledTimes(3);
-			expect(mockedCreate.mock.calls[2][0].agents?.[name]?.prompt).toBe("updated instructions");
+			expect(getCreatedAgentOptions(2).agents?.[name]?.prompt).toBe("updated instructions");
 		} finally {
 			await resetCursorProviderTestState();
 			if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
@@ -84,8 +84,8 @@ describe("custom subagent config to ordinary provider turns", () => {
 		try {
 			const events = await collectEvents(streamCursor(makeModel("fixture"), makeContext(), { apiKey: "test-key" }));
 			expect(events.at(-1)?.type, JSON.stringify(events.at(-1))).toBe("done");
-			expect(mockedCreate.mock.calls[0][0].agents).toEqual({ reviewer: { description: "D", prompt: "P", model: "inherit" } });
-			expect(mockedCreate.mock.calls[0][0]).not.toHaveProperty("mcpServers");
+			expect(getCreatedAgentOptions().agents).toEqual({ reviewer: { description: "D", prompt: "P", model: "inherit" } });
+			expect(getCreatedAgentOptions()).not.toHaveProperty("mcpServers");
 		} finally {
 			await resetCursorProviderTestState();
 			if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;

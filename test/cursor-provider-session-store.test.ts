@@ -17,6 +17,7 @@ import {
 	makeContext,
 	makeModel,
 	mockCreatedAgent,
+	getCreatedAgentOptions,
 	mockedCreate,
 	mockedCreateAgentPlatform,
 	mockedMessagesList,
@@ -70,7 +71,7 @@ describe("streamCursor session store", () => {
 
 		await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
 
-		const store = mockedCreate.mock.calls[0][0].local?.store;
+		const store = getCreatedAgentOptions().local?.store;
 		expect(storeMock.openSqliteStore).toHaveBeenCalledWith({
 			workspaceRef: process.cwd(),
 			stateRoot: toNamespacedPath(buildCursorSessionStateRoot(workspace, scopeKey)),
@@ -88,10 +89,10 @@ describe("streamCursor session store", () => {
 			id: "run-failed",
 			agentId: "agent-1",
 			status: "running",
-			// SDK 1.4.2 order, proven against the installed SDK in cursor-local-run-terminal-error.test.ts:
+			// SDK error ordering, proven against the installed SDK in cursor-local-run-terminal-error.test.ts:
 			// the error row is written while the run is still running, and cancel() then decides wait()'s status.
 			wait: vi.fn(async (): Promise<RunResult> => {
-				const store = mockedCreate.mock.calls[0][0].local!.store!;
+				const store = getCreatedAgentOptions().local!.store!;
 				await store.runs.update({ run: { runId: "run-failed", status: "error", error: failure } } as never);
 				return { id: "run-failed", status: cancelled ? "cancelled" : "error", ...(cancelled ? {} : { error: { message: failure } }) };
 			}),

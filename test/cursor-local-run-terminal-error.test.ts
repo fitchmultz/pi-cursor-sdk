@@ -9,7 +9,7 @@ import { isRetryableAssistantError } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveCursorRunOutcome } from "../src/cursor-provider-run-outcome.js";
 import { makeAssistantMessage } from "./helpers/context-fixtures.js";
-import { installedCursorModules } from "./helpers/cursor-sdk-installed-modules.js";
+import { installedCursorConnect, installedCursorModules } from "./helpers/cursor-sdk-installed-modules.js";
 import {
 	observeCursorLocalRunTerminalErrors,
 	resolveCursorLocalRunTerminalError,
@@ -96,14 +96,14 @@ describe("cursor local run terminal error", () => {
 
 		expect(baseline).toEqual({
 			statusAtSend: "running",
-			wait: { status: "error", error: { message: FAILURE } },
+			wait: { status: "error", error: { code: "permission_denied", message: "offline terminal failure" } },
 			row: { status: "error", error: FAILURE },
 		});
 		// Run.cancel() is a no-op once the status leaves "running", so "cancelled" proves the write came first.
 		expect(observed).toEqual({
 			statusAtSend: "running",
 			wait: { status: "cancelled" },
-			resolved: { status: "error", error: baseline.wait.error },
+			resolved: { status: "error", error: { message: FAILURE } },
 			row: { status: "error", error: FAILURE },
 		});
 	}, 120_000);
@@ -145,10 +145,7 @@ describe("cursor local run terminal error", () => {
 
 	it("reports a coded failure with the installed SDK run-store text, which carries the error code", async () => {
 		const modules = await installedCursorModules();
-		const { ConnectError, Code } = modules("@connectrpc/connect") as {
-			ConnectError: new (message: string, code: number) => Error;
-			Code: Record<string, number>;
-		};
+		const { ConnectError, Code } = installedCursorConnect(modules);
 		// The SDK does not export these from its entry; select them from the installed errors module by behavior.
 		const errorExports = Object.values(modules("./src/agent/errors.ts") as Record<string, unknown>)
 			.filter((value): value is (input: unknown) => unknown => typeof value === "function");

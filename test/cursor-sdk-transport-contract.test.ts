@@ -1,27 +1,26 @@
 import { createServer } from "node:http";
 import { createServer as createHttp2Server, type ServerHttp2Session } from "node:http2";
 import { once } from "node:events";
-import { createRequire } from "node:module";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import ts from "@typescript/typescript6";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installedCursorModuleDeclarations, installedCursorModules } from "./helpers/cursor-sdk-installed-modules.js";
-import { resolveInstalledPackageRoot } from "./helpers/installed-package.js";
 import { classifyCursorConnectError, sanitizeCursorProviderError } from "../src/cursor-provider-errors.js";
 import { installCursorSdkProcessErrorGuard } from "../src/cursor-sdk-process-error-guard.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
+function installedEmptyMessage(modules: Awaited<ReturnType<typeof installedCursorModules>>) {
+	const [Empty] = Object.values(modules("/@bufbuild/protobuf/dist/esm/google/protobuf/empty_pb.js"));
+	const kinds = Object.values(modules("/@bufbuild/protobuf/dist/esm/service-type.js"));
+	const MethodKind = kinds.find((value): value is { Unary: number } => !!value && typeof value === "object" && "Unary" in value);
+	expect(MethodKind).toBeDefined();
+	return { Empty: Empty as new () => object, MethodKind: MethodKind! };
+}
+
 describe("installed SDK vendored Node transport", () => {
 	it.each(["1.1", "2"] as const)("performs credential-free loopback HTTP/%s RPC and retains abort provenance", async (httpVersion) => {
 		const modules = await installedCursorModules();
-		const sdkRequire = createRequire(join(resolveInstalledPackageRoot("@cursor/sdk"), "dist/esm/index.js"));
-		const protobuf = await import(pathToFileURL(sdkRequire.resolve("@bufbuild/protobuf")).href);
-		const connect = await import(pathToFileURL(sdkRequire.resolve("@connectrpc/connect")).href);
-		const { Empty, MethodKind } = modules("@bufbuild/protobuf");
-		expect(Empty).toBe(protobuf.Empty);
-		expect(modules("@connectrpc/connect").ConnectError).toBe(connect.ConnectError);
+		const { Empty, MethodKind } = installedEmptyMessage(modules);
 		const { createSafeConnectTransport } = modules("./src/agent/safe-connect-transport.ts");
 		const delays: number[] = [];
 		const timeout = globalThis.setTimeout;
@@ -54,8 +53,8 @@ describe("installed SDK vendored Node transport", () => {
 			let error: any;
 			try { await pending; } catch (caught) { error = caught; }
 			expect(error.name).toBe("ConnectError");
-			expect(error.code).toBe(2);
-			expect(error.cause).toMatchObject({ name: "ConnectError", code: 1, cause: { name: "AbortError" } });
+			expect(error.code).toBe(1);
+			expect(error.cause).toBe(controller.signal.reason);
 			expect(error.stack).toContain("@cursor/sdk/dist");
 			expect(classifyCursorConnectError(error)).toEqual({ kind: "abort", source: "cursor-sdk-stack" });
 			const guard = installCursorSdkProcessErrorGuard();
@@ -81,7 +80,7 @@ describe("installed SDK vendored Node transport", () => {
 
 	it("classifies the installed stall detector's cut of a real request as a network failure", async () => {
 		const modules = await installedCursorModules();
-		const { Empty, MethodKind } = modules("@bufbuild/protobuf");
+		const { Empty, MethodKind } = installedEmptyMessage(modules);
 		const { createSafeConnectTransport } = modules("./src/agent/safe-connect-transport.ts");
 		const rootContexts = Object.values(modules("../context/dist/core.js"))
 			.flatMap((value) => typeof value === "function" && value.length === 0 ? [value() as { withCancel?: unknown }] : [])
@@ -115,9 +114,9 @@ describe("installed SDK vendored Node transport", () => {
 			expect(reason.message).toBe("the stall detector cut the stream: no activity for 25 ms");
 			expect(reason.cursorStallCut).toBe(true);
 			expect(reason.stack).toContain("reportStall");
-			expect(error).toMatchObject({ name: "ConnectError", code: 2, cause: { name: "ConnectError", code: 1 } });
-			expect(error.message).toBe(`[unknown] [canceled] ${reason.message}`);
-			expect(error.cause.cause).toBe(reason);
+			expect(error).toMatchObject({ name: "ConnectError", code: 1 });
+			expect(error.message).toBe(`[canceled] ${reason.message}`);
+			expect(error.cause).toBe(reason);
 			expect(classifyCursorConnectError(error)).toEqual({ kind: "network", source: "cursor-sdk-stack" });
 			const sanitized = sanitizeCursorProviderError(error, "test-key");
 			expect(sanitized.toLowerCase()).toContain("network error");

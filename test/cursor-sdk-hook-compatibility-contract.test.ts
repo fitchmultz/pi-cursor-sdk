@@ -84,9 +84,9 @@ describe("installed SDK Claude hook output and native exit contract", () => {
 		expect(response).toMatchObject({ permission: "allow", updated_input: { command: "rewritten command" } });
 	}, 30_000);
 
-	it("does not interpret a mismatched nested event or overwrite an explicit top-level decision", async () => {
+	it("interprets the nested decision even for a mismatched event and preserves an explicit top-level decision", async () => {
 		const mismatch = await hookResponse({ hookSpecificOutput: { hookEventName: "PostToolUse", permissionDecision: "deny" } });
-		expect(mismatch?.permission).toBeUndefined();
+		expect(mismatch?.permission).toBe("deny");
 		const explicit = await hookResponse({ permission: "deny", hookSpecificOutput: {
 			hookEventName: "PreToolUse", permissionDecision: "allow",
 		} });

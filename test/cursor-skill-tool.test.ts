@@ -1,5 +1,5 @@
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import type { BeforeAgentStartEvent, ExtensionContext, Skill } from "@earendil-works/pi-coding-agent";
@@ -99,10 +99,12 @@ describe("registerCursorSkillTool", () => {
 		const dir = await mkdtemp(join(tmpdir(), "pi-cursor-skill-"));
 		onTestFinished(() => rm(dir, { recursive: true, force: true }));
 		const skillDir = join(dir, "global-skill");
-		await mkdir(join(skillDir, "references"), { recursive: true });
+		const resource = process.platform === "win32" ? "references/a/b.md" : "references/a\\b.md";
+		const resourcePath = join(skillDir, resource);
+		await mkdir(dirname(resourcePath), { recursive: true });
 		const skillPath = join(skillDir, "SKILL.md");
 		await writeFile(skillPath, "---\nname: global-skill\ndescription: Global skill\n---\n# Global Skill\nFollow this skill.");
-		await writeFile(join(skillDir, "references", "a\\b.md"), "Reference details");
+		await writeFile(resourcePath, "Reference details");
 		const skill = makeSkill({ name: "global-skill", description: "Global skill", filePath: skillPath });
 		const pi = createPiHarness({ activeTools: ["read"] });
 		registerCursorSkillTool(pi);
@@ -131,7 +133,7 @@ describe("registerCursorSkillTool", () => {
 		expect(toolResult).not.toMatchObject({ isError: true });
 		expect(text).toContain("<skill_content name=\"global-skill\">");
 		expect(text).toContain("# Global Skill");
-		expect(text).toContain("<file>references/a\\b.md</file>");
+		expect(text).toContain(`<file>${resource}</file>`);
 	});
 
 	it("keeps the activation tool inactive and omits the catalog in cloud runtime", async () => {

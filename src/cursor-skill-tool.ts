@@ -1,6 +1,6 @@
 import type { Dirent } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import type {
 	BuildSystemPromptOptions,
 	ExtensionAPI,
@@ -113,7 +113,7 @@ async function collectResourcePaths(root: string, absoluteDir: string, output: s
 			continue;
 		}
 		if (!entry.isFile()) continue;
-		output.push(relative(root, absolutePath));
+		output.push(relative(root, absolutePath).replaceAll(sep, "/"));
 	}
 }
 

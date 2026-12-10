@@ -249,7 +249,8 @@ describe("platform target runtime", () => {
 		expect(crabbox.calls()).toEqual(LEASE_CALLS);
 	});
 
-	it.each(LIVE_OUTCOMES)("checks a live run that $outcome for its final marker and pi exit independently", async ({ status, finalMarker, piExit }) => {
+	// Live-run artifacts require the POSIX extractor.
+	it.skipIf(process.platform === "win32").each(LIVE_OUTCOMES)("checks a live run that $outcome for its final marker and pi exit independently", async ({ status, finalMarker, piExit }) => {
 		const remote = mkdtempSync(join(tmpdir(), "platform-live-remote-"));
 		tempDirs.push(remote);
 		mkdirSync(join(remote, "run", "artifacts"), { recursive: true });

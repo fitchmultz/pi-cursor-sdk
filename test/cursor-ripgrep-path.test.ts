@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -21,7 +21,7 @@ import { readInstalledPackageDistText } from "./helpers/installed-package.js";
 
 const originalRipgrepPath = process.env.CURSOR_RIPGREP_PATH;
 const platformPackage = `@cursor/sdk-${process.platform}-${process.arch}`;
-const rgBinaryName = "rg";
+const rgBinaryName = process.platform === "win32" ? "rg.exe" : "rg";
 
 afterEach(() => {
 	if (originalRipgrepPath === undefined) delete process.env.CURSOR_RIPGREP_PATH;
@@ -54,8 +54,8 @@ describe("Cursor ripgrep path", () => {
 				join(nestedPlatformDir, "package.json"),
 				JSON.stringify({ name: platformPackage, version: "1.0.32", bin: { rg: `bin/${rgBinaryName}` } }),
 			);
-			writeFileSync(nestedRg, "#!/bin/sh\nexit 0\n");
-			chmodSync(nestedRg, 0o755);
+			writeFileSync(nestedRg, "");
+			if (process.platform !== "win32") chmodSync(nestedRg, 0o755);
 			writeFileSync(consumerModule, "export {};\n");
 
 			// Nested only — no hoisted platform package beside @cursor/sdk.
@@ -86,8 +86,9 @@ describe("Cursor ripgrep path", () => {
 		const bundledPath = ensureCursorRipgrepPath();
 		expect(process.env.CURSOR_RIPGREP_PATH).toBe(bundledPath);
 
-		process.env.CURSOR_RIPGREP_PATH = "/custom/rg";
-		expect(ensureCursorRipgrepPath()).toBe("/custom/rg");
-		expect(process.env.CURSOR_RIPGREP_PATH).toBe("/custom/rg");
+		const configuredPath = resolve("/custom", rgBinaryName);
+		process.env.CURSOR_RIPGREP_PATH = configuredPath;
+		expect(ensureCursorRipgrepPath()).toBe(configuredPath);
+		expect(process.env.CURSOR_RIPGREP_PATH).toBe(configuredPath);
 	});
 });

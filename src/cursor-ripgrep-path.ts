@@ -24,7 +24,7 @@ export function resolveBundledCursorRipgrepPath(
 	const packageDirectory = resolveCursorSdkPlatformPackageDirectory(fromModuleUrl);
 	if (!packageDirectory) return undefined;
 	try {
-		const ripgrepPath = join(packageDirectory, "bin", "rg");
+		const ripgrepPath = join(packageDirectory, "bin", process.platform === "win32" ? "rg.exe" : "rg");
 		accessSync(ripgrepPath, constants.X_OK);
 		return ripgrepPath;
 	} catch {

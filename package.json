@@ -40,7 +40,8 @@
   "os": [
     "darwin",
     "linux",
-    "android"
+    "android",
+    "win32"
   ],
   "scripts": {
     "check:compat": "npm run build && npm run verify && node scripts/ci-compatibility-native.mjs",

@@ -2,6 +2,8 @@
 
 `pi-cursor-sdk` registers `@cursor/sdk`-backed local and cloud models under the `cursor` Pi provider. Package dependencies, Node/Pi baselines, and scripts live in `package.json`; TypeScript projects live in `tsconfig*.json` (`@typescript/typescript6` is dev-only for AST/SDK contract tests because TypeScript 7 exposes no stable compiler API).
 
+Apple Silicon macOS and Linux are actively tested. Android (Termux) supports HTTP model discovery, Cursor Cloud, and the local SDK without native shell sandboxing. Windows (`win32`) support is best-effort and not tested in CI. If you encounter a Windows issue, please file an issue or open a PR.
+
 ## Hard engineering rules
 
 - **Verify Cursor SDK contracts directly:** never guess what `@cursor/sdk` outputs, expects, or supports. Inspect `node_modules/@cursor/sdk` declarations/ESM and `https://cursor.com/docs/sdk/typescript` first, and back external SDK or Pi runtime assumptions with focused contract tests (`test/cursor-sdk-*-contract.test.ts`, `test/native-*.test.mjs`) rather than guessed mocks.

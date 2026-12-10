@@ -266,7 +266,7 @@ describe("custom storage admission and durable cleanup with installed SQLite", (
 				const held = `${current}-held`;
 				if (kind === "repair-current-link") {
 					renameSync(current, held);
-					symlinkSync(old, current, "dir");
+					symlinkSync(old, current);
 				}
 				const getter = vi.fn(getDefaultSdkStateRoot);
 				const remove = vi.spyOn(Agent, "delete");
@@ -326,7 +326,7 @@ describe("installed SDK root migration with real SQLite", () => {
 		const before = fileHashes(outside);
 		const prefix = dirname(currentRoot);
 		mkdirSync(dirname(prefix), { recursive: true });
-		symlinkSync(outside, prefix, "dir");
+		symlinkSync(outside, prefix);
 		const getter = vi.fn(getDefaultSdkStateRoot);
 		storeTests.setSdkOperations({
 			getDefaultStateRoot: getter,
@@ -384,7 +384,7 @@ describe("installed SDK root migration with real SQLite", () => {
 		writeFileSync(join(outside, oldHash, "keep"), "unchanged");
 		const before = fileHashes(outside);
 		mkdirSync(dirname(prefix), { recursive: true });
-		symlinkSync(outside, prefix, "dir");
+		symlinkSync(outside, prefix);
 		await expect(openCursorSessionStoreForScope({
 			cwd: workspace, scopeKey: "layout-contract", persistent: true,
 		})).rejects.toThrow("link or non-directory");
@@ -403,7 +403,7 @@ describe("installed SDK root migration with real SQLite", () => {
 		recordCleanupCandidate(manager, old);
 		const prefix = dirname(currentRoot);
 		mkdirSync(dirname(prefix), { recursive: true });
-		symlinkSync(outside, prefix, "dir");
+		symlinkSync(outside, prefix);
 		const rename = vi.spyOn(fs, "renameSync");
 		const getter = vi.fn(getDefaultSdkStateRoot);
 		const open = vi.spyOn(SqliteLocalAgentStore, "open");
@@ -445,7 +445,7 @@ describe("installed SDK root migration with real SQLite", () => {
 		const blocked = kind.startsWith("legacy") ? legacyRoot : kind.startsWith("current") ? currentRoot : dirname(currentRoot);
 		if (kind === "legacy-link-with-current") mkdirSync(currentRoot, { recursive: true });
 		mkdirSync(dirname(blocked), { recursive: true });
-		if (kind.includes("link")) symlinkSync(outside, blocked, "dir");
+		if (kind.includes("link")) symlinkSync(outside, blocked);
 		else writeFileSync(blocked, "not a directory");
 		const getter = vi.fn(getDefaultSdkStateRoot);
 		const open = vi.fn((options: { workspaceRef: string; stateRoot: string }) => SqliteLocalAgentStore.open(options));
@@ -528,7 +528,7 @@ describe("installed SDK root migration with real SQLite", () => {
 		const outside = join(home, "user-managed");
 		mkdirSync(outside);
 		mkdirSync(dirname(linked), { recursive: true });
-		symlinkSync(outside, linked, "dir");
+		symlinkSync(outside, linked);
 		const old = buildCursorSessionStateRoot(legacyRoot, "session-a");
 		await seed(old);
 		const selection = await select(old);
@@ -676,8 +676,7 @@ describe("installed SDK root migration with real SQLite", () => {
 		const linked = kind === "parent" ? dirname(sessionRoot) : sessionRoot;
 		const held = join(home, "held-owned-history");
 		renameSync(linked, held);
-		symlinkSync(operation.startsWith("dangling") ? join(home, "missing-target") : outside, linked,
-			"dir");
+		symlinkSync(operation.startsWith("dangling") ? join(home, "missing-target") : outside, linked);
 		const getter = vi.fn(getDefaultSdkStateRoot);
 		const open = vi.spyOn(SqliteLocalAgentStore, "open");
 		const remove = vi.spyOn(Agent, "delete");

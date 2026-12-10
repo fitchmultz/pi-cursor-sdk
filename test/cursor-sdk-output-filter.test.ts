@@ -20,7 +20,7 @@ describe("Cursor SDK presentation boundary", () => {
 		const home = join(root, "home");
 		mkdirSync(join(home, ".cursor/plugins/local"), { recursive: true });
 		mkdirSync(join(root, "outside-é"));
-		symlinkSync(join(root, "outside-é"), join(home, ".cursor/plugins/local/outside"), "dir");
+		symlinkSync(join(root, "outside-é"), join(home, ".cursor/plugins/local/outside"));
 		let restore: (() => void) | undefined;
 		const previousTerm = process.env.TERM;
 		process.env.TERM = "dumb"; // adversarial ambient input must not defeat either selected color mode

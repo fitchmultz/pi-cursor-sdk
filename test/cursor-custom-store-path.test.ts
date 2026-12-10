@@ -51,7 +51,7 @@ describe("custom persistent store native filesystem boundary", () => {
 			rmSync(blocked, { recursive: true, force: true });
 			const isFile = component.startsWith("index");
 			symlinkSync(component.startsWith("dangling") ? join(home, "absent") : isFile ? marker : outside,
-				blocked, isFile ? "file" : "dir");
+				blocked);
 			const open = vi.spyOn(SqliteLocalAgentStore, "open");
 			await expect(openCursorSessionStoreForScope({ cwd: home, scopeKey: "safe", persistent: true, storeRoot: custom })).rejects.toThrow(/link|nonregular/);
 			expect(open).not.toHaveBeenCalled();

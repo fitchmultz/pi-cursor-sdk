@@ -127,11 +127,7 @@ function preparePackedProbeExtension(fixtureRoot: string): { packedPackageRoot: 
 	// runtime dependency even though this trust probe never sends a Cursor turn.
 	const cursorScope = join(packedPackageRoot, "node_modules", "@cursor");
 	mkdirSync(cursorScope, { recursive: true });
-	symlinkSync(
-		join(packageRoot, "node_modules", "@cursor", "sdk"),
-		join(cursorScope, "sdk"),
-		"dir",
-	);
+	symlinkSync(join(packageRoot, "node_modules", "@cursor", "sdk"), join(cursorScope, "sdk"));
 	expect(existsSync(join(packedPackageRoot, "src", "index.ts"))).toBe(true);
 	const probeExtensionPath = join(packedPackageRoot, "src", "project-trust-contract-probe.ts");
 	writeFileSync(probeExtensionPath, `

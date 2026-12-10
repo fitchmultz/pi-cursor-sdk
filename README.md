@@ -8,7 +8,7 @@ Use Cursor models in [Pi](https://pi.dev)'s terminal UI. `pi-cursor-sdk` runs Cu
 
 ## Quick start
 
-Requirements: Node.js, Pi, and a Cursor SDK API key. npm allows installation on macOS, Linux, and Android; check the [runtime requirements](https://github.com/fitchmultz/pi-cursor-sdk/blob/main/docs/reference.md#requirements). The package installs `@cursor/sdk` for you.
+Requirements: Node.js, Pi, and a Cursor SDK API key. The package installs `@cursor/sdk` for you. On Android (Termux), npm can install it and Cursor Cloud does not need an Android binary. The local agent can start without one, but SDK shell command analysis is disabled. See the [runtime requirements](https://github.com/fitchmultz/pi-cursor-sdk/blob/main/docs/reference.md#requirements).
 
 Use a user key from Cursor Dashboard → API Keys or a service-account key from Team settings. Team Admin keys do not work. Cursor Desktop and Agent CLI login do not supply the SDK key.
 

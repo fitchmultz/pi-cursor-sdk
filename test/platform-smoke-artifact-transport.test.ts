@@ -712,7 +712,7 @@ while (true) {
 		let toggler: ReturnType<typeof spawn> | undefined;
 		try {
 			writeFileSync(sentinelPath, sentinel);
-			symlinkSync(outside, join(root, "parent"), "dir");
+			symlinkSync(outside, join(root, "parent"));
 			const nestedResult = run(process.execPath, [
 				chunkScript, "--path", "parent/.platform-artifact-bundle.gz", "--offset", "0", "--length", "32",
 			], process.env, root);

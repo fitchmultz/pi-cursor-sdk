@@ -277,7 +277,9 @@ describe("formatCursorToolTranscript edit and write", () => {
 								{ type: "toolCall", message: { type: "read", args: { path: "src/.." } } },
 								{ type: "toolCall", message: { type: "read", args: { path: "~/.ssh/id_rsa" } } },
 								{ type: "toolCall", message: { type: "read", args: { path: "C:..\\secret.txt" } } },
-								{ type: "toolCall", message: { type: "read", args: { path: "C:\\Users\\example\\secret.txt" } } },
+								{ type: "toolCall", message: { type: "read", args: { path: "C:drive-relative.txt" } } },
+								{ type: "toolCall", message: { type: "read", args: { path: "C:\\Users\\example\\drive-absolute.txt" } } },
+								{ type: "toolCall", message: { type: "read", args: { path: "\\\\server\\share\\unc-path.txt" } } },
 								{ type: "toolCall", message: { type: "read", args: { path: "/repo/src/../package.json" } } },
 								{
 									type: "toolCall",
@@ -306,7 +308,9 @@ describe("formatCursorToolTranscript edit and write", () => {
 			expect(text).not.toContain("src/..");
 			expect(text).not.toContain("~/.ssh/id_rsa");
 			expect(text).not.toContain("C:..\\secret.txt");
-			expect(text).not.toContain("C:\\Users\\example\\secret.txt");
+			expect(text).not.toContain("drive-relative.txt");
+			expect(text).not.toContain("drive-absolute.txt");
+			expect(text).not.toContain("unc-path.txt");
 			expect(text).not.toContain("/repo/src/../package.json");
 			expect(text).toContain("$ node -p require('./package.json').name");
 			expect(text).toContain("pi-cursor-sdk");

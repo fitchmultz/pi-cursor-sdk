@@ -48,11 +48,13 @@ If pi started without a key, run `/cursor-refresh-models` after `/login` to refr
 
 ## Requirements
 
-- npm allows installation on macOS, Linux, and Android. The Cursor SDK ships native packages for Apple Silicon macOS and Linux, but does not ship one for Android (Termux)
+- npm allows installation on macOS, Linux, and Android. Apple Silicon macOS and Linux are the tested runtime targets
 - Node.js 24.22.3 or newer in the 24.x line, or 26.13.1 and newer
 - This package requires official Pi 1.9.0 or later. The latest stable official Pi and current `fitchmultz/pi` main are required compatibility targets, resolved once per workflow run; locked development Pi packages are reproducible snapshots, not validation targets
 - optional Pi and TypeBox peer metadata uses `"*"` ranges per Pi package guidance
 - a Cursor SDK API key saved through `/login`, available as `CURSOR_API_KEY`, or passed with pi's `--api-key`
+
+On Android (Termux), npm skips the SDK's optional native packages because there is no Android build. The SDK still loads: model discovery and Cursor Cloud agents use HTTP and do not need those binaries. The local agent runs in Node.js without invoking the Cursor CLI, but the SDK cannot analyze shell commands without its native parser. Local SDK sandboxing is unavailable on Android.
 
 No global `@cursor/sdk` install is required. This package depends on exact `@cursor/sdk@1.4.2`, so normal package installation brings in that SDK. Its required Zod peer is supplied directly at patched version `4.6.6`, including for installers that do not auto-install peers. The bundled MCP bridge closure retains its own newer nested Zod `4.6.7` copies. This intentional locked layout keeps the SDK peer unbundled and reachable under Pi's managed npm installation; see [packaging verification](https://github.com/fitchmultz/pi-cursor-sdk/blob/main/docs/development.md#zod-peer-and-bridge-packaging). The extension intentionally does not bundle `@cursor/sdk` or its platform packages, because packing from one maintainer OS can ship the wrong optional SDK binary for another OS. The SDK has used its current single-file/new-chunk package layout since 1.0.28. Pi hosts that pass transcript-only provider contexts are supported through Pi's required public replay helpers.
 

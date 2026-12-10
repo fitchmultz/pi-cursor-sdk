@@ -738,7 +738,7 @@ describe("installed SDK root migration with real SQLite", () => {
 			scope: { cwd, scopeKey, persistentScopeKey: scopeKey, sessionFile: manager.getSessionFile(), sessionId: manager.getSessionId(),
 				sessionName: undefined, projectTrusted: false, generation: 0 },
 			// The installed SDK's public resume without model/API key is offline.
-			createAgent: options => Agent.resume(agentId, { local: options.local, tools: [] }),
+			createAgent: options => Agent.resume(agentId, { local: options?.local, tools: [] }),
 		});
 		const reopened = SessionManager.open(manager.getSessionFile()!);
 		const pi = { appendEntry: (type: string, data: unknown) => { reopened.appendCustomEntry(type, data); } };

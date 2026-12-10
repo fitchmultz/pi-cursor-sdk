@@ -117,7 +117,7 @@ describe("installed Cursor SDK turn-ended usage contract", () => {
 		const usageTypes = readFileSync(join(sdkRoot, "dist/esm/usage-types.d.ts"), "utf8");
 		expect(usageTypes).toContain("`totalTokens` excludes `reasoningTokens`");
 		expect(usageTypes).toContain("Build a `TokenUsage` from a turn-ended payload");
-		// SDK 1.4.2 documents the raw semantics this provider already mapped from observation.
+		// The SDK documents the raw semantics this provider already mapped from observation.
 		const deltaTypes = readFileSync(join(sdkRoot, "dist/esm/vendor/cursor-sdk-shared/delta-types.d.ts"), "utf8");
 		const normalizedDeltaTypes = deltaTypes.replace(/\s*\*\s*/g, " ");
 		expect(normalizedDeltaTypes).toContain("`turn-ended` usage: `inputTokens` is the whole prompt, cache reads and writes included");

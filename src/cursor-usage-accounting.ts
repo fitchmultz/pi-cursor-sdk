@@ -56,7 +56,7 @@ export function readCursorSdkTurnUsageFromUpdate(update: unknown): CursorSdkTurn
 	return record?.type === "turn-ended" ? readCursorSdkTurnUsage(record.usage) : undefined;
 }
 
-/** One model request's usage; SDK 1.4.2 counts it like turn-ended usage (full prompt, cache partitioned). */
+/** One model request's usage; the SDK counts it like turn-ended usage (full prompt, cache partitioned). */
 export function readCursorSdkModelCallUsageFromUpdate(update: unknown): CursorSdkTurnUsage | undefined {
 	const record = asRecord(update);
 	return record?.type === "model-call-completed" ? readCursorSdkTurnUsage(record.usage) : undefined;
@@ -94,7 +94,7 @@ export function estimateCursorContextTotalTokens(partial: AssistantMessage, mode
 
 function getCursorSdkUncachedInputTokens(turnUsage: CursorSdkTurnUsage): number {
 	// Raw local turn-ended.usage: inputTokens is the full prompt; cache fields partition it.
-	// SDK 1.4.2 documents this and totals inputTokens + outputTokens, as this module does.
+	// The SDK documents this and totals inputTokens + outputTokens, as this module does.
 	return turnUsage.inputTokens - turnUsage.cacheReadTokens - turnUsage.cacheWriteTokens;
 }
 

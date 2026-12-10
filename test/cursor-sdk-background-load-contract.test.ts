@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { __testUtils, installCursorSdkOutputFilter, installCursorSdkProcessOutputFilter } from "../src/cursor-sdk-output-filter.js";
 import { prepareInstalledBootstrapEmitters } from "./helpers/cursor-sdk-bootstrap.js";
 import { installedCursorModules } from "./helpers/cursor-sdk-installed-modules.js";
-import { readInstalledPackageVersion, resolveInstalledPackageRoot } from "./helpers/installed-package.js";
+import { resolveInstalledPackageRoot } from "./helpers/installed-package.js";
 import { collectOutput } from "./helpers/process-output.js";
 
 function descendants(node: ts.Node, predicate: (node: ts.Node) => boolean): ts.Node[] {
@@ -21,7 +21,6 @@ function descendants(node: ts.Node, predicate: (node: ts.Node) => boolean): ts.N
 
 describe("installed SDK background rules/skills lifecycle contract", () => {
 	it("starts detached completion work, registers watchers and does not join loads on disposal", async () => {
-		expect(readInstalledPackageVersion("@cursor/sdk")).toBe("1.4.2");
 		const modules = await installedCursorModules();
 		const source = modules.factorySource("./src/agent/local-executor.ts");
 		const ast = ts.createSourceFile("local-executor.js", `(${source})`, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
@@ -42,8 +41,7 @@ describe("installed SDK background rules/skills lifecycle contract", () => {
 			expect(descendants(constructor(node), ts.isAwaitExpression)).toHaveLength(0);
 			expect(method(node, "dispose").getText(ast)).not.toMatch(/await|_rules|_loaded|_agentSkills/);
 		}
-		expect(constructor(local).getText(ast)).toMatch(/this\._rules=this\.load\([\w$,]+\)\.then\(/);
-		expect(constructor(skills).getText(ast)).toMatch(/this\.loadAll\([\w$,]+\)\.then\(/);
+		expect(constructor(skills).getText(ast)).toMatch(/this\.startLoadAll\([\w$,]+\),[\w$]+=[\w$]+\.full\.then\(/);
 		expect(constructor(plugins).getText(ast)).toContain("this.startLoad(");
 		expect(method(plugins, "startLoad").getText(ast)).toMatch(/this\.loadAll\([\w$,]+\)\.catch\(/);
 		expect(constructor(local).getText(ast)).toContain(".subscribe(");
@@ -68,7 +66,7 @@ describe("installed SDK background rules/skills lifecycle contract", () => {
 			const sdk = await bindSdk(false);
 			const completed: string[] = [];
 			const LocalRules = runInNewContext(`(class { ${ctor.getText(ast)} ${method(local, "dispose").getText(ast)} })`, {
-				performance, [logger]: { info: (_ctx: unknown, message: string) => { completed.push(message); sdk.completion(message); } },
+				process, performance, [logger]: { info: (_ctx: unknown, message: string) => { completed.push(message); sdk.completion(message); } },
 				[home]: { homedir: () => "/unused" }, [nested]: class {},
 			}) as new (...args: unknown[]) => { _rules: Promise<unknown>; dispose(): void };
 			let resolveLoad!: (rules: unknown[]) => void;

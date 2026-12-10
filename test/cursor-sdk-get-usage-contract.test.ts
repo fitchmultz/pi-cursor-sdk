@@ -40,7 +40,7 @@ describe("installed Cursor SDK getUsage contract", () => {
 		const { Agent } = await loadCursorSdk();
 		await expect(Agent.getUsage("agent-local-contract", { runId: "run-client-label" })).rejects.toThrow("backend never receives it");
 	});
-	it("attaches a no-op error listener before local shell snapshot writes and end", async () => {
+	it("attaches a no-op error listener before writing the local shell snapshot", async () => {
 		const modules = await installedCursorModules();
 		const { declarations, execute } = installedCursorModuleDeclarations(modules.factorySource("../shell-exec/dist/api/index.js"));
 		const writers = [...declarations.values()].filter((node) => {
@@ -55,24 +55,25 @@ describe("installed Cursor SDK getUsage contract", () => {
 				ts.forEachChild(child, visit);
 			}
 			visit(node);
-			return methods.has("write") && methods.has("end");
+			return methods.has("write") && node.getText().includes(".destroy()");
 		});
 		expect(writers).toHaveLength(1);
-		const write = execute<(stream: EventEmitter & { write(text: string): void; end(): void } | null | undefined, text: string) => void>(writers[0]!);
+		const write = execute<(stream: EventEmitter & { write(text: string, done: () => void): void; destroy(): void } | null | undefined, text: string) => void>(writers[0]!);
 		const calls: string[] = [];
 		const stream = Object.assign(new EventEmitter(), {
-			write(this: EventEmitter, text: string) {
+			write(this: EventEmitter, text: string, done: () => void) {
 				calls.push(text);
 				this.emit("error", new Error("offline write error"));
+				done();
 			},
-			end(this: EventEmitter) {
-				calls.push("end");
-				this.emit("error", new Error("offline end error"));
+			destroy(this: EventEmitter) {
+				calls.push("destroy");
+				this.emit("error", new Error("offline destroy error"));
 			},
 		});
 		const on = vi.spyOn(stream, "on");
 		expect(() => write(stream, "shell snapshot")).not.toThrow();
-		expect(calls).toEqual(["shell snapshot", "end"]);
+		expect(calls).toEqual(["shell snapshot", "destroy"]);
 		expect(on).toHaveBeenCalledExactlyOnceWith("error", expect.any(Function));
 		const listener = stream.listeners("error")[0]!;
 		expect(listener(new Error("offline listener error"))).toBeUndefined();

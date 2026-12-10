@@ -28,6 +28,7 @@ import {
 	collectEvents,
 	getErrorEvent,
 	mockCreatedAgent,
+	getCreatedAgentOptions,
 	mockedCreate,
 	resetCursorProviderTestState,
 } from "./helpers/cursor-provider-harness.js";
@@ -698,8 +699,8 @@ describe("Cursor cloud model selection", () => {
 			await pi.runSessionShutdown({ reason: "quit" });
 		}
 
-		expect(mockedCreate.mock.calls.map(([options]) =>
-			options.model?.params?.find((param) => param.id === "fast")?.value,
+		expect(mockedCreate.mock.calls.map((_, index) =>
+			getCreatedAgentOptions(index).model?.params?.find((param) => param.id === "fast")?.value,
 		)).toEqual(cases.map(({ expected }) => expected));
 	});
 });

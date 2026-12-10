@@ -51,7 +51,7 @@ for (const name of ["spawn", "spawnSync", "exec", "execSync", "execFile", "execF
 	childProcess[name] = denyEscape;
 }
 workers.Worker = denyEscape;
-// SDK 1.4.2 finds its platform package from its own module directory and loads the vendored
+// The SDK finds its platform package from its own module directory and loads the vendored
 // tree-sitter parsers on first send. Only those files may load; any other addon is an escape.
 const loadNativeAddon = process.dlopen;
 process.dlopen = function (module, filename, ...rest) {

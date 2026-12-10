@@ -159,7 +159,7 @@ function isUnavailableConnectCode(code: unknown): boolean {
 
 function isCursorSdkStallAbortNetworkError(code: unknown, evidence: string, stackEvidence: string): boolean {
 	return (
-		(code === 2 || (typeof code === "string" && /^(?:2|unknown)$/i.test(code))) &&
+		(code === 1 || code === 2 || (typeof code === "string" && /^(?:1|2|canceled|unknown)$/i.test(code))) &&
 		/(?:operation was aborted|canceled)/i.test(evidence) &&
 		/(?:AbortError|operation was aborted)/i.test(`${evidence}\n${stackEvidence}`) &&
 		stackEvidence.includes("@cursor/sdk") &&

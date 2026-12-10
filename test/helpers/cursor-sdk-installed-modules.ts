@@ -94,10 +94,7 @@ async function discoverInstalledCursorModules() {
 		Object.assign(table, chunk.__webpack_esm_modules__);
 	}
 	const require = createRequire(entry);
-	const externals: Record<string, unknown> = {
-		"@connectrpc/connect": await import(pathToFileURL(require.resolve("@connectrpc/connect")).href),
-		"@bufbuild/protobuf": await import(pathToFileURL(require.resolve("@bufbuild/protobuf")).href),
-	};
+	const externals: Record<string, unknown> = {};
 	// ESM factories can use both named and default Node imports. Preserve the
 	// real namespace instead of presenting CommonJS require() as an ESM module.
 	for (const name of new Set(Object.keys(table).map(name => name.replace(/\?.*$/, "")).filter(isBuiltin))) {
@@ -152,4 +149,10 @@ async function discoverInstalledCursorModules() {
 		});
 		return load;
 	};
+}
+
+export function installedCursorConnect(modules: Awaited<ReturnType<typeof installedCursorModules>>) {
+	const [ConnectError] = Object.values(modules("/@connectrpc/connect/dist/esm/connect-error.js"));
+	const [Code] = Object.values(modules("/@connectrpc/connect/dist/esm/code.js"));
+	return { ConnectError: ConnectError as typeof import("@connectrpc/connect").ConnectError, Code: Code as typeof import("@connectrpc/connect").Code };
 }

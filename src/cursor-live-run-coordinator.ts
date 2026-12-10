@@ -4,6 +4,7 @@ import type { SDKAgent } from "@cursor/sdk";
 import {
 	consumeCursorLiveToolResults,
 	createCursorLiveRunAccountingState,
+	recordCursorLiveSdkModelCallCompleted,
 	recordCursorLiveSdkTurnEnded,
 	takeCursorLiveSdkTurnUsage,
 	takeCursorLiveTurnInputTokens,
@@ -26,12 +27,15 @@ export class CursorLiveRunAbortError extends Error {
 	}
 }
 
+export type CursorLiveToolModelCall = { id?: string };
+export type CursorLiveNativeTool = CursorNativeToolDisplayItem & { modelCall?: CursorLiveToolModelCall };
+
 export type CursorLiveQueuedEvent =
 	| { type: "thinking-delta"; text: string }
 	| { type: "thinking-completed" }
 	| { type: "text-delta"; text: string }
 	| { type: "text-completed" }
-	| { type: "tool"; tool: CursorNativeToolDisplayItem }
+	| { type: "tool"; tool: CursorLiveNativeTool }
 	| { type: "bridge-tool"; request: CursorPiBridgeToolRequest };
 
 export interface CursorLiveSdkRun {
@@ -108,15 +112,16 @@ export interface CursorLiveRunCoordinator {
 	attachSdkRun(run: CursorLiveRun, sdkRun: CursorLiveSdkRun): void;
 	settle(run: CursorLiveRun, outcome: CursorLiveRunSettledOutcome): void;
 	recordSdkTurnEnded(run: CursorLiveRun, usage?: CursorSdkTurnUsage): void;
+	recordSdkModelCallCompleted(run: CursorLiveRun, modelCallId: string, usage: CursorSdkTurnUsage): void;
 	hasUntakenSdkTurnObservation(run: CursorLiveRun): boolean;
 	queueEvent(run: CursorLiveRun, event: CursorLiveQueuedEvent): void;
 	peekEvent(run: CursorLiveRun): CursorLiveQueuedEvent | undefined;
 	shiftEvent(run: CursorLiveRun): CursorLiveQueuedEvent | undefined;
-	collectNativeToolBatch(run: CursorLiveRun): CursorNativeToolDisplayItem[];
+	collectNativeToolBatch(run: CursorLiveRun): CursorLiveNativeTool[];
 	collectBridgeToolBatch(run: CursorLiveRun): CursorPiBridgeToolRequest[];
 	consumeToolResults(run: CursorLiveRun, context: Context, getReplayId: CursorReplayIdResolver): CursorLiveToolResultConsumption;
 	takeTurnInputTokens(run: CursorLiveRun, toolResultInputTokens: number): number;
-	takeSdkTurnUsage(run: CursorLiveRun): CursorSdkTurnUsage | undefined;
+	takeSdkTurnUsage(run: CursorLiveRun, modelCallIds?: readonly (string | undefined)[]): CursorSdkTurnUsage | undefined;
 	getPendingFromContext(context: Context, getReplayId: CursorReplayIdResolver, scopeKey: string): CursorLiveRun | undefined;
 	getActiveForScope(scopeKey?: string): CursorLiveRun | undefined;
 	isReady(run: CursorLiveRun): boolean;
@@ -427,6 +432,11 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 			notifyProgress(run);
 		},
 
+		recordSdkModelCallCompleted(run, modelCallId, usage): void {
+			if (run.resources.kind !== "open") return;
+			recordCursorLiveSdkModelCallCompleted(run.accounting, modelCallId, usage);
+		},
+
 		hasUntakenSdkTurnObservation(run): boolean {
 			return run.accounting.sdkTurnUsage.kind === "available";
 		},
@@ -447,8 +457,8 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 			return run.pendingEvents.shift();
 		},
 
-		collectNativeToolBatch(run): CursorNativeToolDisplayItem[] {
-			const tools: CursorNativeToolDisplayItem[] = [];
+		collectNativeToolBatch(run): CursorLiveNativeTool[] {
+			const tools: CursorLiveNativeTool[] = [];
 			while (run.pendingEvents[0]?.type === "tool") {
 				const event = run.pendingEvents.shift();
 				if (event?.type === "tool") tools.push(event.tool);
@@ -481,8 +491,8 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 			return taken.sessionInputTokens;
 		},
 
-		takeSdkTurnUsage(run): CursorSdkTurnUsage | undefined {
-			const taken = takeCursorLiveSdkTurnUsage(run.accounting);
+		takeSdkTurnUsage(run, modelCallIds): CursorSdkTurnUsage | undefined {
+			const taken = takeCursorLiveSdkTurnUsage(run.accounting, modelCallIds);
 			run.accounting = taken.state;
 			return taken.usage;
 		},

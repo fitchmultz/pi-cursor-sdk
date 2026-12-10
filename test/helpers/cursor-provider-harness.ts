@@ -146,10 +146,10 @@ export function deferredRunWait(): { wait: Mock<() => Promise<RunResult>>; settl
 /** Emits the start/completion pair shared by the replay fixtures. */
 export function emitCompletedSdkToolCall(
 	onDelta: CursorDeltaHandler,
-	call: { callId: string; name: string; args: unknown; value: unknown },
+	call: { callId: string; name: string; args: unknown; value: unknown; modelCallId?: string },
 ): void {
-	onDelta({ update: { type: "tool-call-started", toolCall: { name: call.name, args: call.args }, callId: call.callId } });
-	onDelta({ update: { type: "tool-call-completed", toolCall: { name: call.name, result: { status: "success", value: call.value } }, callId: call.callId } });
+	onDelta({ update: { type: "tool-call-started", toolCall: { name: call.name, args: call.args }, callId: call.callId, modelCallId: call.modelCallId } });
+	onDelta({ update: { type: "tool-call-completed", toolCall: { name: call.name, result: { status: "success", value: call.value } }, callId: call.callId, modelCallId: call.modelCallId } });
 }
 
 /** Pi's toolResult message for a native tool call Pi executed successfully. */

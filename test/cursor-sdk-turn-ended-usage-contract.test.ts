@@ -1,12 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { TurnEndedUpdateSchema } from "@cursor/sdk";
+import { ModelCallCompletedUpdateSchema, TurnEndedUpdateSchema } from "@cursor/sdk";
+import type { InteractionUpdate } from "@cursor/sdk";
 import type { AssistantMessage, Context } from "@earendil-works/pi-ai";
 import { calculateContextTokens } from "@earendil-works/pi-coding-agent";
 import {
 	applyCursorUsage,
 	isCursorSdkUsageSafeForPiMessage,
+	readCursorSdkModelCallUsageFromUpdate,
 	readCursorSdkTurnUsageFromUpdate,
 } from "../src/cursor-usage-accounting.js";
 import { installedCursorModules } from "./helpers/cursor-sdk-installed-modules.js";
@@ -80,6 +82,32 @@ const fixture = JSON.parse(
 ) as TurnEndedUsageContractFixture;
 
 describe("installed Cursor SDK turn-ended usage contract", () => {
+	it("passes the same tool object to onStep before the matching model-call ID arrives in onDelta", async () => {
+		const modules = (await installedCursorModules())("./src/agent/run-interaction-accumulator.ts");
+		const Accumulator = Object.values(modules).find((value) =>
+			typeof value === "function" && typeof value.prototype?.apply === "function" &&
+			typeof value.prototype?.flushPendingStep === "function",
+		) as new (options: {
+			onStep(event: { step: { message: unknown } }): void;
+			onDelta(event: { update: InteractionUpdate }): void;
+		}) => { apply(update: InteractionUpdate): Promise<void> };
+		const seen: string[] = [];
+		const toolCall = { type: "read" as const, args: { path: "README.md" } };
+		const accumulator = new Accumulator({
+			onStep({ step }) {
+				expect(step.message).toBe(toolCall);
+				seen.push("step");
+			},
+			onDelta({ update }) {
+				expect(update).toMatchObject({ type: "tool-call-completed", modelCallId: "model-call-1" });
+				expect(update.type === "tool-call-completed" && update.toolCall).toBe(toolCall);
+				seen.push("delta");
+			},
+		});
+		await accumulator.apply({ type: "tool-call-completed", callId: "tool-1", modelCallId: "model-call-1", toolCall });
+		expect(seen).toEqual(["step", "delta"]);
+	});
+
 	it("locks the published SDK TokenUsage transform alongside observed raw turn-ended semantics", async () => {
 		expect(fixture.provenance.sdkPackage).toBe("@cursor/sdk");
 		expect(fixture.provenance.sdkVersion).toBe("1.0.23");
@@ -91,7 +119,11 @@ describe("installed Cursor SDK turn-ended usage contract", () => {
 		expect(usageTypes).toContain("Build a `TokenUsage` from a turn-ended payload");
 		// SDK 1.4.2 documents the raw semantics this provider already mapped from observation.
 		const deltaTypes = readFileSync(join(sdkRoot, "dist/esm/vendor/cursor-sdk-shared/delta-types.d.ts"), "utf8");
-		expect(deltaTypes.replace(/\s*\*\s*/g, " ")).toContain("`turn-ended` usage: `inputTokens` is the whole prompt, cache reads and writes included");
+		const normalizedDeltaTypes = deltaTypes.replace(/\s*\*\s*/g, " ");
+		expect(normalizedDeltaTypes).toContain("`turn-ended` usage: `inputTokens` is the whole prompt, cache reads and writes included");
+		expect(normalizedDeltaTypes).toContain(
+			"One model call's tokens, sent when the call finishes. Counted like `turn-ended` usage: `inputTokens` is the whole prompt, cache reads and writes included. The turn's `turn-ended` usage is the turn's total. /\nexport declare const ModelCallCompletedUpdateSchema:",
+		);
 
 		// Published toTokenUsage/sumTokenUsage: totalTokens = inputTokens + outputTokens. Cache fields are not added again.
 		const transformSource = (await installedCursorModules()).factorySource("./src/agent/usage-types.ts");
@@ -150,6 +182,14 @@ describe("installed Cursor SDK turn-ended usage contract", () => {
 			expect(partial.usage.totalTokens).not.toBe(additiveFourFieldTotal);
 			expect(partial.usage.totalTokens).toBe(sample.usage.inputTokens + sample.usage.outputTokens);
 			expect(calculateContextTokens(partial.usage)).toBe(partial.usage.totalTokens);
+
+			const modelCallUpdate = { type: "model-call-completed", modelCallId: `call-${index + 1}`, usage: sample.usage };
+			expect(ModelCallCompletedUpdateSchema.safeParse(modelCallUpdate).success).toBe(true);
+			const modelCallUsage = readCursorSdkModelCallUsageFromUpdate(modelCallUpdate);
+			expect(modelCallUsage).toEqual(sample.usage);
+			const modelCallPartial = makeAssistantMessage();
+			applyCursorUsage(modelCallPartial, model, context, 7, { runtime: "local", turn: modelCallUsage!, occupancyFloor: 100000 });
+			expect(modelCallPartial.usage).toMatchObject(fixture.expectedPiMappingFromRawTurnEnded[index]!);
 		}
 	});
 });

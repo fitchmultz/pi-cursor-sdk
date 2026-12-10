@@ -17,6 +17,8 @@ export interface CursorLiveRunAccountingState {
 	promptInputTokensReported: boolean;
 	consumedToolResultIds: ReadonlySet<string>;
 	sdkTurnUsage: CursorLiveSdkTurnUsageObservation;
+	/** A present key with no usage marks a call whose Pi tool turn already emitted. */
+	sdkModelCallUsage: Map<string, CursorSdkTurnUsage | undefined>;
 }
 
 export interface CursorLiveToolResultConsumption {
@@ -32,6 +34,7 @@ export function createCursorLiveRunAccountingState(promptInputTokens: number): C
 		promptInputTokensReported: false,
 		consumedToolResultIds: new Set(),
 		sdkTurnUsage: { kind: "awaiting" },
+		sdkModelCallUsage: new Map(),
 	};
 }
 
@@ -53,19 +56,41 @@ export function recordCursorLiveSdkTurnEnded(
 	}
 }
 
-/** Takes SDK usage for one emitted Pi turn; taking before the SDK turn ended suppresses the rest of the run. */
-export function takeCursorLiveSdkTurnUsage(state: CursorLiveRunAccountingState): {
+export function recordCursorLiveSdkModelCallCompleted(
+	state: CursorLiveRunAccountingState,
+	modelCallId: string,
+	usage: CursorSdkTurnUsage,
+): void {
+	if (!state.sdkModelCallUsage.has(modelCallId)) state.sdkModelCallUsage.set(modelCallId, usage);
+}
+
+/**
+ * Takes SDK usage for one emitted Pi turn; taking before the SDK turn ended suppresses the rest of the run.
+ * A tool-use turn may fall back to its own model call's usage. Mark emitted calls even on timeout.
+ */
+export function takeCursorLiveSdkTurnUsage(
+	state: CursorLiveRunAccountingState,
+	modelCallIds: readonly (string | undefined)[] = [],
+): {
 	state: CursorLiveRunAccountingState;
 	usage?: CursorSdkTurnUsage;
 } {
 	const observation = state.sdkTurnUsage;
+	const latestCallId = modelCallIds.at(-1);
+	const modelCallUsage = latestCallId === undefined ? undefined : state.sdkModelCallUsage.get(latestCallId);
+	for (const id of modelCallIds) {
+		if (id !== undefined) state.sdkModelCallUsage.set(id, undefined);
+	}
 	switch (observation.kind) {
 		case "available":
-			return { state: { ...state, sdkTurnUsage: { kind: "awaiting" } }, usage: observation.usage };
+			return {
+				state: { ...state, sdkTurnUsage: { kind: "awaiting" } },
+				usage: observation.usage ?? modelCallUsage,
+			};
 		case "awaiting":
-			return { state: { ...state, sdkTurnUsage: { kind: "suppressed" } } };
+			return { state: { ...state, sdkTurnUsage: { kind: "suppressed" } }, usage: modelCallUsage };
 		case "suppressed":
-			return { state };
+			return { state, usage: modelCallUsage };
 		default: {
 			const _exhaustive: never = observation;
 			return _exhaustive;

@@ -14,6 +14,7 @@ import {
 	hasTrailingUserMessagesAfterToolResults,
 	matchesCursorLiveRunToolResult,
 	type CursorLiveQueuedEvent,
+	type CursorLiveNativeTool,
 	type CursorLiveRun,
 	type CursorLiveRunOutcome,
 } from "./cursor-live-run-coordinator.js";
@@ -236,12 +237,12 @@ function emitCursorNativeToolUseTurn(
 	context: Context,
 	run: CursorLiveRun,
 	toolResultInputTokens: number,
-	tools: CursorNativeToolDisplayItem[],
+	tools: CursorLiveNativeTool[],
 	occupancyFloor: number | undefined,
 	debugRecorder?: CursorSdkEventDebugRecorder,
 ): void {
 	const shouldTerminate = isSettledWithoutFinalText(run.outcome) && !cursorLiveRuns.peekEvent(run);
-	for (const tool of tools) {
+	for (const { modelCall: _modelCall, ...tool } of tools) {
 		const contentIndex = partial.content.length;
 		// Pi persists JSON arguments: keep the completed call identical to its wire delta.
 		const serializedArgs = JSON.stringify(tool.args);
@@ -266,7 +267,7 @@ function emitCursorNativeToolUseTurn(
 	}
 	applyCursorUsage(partial, model, context, cursorLiveRuns.takeTurnInputTokens(run, toolResultInputTokens), {
 		runtime: "local",
-		turn: cursorLiveRuns.takeSdkTurnUsage(run),
+		turn: cursorLiveRuns.takeSdkTurnUsage(run, tools.map((tool) => tool.modelCall?.id)),
 		occupancyFloor,
 	});
 	// Terminating replay results end Pi's loop, so this can be the run's last delivery. A replay that fails
@@ -342,7 +343,8 @@ async function emitCursorLiveRunPendingToolUseTurn(
 	const eventType = cursorLiveRuns.peekEvent(run)?.type;
 	if (eventType !== "tool" && eventType !== "bridge-tool") return undefined;
 	await settleCursorLiveToolBatch(run);
-	// A split emitted before its SDK turn ends uses estimates and suppresses later SDK usage for this run.
+	// A native split emitted before its SDK turn ends can use its own model-call-completed usage
+	// (falling back to estimates) and suppresses later turn-ended usage for this run.
 	await waitForCursorLiveSdkTurnEnded(run, options.signal);
 	if (options.signal?.aborted) throw new CursorLiveRunAbortError();
 	if (eventType === "tool") {

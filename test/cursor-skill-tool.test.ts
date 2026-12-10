@@ -144,17 +144,16 @@ describe("registerCursorSkillTool", () => {
 		const pi = createPiHarness({ activeTools: ["read"] });
 		registerCursorSkillTool(pi);
 
+		const generatedCatalog = [
+			"The following skills provide specialized instructions for specific tasks.",
+			"<available_skills><skill><name>global-skill</name><location>/repo/global-skill/SKILL.md</location></skill></available_skills>",
+		].join("\n");
 		const event = {
 			type: "before_agent_start",
 			messageType: "user",
 			prompt: "hello",
-			systemPrompt: [
-				"System prompt.",
-				"",
-				"The following skills provide specialized instructions for specific tasks.",
-				"<available_skills><skill><name>global-skill</name><location>/repo/global-skill/SKILL.md</location></skill></available_skills>",
-			].join("\n"),
-			systemPromptOptions: { ...createDefaultSystemPromptOptions("/repo"), skills: [skill], sections: { skills: "existing" } },
+			systemPrompt: `System prompt.\n\n${generatedCatalog}`,
+			systemPromptOptions: { ...createDefaultSystemPromptOptions("/repo"), skills: [skill], sections: { skills: generatedCatalog } },
 		} satisfies BeforeAgentStartEvent & { messageType: "user" };
 		const result = await pi.invokeEvent("before_agent_start", event, { model: makeModel("composer-2.5"), cwd: "/repo" });
 
@@ -162,6 +161,37 @@ describe("registerCursorSkillTool", () => {
 		expect(event.systemPromptOptions.skills).toEqual([]);
 		expect(event.systemPromptOptions.sections?.skills).toBeUndefined();
 		expect(pi._activeToolNames()).not.toContain(CURSOR_ACTIVATE_SKILL_TOOL_NAME);
+	});
+
+	it("preserves custom non-catalog skill section overrides from earlier extensions on cloud and local", async () => {
+		const skill = makeSkill({ name: "global-skill", description: "Global skill", filePath: "/repo/global-skill/SKILL.md" });
+		const customGuidance = "Use the remote skill service for deployment tasks.";
+		const pi = createPiHarness({ activeTools: ["read"] });
+		registerCursorSkillTool(pi);
+
+		process.env.PI_CURSOR_RUNTIME = "cloud";
+		const cloudEvent = {
+			type: "before_agent_start",
+			messageType: "user",
+			prompt: "hello",
+			systemPrompt: "System prompt.",
+			systemPromptOptions: { ...createDefaultSystemPromptOptions("/repo"), skills: [skill], sections: { skills: customGuidance } },
+		} satisfies BeforeAgentStartEvent & { messageType: "user" };
+		await pi.invokeEvent("before_agent_start", cloudEvent, { model: makeModel("composer-2.5"), cwd: "/repo" });
+		expect(cloudEvent.systemPromptOptions.skills).toEqual([]);
+		expect(cloudEvent.systemPromptOptions.sections?.skills).toBe(customGuidance);
+
+		process.env.PI_CURSOR_RUNTIME = "local";
+		const localEvent = {
+			type: "before_agent_start",
+			messageType: "user",
+			prompt: "hello",
+			systemPrompt: "System prompt.",
+			systemPromptOptions: { ...createDefaultSystemPromptOptions("/repo"), skills: [skill], sections: { skills: customGuidance } },
+		} satisfies BeforeAgentStartEvent & { messageType: "user" };
+		await pi.invokeEvent("before_agent_start", localEvent, { model: makeModel("composer-2.5"), cwd: "/repo" });
+		expect(localEvent.systemPromptOptions.sections?.skills).toContain(customGuidance);
+		expect(localEvent.systemPromptOptions.sections?.skills).toContain(CURSOR_ACTIVATE_SKILL_MCP_NAME);
 	});
 
 	it("preserves the forced prompt fallback", async () => {

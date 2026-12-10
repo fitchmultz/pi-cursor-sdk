@@ -18,7 +18,7 @@ import { resolveEffectiveCursorConfigForContext } from "./cursor-runtime-state.j
 export const CURSOR_ACTIVATE_SKILL_TOOL_NAME = "cursor_activate_skill";
 export const CURSOR_ACTIVATE_SKILL_MCP_NAME = "pi__cursor_activate_skill";
 
-const AVAILABLE_SKILLS_SECTION_PATTERN = /(?:\n\n)?<skills>\nThe following skills provide specialized instructions for specific tasks\.[\s\S]*?<\/available_skills>\n<\/skills>|\n\nThe following skills provide specialized instructions for specific tasks\.[\s\S]*?<\/available_skills>/;
+const AVAILABLE_SKILLS_SECTION_PATTERN = /(?:\n\n)?<skills>\nThe following skills provide specialized instructions for specific tasks\.[\s\S]*?<\/available_skills>\n<\/skills>|(?:\n\n)?The following skills provide specialized instructions for specific tasks\.[\s\S]*?<\/available_skills>/;
 const MAX_SKILL_RESOURCES = 80;
 const RESOURCE_DIR_NAMES = ["scripts", "references", "assets"] as const;
 
@@ -79,14 +79,44 @@ export function formatCursorSkillsForPrompt(skills: readonly Skill[]): string {
 	return lines.join("\n");
 }
 
+function replaceGeneratedSkillsCatalog(text: string, replacement: string): string {
+	return text.replace(AVAILABLE_SKILLS_SECTION_PATTERN, (section) => {
+		const separator = section.startsWith("\n\n") ? "\n\n" : "";
+		if (section.trimStart().startsWith("<skills>")) {
+			return `${separator}<skills>\n${replacement.trim()}\n</skills>`;
+		}
+		return `${separator}${replacement.trim()}`;
+	});
+}
+
+function stripGeneratedSkillsCatalog(text: string): string {
+	return text.replace(AVAILABLE_SKILLS_SECTION_PATTERN, "").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 function applyCursorSkillsPromptOptions(options: BuildSystemPromptOptions, runtime: CursorRuntime): void {
+	const existingSection = options.sections?.skills;
 	if (runtime === "cloud") {
 		options.skills = [];
-		delete options.sections?.skills;
+		if (existingSection !== undefined && AVAILABLE_SKILLS_SECTION_PATTERN.test(existingSection)) {
+			const remaining = stripGeneratedSkillsCatalog(existingSection);
+			if (remaining) {
+				options.sections!.skills = remaining;
+			} else {
+				delete options.sections!.skills;
+			}
+		}
 		return;
 	}
 	const catalog = formatCursorSkillsForPrompt(options.skills ?? []).trim();
-	if (catalog) (options.sections ??= {}).skills = catalog;
+	if (!catalog) return;
+	const sections = (options.sections ??= {});
+	if (!existingSection) {
+		sections.skills = catalog;
+	} else if (AVAILABLE_SKILLS_SECTION_PATTERN.test(existingSection)) {
+		sections.skills = replaceGeneratedSkillsCatalog(existingSection, catalog);
+	} else {
+		sections.skills = `${existingSection.trimEnd()}\n\n${catalog}`;
+	}
 }
 
 export function resolveCursorSkillSystemPrompt(
@@ -100,11 +130,7 @@ export function resolveCursorSkillSystemPrompt(
 	const replacement = formatCursorSkillsForPrompt(systemPromptOptions?.skills ?? []);
 	if (!replacement) return systemPrompt;
 	if (AVAILABLE_SKILLS_SECTION_PATTERN.test(systemPrompt)) {
-		return systemPrompt.replace(AVAILABLE_SKILLS_SECTION_PATTERN, (section) => {
-			if (!section.trimStart().startsWith("<skills>")) return replacement;
-			const separator = section.startsWith("\n\n") ? "\n\n" : "";
-			return `${separator}<skills>\n${replacement.trim()}\n</skills>`;
-		});
+		return replaceGeneratedSkillsCatalog(systemPrompt, replacement);
 	}
 	return `${systemPrompt}${replacement}`;
 }

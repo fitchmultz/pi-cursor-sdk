@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { stripTerminalSequences, Text } from "@earendil-works/pi-tui";
-import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { createReadToolDefinition, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { registerNativeCursorTool, wrapNativeCursorTool } from "../src/cursor-native-tool-display-tools.js";
 import { getCursorNativeToolDisplayState } from "../src/cursor-native-tool-display-state.js";
@@ -16,21 +16,27 @@ import { createRenderContext, createRenderOptions, createRenderTheme } from "./h
 describe("wrapNativeCursorTool", () => {
 	it("respects Pi's image resizing setting for bridged reads", async () => {
 		const path = fileURLToPath(new URL("../.github/readme/cursor-in-pi.png", import.meta.url));
-		const original = await readFile(path, "base64");
 		const cwd = process.cwd();
 		const pi = createPiHarness();
+		const ctx = createExtensionTestContext({ cwd });
+		const expectedUnresized = await createReadToolDefinition(cwd, { autoResizeImages: false }).execute(
+			"direct-unresized", { path }, undefined, undefined, ctx,
+		);
+		const expectedResized = await createReadToolDefinition(cwd, { autoResizeImages: true }).execute(
+			"direct-resized", { path }, undefined, undefined, ctx,
+		);
+		expect(expectedResized.content).not.toEqual(expectedUnresized.content);
+
 		pi.getSettings.mockReturnValue({ images: { autoResize: false } });
 		registerNativeCursorTool(pi, "read", () => cwd, getCursorNativeToolDisplayState());
 		const read = getHarnessRegisteredTool(pi._tools, "read");
 		const execute = () => read.execute(
 			buildCursorPiBridgeToolCallId(randomUUID(), 1),
-			{ path }, undefined, undefined, createExtensionTestContext({ cwd }),
+			{ path }, undefined, undefined, ctx,
 		);
-		expect((await execute()).content.find((entry) => entry.type === "image")?.data).toBe(original);
+		expect((await execute()).content).toEqual(expectedUnresized.content);
 		pi.getSettings.mockReturnValue({ images: { autoResize: true } });
-		const resized = (await execute()).content.find((entry) => entry.type === "image");
-		expect(resized?.data).toBeTruthy();
-		expect(resized?.data).not.toBe(original);
+		expect((await execute()).content).toEqual(expectedResized.content);
 	});
 
 	it.skipIf(process.platform === "win32")("runs bridged bash with Pi's chosen shell and command prefix", async () => {

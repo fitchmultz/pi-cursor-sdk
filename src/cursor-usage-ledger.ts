@@ -4,6 +4,8 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { AgentUsage, SDKAgent, TokenUsage, UsageCost } from "@cursor/sdk";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 import { appendDurableFrame, fsyncExistingRegularFile, readDurableFramePrefix } from "./cursor-durable-fs.js";
 import { fetchCursorSdkAgentUsage, readCursorBilledSnapshot, readCursorUsageTokens, type CursorBillingObservation } from "./cursor-sdk-billed-usage.js";
 import { asRecord } from "./cursor-record-utils.js";
@@ -103,102 +105,141 @@ function journalPath(origin: CursorUsageOrigin): string | undefined {
 	return join(dirname(origin.sessionFile), `cursor-usage-${digest}.journal`);
 }
 const storageKey = (origin: CursorUsageOrigin) => journalPath(origin) ?? origin.sessionId;
-function text(value: unknown): value is string {
-	return typeof value === "string" && value.length > 0 && value.length <= 4096 && !/[\x00-\x1f]/.test(value);
-}
-function only(record: Record<string, unknown>, keys: readonly string[]): boolean {
-	return Object.keys(record).every(key => keys.includes(key));
-}
-function validateOrigin(value: unknown, allowRelativeSessionFile = false): CursorUsageOrigin {
-	const origin = asRecord(value);
-	if (!origin || !only(origin, ["sessionFile", "sessionId", "anchorId"]) || !text(origin.sessionId) ||
-		(origin.sessionFile !== undefined && (!text(origin.sessionFile) || (!allowRelativeSessionFile && !isAbsolute(origin.sessionFile)))) ||
-		(origin.anchorId !== null && !text(origin.anchorId))) throw new Error("invalid Cursor usage origin");
-	return { ...origin, sessionFile: origin.sessionFile === undefined ? undefined : resolve(origin.sessionFile) } as CursorUsageOrigin;
+const TextOptions = { minLength: 1, maxLength: 4096, pattern: "^[^\\x00-\\x1f]*$" };
+const TextSchema = Type.String(TextOptions);
+const OriginSchema = Type.Object({
+	sessionId: TextSchema,
+	sessionFile: Type.Optional(TextSchema),
+	anchorId: Type.Union([TextSchema, Type.Null()]),
+}, { additionalProperties: false });
+const ClaimSchema = Type.Object({
+	version: Type.Literal(1),
+	turnId: TextSchema,
+	origin: OriginSchema,
+}, { additionalProperties: false });
+
+const ModelSelectionSchema = Type.Object({
+	id: TextSchema,
+	params: Type.Optional(Type.Array(Type.Object({ id: TextSchema, value: TextSchema }, { additionalProperties: false }))),
+}, { additionalProperties: false });
+const RateSchema = Type.Number({ minimum: 0 });
+const RateFields = { input: RateSchema, output: RateSchema, cacheRead: RateSchema, cacheWrite: RateSchema };
+const ModelSchema = Type.Object({
+	id: TextSchema,
+	provider: TextSchema,
+	cost: Type.Object({
+		...RateFields,
+		imageOutput: Type.Optional(RateSchema),
+		tiers: Type.Optional(Type.Array(Type.Object({
+			...RateFields,
+			inputTokensAbove: Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
+		}, { additionalProperties: false }))),
+	}, { additionalProperties: false }),
+}, { additionalProperties: false });
+const StartSchema = Type.Object({
+	agentId: TextSchema,
+	runtime: Type.Union([Type.Literal("local"), Type.Literal("cloud")]),
+	model: ModelSchema,
+	modelSelection: ModelSelectionSchema,
+	purpose: Type.Union([Type.Literal("normal"), Type.Literal("compaction"), Type.Literal("tree")]),
+	storeIdentity: Type.Optional(TextSchema),
+	resumed: Type.Boolean(),
+	newlyCreated: Type.Boolean(),
+}, { additionalProperties: false });
+const BillingRevisionSchema = Type.Union([
+	Type.Object({
+		status: Type.Literal("unavailable"),
+		reason: Type.Union([Type.Literal("timeout"), Type.Literal("unsupported"), Type.Literal("request-failed"), Type.Literal("invalid-response")]),
+	}, { additionalProperties: false }),
+	Type.Object({
+		status: Type.Literal("observed-pending-settlement"),
+		usage: Type.Unknown(),
+		cost: Type.Optional(Type.Unknown()),
+		upsertRuns: Type.Array(Type.Unknown()),
+		deletedRunIds: Type.Array(Type.String({ ...TextOptions, maxLength: 256 })),
+	}, { additionalProperties: false }),
+]);
+const RecordFields = {
+	version: Type.Literal(1),
+	id: TextSchema,
+	turnId: TextSchema,
+	timestamp: TextSchema,
+	origin: OriginSchema,
+};
+const RecordSchema = Type.Union([
+	Type.Object({ ...RecordFields, kind: Type.Literal("start"), data: StartSchema }, { additionalProperties: false }),
+	Type.Object({
+		...RecordFields,
+		kind: Type.Literal("raw"),
+		reported: Type.Unknown(),
+		reportedTotalSource: Type.Union([Type.Literal("sdk"), Type.Literal("derived-additive")]),
+		normalization: Type.Union([Type.Literal("local-full-prompt"), Type.Literal("invalid-local-partition"), Type.Literal("cloud-unqualified")]),
+		corrected: Type.Optional(Type.Unknown()),
+	}, { additionalProperties: false }),
+	Type.Object({
+		...RecordFields,
+		kind: Type.Literal("run"),
+		runId: Type.Optional(TextSchema),
+		requestId: Type.Optional(TextSchema),
+	}, { additionalProperties: false }),
+	Type.Object({
+		...RecordFields,
+		kind: Type.Literal("terminal"),
+		status: Type.Union([Type.Literal("success"), Type.Literal("error"), Type.Literal("abort"), Type.Literal("abandon")]),
+		waitUsage: Type.Optional(Type.Unknown()),
+		handleUsage: Type.Optional(Type.Unknown()),
+		invalidReportedUsage: Type.Optional(Type.Boolean()),
+	}, { additionalProperties: false }),
+	Type.Object({ ...RecordFields, kind: Type.Literal("billing"), observation: BillingRevisionSchema }, { additionalProperties: false }),
+	Type.Object({
+		...RecordFields, kind: Type.Literal("refresh"), agentId: TextSchema, sourceOrigin: OriginSchema, observation: BillingRevisionSchema,
+	}, { additionalProperties: false }),
+]);
+
+function validateOriginPath(origin: CursorUsageOrigin): void {
+	if (origin.sessionFile !== undefined && !isAbsolute(origin.sessionFile)) throw new Error("invalid Cursor usage origin");
 }
 function cleanSelection(value: unknown): StartData["modelSelection"] {
-	const selection = asRecord(value);
-	if (!selection || !only(selection, ["id", "params"]) || !text(selection.id) || (selection.params !== undefined && !Array.isArray(selection.params))) throw new Error("invalid Cursor model selection");
-	return {
-		id: selection.id,
-		...(Array.isArray(selection.params) ? { params: selection.params.map(item => {
-			const parameter = asRecord(item);
-			if (!parameter || !only(parameter, ["id", "value"]) || !text(parameter.id) || !text(parameter.value)) throw new Error("invalid Cursor model parameter");
-			return { id: parameter.id, value: parameter.value };
-		}) } : {}),
-	};
+	if (!Value.Check(ModelSelectionSchema, value)) throw new Error("invalid Cursor model selection");
+	return { id: value.id, ...(value.params === undefined ? {} : { params: structuredClone(value.params) }) };
 }
 function cleanModel(value: unknown): CursorUsageStart["model"] {
-	const model = asRecord(value);
-	const cost = asRecord(model?.cost);
-	const rateKeys = ["input", "output", "cacheRead", "cacheWrite"];
-	const rateValid = (rate: unknown) => typeof rate === "number" && Number.isFinite(rate) && rate >= 0;
-	const ratesValid = (rates: Record<string, unknown>) => rateKeys.every(key => rateValid(rates[key]));
-	if (!model || !only(model, ["id", "provider", "cost"]) || !text(model.id) || !text(model.provider) ||
-		!cost || !only(cost, [...rateKeys, "imageOutput", "tiers"]) || !ratesValid(cost) ||
-		(cost.imageOutput !== undefined && !rateValid(cost.imageOutput))) throw new Error("invalid Cursor model pricing");
-	if (cost.tiers !== undefined && (!Array.isArray(cost.tiers) || !cost.tiers.every(item => {
-		const tier = asRecord(item);
-		return tier && only(tier, [...rateKeys, "inputTokensAbove"]) && ratesValid(tier) && Number.isSafeInteger(tier.inputTokensAbove) && (tier.inputTokensAbove as number) >= 0;
-	}))) throw new Error("invalid Cursor model pricing tiers");
-	return structuredClone(value) as CursorUsageStart["model"];
+	if (!Value.Check(ModelSchema, value)) throw new Error("invalid Cursor model pricing");
+	return structuredClone(value);
 }
 function validateRecord(value: unknown): CursorUsageRecord {
-	const record = asRecord(value);
-	const fields: Record<string, string[]> = {
-		start: ["data"], raw: ["reported", "reportedTotalSource", "normalization", "corrected"], run: ["runId", "requestId"],
-		terminal: ["status", "waitUsage", "handleUsage", "invalidReportedUsage"], billing: ["observation"], refresh: ["agentId", "sourceOrigin", "observation"],
-	};
-	if (!record || record.version !== 1 || !text(record.id) || !text(record.turnId) || !text(record.timestamp) || !Number.isFinite(Date.parse(record.timestamp)) ||
-		!fields[String(record.kind)] || !only(record, ["version", "id", "turnId", "timestamp", "origin", "kind", ...fields[String(record.kind)]!])) throw new Error("invalid Cursor usage journal record");
-	validateOrigin(record.origin);
-	let valid = false;
-	switch (record.kind) {
-		case "start": {
-			const data = asRecord(record.data);
-			valid = !!data && only(data, ["agentId", "runtime", "model", "modelSelection", "purpose", "storeIdentity", "resumed", "newlyCreated"]) && text(data.agentId) &&
-				["local", "cloud"].includes(String(data.runtime)) && ["normal", "compaction", "tree"].includes(String(data.purpose)) &&
-				typeof data.resumed === "boolean" && typeof data.newlyCreated === "boolean" && !(data.resumed && data.newlyCreated) && (data.storeIdentity === undefined || text(data.storeIdentity));
-			if (valid) { cleanModel(data!.model); cleanSelection(data!.modelSelection); }
-			break;
+	if (!Value.Check(RecordSchema, value) || !Number.isFinite(Date.parse(value.timestamp))) throw new Error("invalid Cursor usage journal record");
+	validateOriginPath(value.origin);
+	switch (value.kind) {
+		case "start":
+			if (value.data.resumed && value.data.newlyCreated) break;
+			return structuredClone(value);
+		case "run":
+			return structuredClone(value);
+		case "raw": {
+			const reported = readCursorUsageTokens(value.reported);
+			const corrected = readCursorUsageTokens(value.corrected);
+			if (!reported || (value.normalization === "local-full-prompt" ? !corrected : value.corrected !== undefined)) break;
+			return structuredClone({ ...value, reported, corrected });
 		}
-		case "raw":
-			valid = !!readCursorUsageTokens(record.reported) && ["sdk", "derived-additive"].includes(String(record.reportedTotalSource)) &&
-				["local-full-prompt", "invalid-local-partition", "cloud-unqualified"].includes(String(record.normalization)) &&
-				(record.normalization === "local-full-prompt" ? !!readCursorUsageTokens(record.corrected) : record.corrected === undefined);
-			break;
-		case "run": valid = (record.runId === undefined || text(record.runId)) && (record.requestId === undefined || text(record.requestId)); break;
-		case "terminal":
-			valid = (record.invalidReportedUsage === undefined || typeof record.invalidReportedUsage === "boolean") && ["success", "error", "abort", "abandon"].includes(String(record.status)) &&
-				(record.waitUsage === undefined || !!readCursorUsageTokens(record.waitUsage)) && (record.handleUsage === undefined || !!readCursorUsageTokens(record.handleUsage));
-			break;
+		case "terminal": {
+			const waitUsage = readCursorUsageTokens(value.waitUsage);
+			const handleUsage = readCursorUsageTokens(value.handleUsage);
+			if ((value.waitUsage !== undefined && !waitUsage) || (value.handleUsage !== undefined && !handleUsage)) break;
+			return structuredClone({ ...value, waitUsage, handleUsage });
+		}
 		case "refresh":
-			if (!text(record.agentId)) throw new Error("invalid Cursor usage refresh agent");
-			validateOrigin(record.sourceOrigin);
 		case "billing": {
-			const observation = asRecord(record.observation);
-			if (!observation) break;
-			if (observation.status === "unavailable") {
-				valid = only(observation, ["status", "reason"]) && ["timeout", "unsupported", "request-failed", "invalid-response"].includes(String(observation.reason));
-				break;
-			}
+			if (value.kind === "refresh") validateOriginPath(value.sourceOrigin);
+			const observation = value.observation;
+			if (observation.status === "unavailable") return structuredClone({ ...value, observation });
 			const snapshot = readCursorBilledSnapshot({ usage: observation.usage, cost: observation.cost, runs: observation.upsertRuns });
-			const deleted = observation.deletedRunIds;
-			valid = observation.status === "observed-pending-settlement" && only(observation, ["status", "usage", "cost", "upsertRuns", "deletedRunIds"]) &&
-				!!snapshot && Array.isArray(deleted) && deleted.every(id => text(id) && id.length <= 256) &&
-				new Set(deleted).size === deleted.length && !snapshot.runs.some(row => deleted.includes(row.runId));
-			break;
+			const deletedRunIds = new Set(observation.deletedRunIds);
+			if (!snapshot || deletedRunIds.size !== observation.deletedRunIds.length || snapshot.runs.some(row => deletedRunIds.has(row.runId))) break;
+			return structuredClone({ ...value, observation: { ...observation, usage: snapshot.usage, cost: snapshot.cost, upsertRuns: snapshot.runs } });
 		}
 	}
-	if (!valid) throw new Error("invalid Cursor usage journal payload");
-	const clean = structuredClone(value) as CursorUsageRecord;
-	if ((clean.kind === "billing" || clean.kind === "refresh") && clean.observation.status === "observed-pending-settlement") {
-		const snapshot = readCursorBilledSnapshot({ usage: clean.observation.usage, cost: clean.observation.cost, runs: clean.observation.upsertRuns })!;
-		clean.observation = { ...clean.observation, usage: snapshot.usage, cost: snapshot.cost, upsertRuns: snapshot.runs };
-	}
-	if (clean.kind === "raw") { clean.reported = readCursorUsageTokens(clean.reported)!; clean.corrected = readCursorUsageTokens(clean.corrected); }
-	if (clean.kind === "terminal") { clean.waitUsage = readCursorUsageTokens(clean.waitUsage); clean.handleUsage = readCursorUsageTokens(clean.handleUsage); }
-	return clean;
+	throw new Error("invalid Cursor usage journal payload");
 }
 function indexTurnAgents(records: CursorUsageRecord[]): Map<string, string> {
 	const turns = new Map<string, string>();
@@ -366,20 +407,25 @@ export function readCursorUsageView(pi: CursorUsageApi, ctx: ExtensionContext): 
 	const origin = originOf(ctx);
 	const branch = ctx.sessionManager.getBranch();
 	const mirrors = branch.flatMap(entry => entry.type === "custom" && entry.customType === CUSTOM_TYPE ? [validateRecord(entry.data)] : []);
-	const readClaims = (entries: typeof branch) => entries.flatMap(entry => {
+	const lineageGaps: string[] = [];
+	const readClaims = (entries: typeof branch, recordGap: boolean) => entries.flatMap(entry => {
 		if (entry.type !== "custom" || entry.customType !== CLAIM_TYPE) return [];
-		const data = asRecord(entry.data);
-		if (!data || !only(data, ["version", "turnId", "origin"]) || data.version !== 1 || !text(data.turnId)) throw new Error("invalid Cursor usage origin claim");
-		// Older Pi sessions may already contain a relative native claim from before journal validation.
-		return [{ entryId: entry.id, turnId: data.turnId, origin: validateOrigin(data.origin, true) }];
+		if (!Value.Check(ClaimSchema, entry.data)) throw new Error("invalid Cursor usage origin claim");
+		const { turnId, origin: rawOrigin } = entry.data;
+		if (rawOrigin.sessionFile !== undefined && !isAbsolute(rawOrigin.sessionFile)) {
+			if (recordGap) {
+				lineageGaps.push(`Origin ${rawOrigin.sessionId}: skipped legacy usage claim with relative sessionFile; accounting may be incomplete.`);
+			}
+			return [];
+		}
+		return [{ entryId: entry.id, turnId, origin: rawOrigin }];
 	});
-	const claims = readClaims(branch);
-	const sessionClaims = readClaims(ctx.sessionManager.getEntries());
+	const claims = readClaims(branch, true);
+	const sessionClaims = readClaims(ctx.sessionManager.getEntries(), false);
 	const origins = new Map<string, CursorUsageOrigin>();
 	for (const inherited of [...claims.map(claim => claim.origin), ...mirrors.map(record => record.origin), origin]) origins.set(storageKey(inherited), inherited);
 	const groups = new Map<string, CursorUsageRecord[]>();
 	const incompleteGroups = new Set<string>();
-	const lineageGaps: string[] = [];
 	const incompleteJournals: string[] = [];
 	for (const [key, owner] of origins) {
 		let records: CursorUsageRecord[];

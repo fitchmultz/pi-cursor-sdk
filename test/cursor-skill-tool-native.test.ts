@@ -92,7 +92,7 @@ async function createNativeSkillSession(
 	return { session, services };
 }
 
-it("prepares a bridged skill alias before native Pi validation and rejects missing names", async () => {
+it("uses the bridged skill argument and lets Pi prepare legacy names before validation", async () => {
 	const root = await mkdtemp(join(tmpdir(), "cursor-skill-bridge-"));
 	const skill = await createSkill(root, "alias-skill", "Follow the alias skill instructions.");
 	const client = new Client({ name: "cursor-native-skill-test", version: "1.0.0" });
@@ -108,10 +108,10 @@ it("prepares a bridged skill alias before native Pi validation and rejects missi
 		const batch = Promise.withResolvers<CursorPiBridgeToolRequest[]>();
 		run = await bridge.createRun({ onToolRequest(request) {
 			requests.push(request);
-			if (requests.length === 2) batch.resolve(requests);
+			if (requests.length === 3) batch.resolve(requests);
 		} });
 		await client.connect(new StreamableHTTPClientTransport(new URL(getCursorPiBridgeMcpUrl(run))));
-		results = Promise.all([{ skill: "alias-skill" }, {}].map((args) => client.callTool({
+		results = Promise.all([{ skill: "alias-skill" }, { name: "alias-skill" }, {}].map((args) => client.callTool({
 			name: CURSOR_ACTIVATE_SKILL_MCP_NAME, arguments: args,
 		})));
 		return (await Promise.race([batch.promise, results.then(() => { throw new Error("MCP calls did not reach Pi"); })]))
@@ -125,12 +125,13 @@ it("prepares a bridged skill alias before native Pi validation and rejects missi
 		if (lastMessage?.role === "assistant" && lastMessage.stopReason === "error") {
 			throw new Error(lastMessage.errorMessage);
 		}
-		const [activation, invalid] = await results!;
+		const [activation, legacyActivation, invalid] = await results!;
 		expect(activation).toMatchObject({ content: [{ type: "text", text: expect.stringContaining("Follow the alias skill instructions.") }] });
-		expect(invalid).toMatchObject({ isError: true, content: [{ type: "text", text: expect.stringMatching(/validation failed[\s\S]*name/i) }] });
+		expect(legacyActivation).toEqual(activation);
+		expect(invalid).toMatchObject({ isError: true, content: [{ type: "text", text: expect.stringMatching(/validation failed[\s\S]*skill/i) }] });
 		const schema = run?.snapshot.tools.find((tool) => tool.piToolName === CURSOR_ACTIVATE_SKILL_TOOL_NAME)?.inputSchema;
-		expect(schema).toMatchObject({ required: ["name"], additionalProperties: false, properties: { name: { type: "string" } } });
-		expect(Object.keys(schema?.properties ?? {})).toEqual(["name"]);
+		expect(schema).toMatchObject({ required: ["skill"], additionalProperties: false, properties: { skill: { type: "string" } } });
+		expect(Object.keys(schema?.properties ?? {})).toEqual(["skill"]);
 	} finally {
 		session.dispose();
 		await client.close();
@@ -146,7 +147,7 @@ it("keeps native Pi prompts stable after lazy skill activation without losing th
 	const { session } = await createNativeSkillSession(root, [skill], (context) => {
 		captured.push({ ...context, messages: structuredClone(context.messages) });
 		return captured.length === 1
-			? [{ type: "toolCall", id: "activate-proof", name: "cursor_activate_skill", arguments: { name: "proof" } }]
+			? [{ type: "toolCall", id: "activate-proof", name: "cursor_activate_skill", arguments: { skill: "proof" } }]
 			: [{ type: "text", text: "OK" }];
 	});
 	try {
@@ -159,7 +160,7 @@ it("keeps native Pi prompts stable after lazy skill activation without losing th
 		expect(content).toContain("Follow the proof skill instructions.");
 		expect(content).toContain(`Skill directory: ${skill.baseDir}`);
 		expect(getCurrentTools(captured[0].messages).find((tool) => tool.name === "cursor_activate_skill")?.description).toContain("Load full pi Agent Skill instructions");
-		expect(getCurrentSystemPrompt(captured[0].messages)).toContain('call pi__cursor_activate_skill with {"name":"..."}');
+		expect(getCurrentSystemPrompt(captured[0].messages)).toContain('call pi__cursor_activate_skill with {"skill":"..."}');
 		expect(getCurrentSystemPrompt(captured[2].messages)).toBe(getCurrentSystemPrompt(captured[0].messages));
 		expect(planCursorSessionSend({
 			bootstrapped: true, incrementalSendCount: 0,

@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { readInstalledPackageDistText } from "./helpers/installed-package.js";
-import { makeCursorSdkStallAbortWrapperConnectError } from "./helpers/cursor-sdk-stall-error.js";
+import { makeCursorSdkStallCutConnectError } from "./helpers/cursor-sdk-stall-error.js";
 import {
 	installCursorSdkProcessErrorGuard,
 	installCursorSdkSessionProcessErrorGuard,
@@ -439,7 +439,7 @@ setTimeout(() => console.log("survived"), 20);
 		{ label: "network backend details", event: "uncaughtException", makeError: makeCursorBackendNetworkConnectError },
 		{ label: "backend unavailable details", event: "uncaughtException", makeError: makeCursorBackendUnavailableConnectError },
 		{ label: "HTTP/2 stream reset", event: "uncaughtException", makeError: makeCursorSdkHttp2EnhanceYourCalmConnectError },
-		{ label: "stall abort wrapper", event: "uncaughtException", makeError: makeCursorSdkStallAbortWrapperConnectError },
+		{ label: "stall detector cut", event: "uncaughtException", makeError: makeCursorSdkStallCutConnectError },
 		{ label: "network SDK stack", event: "unhandledRejection", makeError: makeCursorSdkNetworkConnectError },
 	] as const)("suppresses $label on $event while a provider turn is active", ({ event, makeError }) => {
 		const suppression = installCursorSdkProcessErrorGuard();
@@ -476,7 +476,7 @@ setTimeout(() => console.log("survived"), 20);
 		["Cursor SDK closed writable", makeCursorSdkWriteIterableClosedError],
 		["Cursor SDK stack", makeCursorSdkNetworkConnectError],
 		["Cursor SDK HTTP/2 stream reset", makeCursorSdkHttp2EnhanceYourCalmConnectError],
-		["Cursor SDK stall abort wrapper", makeCursorSdkStallAbortWrapperConnectError],
+		["Cursor SDK stall detector cut", makeCursorSdkStallCutConnectError],
 	])("does not suppress %s process errors after guard disposal", (_name, makeError) => {
 		const suppression = installCursorSdkProcessErrorGuard();
 		suppression.dispose();

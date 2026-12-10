@@ -157,18 +157,17 @@ function isUnavailableConnectCode(code: unknown): boolean {
 	return code === 14 || (typeof code === "string" && /^(?:14|unavailable)$/i.test(code));
 }
 
-function isCursorSdkStallAbortNetworkError(code: unknown, evidence: string, stackEvidence: string): boolean {
-	return (
-		(code === 1 || code === 2 || (typeof code === "string" && /^(?:1|2|canceled|unknown)$/i.test(code))) &&
-		/(?:operation was aborted|canceled)/i.test(evidence) &&
-		/(?:AbortError|operation was aborted)/i.test(`${evidence}\n${stackEvidence}`) &&
-		stackEvidence.includes("@cursor/sdk") &&
-		/\b(?:onStall|reportStall|StallDetected)\b/i.test(stackEvidence)
-	);
+function hasCursorStallCutCause(error: unknown): boolean {
+	const seen = new Set<object>();
+	for (let node = asRecord(error); node && seen.size < 8 && !seen.has(node); node = asRecord(node.cause)) {
+		if (node.cursorStallCut === true) return true;
+		seen.add(node);
+	}
+	return false;
 }
 
 /**
- * @cursor/sdk@1.0.37 throws internal RetriableError (name/kind "RetriableError") with message
+ * The SDK throws internal RetriableError (name/kind "RetriableError") with message
  * "Connection stalled" or "Connection stalled repeatedly" after fetchWithRetry exhausts stalls.
  * The ConnectError is only the cause; the top-level error is not a ConnectError.
  */
@@ -220,13 +219,13 @@ export function classifyCursorConnectError(error: unknown): CursorConnectErrorCl
 	const cause = asRecord(record?.cause);
 	const causeName = getErrorStringField(cause, "name");
 	const stack = getErrorStack(error, record);
-	const evidence = collectConnectErrorEvidence(error, record);
 	const stackEvidence = collectConnectErrorStacks(error, record);
 
-	if (isCursorSdkStallAbortNetworkError(code, evidence, stackEvidence)) {
-		return { kind: "network", source: getCursorConnectSource(error, record) };
+	if (stackEvidence.includes("@cursor/sdk") && hasCursorStallCutCause(error)) {
+		return { kind: "network", source: "cursor-sdk-stack" };
 	}
 
+	const evidence = collectConnectErrorEvidence(error, record);
 	const directAbort = (code === 1 || code === "canceled") &&
 		(causeName === "AbortError" || /AbortError/.test(stack));
 	// The vendored SDK transport can wrap a canceled ConnectError as Unknown.

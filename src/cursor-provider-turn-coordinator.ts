@@ -68,8 +68,9 @@ export class CursorSdkTurnCoordinator {
 	private readonly debugRecorder?: CursorSdkEventDebugRecorder;
 	private readonly ledger = new CursorToolCompletionLedger();
 	private readonly shellOutput = new CursorShellOutputTracker();
-	// The SDK delivers a tool's onStep before onDelta, reusing the same toolCall object.
-	private readonly stepModelCalls = new WeakMap<object, CursorLiveToolModelCall>();
+	private readonly stepModelCalls = new Map<string, CursorLiveToolModelCall>();
+	// Fallback when an SDK ConversationStep arrives without an ID or preceding tool-call-started event.
+	private stepToolModelCalls = new WeakMap<object, CursorLiveToolModelCall>();
 	private readonly displayRouter: CursorTurnDisplayRouter;
 	private readonly lifecycleEmitter: CursorToolLifecycleEmitter;
 	private readonly contentEmitter;
@@ -147,6 +148,8 @@ export class CursorSdkTurnCoordinator {
 		this.ledger.clearStartedToolCalls();
 		this.shellOutput.clear();
 		this.lifecycleEmitter.clear();
+		this.stepModelCalls.clear();
+		this.stepToolModelCalls = new WeakMap<object, CursorLiveToolModelCall>();
 	}
 
 	closeTraceBlock(): void {
@@ -211,7 +214,12 @@ export class CursorSdkTurnCoordinator {
 			return;
 		}
 		if (update.type === "tool-call-completed") {
-			const modelCall = this.stepModelCalls.get(update.toolCall) ?? {};
+			const toolCallObj = asRecord(update.toolCall);
+			const modelCall = this.stepModelCalls.get(update.callId)
+				?? (toolCallObj ? this.stepToolModelCalls.get(toolCallObj) : undefined)
+				?? {};
+			this.stepModelCalls.delete(update.callId);
+			if (toolCallObj) this.stepToolModelCalls.delete(toolCallObj);
 			modelCall.id = update.modelCallId;
 			const resolution = resolveCursorToolCompletion({
 				source: "delta",
@@ -285,10 +293,6 @@ export class CursorSdkTurnCoordinator {
 		const toolCall = rawStepToolCall;
 		const stepId = getField(stepEnvelope, "id") ?? getField(toolCall, "id") ?? getField(toolCall, "callId");
 		if (!toolCall) return;
-		const stepTool = asRecord(toolCall);
-		const modelCall = this.liveRun && stepTool ? {} : undefined;
-		if (stepTool && modelCall) this.stepModelCalls.set(stepTool, modelCall);
-
 		const resolution = resolveCursorToolCompletion({
 			source: "step",
 			callId: stepId,
@@ -304,6 +308,17 @@ export class CursorSdkTurnCoordinator {
 		if (resolution.action === "ignore-bridge") {
 			this.displayRouter.recordIgnoreBridgeDecision(resolution.identity, getToolName(toolCall), "step");
 			return;
+		}
+		// The SDK's ConversationStep has no ID; prefer stepId / matched start callId, falling back to object identity.
+		const callId = typeof stepId === "string" ? stepId : resolution.matchedStartedCallId;
+		const stepTool = asRecord(toolCall);
+		let modelCall: CursorLiveToolModelCall | undefined;
+		if (this.liveRun && callId !== undefined) {
+			modelCall = this.stepModelCalls.get(callId) ?? {};
+			this.stepModelCalls.set(callId, modelCall);
+		} else if (this.liveRun && stepTool) {
+			modelCall = this.stepToolModelCalls.get(stepTool) ?? {};
+			this.stepToolModelCalls.set(stepTool, modelCall);
 		}
 		this.handleCompletedToolCall(resolution.toolCall, {
 			identity: resolution.identity,

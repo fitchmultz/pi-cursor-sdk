@@ -109,10 +109,10 @@ describe("installed SDK vendored Node transport", () => {
 			let error: any;
 			try { await pending; } catch (caught) { error = caught; }
 			expect(reasons).toHaveLength(1);
-			const reason = reasons[0] as DOMException & { cursorStallCut?: boolean };
+			const reason = reasons[0] as DOMException;
 			expect(reason.name).toBe("AbortError");
 			expect(reason.message).toBe("the stall detector cut the stream: no activity for 25 ms");
-			expect(reason.cursorStallCut).toBe(true);
+			expect(Object.getOwnPropertyDescriptor(reason, "cursorStallCut")).toMatchObject({ value: true, enumerable: false });
 			expect(reason.stack).toContain("reportStall");
 			expect(error).toMatchObject({ name: "ConnectError", code: 1 });
 			expect(error.message).toBe(`[canceled] ${reason.message}`);

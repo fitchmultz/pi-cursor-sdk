@@ -68,6 +68,9 @@ describe("installed Pi context deduplication", () => {
 		[NESTED_UNDER_AGENT_CLAUDE_PATH, "user", DEFAULT_AGENT_DIR, false],
 		["/repo/AGENTS.MD", "all", DEFAULT_AGENT_DIR, true],
 		["/repo/CLAUDE.MD", "all", DEFAULT_AGENT_DIR, true],
+		["/repo/prefix\\AGENTS.md", "project", DEFAULT_AGENT_DIR, false],
+		["/custom\\pi-agent/AGENTS.md", "user", CUSTOM_AGENT_DIR, false],
+		["/custom\\pi-agent/AGENTS.md", "user", "/custom\\pi-agent", true],
 	] as const)("deduplicates path=%s sources=%s agentDir=%s (remove=%s)", (path, sources, agentDir, remove) => {
 		const files = [
 			{ path, content: "RULE_TO_CHECK" },

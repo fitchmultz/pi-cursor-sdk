@@ -9,6 +9,7 @@ export interface CursorCompactToolSummaryOptions {
 export function formatCursorCompactToolPath(path: string | undefined, options: CursorCompactToolSummaryOptions): string | undefined {
 	const trimmed = path?.trim();
 	if (!trimmed) return undefined;
+	// Treat backslashes as separators only when checking rejected path forms.
 	const normalized = trimmed.replace(/\\/g, "/");
 	if (normalized === "~" || normalized.startsWith("~/") || /^~[^/]+(?:\/|$)/.test(normalized)) return undefined;
 	if (normalized.split("/").includes("..")) return undefined;
@@ -18,9 +19,9 @@ export function formatCursorCompactToolPath(path: string | undefined, options: C
 		if (!cwd) return undefined;
 		const relativePath = relative(cwd, trimmed);
 		if (!relativePath || relativePath.startsWith("..") || isAbsolute(relativePath)) return undefined;
-		return relativePath.replace(/\\/g, "/");
+		return relativePath;
 	}
-	return formatDisplayPath(normalized, options.cwd);
+	return formatDisplayPath(trimmed, options.cwd);
 }
 
 function getNestedRecord(record: Record<string, unknown> | undefined, ...keys: string[]): Record<string, unknown> | undefined {

@@ -113,7 +113,7 @@ async function collectResourcePaths(root: string, absoluteDir: string, output: s
 			continue;
 		}
 		if (!entry.isFile()) continue;
-		output.push(relative(root, absolutePath).replace(/\\/g, "/"));
+		output.push(relative(root, absolutePath));
 	}
 }
 

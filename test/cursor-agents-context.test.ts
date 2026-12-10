@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => {
@@ -62,7 +63,8 @@ describe("installed Pi context deduplication", () => {
 		["/AGENTS.md", "user", "/", true],
 		["/a/b/AGENTS.md", "user", "/a//b", true],
 		["/a/b/AGENTS.md", "user", "/a/./b/../b", true],
-		["AGENTS.md", "user", "", false],
+		[resolve("./agent", "AGENTS.md"), "user", "./agent", true],
+		[resolve("./agent", "CLAUDE.md"), "all", "./agent", false],
 		[`${CUSTOM_AGENT_DIR}/CLAUDE.md`, "all", CUSTOM_AGENT_DIR, false],
 		[`${CUSTOM_AGENT_DIR}/projects/foo/AGENTS.md`, "project", CUSTOM_AGENT_DIR, true],
 		[`${CUSTOM_AGENT_DIR}/projects/foo/AGENTS.md`, "user", CUSTOM_AGENT_DIR, false],

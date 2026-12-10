@@ -1,4 +1,4 @@
-import { basename, join } from "node:path";
+import { basename, resolve } from "node:path";
 import type {
 	BuildSystemPromptOptions,
 	ExtensionContext,
@@ -39,8 +39,7 @@ function isPiAgentDirContextFilePath(
 	fileName: "agents.md" | "claude.md",
 	agentDir: string = getAgentDir(),
 ): boolean {
-	if (!agentDir.trim()) return false;
-	const expectedPath = join(agentDir, fileName);
+	const expectedPath = resolve(agentDir, fileName);
 	return filePath.toLowerCase() === expectedPath.toLowerCase();
 }
 

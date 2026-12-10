@@ -28,7 +28,7 @@ function isCursorCorePiReplayToolName(toolName: string): toolName is (typeof CUR
 }
 
 type CursorNativeToolActivationApi = Pick<ExtensionAPI, "getActiveTools" | "setActiveTools">;
-type CursorNativeToolRegistryApi = CursorNativeToolActivationApi & Pick<ExtensionAPI, "getAllTools" | "registerTool">;
+type CursorNativeToolRegistryApi = CursorNativeToolActivationApi & Pick<ExtensionAPI, "getAllTools" | "getSettings" | "registerTool">;
 
 export type CursorNativeToolDisplayExtensionApi = CursorNativeToolRegistryApi
 	& CursorModelLifecycleExtensionApi & Parameters<typeof registerCursorNativeToolDisplayState>[0];

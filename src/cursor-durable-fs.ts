@@ -62,6 +62,13 @@ export function readDurableFrames(path: string, maxBytes = 16 * 1024 * 1024): un
 	return result.frames;
 }
 
+export function fsyncDirectoryIfSupported(path: string): void {
+	// libuv uses FlushFileBuffers on Windows, which needs a write-capable handle.
+	if (process.platform === "win32") return;
+	const fd = openSync(path, constants.O_RDONLY);
+	try { fsyncSync(fd); } finally { closeSync(fd); }
+}
+
 export function appendDurableFrame(path: string, data: unknown, validate?: (frames: unknown[]) => void): void {
 	// Validate framing and the owner's complete candidate history once, before recognition.
 	const frames = readDurableFrames(path);
@@ -79,10 +86,7 @@ export function appendDurableFrame(path: string, data: unknown, validate?: (fram
 		if (fstatSync(fd).size + Buffer.byteLength(frame) > 16 * 1024 * 1024) throw new Error("journal exceeds size limit");
 		writeFileSync(fd, frame);
 		fsyncSync(fd);
-		if (created) {
-			const directoryFd = openSync(dirname(path), constants.O_RDONLY);
-			try { fsyncSync(directoryFd); } finally { closeSync(directoryFd); }
-		}
+		if (created) fsyncDirectoryIfSupported(dirname(path));
 	} finally { closeSync(fd); }
 }
 

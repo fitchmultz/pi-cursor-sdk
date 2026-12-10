@@ -2,7 +2,7 @@ import { closeSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { fsyncExistingRegularFile, openExistingRegularFileNoFollow } from "../src/cursor-durable-fs.js";
+import { appendDurableFrame, fsyncDirectoryIfSupported, fsyncExistingRegularFile, openExistingRegularFileNoFollow } from "../src/cursor-durable-fs.js";
 
 let tempDir: string | undefined;
 
@@ -12,6 +12,25 @@ afterEach(() => {
 });
 
 describe("cursor-durable-fs", () => {
+	it("skips the Windows directory open and flush while still writing the journal", () => {
+		tempDir = mkdtempSync(join(tmpdir(), "cursor-durable-fs-directory-"));
+		const missing = join(tempDir, "missing");
+		if (process.platform !== "win32") {
+			expect(() => fsyncDirectoryIfSupported(missing)).toThrow(/ENOENT/);
+			expect(() => fsyncDirectoryIfSupported(tempDir!)).not.toThrow();
+		}
+		const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+		Object.defineProperty(process, "platform", { value: "win32" });
+		try {
+			expect(() => fsyncDirectoryIfSupported(missing)).not.toThrow();
+			const journal = join(tempDir, "journal");
+			appendDurableFrame(journal, { hello: "world" });
+			expect(readFileSync(journal, "utf8")).toBe('{"hello":"world"}\n');
+		} finally {
+			Object.defineProperty(process, "platform", platform);
+		}
+	});
+
 	it("opens a usable descriptor and fsyncs an existing regular file", () => {
 		tempDir = mkdtempSync(join(tmpdir(), "cursor-durable-fs-regular-"));
 		const path = join(tempDir, "regular.txt");

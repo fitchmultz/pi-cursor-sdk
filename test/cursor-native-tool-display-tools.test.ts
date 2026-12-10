@@ -1,12 +1,36 @@
-import { describe, expect, it, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { stripTerminalSequences, Text } from "@earendil-works/pi-tui";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { wrapNativeCursorTool } from "../src/cursor-native-tool-display-tools.js";
+import { registerNativeCursorTool, wrapNativeCursorTool } from "../src/cursor-native-tool-display-tools.js";
 import { getCursorNativeToolDisplayState } from "../src/cursor-native-tool-display-state.js";
+import { buildCursorPiBridgeToolCallId } from "../src/cursor-pi-tool-bridge-constants.js";
+import { createExtensionTestContext, createPiHarness, getHarnessRegisteredTool } from "./helpers/pi-harness.js";
 import { createRenderContext, createRenderOptions, createRenderTheme } from "./helpers/render-fixtures.js";
 
 describe("wrapNativeCursorTool", () => {
+	it.skipIf(process.platform === "win32")("runs bridged bash with Pi's chosen shell and command prefix", async () => {
+		const cwd = await mkdtemp(join(tmpdir(), "cursor-bridge-shell-"));
+		onTestFinished(() => rm(cwd, { recursive: true, force: true }));
+		const shellPath = join(cwd, "configured-shell");
+		await writeFile(shellPath, '#!/bin/sh\nexport CURSOR_TEST_SHELL=chosen\nexec /bin/sh "$@"\n', { mode: 0o700 });
+		const pi = createPiHarness();
+		pi.getSettings.mockReturnValue({ shellPath, shellCommandPrefix: "export CURSOR_TEST_PREFIX=applied;" });
+		registerNativeCursorTool(pi, "bash", () => cwd, getCursorNativeToolDisplayState());
+
+		const tool = getHarnessRegisteredTool(pi._tools, "bash");
+		const result = await tool.execute(
+			buildCursorPiBridgeToolCallId(randomUUID(), 1),
+			{ command: 'printf "%s/%s" "$CURSOR_TEST_SHELL" "$CURSOR_TEST_PREFIX"' },
+			undefined, undefined, createExtensionTestContext({ cwd }),
+		);
+		expect(result.content).toEqual([{ type: "text", text: "chosen/applied" }]);
+	});
+
 	it("does not use Cursor replay rendering for ordinary pi edit toolCallIds", () => {
 		const parameters = Type.Object({});
 		type EditToolDefinition = ToolDefinition<typeof parameters, unknown, unknown>;

@@ -1,6 +1,6 @@
 import { hash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { AgentUsage, SDKAgent, TokenUsage, UsageCost } from "@cursor/sdk";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -94,7 +94,8 @@ const zero = (): TokenUsage => ({ inputTokens: 0, outputTokens: 0, cacheReadToke
 const ownerKey = (origin: CursorUsageOrigin) => JSON.stringify([origin.sessionFile, origin.sessionId]);
 function originOf(ctx: ExtensionContext): CursorUsageOrigin {
 	const manager = ctx.sessionManager;
-	return { sessionFile: manager.getSessionFile(), sessionId: manager.getSessionId(), anchorId: manager.getLeafId() };
+	const sessionFile = manager.getSessionFile();
+	return { sessionFile: sessionFile === undefined ? undefined : resolve(sessionFile), sessionId: manager.getSessionId(), anchorId: manager.getLeafId() };
 }
 function journalPath(origin: CursorUsageOrigin): string | undefined {
 	if (!origin.sessionFile) return undefined;
@@ -108,12 +109,12 @@ function text(value: unknown): value is string {
 function only(record: Record<string, unknown>, keys: readonly string[]): boolean {
 	return Object.keys(record).every(key => keys.includes(key));
 }
-function validateOrigin(value: unknown): CursorUsageOrigin {
+function validateOrigin(value: unknown, allowRelativeSessionFile = false): CursorUsageOrigin {
 	const origin = asRecord(value);
 	if (!origin || !only(origin, ["sessionFile", "sessionId", "anchorId"]) || !text(origin.sessionId) ||
-		(origin.sessionFile !== undefined && (!text(origin.sessionFile) || !isAbsolute(origin.sessionFile))) ||
+		(origin.sessionFile !== undefined && (!text(origin.sessionFile) || (!allowRelativeSessionFile && !isAbsolute(origin.sessionFile)))) ||
 		(origin.anchorId !== null && !text(origin.anchorId))) throw new Error("invalid Cursor usage origin");
-	return structuredClone(value) as CursorUsageOrigin;
+	return { ...origin, sessionFile: origin.sessionFile === undefined ? undefined : resolve(origin.sessionFile) } as CursorUsageOrigin;
 }
 function cleanSelection(value: unknown): StartData["modelSelection"] {
 	const selection = asRecord(value);
@@ -369,7 +370,8 @@ export function readCursorUsageView(pi: CursorUsageApi, ctx: ExtensionContext): 
 		if (entry.type !== "custom" || entry.customType !== CLAIM_TYPE) return [];
 		const data = asRecord(entry.data);
 		if (!data || !only(data, ["version", "turnId", "origin"]) || data.version !== 1 || !text(data.turnId)) throw new Error("invalid Cursor usage origin claim");
-		return [{ entryId: entry.id, turnId: data.turnId, origin: validateOrigin(data.origin) }];
+		// Older Pi sessions may already contain a relative native claim from before journal validation.
+		return [{ entryId: entry.id, turnId: data.turnId, origin: validateOrigin(data.origin, true) }];
 	});
 	const claims = readClaims(branch);
 	const sessionClaims = readClaims(ctx.sessionManager.getEntries());

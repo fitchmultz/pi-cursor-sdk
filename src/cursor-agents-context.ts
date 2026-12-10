@@ -1,4 +1,4 @@
-import { basename, resolve } from "node:path";
+import { basename, isAbsolute, resolve } from "node:path";
 import type {
 	BuildSystemPromptOptions,
 	ExtensionContext,
@@ -40,7 +40,8 @@ function isPiAgentDirContextFilePath(
 	agentDir: string = getAgentDir(),
 ): boolean {
 	const expectedPath = resolve(agentDir, fileName);
-	return filePath.toLowerCase() === expectedPath.toLowerCase();
+	const contextPath = process.platform === "win32" && isAbsolute(filePath) ? resolve(filePath) : filePath;
+	return contextPath.toLowerCase() === expectedPath.toLowerCase();
 }
 
 /** Actual pi agent dir `AGENTS.md` — overlaps Cursor `user` setting source (global agent instructions). */

@@ -48,7 +48,7 @@ If pi started without a key, run `/cursor-refresh-models` after `/login` to refr
 
 ## Requirements
 
-- npm allows installation on macOS, Linux, and Android. Apple Silicon macOS and Linux are the tested runtime targets
+- Apple Silicon macOS and Linux are actively tested. Windows (`win32`) support is best-effort and not tested in CI. If you encounter a Windows issue, please file an issue or open a PR.
 - Node.js 24.22.3 or newer in the 24.x line, or 26.13.1 and newer
 - This package requires official Pi 1.9.0 or later. The latest stable official Pi and current `fitchmultz/pi` main are required compatibility targets, resolved once per workflow run; locked development Pi packages are reproducible snapshots, not validation targets
 - optional Pi and TypeBox peer metadata uses `"*"` ranges per Pi package guidance

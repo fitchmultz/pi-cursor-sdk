@@ -1,5 +1,5 @@
 import { closeSync, openSync, readSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { asRecord, getArray, getRecord, getString, stringifyUnknown as stringifyUnknownValue } from "./cursor-record-utils.js";
 
 export interface TranscriptOptions {
@@ -114,12 +114,13 @@ export function formatError(error: unknown): string {
 }
 
 export function formatDisplayPath(path: string, cwd = process.cwd()): string {
-	const trimmed = path.trim();
-	if (!isAbsolute(trimmed)) return trimmed;
-	const relativePath = relative(cwd, trimmed);
-	if (!relativePath) return ".";
-	if (relativePath.startsWith("..") || isAbsolute(relativePath)) return trimmed;
-	return relativePath;
+	let displayPath = path.trim();
+	if (isAbsolute(displayPath)) {
+		const relativePath = relative(cwd, displayPath);
+		if (!relativePath) return ".";
+		if (!relativePath.startsWith("..") && !isAbsolute(relativePath)) displayPath = relativePath;
+	}
+	return displayPath.replaceAll(sep, "/");
 }
 
 export function formatDiffPath(path: string, cwd = process.cwd()): string {

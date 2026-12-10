@@ -1,10 +1,12 @@
-import { isAbsolute, relative } from "node:path";
+import { isAbsolute, relative, sep } from "node:path";
 import { asRecord, getRecord, getString } from "./cursor-record-utils.js";
 import { formatDisplayPath } from "./cursor-transcript-utils.js";
 
 export interface CursorCompactToolSummaryOptions {
 	cwd?: string;
 }
+
+const WINDOWS_VOLUME_PATH = /^(?:[A-Za-z]:\/|\/\/[^/]+\/[^/]+)/;
 
 export function formatCursorCompactToolPath(path: string | undefined, options: CursorCompactToolSummaryOptions): string | undefined {
 	const trimmed = path?.trim();
@@ -13,13 +15,18 @@ export function formatCursorCompactToolPath(path: string | undefined, options: C
 	const normalized = trimmed.replace(/\\/g, "/");
 	if (normalized === "~" || normalized.startsWith("~/") || /^~[^/]+(?:\/|$)/.test(normalized)) return undefined;
 	if (normalized.split("/").includes("..")) return undefined;
-	if (trimmed.startsWith("\\\\") || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(normalized)) return undefined;
-	if (isAbsolute(trimmed)) {
+	const absolute = isAbsolute(trimmed);
+	if (process.platform === "win32" && absolute) {
+		if (!WINDOWS_VOLUME_PATH.test(normalized) || !options.cwd || !WINDOWS_VOLUME_PATH.test(options.cwd.replaceAll("\\", "/"))) return undefined;
+	} else if (trimmed.startsWith("\\\\") || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(normalized)) {
+		return undefined;
+	}
+	if (absolute) {
 		const cwd = options.cwd;
 		if (!cwd) return undefined;
 		const relativePath = relative(cwd, trimmed);
 		if (!relativePath || relativePath.startsWith("..") || isAbsolute(relativePath)) return undefined;
-		return relativePath;
+		return relativePath.replaceAll(sep, "/");
 	}
 	return formatDisplayPath(trimmed, options.cwd);
 }

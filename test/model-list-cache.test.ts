@@ -54,7 +54,7 @@ describe("model-list-cache", () => {
 	it("writes a matching catalog with 0600 permissions and no API key", () => {
 		expect(saveModelListCache(fp, MODELS)).toBe(true);
 		expect(loadFreshCachedModels(fp)).toEqual(MODELS);
-		if (process.platform !== "win32") expect(statSync(cachePath).mode & 0o777).toBe(0o600);
+		expect(statSync(cachePath).mode & 0o777).toBe(0o600);
 		const raw = readFileSync(cachePath, "utf-8");
 		expect(raw).not.toContain("test-key");
 		expect(JSON.parse(raw).keyFingerprint).toBe(fp);
@@ -65,7 +65,7 @@ describe("model-list-cache", () => {
 
 		expect(saveModelListCache(fp, MODELS)).toBe(true);
 
-		if (process.platform !== "win32") expect(statSync(cachePath).mode & 0o777).toBe(0o600);
+		expect(statSync(cachePath).mode & 0o777).toBe(0o600);
 	});
 
 	it("misses when the key fingerprint differs", () => {

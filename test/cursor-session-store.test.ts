@@ -18,7 +18,6 @@ describe("cursor session store identity", () => {
 	beforeEach(() => {
 		home = mkdtempSync(join(tmpdir(), "pi-cursor-session-store-home-"));
 		vi.stubEnv("HOME", home);
-		vi.stubEnv("USERPROFILE", home);
 	});
 
 	afterEach(() => {
@@ -74,7 +73,7 @@ describe("cursor session store identity", () => {
 		const marker = join(outside, "keep.txt");
 		writeFileSync(marker, "keep");
 		rmSync(removalRoot, { recursive: true });
-		symlinkSync(outside, removalRoot, process.platform === "win32" ? "junction" : "dir");
+		symlinkSync(outside, removalRoot, "dir");
 		try {
 			await expect(selection.sessionStore.dispose()).rejects.toThrow("removal path contains a link");
 			expect(existsSync(marker)).toBe(true);

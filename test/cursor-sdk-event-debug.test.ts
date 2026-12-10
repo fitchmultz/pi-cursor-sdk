@@ -749,8 +749,7 @@ describe("debug-provider-events maintainer probe", () => {
 	};
 
 	// Runs main() minus ensureBuilt() in its own process, because failures call process.exit(1),
-	// with a fake Pi RPC child as `pi` on PATH. POSIX only: spawn("pi") cannot launch a script
-	// shim on Windows without a shell.
+	// with a fake Pi RPC child as `pi` on PATH.
 	const startDebugProviderEventsRun = (env: NodeJS.ProcessEnv = {}) => {
 		const baseDir = mkdtempSync(join(tmpdir(), "pi-cursor-debug-provider-held-output-"));
 		const bin = join(baseDir, "bin");
@@ -822,7 +821,7 @@ console.log(JSON.stringify(await runDebugProviderEvents(parseDebugProviderEvents
 		};
 	};
 
-	it.skipIf(process.platform === "win32")("returns the capture after pi's own shutdown and terminates a descendant still holding pi's output", async () => {
+	it("returns the capture after pi's own shutdown and terminates a descendant still holding pi's output", async () => {
 		const run = startDebugProviderEventsRun();
 		try {
 			expect(await run.exitCodeWithin(15_000)).toBe(0);
@@ -833,7 +832,7 @@ console.log(JSON.stringify(await runDebugProviderEvents(parseDebugProviderEvents
 		}
 	}, 40_000);
 
-	it.skipIf(process.platform === "win32")("waits for pi's own shutdown when PI_PROVIDER_EVENT_DEBUG_TIMEOUT_MS exceeds Node's timer limit", async () => {
+	it("waits for pi's own shutdown when PI_PROVIDER_EVENT_DEBUG_TIMEOUT_MS exceeds Node's timer limit", async () => {
 		const run = startDebugProviderEventsRun({ PI_PROVIDER_EVENT_DEBUG_TIMEOUT_MS: String(2 ** 31) });
 		try {
 			expect(await run.exitCodeWithin(15_000)).toBe(0);
@@ -843,7 +842,7 @@ console.log(JSON.stringify(await runDebugProviderEvents(parseDebugProviderEvents
 		}
 	}, 40_000);
 
-	it.skipIf(process.platform === "win32")("rejects a non-finite PI_PROVIDER_EVENT_DEBUG_TIMEOUT_MS before creating artifacts or launching pi", async () => {
+	it("rejects a non-finite PI_PROVIDER_EVENT_DEBUG_TIMEOUT_MS before creating artifacts or launching pi", async () => {
 		const run = startDebugProviderEventsRun({ PI_PROVIDER_EVENT_DEBUG_TIMEOUT_MS: "10m" });
 		try {
 			expect(await run.exitCodeWithin(15_000)).toBe(1);

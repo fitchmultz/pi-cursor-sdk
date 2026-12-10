@@ -99,7 +99,7 @@ function fileHashes(root: string): Record<string, string> {
 
 function malformedIdentity(root: string, kind: "double-slash" | "alternate-separators") {
 	return kind === "double-slash" ? root.replace(dirname(legacyRoot), `${dirname(legacyRoot)}${sep}`) :
-		(process.platform === "win32" ? root.replaceAll("\\", "/") : root.replaceAll("/", "\\"));
+		root.replaceAll("/", "\\");
 }
 
 // A sync path-walk regression must fail in a bounded child, not hang Vitest's
@@ -144,8 +144,7 @@ function runIdentityChild(body: string) {
 	const child = spawnSync(process.execPath, ["--import", hook, "--input-type=module", "-e", source], {
 		cwd: process.cwd(), encoding: "utf8", timeout: 10_000, killSignal: "SIGKILL",
 		env: {
-			HOME: home, USERPROFILE: home, CURSOR_CONFIG_DIR: join(home, "config"), PATH: dirname(process.execPath),
-			...(process.platform === "win32" && process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+			HOME: home, CURSOR_CONFIG_DIR: join(home, "config"), PATH: dirname(process.execPath),
 		},
 	});
 	expect(child.error?.message).toBeUndefined();
@@ -158,7 +157,6 @@ beforeEach(() => {
 	cwd = join(home, "workspace");
 	mkdirSync(cwd);
 	vi.stubEnv("HOME", home);
-	vi.stubEnv("USERPROFILE", home);
 	vi.stubEnv("CURSOR_API_KEY", "");
 	vi.stubEnv("CURSOR_CONFIG_DIR", join(home, "config"));
 	// Offline proof must fail rather than silently reaching any network transport.
@@ -268,7 +266,7 @@ describe("custom storage admission and durable cleanup with installed SQLite", (
 				const held = `${current}-held`;
 				if (kind === "repair-current-link") {
 					renameSync(current, held);
-					symlinkSync(old, current, process.platform === "win32" ? "junction" : "dir");
+					symlinkSync(old, current, "dir");
 				}
 				const getter = vi.fn(getDefaultSdkStateRoot);
 				const remove = vi.spyOn(Agent, "delete");
@@ -328,7 +326,7 @@ describe("installed SDK root migration with real SQLite", () => {
 		const before = fileHashes(outside);
 		const prefix = dirname(currentRoot);
 		mkdirSync(dirname(prefix), { recursive: true });
-		symlinkSync(outside, prefix, process.platform === "win32" ? "junction" : "dir");
+		symlinkSync(outside, prefix, "dir");
 		const getter = vi.fn(getDefaultSdkStateRoot);
 		storeTests.setSdkOperations({
 			getDefaultStateRoot: getter,
@@ -386,7 +384,7 @@ describe("installed SDK root migration with real SQLite", () => {
 		writeFileSync(join(outside, oldHash, "keep"), "unchanged");
 		const before = fileHashes(outside);
 		mkdirSync(dirname(prefix), { recursive: true });
-		symlinkSync(outside, prefix, process.platform === "win32" ? "junction" : "dir");
+		symlinkSync(outside, prefix, "dir");
 		await expect(openCursorSessionStoreForScope({
 			cwd: workspace, scopeKey: "layout-contract", persistent: true,
 		})).rejects.toThrow("link or non-directory");
@@ -405,7 +403,7 @@ describe("installed SDK root migration with real SQLite", () => {
 		recordCleanupCandidate(manager, old);
 		const prefix = dirname(currentRoot);
 		mkdirSync(dirname(prefix), { recursive: true });
-		symlinkSync(outside, prefix, process.platform === "win32" ? "junction" : "dir");
+		symlinkSync(outside, prefix, "dir");
 		const rename = vi.spyOn(fs, "renameSync");
 		const getter = vi.fn(getDefaultSdkStateRoot);
 		const open = vi.spyOn(SqliteLocalAgentStore, "open");
@@ -447,7 +445,7 @@ describe("installed SDK root migration with real SQLite", () => {
 		const blocked = kind.startsWith("legacy") ? legacyRoot : kind.startsWith("current") ? currentRoot : dirname(currentRoot);
 		if (kind === "legacy-link-with-current") mkdirSync(currentRoot, { recursive: true });
 		mkdirSync(dirname(blocked), { recursive: true });
-		if (kind.includes("link")) symlinkSync(outside, blocked, process.platform === "win32" ? "junction" : "dir");
+		if (kind.includes("link")) symlinkSync(outside, blocked, "dir");
 		else writeFileSync(blocked, "not a directory");
 		const getter = vi.fn(getDefaultSdkStateRoot);
 		const open = vi.fn((options: { workspaceRef: string; stateRoot: string }) => SqliteLocalAgentStore.open(options));
@@ -530,7 +528,7 @@ describe("installed SDK root migration with real SQLite", () => {
 		const outside = join(home, "user-managed");
 		mkdirSync(outside);
 		mkdirSync(dirname(linked), { recursive: true });
-		symlinkSync(outside, linked, process.platform === "win32" ? "junction" : "dir");
+		symlinkSync(outside, linked, "dir");
 		const old = buildCursorSessionStateRoot(legacyRoot, "session-a");
 		await seed(old);
 		const selection = await select(old);
@@ -679,7 +677,7 @@ describe("installed SDK root migration with real SQLite", () => {
 		const held = join(home, "held-owned-history");
 		renameSync(linked, held);
 		symlinkSync(operation.startsWith("dangling") ? join(home, "missing-target") : outside, linked,
-			process.platform === "win32" ? "junction" : "dir");
+			"dir");
 		const getter = vi.fn(getDefaultSdkStateRoot);
 		const open = vi.spyOn(SqliteLocalAgentStore, "open");
 		const remove = vi.spyOn(Agent, "delete");

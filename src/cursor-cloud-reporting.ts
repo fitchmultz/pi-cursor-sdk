@@ -145,7 +145,7 @@ function normalizeUsage(value: unknown): CursorCloudUsageReport | undefined {
 export async function fetchCursorCloudRawUsage(
 	options: FetchCursorCloudRawUsageOptions,
 ): Promise<CursorCloudUsageReport | undefined> {
-	if (!options.apiKey || typeof options.fetchImpl !== "function" && typeof fetch !== "function") return undefined;
+	if (!options.apiKey) return undefined;
 	try {
 		const baseUrl = options.baseUrl ?? DEFAULT_CURSOR_CLOUD_API_BASE_URL;
 		const url = new URL(`/v1/agents/${encodeURIComponent(options.agentId)}/usage`, baseUrl);

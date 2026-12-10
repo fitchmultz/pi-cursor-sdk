@@ -592,7 +592,7 @@ describe("cloud smoke helper contracts", () => {
 		expect(markerChanged.writes).toEqual([]);
 	});
 
-	it.skipIf(process.platform === "win32")("handles real OS signals on both sides of the evidence commit point", async () => {
+	it("handles real OS signals on both sides of the evidence commit point", async () => {
 		for (const mode of ["precommit", "postcommit"] as const) {
 			const fixtureRoot = mkdtempSync(join(tmpdir(), "cloud-smoke-signal-test-"));
 			const evidencePath = join(fixtureRoot, "evidence.json");
@@ -640,7 +640,7 @@ describe("cloud smoke helper contracts", () => {
 		}
 	}, 15_000);
 
-	it.skipIf(process.platform === "win32")("routes an actual RPC stdin EPIPE into terminal state", async () => {
+	it("routes an actual RPC stdin EPIPE into terminal state", async () => {
 		const child = spawn(process.execPath, [
 			"-e",
 			"require('node:fs').closeSync(0); console.log('READY'); setTimeout(() => {}, 2000)",
@@ -680,7 +680,7 @@ describe("cloud smoke helper contracts", () => {
 		}
 	}, 10_000);
 
-	it.skipIf(process.platform === "win32")("settles Cloud smoke RPC requests on stop, child exit and shutdown without resolving late responses", async () => {
+	it("settles Cloud smoke RPC requests on stop, child exit and shutdown without resolving late responses", async () => {
 		const root = mkdtempSync(join(tmpdir(), "cloud-smoke-rpc-test-"));
 		const bin = join(root, "node_modules", ".bin");
 		mkdirSync(bin, { recursive: true });

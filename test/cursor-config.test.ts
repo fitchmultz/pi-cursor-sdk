@@ -232,7 +232,7 @@ describe("Cursor SDK config resolver", () => {
 		const savedPath = join(agentDir, "saved-cursor-sdk.json");
 		updateCursorSdkConfig(savedPath, () => ({ ...config, fastDefaults: { "composer-2": true } }), { newFileMode: 0o600 });
 		expect(JSON.parse(readFileSync(savedPath, "utf-8"))).toEqual({ fastDefaults: { "composer-2": true } });
-		if (process.platform !== "win32") expect(statSync(savedPath).mode & 0o777).toBe(0o600);
+		expect(statSync(savedPath).mode & 0o777).toBe(0o600);
 	});
 
 	it("preserves existing config permissions and atomically replaces user and project JSON", () => {
@@ -242,25 +242,21 @@ describe("Cursor SDK config resolver", () => {
 		writeFileSync(userPath, "{}\n");
 		mkdirSync(join(cwd, ".pi"), { recursive: true });
 		writeFileSync(projectPath, "{}\n");
-		if (process.platform !== "win32") {
-			chmodSync(userPath, 0o660);
-			chmodSync(projectPath, 0o640);
-		}
+		chmodSync(userPath, 0o660);
+		chmodSync(projectPath, 0o640);
 
 		updateCursorSdkConfig(userPath, () => ({ runtime: "cloud" }), { newFileMode: 0o600 });
 		updateCursorSdkConfig(projectPath, () => ({ runtime: "local" }));
 
 		expect(JSON.parse(readFileSync(userPath, "utf8"))).toEqual({ runtime: "cloud" });
 		expect(JSON.parse(readFileSync(projectPath, "utf8"))).toEqual({ runtime: "local" });
-		if (process.platform !== "win32") {
-			expect(statSync(userPath).mode & 0o777).toBe(0o660);
-			expect(statSync(projectPath).mode & 0o777).toBe(0o640);
-		}
+		expect(statSync(userPath).mode & 0o777).toBe(0o660);
+		expect(statSync(projectPath).mode & 0o777).toBe(0o640);
 		expect(readdirSync(agentDir)).toEqual(["cursor-sdk.json"]);
 		expect(readdirSync(join(cwd, ".pi"))).toEqual(["cursor-sdk.json"]);
 	});
 
-	it.skipIf(process.platform === "win32")("uses normal umask permissions for new project config files", () => {
+	it("uses normal umask permissions for new project config files", () => {
 		const newCwd = join(root, "new-repo");
 		mkdirSync(newCwd);
 

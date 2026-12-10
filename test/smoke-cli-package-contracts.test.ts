@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
 function run(command: string, args: string[], env = process.env, cwd = process.cwd()) {
-	return spawnSync(command, args, { cwd, encoding: "utf8", env, shell: process.platform === "win32" && command === "npm" });
+	return spawnSync(command, args, { cwd, encoding: "utf8", env });
 }
 
 describe("smoke CLI and package contracts", () => {
@@ -16,8 +16,8 @@ describe("smoke CLI and package contracts", () => {
 		expect(run("bash", ["-n", "scripts/tmux-live-smoke.sh"]).status).toBe(0);
 		expect(run("bash", ["-n", "scripts/isolated-cursor-smoke.sh"]).status).toBe(0);
 
-		const liveHelp = process.platform === "win32" ? undefined : run("scripts/tmux-live-smoke.sh", ["--help"]);
-		const isolatedHelp = process.platform === "win32" ? undefined : run("scripts/isolated-cursor-smoke.sh", ["--help"]);
+		const liveHelp = run("scripts/tmux-live-smoke.sh", ["--help"]);
+		const isolatedHelp = run("scripts/isolated-cursor-smoke.sh", ["--help"]);
 		const steeringHelp = run(process.execPath, ["scripts/steering-rpc-smoke.mjs", "--help"]);
 		const visualHelp = run(process.execPath, ["scripts/visual-tui-smoke.mjs", "--help"]);
 		const jsonlHelp = run(process.execPath, ["scripts/validate-smoke-jsonl.mjs", "--help"]);
@@ -27,14 +27,12 @@ describe("smoke CLI and package contracts", () => {
 		const cloudHelp = run(process.execPath, ["scripts/cloud-runtime-smoke.mjs", "--help"]);
 		const localResumeHelp = run(process.execPath, ["scripts/local-resume-smoke.mjs", "--help"]);
 
-		if (process.platform !== "win32") {
-			expect(liveHelp!.status).toBe(0);
-			expect(liveHelp!.stdout).toContain("single attempt; no automatic paid retries");
-			expect(liveHelp!.stdout).toContain("--self-test");
-			expect(isolatedHelp!.status).toBe(0);
-			expect(isolatedHelp!.stdout).toContain("plan-strip");
-			expect(isolatedHelp!.stdout).toContain("--self-test");
-		}
+		expect(liveHelp.status).toBe(0);
+		expect(liveHelp.stdout).toContain("single attempt; no automatic paid retries");
+		expect(liveHelp.stdout).toContain("--self-test");
+		expect(isolatedHelp.status).toBe(0);
+		expect(isolatedHelp.stdout).toContain("plan-strip");
+		expect(isolatedHelp.stdout).toContain("--self-test");
 		expect(steeringHelp.status).toBe(0);
 		expect(steeringHelp.stdout).toContain("RPC steering smoke");
 		expect(visualHelp.status).toBe(0);
@@ -71,63 +69,55 @@ describe("smoke CLI and package contracts", () => {
 		expect(localResumeHelp.stdout).toContain("--cleanup");
 		expect(localResumeHelp.stdout).toContain("2  invalid command-line usage");
 
-		if (process.platform !== "win32") {
-			const failedCommand = run("bash", [
-				"-c",
-				"set -e; . scripts/lib/cursor-smoke-shell.sh; smoke_run_with_timeout_or_fail repro 1 bash -c 'exit 42'",
-			]);
-			expect(failedCommand.status).toBe(1);
-			expect(failedCommand.stderr).toContain("repro exited 42");
+		const failedCommand = run("bash", [
+			"-c",
+			"set -e; . scripts/lib/cursor-smoke-shell.sh; smoke_run_with_timeout_or_fail repro 1 bash -c 'exit 42'",
+		]);
+		expect(failedCommand.status).toBe(1);
+		expect(failedCommand.stderr).toContain("repro exited 42");
 
-			// TERM at 1s, KILL after the 2s grace: a command that ignores TERM cannot run to its own 20s end.
-			const termIgnoredStartedAt = Date.now();
-			const termIgnored = run("bash", [
-				"-c",
-				". scripts/lib/cursor-smoke-shell.sh; smoke_run_with_timeout_or_fail stuck 1 bash -c 'trap \"\" TERM; for i in $(seq 100); do sleep 0.2; done'",
-			]);
-			expect(termIgnored.status).toBe(1);
-			expect(termIgnored.stderr).toContain("stuck timed out after 1s");
-			expect(Date.now() - termIgnoredStartedAt).toBeLessThan(10_000);
+		// TERM at 1s, KILL after the 2s grace: a command that ignores TERM cannot run to its own 20s end.
+		const termIgnoredStartedAt = Date.now();
+		const termIgnored = run("bash", [
+			"-c",
+			". scripts/lib/cursor-smoke-shell.sh; smoke_run_with_timeout_or_fail stuck 1 bash -c 'trap \"\" TERM; for i in $(seq 100); do sleep 0.2; done'",
+		]);
+		expect(termIgnored.status).toBe(1);
+		expect(termIgnored.stderr).toContain("stuck timed out after 1s");
+		expect(Date.now() - termIgnoredStartedAt).toBeLessThan(10_000);
 
-			// Without timeout/gtimeout on PATH, the fallback watcher's own sleep must not outlive the command.
-			const fallbackBin = mkdtempSync(join(tmpdir(), "smoke-shell-fallback-"));
-			try {
-				for (const tool of ["bash", "sleep"]) symlinkSync(run("bash", ["-c", `command -v ${tool}`]).stdout.trim(), join(fallbackBin, tool));
-				const fallback = run("bash", ["-c", ". scripts/lib/cursor-smoke-shell.sh; smoke_run_with_timeout 4097 bash -c 'exit 5' >/dev/null 2>&1; echo \"rc=$?\""], { PATH: fallbackBin });
-				expect(fallback.stdout.trim()).toBe("rc=5");
-				let leftoverWatcherSleep = "";
-				for (const deadline = Date.now() + 2_000; Date.now() < deadline; ) {
-					leftoverWatcherSleep = run("pgrep", ["-f", "^sleep 4097$"]).stdout.trim();
-					if (!leftoverWatcherSleep) break;
-				}
-				expect(leftoverWatcherSleep).toBe("");
-			} finally {
-				run("pkill", ["-f", "^sleep 4097$"]);
-				rmSync(fallbackBin, { recursive: true, force: true });
+		// Without timeout/gtimeout on PATH, the fallback watcher's own sleep must not outlive the command.
+		const fallbackBin = mkdtempSync(join(tmpdir(), "smoke-shell-fallback-"));
+		try {
+			for (const tool of ["bash", "sleep"]) symlinkSync(run("bash", ["-c", `command -v ${tool}`]).stdout.trim(), join(fallbackBin, tool));
+			const fallback = run("bash", ["-c", ". scripts/lib/cursor-smoke-shell.sh; smoke_run_with_timeout 4097 bash -c 'exit 5' >/dev/null 2>&1; echo \"rc=$?\""], { PATH: fallbackBin });
+			expect(fallback.stdout.trim()).toBe("rc=5");
+			let leftoverWatcherSleep = "";
+			for (const deadline = Date.now() + 2_000; Date.now() < deadline; ) {
+				leftoverWatcherSleep = run("pgrep", ["-f", "^sleep 4097$"]).stdout.trim();
+				if (!leftoverWatcherSleep) break;
 			}
+			expect(leftoverWatcherSleep).toBe("");
+		} finally {
+			run("pkill", ["-f", "^sleep 4097$"]);
+			rmSync(fallbackBin, { recursive: true, force: true });
 		}
 
-		if (process.platform !== "win32") {
-			const visualSelfTest = run(process.execPath, ["scripts/visual-tui-smoke.mjs", "--self-test"]);
-			expect(visualSelfTest.status).toBe(0);
-			expect(visualSelfTest.stdout).toContain("self-test PASS");
-		}
-		if (process.platform !== "win32") {
-			// Concurrent package tests read dist/ from this checkout; the self-test must not rebuild it.
-			const distBefore = statSync("dist/index.js", { throwIfNoEntry: false })?.ino;
-			const steeringSelfTest = run(process.execPath, ["scripts/steering-rpc-smoke.mjs", "--self-test"]);
-			expect(steeringSelfTest.status).toBe(0);
-			expect(steeringSelfTest.stdout).toContain("self-test PASS");
-			expect(statSync("dist/index.js", { throwIfNoEntry: false })?.ino).toBe(distBefore);
-		}
-		if (process.platform !== "win32") {
-			const liveSelfTest = run("scripts/tmux-live-smoke.sh", ["--self-test"]);
-			expect(liveSelfTest.status).toBe(0);
-			expect(liveSelfTest.stdout).toContain("self-test PASS");
-			const isolatedSelfTest = run("scripts/isolated-cursor-smoke.sh", ["--self-test"]);
-			expect(isolatedSelfTest.status).toBe(0);
-			expect(isolatedSelfTest.stdout).toContain("self-test PASS");
-		}
+		const visualSelfTest = run(process.execPath, ["scripts/visual-tui-smoke.mjs", "--self-test"]);
+		expect(visualSelfTest.status).toBe(0);
+		expect(visualSelfTest.stdout).toContain("self-test PASS");
+		// Concurrent package tests read dist/ from this checkout; the self-test must not rebuild it.
+		const distBefore = statSync("dist/index.js", { throwIfNoEntry: false })?.ino;
+		const steeringSelfTest = run(process.execPath, ["scripts/steering-rpc-smoke.mjs", "--self-test"]);
+		expect(steeringSelfTest.status).toBe(0);
+		expect(steeringSelfTest.stdout).toContain("self-test PASS");
+		expect(statSync("dist/index.js", { throwIfNoEntry: false })?.ino).toBe(distBefore);
+		const liveSelfTest = run("scripts/tmux-live-smoke.sh", ["--self-test"]);
+		expect(liveSelfTest.status).toBe(0);
+		expect(liveSelfTest.stdout).toContain("self-test PASS");
+		const isolatedSelfTest = run("scripts/isolated-cursor-smoke.sh", ["--self-test"]);
+		expect(isolatedSelfTest.status).toBe(0);
+		expect(isolatedSelfTest.stdout).toContain("self-test PASS");
 		const invalidVisualArgs = run(process.execPath, ["scripts/visual-tui-smoke.mjs", "--label", "bad", "--prompt", "bad", "--expose-builtin-tools"]);
 		expect(invalidVisualArgs.status).toBe(2);
 		expect(invalidVisualArgs.stderr).toContain("--expose-builtin-tools requires --bridge");

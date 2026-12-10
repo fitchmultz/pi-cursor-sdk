@@ -112,7 +112,6 @@ test("qualification gives build, verify and native contracts independent command
     ]);
 
     for (const [command, args] of [
-      ["npm.cmd", ["run", "verify"]],
       ["npm", ["verify"]],
       ["npm", ["run", "verify:other"]],
       ["npm", ["run", "verify", "--silent"]],
@@ -144,7 +143,7 @@ for (const failingPhase of [0, 1, 2]) {
   });
 }
 
-test("the native phase entry propagates a child termination signal", { skip: process.platform === "win32" }, (t) => {
+test("the native phase entry propagates a child termination signal", (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "compat-signal-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const entry = join(cwd, "native-entry.mjs"), preload = join(cwd, "terminate-native.cjs");
@@ -161,9 +160,7 @@ test("the native phase entry propagates a child termination signal", { skip: pro
   assert.equal(result.status, null);
 });
 
-test("POSIX watchdog stops npm-style descendants before workspace cleanup", {
-  skip: process.platform === "win32",
-}, async () => {
+test("POSIX watchdog stops npm-style descendants before workspace cleanup", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "compat-watchdog-"));
   const marker = join(cwd, "descendant-survived");
   const ready = join(cwd, "descendant-ready");

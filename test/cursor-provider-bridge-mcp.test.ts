@@ -496,6 +496,19 @@ describe("streamCursor bridge MCP", () => {
 		await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
 		const { client, transport } = await connectMcpClient(getPiToolsMcpUrlFromAgentCreateOptions(getCreatedAgentOptions()));
 		try {
+			const { tools } = await client.listTools();
+			const optionItems = { anyOf: [{ type: "string" }, { type: "object", additionalProperties: false }] };
+			expect(tools.find((tool) => tool.name === "pi__cursor_ask_question")?.inputSchema).toMatchObject({
+				additionalProperties: false,
+				properties: {
+					question: { type: "string" },
+					options: { items: optionItems },
+					questions: { items: {
+						additionalProperties: false,
+						properties: { question: { type: "string" }, options: { items: optionItems } },
+					} },
+				},
+			});
 			vi.useFakeTimers();
 			const mcp = client.callTool({ name: "pi__cursor_ask_question", arguments: { question: "Pick one", options: ["Yes", "No"], allowCustom: false } }, { timeout: 600_000 });
 			void mcp.catch(() => {}); // Baseline causal probes can reject before the assertion fails.

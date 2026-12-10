@@ -249,9 +249,7 @@ describe("platform target runtime", () => {
 		expect(crabbox.calls()).toEqual(LEASE_CALLS);
 	});
 
-	// POSIX controllers only: artifact-anchored-extract.mjs fails closed on nonempty bundles on Windows controllers
-	// (owned by platform-artifact-boundaries.test.ts), so a Windows host never reads an extracted live-status.json.
-	it.skipIf(process.platform === "win32").each(LIVE_OUTCOMES)("checks a live run that $outcome for its final marker and pi exit independently", async ({ status, finalMarker, piExit }) => {
+	it.each(LIVE_OUTCOMES)("checks a live run that $outcome for its final marker and pi exit independently", async ({ status, finalMarker, piExit }) => {
 		const remote = mkdtempSync(join(tmpdir(), "platform-live-remote-"));
 		tempDirs.push(remote);
 		mkdirSync(join(remote, "run", "artifacts"), { recursive: true });

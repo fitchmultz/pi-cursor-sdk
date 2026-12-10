@@ -48,9 +48,7 @@ async function hookResponse(output: Record<string, unknown>, exitCode = 0) {
 		`process.stdout.write(${JSON.stringify(JSON.stringify(output))});`,
 		`process.exitCode = ${exitCode};`,
 	].join("\n"));
-	// PowerShell and POSIX shells both accept a double-quoted executable/path;
-	// the installed SDK supplies the Windows invocation/transport wrapper.
-	const hookCommand = `"${process.execPath.replaceAll("\\", "/")}" "${script.replaceAll("\\", "/")}"`;
+	const hookCommand = `"${process.execPath}" "${script}"`;
 	writeFileSync(join(root, ".claude", "settings.json"), JSON.stringify({
 		hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: hookCommand, timeout: 10 }] }] },
 	}));

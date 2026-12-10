@@ -13,7 +13,6 @@ import { resolveInstalledPackageRoot } from "./helpers/installed-package.js";
 const require = createRequire(import.meta.url);
 const packageJson = require("../package.json") as {
 	version: string;
-	os: string[];
 	files: string[];
 	dependencies: Record<string, string>;
 	devDependencies: Record<string, string>;
@@ -23,7 +22,7 @@ const packageJson = require("../package.json") as {
 };
 const packageLock = require("../package-lock.json") as {
 	version: string;
-	packages: Record<string, { version?: string; os?: string[]; resolved?: string; dev?: boolean; dependencies?: Record<string, string>; bundleDependencies?: boolean | string[] }>;
+	packages: Record<string, { version?: string; resolved?: string; dev?: boolean; dependencies?: Record<string, string>; bundleDependencies?: boolean | string[] }>;
 };
 
 const PI_PACKAGES = [
@@ -74,11 +73,6 @@ function npmPack(args: string[], cwd: string): string {
 }
 
 describe("package metadata cutover baselines", () => {
-	it("allows installs on macOS, Linux, Android, and Windows", () => {
-		expect(packageJson.os).toEqual(["darwin", "linux", "android", "win32"]);
-		expect(packageLock.packages[""]?.os).toEqual(packageJson.os);
-	});
-
 	it("keeps package, lockfile, and changelog release versions aligned", () => {
 		const changelogVersion = readFileSync(join(process.cwd(), "CHANGELOG.md"), "utf8").match(/^## (\d+\.\d+\.\d+)(?:\s|$)/m)?.[1];
 

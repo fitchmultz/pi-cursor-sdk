@@ -37,12 +37,6 @@
   "engines": {
     "node": ">=24.22.3 <25 || >=26.13.1"
   },
-  "os": [
-    "darwin",
-    "linux",
-    "android",
-    "win32"
-  ],
   "scripts": {
     "check:compat": "npm run build && npm run verify && node scripts/ci-compatibility-native.mjs",
     "build": "node ./scripts/build.mjs",

@@ -64,15 +64,21 @@ async function createNativeSkillSession(
 		streamSimple(model, context) {
 			const stream = createAssistantMessageEventStream();
 			queueMicrotask(async () => {
-				const content = await respond(context);
-				const reason = content.some((block) => block.type === "toolCall") ? "toolUse" : "stop";
-				const message: AssistantMessage = {
-					...makeAssistantMessage(), api: model.api, provider: model.provider, model: model.id,
-					content, stopReason: reason,
-				};
-				stream.push({ type: "start", partial: message });
-				stream.push({ type: "done", reason, message });
-				stream.end();
+				const message = { ...makeAssistantMessage(), api: model.api, provider: model.provider, model: model.id };
+				try {
+					const content = await respond(context);
+					const reason = content.some((block) => block.type === "toolCall") ? "toolUse" : "stop";
+					const completed: AssistantMessage = { ...message, content, stopReason: reason };
+					stream.push({ type: "start", partial: completed });
+					stream.push({ type: "done", reason, message: completed });
+				} catch (error) {
+					stream.push({
+						type: "error", reason: "error",
+						error: { ...message, stopReason: "error", errorMessage: String(error) },
+					});
+				} finally {
+					stream.end();
+				}
 			});
 			return stream;
 		},
@@ -113,6 +119,10 @@ it("prepares a bridged skill alias before native Pi validation and rejects missi
 	}, [(pi) => { bridge = registerCursorPiToolBridge(pi); }]);
 	try {
 		await session.prompt("Use the alias skill.");
+		const lastMessage = session.messages.at(-1);
+		if (lastMessage?.role === "assistant" && lastMessage.stopReason === "error") {
+			throw new Error(lastMessage.errorMessage);
+		}
 		const [activation, invalid] = await results!;
 		expect(activation).toMatchObject({ content: [{ type: "text", text: expect.stringContaining("Follow the alias skill instructions.") }] });
 		expect(invalid).toMatchObject({ isError: true, content: [{ type: "text", text: expect.stringMatching(/validation failed[\s\S]*name/i) }] });

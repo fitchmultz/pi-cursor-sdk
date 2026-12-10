@@ -13,6 +13,7 @@ import type { CursorRuntime } from "./cursor-config.js";
 import { isCursorModel } from "./cursor-model.js";
 import { registerCursorModelLifecycle, type CursorModelLifecycleExtensionApi } from "./cursor-model-lifecycle.js";
 import { resolveCursorPiToolBridgeEnabled } from "./cursor-pi-tool-bridge-env.js";
+import { asRecord } from "./cursor-record-utils.js";
 import { resolveEffectiveCursorConfigForContext } from "./cursor-runtime-state.js";
 
 export const CURSOR_ACTIVATE_SKILL_TOOL_NAME = "cursor_activate_skill";
@@ -25,7 +26,7 @@ const RESOURCE_DIR_NAMES = ["scripts", "references", "assets"] as const;
 type CursorSkillToolExtensionApi = Pick<ExtensionAPI, "getActiveTools" | "registerTool" | "setActiveTools"> & CursorModelLifecycleExtensionApi;
 
 type CursorActivateSkillParams = {
-	name?: string;
+	name: string;
 };
 
 interface CursorSkillActivationDetails {
@@ -62,7 +63,7 @@ export function formatCursorSkillsForPrompt(skills: readonly Skill[]): string {
 
 	const lines = [
 		"\n\nThe following skills provide specialized instructions for specific tasks.",
-		`When a task matches a skill's description, call ${CURSOR_ACTIVATE_SKILL_MCP_NAME} with the skill name to load its full SKILL.md instructions before proceeding.`,
+		`When a task matches a skill's description, call ${CURSOR_ACTIVATE_SKILL_MCP_NAME} with {"name":"..."} using the skill name to load its full SKILL.md instructions before proceeding.`,
 		"If the pi bridge is disabled and the activation tool is unavailable, use Cursor's file-read capability on the listed SKILL.md location instead.",
 		"When a skill references relative paths, resolve them against the skill directory (the parent of SKILL.md / dirname of the path) and use absolute paths in tool calls.",
 		"",
@@ -180,6 +181,15 @@ export function registerCursorSkillTool(pi: CursorSkillToolExtensionApi): void {
 		parameters: Type.Object({
 			name: Type.String({ description: "Skill name from the current <available_skills> catalog" }),
 		}, { additionalProperties: false }),
+		prepareArguments(args) {
+			const record = asRecord(args);
+			if (record && !Object.hasOwn(record, "name") && typeof record.skill === "string") {
+				const { skill, ...rest } = record;
+				return { ...rest, name: skill } as CursorActivateSkillParams;
+			}
+			// Leave invalid input unchanged so Pi can report its schema error.
+			return args as CursorActivateSkillParams;
+		},
 		async execute(_toolCallId, params) {
 			const requestedName = (params as CursorActivateSkillParams).name?.trim();
 			if (!requestedName) {

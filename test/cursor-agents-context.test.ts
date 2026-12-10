@@ -14,7 +14,6 @@ import type { Context } from "@earendil-works/pi-ai";
 import {
 	CURSOR_PRESERVE_PI_AGENTS_MD_ENV,
 	PI_PROJECT_INSTRUCTIONS_OPEN_PREFIX,
-	removePiAgentsContextFromSystemPrompt,
 	resolveCursorFacingSystemPrompt,
 	serializePiProjectContextSection,
 	serializePiProjectInstructionsBlock,
@@ -115,14 +114,14 @@ describe("pi project_context serialization helpers", () => {
 	});
 });
 
-describe("removePiAgentsContextFromSystemPrompt with pi project_context fixtures", () => {
+describe("system prompt fallback with pi project_context fixtures", () => {
 	it.each(["project_context", "project_instructions"])("does not break when AGENTS content contains a literal %s close tag", (tag) => {
 		const trickyFile = {
 			path: PROJECT_AGENTS_PATH,
 			content: `Use </${tag}> only in docs, not as markup.`,
 		};
 		const prompt = buildPiSystemPromptWithContextFiles([trickyFile]);
-		const stripped = removePiAgentsContextFromSystemPrompt(prompt, [trickyFile], ["all"]);
+		const stripped = resolveCursorFacingSystemPrompt(prompt, makeModel("composer-2.5"), makeSystemPromptOptions([trickyFile]), "all");
 		expect(stripped).not.toContain(`Use </${tag}> only in docs`);
 		expect(stripped).not.toContain("<project_context>");
 	});
@@ -283,7 +282,36 @@ describe("registerCursorAgentsContextDedup", () => {
 		expect(result).toBeUndefined();
 	});
 
-	it("feeds deduped system prompt from before_agent_start into buildCursorPrompt", async () => {
+	it("dedupes systemPromptOptions.contextFiles in place without forcing systemPrompt", async () => {
+		process.env[CURSOR_SETTING_SOURCES_ENV] = "all";
+		const pi = createEventHarness();
+		registerCursorAgentsContextDedup(pi);
+
+		const options = makeSystemPromptOptions([PROJECT_FILE]);
+		const prompt = buildPiSystemPromptWithContextFiles([PROJECT_FILE]);
+		const event = {
+			type: "before_agent_start",
+			messageType: "user",
+			prompt: "hello",
+			systemPrompt: prompt,
+			systemPromptOptions: options,
+		} satisfies BeforeAgentStartEvent & { messageType: "user" };
+		const hookResult = await pi.invokeEvent("before_agent_start", event, cursorModelOverrides);
+
+		expect(hookResult).toBeUndefined();
+		expect(options.contextFiles).toEqual([]);
+
+		const rendered = loadInstalledPiBuildSystemPrompt()(options);
+		const ctx: Context = {
+			systemPrompt: rendered,
+			messages: [],
+		};
+		const result = buildCursorPrompt(ctx);
+		expect(result.text).not.toContain("Project guidance");
+		expect(result.text).not.toContain("<project_context>");
+	});
+
+	it("falls back to returning systemPrompt when forceSystemPrompt is already set", async () => {
 		process.env[CURSOR_SETTING_SOURCES_ENV] = "all";
 		const pi = createEventHarness();
 		registerCursorAgentsContextDedup(pi);
@@ -294,19 +322,11 @@ describe("registerCursorAgentsContextDedup", () => {
 			messageType: "user",
 			prompt: "hello",
 			systemPrompt: prompt,
-			systemPromptOptions: makeSystemPromptOptions([PROJECT_FILE]),
+			systemPromptOptions: { ...makeSystemPromptOptions([PROJECT_FILE]), forceSystemPrompt: prompt },
 		} satisfies BeforeAgentStartEvent & { messageType: "user" };
 		const hookResult = await pi.invokeEvent("before_agent_start", event, cursorModelOverrides);
 
 		expect(hookResult?.systemPrompt).toBeTypeOf("string");
 		expect(hookResult?.systemPrompt).not.toContain("Project guidance");
-
-		const ctx: Context = {
-			systemPrompt: hookResult?.systemPrompt ?? prompt,
-			messages: [],
-		};
-		const result = buildCursorPrompt(ctx);
-		expect(result.text).not.toContain("Project guidance");
-		expect(result.text).not.toContain("<project_context>");
 	});
 });

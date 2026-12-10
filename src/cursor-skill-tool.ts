@@ -11,14 +11,14 @@ import { Type } from "typebox";
 import { arePiToolsDisabled } from "./cursor-active-tools.js";
 import type { CursorRuntime } from "./cursor-config.js";
 import { isCursorModel } from "./cursor-model.js";
-import { registerCursorModelLifecycle, type CursorModelLifecycleExtensionApi } from "./cursor-model-lifecycle.js";
+import { canEditSystemPromptOptions, registerCursorModelLifecycle, type CursorModelLifecycleExtensionApi } from "./cursor-model-lifecycle.js";
 import { resolveCursorPiToolBridgeEnabled } from "./cursor-pi-tool-bridge-env.js";
 import { resolveEffectiveCursorConfigForContext } from "./cursor-runtime-state.js";
 
 export const CURSOR_ACTIVATE_SKILL_TOOL_NAME = "cursor_activate_skill";
 export const CURSOR_ACTIVATE_SKILL_MCP_NAME = "pi__cursor_activate_skill";
 
-const AVAILABLE_SKILLS_SECTION_PATTERN = /<skills>\nThe following skills provide specialized instructions for specific tasks\.[\s\S]*?<\/available_skills>\n<\/skills>|\n\nThe following skills provide specialized instructions for specific tasks\.[\s\S]*?<\/available_skills>/;
+const AVAILABLE_SKILLS_SECTION_PATTERN = /(?:\n\n)?<skills>\nThe following skills provide specialized instructions for specific tasks\.[\s\S]*?<\/available_skills>\n<\/skills>|\n\nThe following skills provide specialized instructions for specific tasks\.[\s\S]*?<\/available_skills>/;
 const MAX_SKILL_RESOURCES = 80;
 const RESOURCE_DIR_NAMES = ["scripts", "references", "assets"] as const;
 
@@ -79,6 +79,16 @@ export function formatCursorSkillsForPrompt(skills: readonly Skill[]): string {
 	return lines.join("\n");
 }
 
+function applyCursorSkillsPromptOptions(options: BuildSystemPromptOptions, runtime: CursorRuntime): void {
+	if (runtime === "cloud") {
+		options.skills = [];
+		delete options.sections?.skills;
+		return;
+	}
+	const catalog = formatCursorSkillsForPrompt(options.skills ?? []).trim();
+	if (catalog) (options.sections ??= {}).skills = catalog;
+}
+
 export function resolveCursorSkillSystemPrompt(
 	systemPrompt: string,
 	model: ExtensionContext["model"],
@@ -87,11 +97,14 @@ export function resolveCursorSkillSystemPrompt(
 ): string {
 	if (!isCursorModel(model)) return systemPrompt;
 	if (runtime === "cloud") return systemPrompt.replace(AVAILABLE_SKILLS_SECTION_PATTERN, "");
-	const skills = getVisibleSkills(systemPromptOptions?.skills);
-	if (skills.length === 0) return systemPrompt;
-	const replacement = formatCursorSkillsForPrompt(skills);
+	const replacement = formatCursorSkillsForPrompt(systemPromptOptions?.skills ?? []);
+	if (!replacement) return systemPrompt;
 	if (AVAILABLE_SKILLS_SECTION_PATTERN.test(systemPrompt)) {
-		return systemPrompt.replace(AVAILABLE_SKILLS_SECTION_PATTERN, replacement);
+		return systemPrompt.replace(AVAILABLE_SKILLS_SECTION_PATTERN, (section) => {
+			if (!section.trimStart().startsWith("<skills>")) return replacement;
+			const separator = section.startsWith("\n\n") ? "\n\n" : "";
+			return `${separator}<skills>\n${replacement.trim()}\n</skills>`;
+		});
 	}
 	return `${systemPrompt}${replacement}`;
 }
@@ -242,7 +255,13 @@ export function registerCursorSkillTool(pi: CursorSkillToolExtensionApi): void {
 				setCurrentSkills([]);
 			}
 			syncCursorSkillToolForModel(ctx.model, runtime);
-			const resolved = resolveCursorSkillSystemPrompt(event.systemPrompt, ctx.model, event.systemPromptOptions, runtime);
+			if (!cursorModel) return undefined;
+			const options = event.systemPromptOptions;
+			if (canEditSystemPromptOptions(options)) {
+				applyCursorSkillsPromptOptions(options, runtime);
+				return undefined;
+			}
+			const resolved = resolveCursorSkillSystemPrompt(event.systemPrompt, ctx.model, options, runtime);
 			if (resolved === event.systemPrompt) return undefined;
 			return { systemPrompt: resolved };
 		},

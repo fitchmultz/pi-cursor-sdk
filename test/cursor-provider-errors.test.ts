@@ -2,7 +2,7 @@ import { AuthenticationError, IntegrationNotConnectedError, convertConnectError 
 import { ConnectError, Code } from "@connectrpc/connect";
 import { installedCursorConnect, installedCursorModules } from "./helpers/cursor-sdk-installed-modules.js";
 import { describe, expect, it } from "vitest";
-import { makeCursorSdkStallCutConnectError } from "./helpers/cursor-sdk-stall-error.js";
+import { makeCursorSdkStallCutConnectError, makeWindowsCursorSdkStallCutConnectError } from "./helpers/cursor-sdk-stall-error.js";
 import {
 	classifyCursorConnectError,
 	isCursorSdkConnectionStalledError,
@@ -293,12 +293,23 @@ describe("cursor-provider-errors", () => {
 		["ECONNRESET", makeCursorSdkNetworkConnectError, "ECONNRESET"],
 		["HTTP/2 backpressure", makeCursorSdkHttp2EnhanceYourCalmConnectError, "NGHTTP2_ENHANCE_YOUR_CALM"],
 		["stall detector cut", makeCursorSdkStallCutConnectError, "stall detector"],
+		["stall detector cut on Windows", makeWindowsCursorSdkStallCutConnectError, "stall detector"],
 	] as const)("classifies Cursor SDK %s as retryable without leaking raw detail", (_kind, createError, excluded) => {
 		const error = createError();
 		expect(classifyCursorConnectError(error)).toEqual({ kind: "network", source: "cursor-sdk-stack" });
 		const message = sanitizeCursorProviderError(error, "test-key");
 		expect(message).toContain("Network error");
 		expect(message).not.toContain(excluded);
+	});
+
+	it("finds a deeply wrapped stall marker and terminates on cyclic causes", () => {
+		const error = makeWindowsCursorSdkStallCutConnectError();
+		error.stack = String.raw`ConnectError: stream cut at C:\repo\node_modules\@cursor\sdk\dist\esm\110.js:1:1`;
+		for (let depth = 0; depth < 12; depth += 1) error.cause = { cause: error.cause };
+		expect(classifyCursorConnectError(error)).toEqual({ kind: "network", source: "cursor-sdk-stack" });
+
+		error.cause = { cause: error };
+		expect(classifyCursorConnectError(error)).toBeUndefined();
 	});
 
 	it("requires SDK stack provenance even when the cause carries the stall marker", () => {

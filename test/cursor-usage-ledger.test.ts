@@ -179,6 +179,15 @@ describe("origin usage recorder and supported view", () => {
 		expect(renderCursorUsageView(view)).toContain("Latest known billed tokens: 2");
 		expect(view.records.filter(record => record.kind === "billing")).toHaveLength(34);
 	});
+	it.each(["date without a time", "duplicate deletions"])("rejects journal records with %s", async kind => {
+		const s = setup(); const turn = await s.start(agent()); await turn.recordSnapshot();
+		const path = join(s.root, readdirSync(s.root).find(name => name.endsWith(".journal"))!);
+		const frames = readFileSync(path, "utf8").trimEnd().split("\n").map(line => JSON.parse(line));
+		if (kind === "date without a time") frames[0].timestamp = "2030-01-01";
+		else frames[1].observation.deletedRunIds = ["old-run", "old-run"];
+		writeFileSync(path, frames.map(frame => JSON.stringify(frame)).join("\n") + "\n");
+		expect(() => readCursorUsageView(s.pi, s.ctx())).toThrow("current Cursor usage journal unavailable or invalid");
+	});
 	it.each(["malformed", "symlink", "directory"])("rejects %s journal safely", async kind => {
 		const s = setup(); await s.start(agent()); const path = join(s.root, readdirSync(s.root).find(name => name.endsWith(".journal"))!);
 		if (kind === "directory") { rmSync(path); mkdirSync(path); }

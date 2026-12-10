@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { classifyCursorConnectError, isCursorSdkConnectionStalledError } from "./cursor-provider-errors.js";
+import { classifyCursorConnectError, hasCursorSdkStackFrame, isCursorSdkConnectionStalledError } from "./cursor-provider-errors.js";
 
 interface CursorSdkProcessErrorGuardToken {
 	suppressAbortErrors: boolean;
@@ -48,7 +48,7 @@ function isCursorSdkWriteIterableClosedError(error: unknown): boolean {
 		error instanceof Error &&
 		error.name === "WriteIterableClosedError" &&
 		error.message === "WritableIterable is closed" &&
-		/(?:^|[\\/])node_modules[\\/]@cursor[\\/]sdk[\\/]dist[\\/]/.test(error.stack ?? "")
+		hasCursorSdkStackFrame(error.stack ?? "", "installed-dist")
 	);
 }
 
@@ -66,7 +66,7 @@ function isCursorSdkAbortError(error: unknown): boolean {
 	return (
 		name === "AbortError" &&
 		typeof stack === "string" &&
-		/(?:^|[\\/])node_modules[\\/]@cursor[\\/]sdk[\\/]dist[\\/]/.test(stack)
+		hasCursorSdkStackFrame(stack, "installed-dist")
 	);
 }
 

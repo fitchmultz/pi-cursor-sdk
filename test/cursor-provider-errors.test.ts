@@ -2,7 +2,7 @@ import { AuthenticationError, IntegrationNotConnectedError, convertConnectError 
 import { ConnectError, Code } from "@connectrpc/connect";
 import { installedCursorConnect, installedCursorModules } from "./helpers/cursor-sdk-installed-modules.js";
 import { describe, expect, it } from "vitest";
-import { makeCursorSdkStallAbortWrapperConnectError } from "./helpers/cursor-sdk-stall-error.js";
+import { makeCursorSdkStallCutConnectError } from "./helpers/cursor-sdk-stall-error.js";
 import {
 	classifyCursorConnectError,
 	isCursorSdkConnectionStalledError,
@@ -292,13 +292,28 @@ describe("cursor-provider-errors", () => {
 	it.each([
 		["ECONNRESET", makeCursorSdkNetworkConnectError, "ECONNRESET"],
 		["HTTP/2 backpressure", makeCursorSdkHttp2EnhanceYourCalmConnectError, "NGHTTP2_ENHANCE_YOUR_CALM"],
-		["captured stall abort wrapper", makeCursorSdkStallAbortWrapperConnectError, "operation was aborted"],
+		["stall detector cut", makeCursorSdkStallCutConnectError, "stall detector"],
 	] as const)("classifies Cursor SDK %s as retryable without leaking raw detail", (_kind, createError, excluded) => {
 		const error = createError();
 		expect(classifyCursorConnectError(error)).toEqual({ kind: "network", source: "cursor-sdk-stack" });
 		const message = sanitizeCursorProviderError(error, "test-key");
 		expect(message).toContain("Network error");
 		expect(message).not.toContain(excluded);
+	});
+
+	it("requires SDK stack provenance even when the cause carries the stall marker", () => {
+		const error = makeCursorSdkStallCutConnectError();
+		error.cause = Object.defineProperty(new DOMException("Stream cut", "AbortError"), "cursorStallCut", { value: true });
+		expect(classifyCursorConnectError(error)).toBeUndefined();
+	});
+
+	it("does not treat an unmarked SDK abort as retryable based on stall stack frames", () => {
+		const cause = new DOMException("This operation was aborted", "AbortError");
+		const error = Object.assign(new Error("[canceled] This operation was aborted", { cause }), {
+			name: "ConnectError", code: 1,
+			stack: "ConnectError: [canceled] This operation was aborted\n    at reportStall (/repo/node_modules/@cursor/sdk/dist/esm/110.js:1:1)",
+		});
+		expect(classifyCursorConnectError(error)).toEqual({ kind: "abort", source: "cursor-sdk-stack" });
 	});
 
 	it.each([2, "unknown"] as const)("does not classify incomplete wrapped abort causes as cancellation (outer code %s)", (code) => {

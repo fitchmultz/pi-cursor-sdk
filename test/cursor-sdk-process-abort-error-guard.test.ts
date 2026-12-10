@@ -3,18 +3,17 @@ import {
 	installCursorSdkProcessErrorGuard,
 	installCursorSdkSessionProcessErrorGuard,
 } from "../src/cursor-sdk-process-error-guard.js";
+import { makeCursorSdkStallCutReason } from "./helpers/cursor-sdk-stall-error.js";
 
 const emitProcessEvent = (event: string | symbol, ...args: unknown[]): boolean =>
 	(process.emit as (event: string | symbol, ...args: unknown[]) => boolean).call(process, event, ...args);
 
-// Synthetic inputs use retained .35 offline harness frames with normalized repo
-// prefixes; Ho's line 5 is harness-relative, not an installed-source location.
 function makeCursorSdkStalledRepeatedlyRetriableError(): Error {
 	const error = new Error("Connection stalled repeatedly");
 	error.name = "RetriableError";
 	error.stack =
 		"RetriableError: Connection stalled repeatedly\n" +
-		"    at Ho (/repo/node_modules/@cursor/sdk/dist/esm/689.js:5:99)";
+		"    at /repo/node_modules/@cursor/sdk/dist/esm/110.js:1:1";
 	return error;
 }
 
@@ -22,8 +21,7 @@ function makeCursorSdkRawAbortDomException(): DOMException {
 	const error = new DOMException("This operation was aborted", "AbortError");
 	error.stack =
 		"AbortError: This operation was aborted\n" +
-		"    at AbortSignal.l (file:///repo/node_modules/@cursor/sdk/dist/esm/769.js:1:13744)\n" +
-		"    at Object.onStall (/repo/node_modules/@cursor/sdk/dist/esm/689.js:1:111574)";
+		"    at /repo/node_modules/@cursor/sdk/dist/esm/110.js:1:1";
 	return error;
 }
 
@@ -66,7 +64,7 @@ describe("Cursor SDK raw AbortError process guard", () => {
 	it("suppresses a provider turn even without explicit abort suppression (stall/timer path)", () => {
 		const guard = installCursorSdkProcessErrorGuard();
 		try {
-			expect(processListenerCalled("uncaughtException", makeCursorSdkRawAbortDomException())).toBe(false);
+			expect(processListenerCalled("uncaughtException", makeCursorSdkStallCutReason())).toBe(false);
 		} finally {
 			guard.dispose();
 		}

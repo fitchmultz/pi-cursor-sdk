@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { crc32, deflateSync } from "node:zlib";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { stripTerminalSequences, Text } from "@earendil-works/pi-tui";
 import { createReadToolDefinition, type ToolDefinition } from "@earendil-works/pi-coding-agent";
@@ -13,10 +13,34 @@ import { buildCursorPiBridgeToolCallId } from "../src/cursor-pi-tool-bridge-cons
 import { createExtensionTestContext, createPiHarness, getHarnessRegisteredTool } from "./helpers/pi-harness.js";
 import { createRenderContext, createRenderOptions, createRenderTheme } from "./helpers/render-fixtures.js";
 
+function wideSolidPng(): Buffer {
+	const chunk = (type: string, data: Buffer) => {
+		const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+		const header = Buffer.alloc(4);
+		header.writeUInt32BE(data.length);
+		const checksum = Buffer.alloc(4);
+		checksum.writeUInt32BE(crc32(body));
+		return Buffer.concat([header, body, checksum]);
+	};
+	const width = 2001; // Just past Pi's resize threshold, with only one row to encode.
+	const ihdr = Buffer.alloc(13);
+	ihdr.writeUInt32BE(width, 0);
+	ihdr.writeUInt32BE(1, 4);
+	ihdr[8] = 8; // Bits per channel; the zero color type selects grayscale.
+	return Buffer.concat([
+		Buffer.from("89504e470d0a1a0a", "hex"),
+		chunk("IHDR", ihdr),
+		chunk("IDAT", deflateSync(Buffer.alloc(1 + width))), // Filter byte, then black pixels.
+		chunk("IEND", Buffer.alloc(0)),
+	]);
+}
+
 describe("wrapNativeCursorTool", () => {
 	it("respects Pi's image resizing setting for bridged reads", async () => {
-		const path = fileURLToPath(new URL("../.github/readme/cursor-in-pi.png", import.meta.url));
-		const cwd = process.cwd();
+		const cwd = await mkdtemp(join(tmpdir(), "cursor-bridge-image-"));
+		onTestFinished(() => rm(cwd, { recursive: true, force: true }));
+		const path = join(cwd, "wide.png");
+		await writeFile(path, wideSolidPng());
 		const pi = createPiHarness();
 		const ctx = createExtensionTestContext({ cwd });
 		const expectedUnresized = await createReadToolDefinition(cwd, { autoResizeImages: false }).execute(

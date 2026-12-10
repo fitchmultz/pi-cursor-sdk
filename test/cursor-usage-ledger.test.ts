@@ -237,6 +237,16 @@ describe("origin usage recorder and supported view", () => {
 		await expect(s.start(agent(), { modelSelection: { id: "model", secret: "not allowed" } })).rejects.toThrow("invalid Cursor model selection");
 		await expect(s.start(agent(), { resumed: true, newlyCreated: true })).rejects.toThrow("both resumed and newly created");
 	});
+	it("rejects nonfinite rates and unsafe tier thresholds before claiming usage", async () => {
+		const s = setup();
+		const model = makeModel();
+		for (const input of [NaN, Infinity]) {
+			await expect(s.start(agent(), { model: { ...model, cost: { ...model.cost, input } } })).rejects.toThrow("invalid Cursor model pricing");
+		}
+		const tiers = [{ ...model.cost, inputTokensAbove: Number.MAX_SAFE_INTEGER + 1 }];
+		await expect(s.start(agent(), { model: { ...model, cost: { ...model.cost, tiers } } })).rejects.toThrow("invalid Cursor model pricing");
+		expect(s.harness.appendEntry).not.toHaveBeenCalled();
+	});
 	it("preserves cross-directory fork mirrors and explicitly reports an unavailable inherited journal", async () => {
 		const s = setup(); const turn = await s.start(agent()); await turn.recordSnapshot(); const source = s.manager.getSessionFile()!;
 		const target = mkdtempSync(join(tmpdir(), "cursor-usage-fork-")); roots.push(target);

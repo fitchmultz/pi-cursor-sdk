@@ -1,4 +1,4 @@
-import { basename } from "node:path";
+import { basename, join } from "node:path";
 import type {
 	BuildSystemPromptOptions,
 	ExtensionContext,
@@ -18,11 +18,6 @@ export const CURSOR_PRESERVE_PI_AGENTS_MD_ENV = "PI_CURSOR_PRESERVE_PI_AGENTS_MD
 /** Opening tag prefix pi `buildSystemPrompt()` uses for each context file (path attribute only). */
 export const PI_PROJECT_INSTRUCTIONS_OPEN_PREFIX = '<project_instructions path="';
 const PI_PROJECT_INSTRUCTIONS_CLOSE = "</project_instructions>";
-
-function normalizeDirPath(dirPath: string): string {
-	const normalized = dirPath.replace(/\/+$/, "");
-	return normalized || "/";
-}
 
 export type PiAgentsContextFile = {
 	path: string;
@@ -44,7 +39,8 @@ function isPiAgentDirContextFilePath(
 	fileName: "agents.md" | "claude.md",
 	agentDir: string = getAgentDir(),
 ): boolean {
-	const expectedPath = `${normalizeDirPath(agentDir)}/${fileName}`;
+	if (!agentDir.trim()) return false;
+	const expectedPath = join(agentDir, fileName);
 	return filePath.toLowerCase() === expectedPath.toLowerCase();
 }
 

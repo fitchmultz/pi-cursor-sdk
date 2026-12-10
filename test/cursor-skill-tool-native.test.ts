@@ -7,13 +7,16 @@ import {
 	createAgentSessionServices,
 	SessionManager,
 	SettingsManager,
+	type ExtensionFactory,
 	type Skill,
 } from "@earendil-works/pi-coding-agent";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { createAssistantMessageEventStream, getCurrentSystemPrompt, getCurrentTools, type AssistantMessage, type Context } from "@earendil-works/pi-ai";
-import { registerCursorSkillTool } from "../src/cursor-skill-tool.js";
+import { CURSOR_ACTIVATE_SKILL_MCP_NAME, CURSOR_ACTIVATE_SKILL_TOOL_NAME, registerCursorSkillTool } from "../src/cursor-skill-tool.js";
+import { registerCursorPiToolBridge, type CursorPiToolBridgeRun, type CursorPiBridgeToolRequest } from "../src/cursor-pi-tool-bridge.js";
 import { computeCursorContextFingerprint } from "../src/context.js";
 import { planCursorSessionSend } from "../src/cursor-session-send-policy.js";
-import { makeAssistantMessage } from "./helpers/pi-harness.js";
+import { getCursorPiBridgeMcpUrl, makeAssistantMessage } from "./helpers/pi-harness.js";
 
 async function createSkill(root: string, name: string, instructions: string): Promise<Skill> {
 	const baseDir = join(root, name);
@@ -34,6 +37,7 @@ async function createNativeSkillSession(
 	root: string,
 	skills: Skill[],
 	respond: (context: Context) => AssistantMessage["content"] | Promise<AssistantMessage["content"]>,
+	extensionFactories: ExtensionFactory[] = [],
 ) {
 	const services = await createAgentSessionServices({
 		cwd: root,
@@ -41,7 +45,7 @@ async function createNativeSkillSession(
 		settingsManager: SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } }),
 		resourceLoaderOptions: {
 			noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
-			extensionFactories: [registerCursorSkillTool],
+			extensionFactories: [registerCursorSkillTool, ...extensionFactories],
 			skillsOverride: () => ({ skills, diagnostics: [] }),
 		},
 	});
@@ -60,15 +64,21 @@ async function createNativeSkillSession(
 		streamSimple(model, context) {
 			const stream = createAssistantMessageEventStream();
 			queueMicrotask(async () => {
-				const content = await respond(context);
-				const reason = content.some((block) => block.type === "toolCall") ? "toolUse" : "stop";
-				const message: AssistantMessage = {
-					...makeAssistantMessage(), api: model.api, provider: model.provider, model: model.id,
-					content, stopReason: reason,
-				};
-				stream.push({ type: "start", partial: message });
-				stream.push({ type: "done", reason, message });
-				stream.end();
+				const message = { ...makeAssistantMessage(), api: model.api, provider: model.provider, model: model.id };
+				try {
+					const content = await respond(context);
+					const reason = content.some((block) => block.type === "toolCall") ? "toolUse" : "stop";
+					const completed: AssistantMessage = { ...message, content, stopReason: reason };
+					stream.push({ type: "start", partial: completed });
+					stream.push({ type: "done", reason, message: completed });
+				} catch (error) {
+					stream.push({
+						type: "error", reason: "error",
+						error: { ...message, stopReason: "error", errorMessage: String(error) },
+					});
+				} finally {
+					stream.end();
+				}
 			});
 			return stream;
 		},
@@ -79,6 +89,53 @@ async function createNativeSkillSession(
 	await session.bindExtensions({ mode: "json" });
 	return { session, services };
 }
+
+it("prepares a bridged skill alias before native Pi validation and rejects missing names", async () => {
+	const root = await mkdtemp(join(tmpdir(), "cursor-skill-bridge-"));
+	const skill = await createSkill(root, "alias-skill", "Follow the alias skill instructions.");
+	const client = new Client({ name: "cursor-native-skill-test", version: "1.0.0" });
+	let bridge: ReturnType<typeof registerCursorPiToolBridge>;
+	let run: CursorPiToolBridgeRun | undefined;
+	let results: Promise<Awaited<ReturnType<typeof client.callTool>>[]> | undefined;
+	const { session } = await createNativeSkillSession(root, [skill], async (context) => {
+		if (run) {
+			await run.resolveToolResultsFromContext(context);
+			return [{ type: "text", text: "OK" }];
+		}
+		const requests: CursorPiBridgeToolRequest[] = [];
+		const batch = Promise.withResolvers<CursorPiBridgeToolRequest[]>();
+		run = await bridge.createRun({ onToolRequest(request) {
+			requests.push(request);
+			if (requests.length === 2) batch.resolve(requests);
+		} });
+		await client.connect(new StreamableHTTPClientTransport(new URL(getCursorPiBridgeMcpUrl(run))));
+		results = Promise.all([{ skill: "alias-skill" }, {}].map((args) => client.callTool({
+			name: CURSOR_ACTIVATE_SKILL_MCP_NAME, arguments: args,
+		})));
+		return (await Promise.race([batch.promise, results.then(() => { throw new Error("MCP calls did not reach Pi"); })]))
+			.map((request) => ({
+				type: "toolCall", id: request.piToolCallId, name: request.piToolName, arguments: JSON.parse(JSON.stringify(request.args)),
+			}));
+	}, [(pi) => { bridge = registerCursorPiToolBridge(pi); }]);
+	try {
+		await session.prompt("Use the alias skill.");
+		const lastMessage = session.messages.at(-1);
+		if (lastMessage?.role === "assistant" && lastMessage.stopReason === "error") {
+			throw new Error(lastMessage.errorMessage);
+		}
+		const [activation, invalid] = await results!;
+		expect(activation).toMatchObject({ content: [{ type: "text", text: expect.stringContaining("Follow the alias skill instructions.") }] });
+		expect(invalid).toMatchObject({ isError: true, content: [{ type: "text", text: expect.stringMatching(/validation failed[\s\S]*name/i) }] });
+		const schema = run?.snapshot.tools.find((tool) => tool.piToolName === CURSOR_ACTIVATE_SKILL_TOOL_NAME)?.inputSchema;
+		expect(schema).toMatchObject({ required: ["name"], additionalProperties: false, properties: { name: { type: "string" } } });
+		expect(Object.keys(schema?.properties ?? {})).toEqual(["name"]);
+	} finally {
+		session.dispose();
+		await client.close();
+		await run?.dispose();
+		await rm(root, { recursive: true, force: true });
+	}
+}, 15000);
 
 it("keeps native Pi prompts stable after lazy skill activation without losing the skill tool", async () => {
 	const root = await mkdtemp(join(tmpdir(), "cursor-skill-native-"));
@@ -100,7 +157,7 @@ it("keeps native Pi prompts stable after lazy skill activation without losing th
 		expect(content).toContain("Follow the proof skill instructions.");
 		expect(content).toContain(`Skill directory: ${skill.baseDir}`);
 		expect(getCurrentTools(captured[0].messages).find((tool) => tool.name === "cursor_activate_skill")?.description).toContain("Load full pi Agent Skill instructions");
-		expect(getCurrentSystemPrompt(captured[0].messages)).toContain("call pi__cursor_activate_skill with the skill name");
+		expect(getCurrentSystemPrompt(captured[0].messages)).toContain('call pi__cursor_activate_skill with {"name":"..."}');
 		expect(getCurrentSystemPrompt(captured[2].messages)).toBe(getCurrentSystemPrompt(captured[0].messages));
 		expect(planCursorSessionSend({
 			bootstrapped: true, incrementalSendCount: 0,

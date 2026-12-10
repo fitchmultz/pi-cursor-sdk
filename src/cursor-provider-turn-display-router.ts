@@ -1,4 +1,4 @@
-import type { CursorLiveRun } from "./cursor-live-run-coordinator.js";
+import type { CursorLiveRun, CursorLiveToolModelCall } from "./cursor-live-run-coordinator.js";
 import { cursorLiveRuns } from "./cursor-provider-live-run-drain.js";
 import { truncateCursorDisplayLine } from "./cursor-display-text.js";
 import { formatInactiveCursorReplayTrace } from "./cursor-native-replay-trace.js";
@@ -159,12 +159,12 @@ export class CursorTurnDisplayRouter {
 		return { kind: "emit_trace", traceText, disposition };
 	}
 
-	emitDisplayAction(action: CursorTurnDisplayAction): void {
+	emitDisplayAction(action: CursorTurnDisplayAction, modelCall?: CursorLiveToolModelCall): void {
 		if (action.kind === "queue_replay") {
 			if (!this.liveRun) return;
 			cursorLiveRuns.queueEvent(this.liveRun, {
 				type: "tool",
-				tool: { ...action.tool, id: action.replayToolId },
+				tool: { ...action.tool, id: action.replayToolId, modelCall },
 			});
 			return;
 		}

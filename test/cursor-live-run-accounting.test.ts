@@ -4,6 +4,7 @@ import { estimateCursorPromptMessageTokens } from "../src/context.js";
 import {
 	consumeCursorLiveToolResults,
 	createCursorLiveRunAccountingState,
+	recordCursorLiveSdkModelCallCompleted,
 	recordCursorLiveSdkTurnEnded,
 	takeCursorLiveSdkTurnUsage,
 	takeCursorLiveTurnInputTokens,
@@ -87,6 +88,36 @@ describe("cursor live-run accounting", () => {
 
 		expect(unreported.usage).toBeUndefined();
 		expect(next.usage).toEqual(laterTurn);
+	});
+
+	it("only attributes usage to the tool turn with the matching model call", () => {
+		const state = createCursorLiveRunAccountingState(100);
+		recordCursorLiveSdkModelCallCompleted(state, "step-2", laterTurn);
+		recordCursorLiveSdkModelCallCompleted(state, "step-1", earlierTurn);
+
+		const first = takeCursorLiveSdkTurnUsage(state, ["step-1"]);
+		expect(first.usage).toEqual(earlierTurn);
+		const second = takeCursorLiveSdkTurnUsage(first.state, ["step-2"]);
+		expect(second.usage).toEqual(laterTurn);
+		expect(takeCursorLiveSdkTurnUsage(second.state, ["step-2"]).usage).toBeUndefined();
+	});
+
+	it("discards a step 1 completion that arrives after its tool turn timed out", () => {
+		const first = takeCursorLiveSdkTurnUsage(createCursorLiveRunAccountingState(100), ["step-1"]);
+		expect(first.usage).toBeUndefined();
+
+		recordCursorLiveSdkModelCallCompleted(first.state, "step-1", earlierTurn);
+		expect(first.state.sdkModelCallUsage.get("step-1")).toBeUndefined();
+		const second = takeCursorLiveSdkTurnUsage(first.state, ["step-2"]);
+		expect(second.usage).toBeUndefined();
+	});
+
+	it("prefers attributable turn usage and consumes the model call it covers", () => {
+		const state = createCursorLiveRunAccountingState(100);
+		recordCursorLiveSdkModelCallCompleted(state, "step-1", earlierTurn);
+		const taken = takeCursorLiveSdkTurnUsage(recordCursorLiveSdkTurnEnded(state, laterTurn), ["step-1"]);
+		expect(taken.usage).toEqual(laterTurn);
+		expect(takeCursorLiveSdkTurnUsage(taken.state, ["step-1"]).usage).toBeUndefined();
 	});
 
 	it("suppresses SDK usage for the rest of the run once a turn is emitted before its SDK turn ended", () => {

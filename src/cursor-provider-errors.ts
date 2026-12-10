@@ -159,11 +159,18 @@ function isUnavailableConnectCode(code: unknown): boolean {
 
 function hasCursorStallCutCause(error: unknown): boolean {
 	const seen = new Set<object>();
-	for (let node = asRecord(error); node && seen.size < 8 && !seen.has(node); node = asRecord(node.cause)) {
+	for (let node = asRecord(error); node && !seen.has(node); node = asRecord(node.cause)) {
 		if (node.cursorStallCut === true) return true;
 		seen.add(node);
 	}
 	return false;
+}
+
+const cursorSdkStackPath = /@cursor[\\/]sdk/;
+const cursorSdkInstalledDistPath = new RegExp(String.raw`(?:^|[\\/])node_modules[\\/]${cursorSdkStackPath.source}[\\/]dist[\\/]`);
+
+export function hasCursorSdkStackFrame(stack: string, scope: "package" | "installed-dist" = "package"): boolean {
+	return (scope === "installed-dist" ? cursorSdkInstalledDistPath : cursorSdkStackPath).test(stack);
 }
 
 /**
@@ -179,13 +186,13 @@ export function isCursorSdkConnectionStalledError(error: unknown): boolean {
 	const message = (error instanceof Error ? error.message : getErrorStringField(record, "message") ?? "").trim();
 	if (!/^Connection stalled(?: repeatedly)?$/i.test(message)) return false;
 	const stack = getErrorStack(error, record);
-	return /(?:^|[\\/])node_modules[\\/]@cursor[\\/]sdk[\\/]dist[\\/]/.test(stack) || stack.includes("@cursor/sdk");
+	return hasCursorSdkStackFrame(stack);
 }
 
 function getCursorConnectSource(error: unknown, record: Record<string, unknown> | undefined): CursorConnectErrorSource {
 	const stack = collectConnectErrorStacks(error, record);
 	// Node/Bun use the SDK's vendored transport; Deno uses connect-web.
-	if (stack.includes("@cursor/sdk")) return "cursor-sdk-stack";
+	if (hasCursorSdkStackFrame(stack)) return "cursor-sdk-stack";
 	let current = record;
 	for (let depth = 0; depth < 3 && current; depth += 1) {
 		const details = Array.isArray(current.details) ? current.details : [];
@@ -221,7 +228,7 @@ export function classifyCursorConnectError(error: unknown): CursorConnectErrorCl
 	const stack = getErrorStack(error, record);
 	const stackEvidence = collectConnectErrorStacks(error, record);
 
-	if (stackEvidence.includes("@cursor/sdk") && hasCursorStallCutCause(error)) {
+	if (hasCursorSdkStackFrame(stackEvidence) && hasCursorStallCutCause(error)) {
 		return { kind: "network", source: "cursor-sdk-stack" };
 	}
 
@@ -237,7 +244,7 @@ export function classifyCursorConnectError(error: unknown): CursorConnectErrorCl
 	if (
 		(directAbort || wrappedAbort) &&
 		Boolean(rawMessage && /(?:operation was aborted|canceled)/i.test(rawMessage)) &&
-		stack.includes("@cursor/sdk")
+		hasCursorSdkStackFrame(stack)
 	) {
 		return { kind: "abort", source: "cursor-sdk-stack" };
 	}

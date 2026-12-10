@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { AgentUsage, SDKAgent, TokenUsage, UsageCost } from "@cursor/sdk";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Type } from "typebox";
+import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import { appendDurableFrame, fsyncExistingRegularFile, readDurableFramePrefix } from "./cursor-durable-fs.js";
 import { fetchCursorSdkAgentUsage, readCursorBilledSnapshot, readCursorUsageTokens, type CursorBillingObservation } from "./cursor-sdk-billed-usage.js";
@@ -15,11 +15,6 @@ export type CursorUsageLedgerApi = Pick<ExtensionAPI, "appendEntry" | "on">;
 const CUSTOM_TYPE = "pi-cursor-sdk:usage-v1";
 const CLAIM_TYPE = "pi-cursor-sdk:usage-origin-v1";
 const JOURNAL_LIMIT = "16MiB per origin session";
-export interface CursorUsageOrigin {
-	sessionFile?: string;
-	sessionId: string;
-	anchorId: string | null;
-}
 export interface CursorUsageStart {
 	agent: SDKAgent;
 	runtime: "local" | "cloud";
@@ -41,21 +36,6 @@ export interface CursorUsageRecorder {
 	start(input: CursorUsageStart): Promise<CursorUsageTurnRecorder>;
 	notePersistenceFailure(error: unknown): void;
 }
-type StartData = Omit<CursorUsageStart, "agent" | "modelSelection"> & {
-	agentId: string;
-	modelSelection: { id: string; params?: { id: string; value: string }[] };
-};
-type BillingRevision =
-	| Extract<CursorBillingObservation, { status: "unavailable" }>
-	| { status: "observed-pending-settlement"; usage: TokenUsage; cost?: UsageCost; upsertRuns: AgentUsage["runs"]; deletedRunIds: string[] };
-type Event =
-	| { kind: "start"; data: StartData }
-	| { kind: "raw"; reported: TokenUsage; reportedTotalSource: "sdk" | "derived-additive"; normalization: "local-full-prompt" | "invalid-local-partition" | "cloud-unqualified"; corrected?: TokenUsage }
-	| { kind: "run"; runId?: string; requestId?: string }
-	| { kind: "terminal"; status: "success" | "error" | "abort" | "abandon"; waitUsage?: TokenUsage; handleUsage?: TokenUsage; invalidReportedUsage?: boolean }
-	| { kind: "billing"; observation: BillingRevision }
-	| { kind: "refresh"; agentId: string; sourceOrigin: CursorUsageOrigin; observation: BillingRevision };
-export type CursorUsageRecord = Event & { version: 1; id: string; turnId: string; timestamp: string; origin: CursorUsageOrigin };
 type UsageAggregate = Pick<AgentUsage, "usage" | "cost">;
 type BillingFold = { origin: CursorUsageOrigin; lastAttempt: BillingRevision; latestAggregate?: UsageAggregate; wholeAgent?: AgentUsage };
 type OriginObservation = BillingFold & { incompleteHistory: boolean };
@@ -156,14 +136,14 @@ const BillingRevisionSchema = Type.Union([
 		usage: Type.Unknown(),
 		cost: Type.Optional(Type.Unknown()),
 		upsertRuns: Type.Array(Type.Unknown()),
-		deletedRunIds: Type.Array(Type.String({ ...TextOptions, maxLength: 256 })),
+		deletedRunIds: Type.Array(Type.String({ ...TextOptions, maxLength: 256 }), { uniqueItems: true }),
 	}, { additionalProperties: false }),
 ]);
 const RecordFields = {
 	version: Type.Literal(1),
 	id: TextSchema,
 	turnId: TextSchema,
-	timestamp: TextSchema,
+	timestamp: Type.String({ format: "date-time" }),
 	origin: OriginSchema,
 };
 const RecordSchema = Type.Union([
@@ -196,6 +176,27 @@ const RecordSchema = Type.Union([
 	}, { additionalProperties: false }),
 ]);
 
+export type CursorUsageOrigin = Static<typeof OriginSchema>;
+type StartData = Static<typeof StartSchema>;
+
+// Unknown SDK fields are validated and normalized separately from the journal envelope.
+type WithNormalizedFields<T, Fields> = { [Key in keyof T]: Key extends keyof Fields ? Fields[Key] : T[Key] };
+type BillingRevision = WithNormalizedFields<Static<typeof BillingRevisionSchema>, {
+	usage: TokenUsage;
+	cost: UsageCost;
+	upsertRuns: AgentUsage["runs"];
+}>;
+export type CursorUsageRecord = WithNormalizedFields<Static<typeof RecordSchema>, {
+	reported: TokenUsage;
+	corrected: TokenUsage;
+	waitUsage: TokenUsage;
+	handleUsage: TokenUsage;
+	observation: BillingRevision;
+}>;
+type Event = {
+	[Kind in CursorUsageRecord["kind"]]: Omit<Extract<CursorUsageRecord, { kind: Kind }>, keyof typeof RecordFields>;
+}[CursorUsageRecord["kind"]];
+
 function validateOriginPath(origin: CursorUsageOrigin): void {
 	if (origin.sessionFile !== undefined && !isAbsolute(origin.sessionFile)) throw new Error("invalid Cursor usage origin");
 }
@@ -208,7 +209,7 @@ function cleanModel(value: unknown): CursorUsageStart["model"] {
 	return structuredClone(value);
 }
 function validateRecord(value: unknown): CursorUsageRecord {
-	if (!Value.Check(RecordSchema, value) || !Number.isFinite(Date.parse(value.timestamp))) throw new Error("invalid Cursor usage journal record");
+	if (!Value.Check(RecordSchema, value)) throw new Error("invalid Cursor usage journal record");
 	validateOriginPath(value.origin);
 	switch (value.kind) {
 		case "start":
@@ -235,7 +236,7 @@ function validateRecord(value: unknown): CursorUsageRecord {
 			if (observation.status === "unavailable") return structuredClone({ ...value, observation });
 			const snapshot = readCursorBilledSnapshot({ usage: observation.usage, cost: observation.cost, runs: observation.upsertRuns });
 			const deletedRunIds = new Set(observation.deletedRunIds);
-			if (!snapshot || deletedRunIds.size !== observation.deletedRunIds.length || snapshot.runs.some(row => deletedRunIds.has(row.runId))) break;
+			if (!snapshot || snapshot.runs.some(row => deletedRunIds.has(row.runId))) break;
 			return structuredClone({ ...value, observation: { ...observation, usage: snapshot.usage, cost: snapshot.cost, upsertRuns: snapshot.runs } });
 		}
 	}

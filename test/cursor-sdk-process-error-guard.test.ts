@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { readInstalledPackageDistText } from "./helpers/installed-package.js";
-import { makeCursorSdkStallCutConnectError } from "./helpers/cursor-sdk-stall-error.js";
+import { makeCursorSdkStallCutConnectError, makeWindowsCursorSdkStallCutConnectError } from "./helpers/cursor-sdk-stall-error.js";
 import {
 	installCursorSdkProcessErrorGuard,
 	installCursorSdkSessionProcessErrorGuard,
@@ -440,6 +440,7 @@ setTimeout(() => console.log("survived"), 20);
 		{ label: "backend unavailable details", event: "uncaughtException", makeError: makeCursorBackendUnavailableConnectError },
 		{ label: "HTTP/2 stream reset", event: "uncaughtException", makeError: makeCursorSdkHttp2EnhanceYourCalmConnectError },
 		{ label: "stall detector cut", event: "uncaughtException", makeError: makeCursorSdkStallCutConnectError },
+		{ label: "stall detector cut on Windows", event: "uncaughtException", makeError: makeWindowsCursorSdkStallCutConnectError },
 		{ label: "network SDK stack", event: "unhandledRejection", makeError: makeCursorSdkNetworkConnectError },
 	] as const)("suppresses $label on $event while a provider turn is active", ({ event, makeError }) => {
 		const suppression = installCursorSdkProcessErrorGuard();

@@ -139,14 +139,17 @@ async function prepareCursorCloudProviderTurn(
 	let completed = false;
 
 	try {
+		const localState = resolvedConfig.cloud.allowLocalState.value
+			? { insideGitRepo: false } as const
+			: await inspectCursorCloudLocalState(cwd, {
+				repo: resolvedConfig.cloud.repo.value,
+				branch: resolvedConfig.cloud.branch.value,
+				signal: options?.signal,
+			});
+		throwIfAborted();
 		const preflight = preflightCursorCloudRuntime({
 			resolvedConfig,
-			localState: resolvedConfig.cloud.allowLocalState.value
-				? { insideGitRepo: false }
-				: inspectCursorCloudLocalState(cwd, {
-					repo: resolvedConfig.cloud.repo.value,
-					branch: resolvedConfig.cloud.branch.value,
-				}),
+			localState,
 			hasPriorContext: getCursorConversationMessages(context).length > 1,
 		});
 		if (!preflight.ok) throw new Error(formatCursorCloudPreflightError(preflight));

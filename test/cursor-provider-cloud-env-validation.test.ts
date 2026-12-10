@@ -1,8 +1,8 @@
 // Install the external SDK transport mock before the static provider dependency graph evaluates.
 import "./helpers/cursor-provider-harness.js";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { inspectCursorCloudLocalState } from "../src/cursor-cloud-local-state.js";
 import { registerCursorRuntimeControls } from "../src/cursor-state.js";
@@ -97,6 +97,38 @@ describe("streamCursor cloud request validation", () => {
 			rmSync(root, { recursive: true, force: true });
 			rmSync(cleanHome, { recursive: true, force: true });
 			rmSync(cleanXdg, { recursive: true, force: true });
+		}
+	});
+
+	it.skipIf(process.platform === "win32")("aborts an in-flight cloud preflight Git probe without creating an agent", async () => {
+		const root = mkdtempSync(join(tmpdir(), "pi-cursor-cloud-abort-"));
+		const marker = join(root, "git-started");
+		writeFileSync(join(root, "git"), '#!/bin/sh\nprintf "%s\\n" "$$" > git-started\nexec /bin/sleep 15\n', { mode: 0o755 });
+		cursorSessionScopeTestUtils.set(root, join(root, "session.jsonl"), "test-session", true);
+		vi.stubEnv("PATH", `${root}${delimiter}${process.env.PATH ?? ""}`);
+		process.env.PI_CURSOR_RUNTIME = "cloud";
+		process.env.PI_CURSOR_CLOUD_ACK = "1";
+		const controller = new AbortController();
+		const events = collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), {
+			apiKey: "test-key",
+			signal: controller.signal,
+		}));
+		try {
+			await vi.waitFor(() => expect(existsSync(marker)).toBe(true));
+			const gitPid = Number(readFileSync(marker, "utf8"));
+			expect(gitPid).toBeGreaterThan(0);
+			process.kill(gitPid, 0);
+
+			controller.abort();
+
+			expect(getErrorEvent(await events).error.stopReason).toBe("aborted");
+			expect(mockedCreate).not.toHaveBeenCalled();
+			await vi.waitFor(() => expect(() => process.kill(gitPid, 0)).toThrow(/ESRCH/));
+		} finally {
+			controller.abort();
+			await events;
+			vi.unstubAllEnvs();
+			rmSync(root, { recursive: true, force: true });
 		}
 	});
 

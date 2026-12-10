@@ -37,23 +37,23 @@ describe("Cursor cloud local state identity", () => {
 		});
 	});
 
-	it("returns Git output larger than Node's default 1 MiB buffer", () => {
+	it("returns Git output larger than Node's default 1 MiB buffer", async () => {
 		git(fixture.root, ["init"]);
 		const blobPath = join(fixture.root, "two-megabyte-blob");
 		writeFileSync(blobPath, "x".repeat(2 * 1024 * 1024));
 		const oid = git(fixture.root, ["hash-object", "-w", blobPath]);
 
-		expect(runCursorCloudGit(fixture.root, ["cat-file", "blob", oid])?.length).toBe(2 * 1024 * 1024);
+		expect((await runCursorCloudGit(fixture.root, ["cat-file", "blob", oid]))?.length).toBe(2 * 1024 * 1024);
 	});
 
 	it.each([
 		["overlapping", "+refs/heads/*main:refs/remotes/orig*gin/main", "unknown"],
 		["non-overlapping", "+refs/heads/*main:refs/remotes/ori*gin/main", "contains_head"],
-	] as const)("checks %s wildcard prefix and suffix against the tracking ref", (_label, refspec, comparison) => {
+	] as const)("checks %s wildcard prefix and suffix against the tracking ref", async (_label, refspec, comparison) => {
 		initTrackedRepo(fixture.root);
 		git(fixture.root, ["config", "--replace-all", "remote.origin.fetch", refspec]);
 
-		expect(inspectCursorCloudLocalState(fixture.root, { repo: defaultRemote, branch: "main" })).toMatchObject({
+		expect(await inspectCursorCloudLocalState(fixture.root, { repo: defaultRemote, branch: "main" })).toMatchObject({
 			insideGitRepo: true,
 			dirty: false,
 			comparison,
@@ -61,10 +61,10 @@ describe("Cursor cloud local state identity", () => {
 		});
 	});
 
-	it("reports unborn HEAD and dirty state together in one preflight message", () => {
+	it("reports unborn HEAD and dirty state together in one preflight message", async () => {
 		git(fixture.root, ["init"]);
 		writeFileSync(join(fixture.root, "untracked.txt"), "local");
-		const localState = inspectCursorCloudLocalState(fixture.root);
+		const localState = await inspectCursorCloudLocalState(fixture.root);
 		const result = preflightCursorCloudRuntime({
 			resolvedConfig: resolveCursorSdkConfig({
 				cli: { runtime: "cloud", cloud: { acknowledged: true } },
@@ -87,8 +87,8 @@ describe("Cursor cloud local state identity", () => {
 		["index failure", "index_failed", (args: string[]) => args[0] === "ls-files"],
 		["history failure", "history_probe_failed", (args: string[]) => args.includes("refs/replace")],
 		["comparison failure", "comparison_failed", (args: string[]) => args[0] === "rev-list"],
-	] as const)("preserves %s provenance", (_label, code, shouldFail) => {
-		const runner: CursorCloudGitRunner = (_cwd, args) => {
+	] as const)("preserves %s provenance", async (_label, code, shouldFail) => {
+		const runner: CursorCloudGitRunner = async (_cwd, args) => {
 			if (shouldFail(args)) return undefined;
 			const command = args.join(" ");
 			if (command === "rev-parse --is-inside-work-tree") return "true";
@@ -109,7 +109,7 @@ describe("Cursor cloud local state identity", () => {
 			return undefined;
 		};
 
-		const state = inspectCursorCloudLocalState(fixture.root, {}, runner);
+		const state = await inspectCursorCloudLocalState(fixture.root, {}, runner);
 		expect(state).toMatchObject({
 			comparison: "unknown",
 			reasons: expect.arrayContaining([{ code }]),
@@ -122,8 +122,8 @@ describe("Cursor cloud local state identity", () => {
 		["trailing whitespace", "0 "],
 		["hexadecimal", "0x0"],
 		["negative", "-1"],
-	])("rejects %s ahead-count output", (_label, ahead) => {
-		const runner: CursorCloudGitRunner = (_cwd, args) => {
+	])("rejects %s ahead-count output", async (_label, ahead) => {
+		const runner: CursorCloudGitRunner = async (_cwd, args) => {
 			const command = args.join(" ");
 			if (command === "rev-parse --is-inside-work-tree") return "true";
 			if (args.includes("status")) return "";
@@ -143,7 +143,7 @@ describe("Cursor cloud local state identity", () => {
 			return undefined;
 		};
 
-		expect(inspectCursorCloudLocalState(fixture.root, {}, runner)).toMatchObject({
+		expect(await inspectCursorCloudLocalState(fixture.root, {}, runner)).toMatchObject({
 			comparison: "unknown",
 			reasons: [{ code: "comparison_failed" }],
 		});
@@ -183,10 +183,10 @@ describe("Cursor cloud local state identity", () => {
 		expect(normalizeCursorCloudStartingRef(sha)).toEqual({ kind: "commit", value: sha });
 	});
 
-	it("matches explicit HTTPS remotes without case, trailing-slash, or .git differences", () => {
+	it("matches explicit HTTPS remotes without case, trailing-slash, or .git differences", async () => {
 		initTrackedRepo(fixture.root, "https://GitHub.com/Example/Repo.git/");
 
-		expect(inspectCursorCloudLocalState(fixture.root, {
+		expect(await inspectCursorCloudLocalState(fixture.root, {
 			repo: "https://github.com/example/repo",
 			branch: "refs/heads/main",
 		})).toEqual({ insideGitRepo: true, dirty: false, comparison: "contains_head" });
@@ -202,10 +202,10 @@ describe("Cursor cloud local state identity", () => {
 		["encoded parent segment", "https://github.com/a/%2e%2e/example/repo.git"],
 		["empty userinfo", "https://@github.com/example/repo.git"],
 		["empty userinfo with delimiter", "https://:@github.com/example/repo.git"],
-	])("rejects malformed local remote identity with %s", (_label, remoteUrl) => {
+	])("rejects malformed local remote identity with %s", async (_label, remoteUrl) => {
 		initTrackedRepo(fixture.root, remoteUrl);
 
-		expect(inspectCursorCloudLocalState(fixture.root, {
+		expect(await inspectCursorCloudLocalState(fixture.root, {
 			repo: "https://github.com/example/repo.git",
 			branch: "main",
 		})).toMatchObject({ comparison: "unknown", reasons: [{ code: "unverified_target" }] });
@@ -214,20 +214,20 @@ describe("Cursor cloud local state identity", () => {
 	it.each([
 		["SSH URL", "ssh://git@github.com/Example/Repo.git"],
 		["scp URL", "git@github.com:Example/Repo.git"],
-	])("matches an explicit HTTPS repository to a %s local remote", (_label, remoteUrl) => {
+	])("matches an explicit HTTPS repository to a %s local remote", async (_label, remoteUrl) => {
 		initTrackedRepo(fixture.root, remoteUrl);
 
-		expect(inspectCursorCloudLocalState(fixture.root, {
+		expect(await inspectCursorCloudLocalState(fixture.root, {
 			repo: "https://github.com/example/repo",
 			branch: "main",
 		})).toEqual({ insideGitRepo: true, dirty: false, comparison: "contains_head" });
 	});
 
-	it("matches mixed SSH fetch and scp push identities for the same repository", () => {
+	it("matches mixed SSH fetch and scp push identities for the same repository", async () => {
 		initTrackedRepo(fixture.root, "ssh://git@github.com/Example/Repo.git");
 		git(fixture.root, ["remote", "set-url", "--push", "origin", "git@github.com:example/repo.git"]);
 
-		expect(inspectCursorCloudLocalState(fixture.root, {
+		expect(await inspectCursorCloudLocalState(fixture.root, {
 			repo: "https://github.com/example/repo",
 			branch: "main",
 		})).toEqual({ insideGitRepo: true, dirty: false, comparison: "contains_head" });
@@ -237,29 +237,29 @@ describe("Cursor cloud local state identity", () => {
 		["generic SSH URL", "ssh://git@git.example/repo.git", "https://git.example/repo.git"],
 		["generic scp URL", "git@git.example:repo.git", "https://git.example/repo.git"],
 		["DOS drive path", "C:repo.git", "https://c/repo.git"],
-	])("does not equate a %s with HTTPS", (_label, remoteUrl, repo) => {
+	])("does not equate a %s with HTTPS", async (_label, remoteUrl, repo) => {
 		initTrackedRepo(fixture.root, remoteUrl);
 
-		expect(inspectCursorCloudLocalState(fixture.root, { repo, branch: "main" })).toMatchObject({
+		expect(await inspectCursorCloudLocalState(fixture.root, { repo, branch: "main" })).toMatchObject({
 			comparison: "unknown",
 			reasons: [{ code: "unverified_target" }],
 		});
 	});
 
-	it("fails closed when SSH fetch and push identities differ", () => {
+	it("fails closed when SSH fetch and push identities differ", async () => {
 		initTrackedRepo(fixture.root, "ssh://git@github.com/example/repo.git");
 		git(fixture.root, ["remote", "set-url", "--push", "origin", "git@github.com:example/other.git"]);
 
-		expect(inspectCursorCloudLocalState(fixture.root, {
+		expect(await inspectCursorCloudLocalState(fixture.root, {
 			repo: "https://github.com/example/repo",
 			branch: "main",
 		})).toMatchObject({ insideGitRepo: true, dirty: false, comparison: "unknown" });
 	});
 
-	it("does not fold path case for unknown HTTPS Git hosts", () => {
+	it("does not fold path case for unknown HTTPS Git hosts", async () => {
 		initTrackedRepo(fixture.root, "https://git.example/Org/Repo.git");
 
-		expect(inspectCursorCloudLocalState(fixture.root, {
+		expect(await inspectCursorCloudLocalState(fixture.root, {
 			repo: "https://git.example/org/repo.git",
 			branch: "main",
 		})).toMatchObject({ insideGitRepo: true, dirty: false, comparison: "unknown" });
@@ -268,19 +268,19 @@ describe("Cursor cloud local state identity", () => {
 	it.each([
 		["mixed-case GitHub suffix", "https://github.com/example/repo.GIT", "https://github.com/example/repo"],
 		["generic-host suffix", "https://git.example/Org/Repo.git", "https://git.example/Org/Repo"],
-	])("does not normalize an unverified %s", (_label, remoteUrl, repo) => {
+	])("does not normalize an unverified %s", async (_label, remoteUrl, repo) => {
 		initTrackedRepo(fixture.root, remoteUrl);
 
-		expect(inspectCursorCloudLocalState(fixture.root, { repo, branch: "main" })).toMatchObject({
+		expect(await inspectCursorCloudLocalState(fixture.root, { repo, branch: "main" })).toMatchObject({
 			insideGitRepo: true,
 			dirty: false,
 			comparison: "unknown",
 		});
 	});
 
-	it("fails closed when the explicit repo does not match a local remote unless local state is allowed", () => {
+	it("fails closed when the explicit repo does not match a local remote unless local state is allowed", async () => {
 		initTrackedRepo(fixture.root);
-		const localState = inspectCursorCloudLocalState(fixture.root, {
+		const localState = await inspectCursorCloudLocalState(fixture.root, {
 			repo: "https://github.com/other/repo.git",
 			branch: "main",
 		});
@@ -311,21 +311,21 @@ describe("Cursor cloud local state identity", () => {
 		})).toEqual({ ok: true, issues: [] });
 	});
 
-	it("fails closed when more than one local remote matches the explicit repo", () => {
+	it("fails closed when more than one local remote matches the explicit repo", async () => {
 		initTrackedRepo(fixture.root);
 		git(fixture.root, ["remote", "add", "mirror", "https://github.com/EXAMPLE/repo"]);
 
-		expect(inspectCursorCloudLocalState(fixture.root, {
+		expect(await inspectCursorCloudLocalState(fixture.root, {
 			repo: "https://github.com/example/repo.git",
 			branch: "main",
 		})).toMatchObject({ insideGitRepo: true, dirty: false, comparison: "unknown" });
 	});
 
-	it("fails closed when one remote has mixed repository URLs", () => {
+	it("fails closed when one remote has mixed repository URLs", async () => {
 		initTrackedRepo(fixture.root);
 		git(fixture.root, ["config", "--add", "remote.origin.url", "https://github.com/other/repo.git"]);
 
-		expect(inspectCursorCloudLocalState(fixture.root, {
+		expect(await inspectCursorCloudLocalState(fixture.root, {
 			repo: "https://github.com/example/repo.git",
 			branch: "main",
 		})).toMatchObject({ insideGitRepo: true, dirty: false, comparison: "unknown" });
@@ -335,17 +335,17 @@ describe("Cursor cloud local state identity", () => {
 		["insteadOf", ["config", "url.https://github.com/other/.insteadOf", "https://github.com/example/"]],
 		["pushInsteadOf", ["config", "url.https://github.com/other/.pushInsteadOf", "https://github.com/example/"]],
 		["pushurl", ["remote", "set-url", "--push", "origin", "https://github.com/other/repo.git"]],
-	])("fails closed when Git rewrites the effective %s destination", (_label, command) => {
+	])("fails closed when Git rewrites the effective %s destination", async (_label, command) => {
 		initTrackedRepo(fixture.root);
 		git(fixture.root, command);
 
-		expect(inspectCursorCloudLocalState(fixture.root, {
+		expect(await inspectCursorCloudLocalState(fixture.root, {
 			repo: "https://github.com/example/repo.git",
 			branch: "main",
 		})).toMatchObject({ insideGitRepo: true, dirty: false, comparison: "unknown" });
 	});
 
-	it("fails closed when a local rewrite destination has a trailing carriage return", () => {
+	it("fails closed when a local rewrite destination has a trailing carriage return", async () => {
 		initTrackedRepo(fixture.root, "https://source.example/repo.git");
 		git(fixture.root, [
 			"config",
@@ -353,13 +353,13 @@ describe("Cursor cloud local state identity", () => {
 			"https://source.example/repo.git",
 		]);
 
-		expect(inspectCursorCloudLocalState(fixture.root, {
+		expect(await inspectCursorCloudLocalState(fixture.root, {
 			repo: "https://github.com/example/repo.git",
 			branch: "main",
 		})).toMatchObject({ comparison: "unknown", reasons: [{ code: "unverified_target" }] });
 	});
 
-	it("ignores global pushInsteadOf when an explicit pushurl is configured", () => {
+	it("ignores global pushInsteadOf when an explicit pushurl is configured", async () => {
 		initTrackedRepo(fixture.root);
 		git(fixture.root, ["remote", "set-url", "--push", "origin", "https://github.com/example/repo.git"]);
 		const home = join(fixture.root, ".git", "inactive-push-rewrite-home");
@@ -372,7 +372,7 @@ describe("Cursor cloud local state identity", () => {
 		process.env.HOME = home;
 
 		try {
-			expect(inspectCursorCloudLocalState(fixture.root, {
+			expect(await inspectCursorCloudLocalState(fixture.root, {
 				repo: "https://github.com/example/repo.git",
 				branch: "main",
 			})).toEqual({ insideGitRepo: true, dirty: false, comparison: "contains_head" });
@@ -382,7 +382,7 @@ describe("Cursor cloud local state identity", () => {
 		}
 	});
 
-	it("ignores a shorter global rewrite shadowed by a local longest-prefix match", () => {
+	it("ignores a shorter global rewrite shadowed by a local longest-prefix match", async () => {
 		initTrackedRepo(fixture.root, "https://source.example/org/repo.git");
 		git(fixture.root, [
 			"config",
@@ -399,7 +399,7 @@ describe("Cursor cloud local state identity", () => {
 		process.env.HOME = home;
 
 		try {
-			expect(inspectCursorCloudLocalState(fixture.root, {
+			expect(await inspectCursorCloudLocalState(fixture.root, {
 				repo: "https://github.com/example/repo.git",
 				branch: "main",
 			})).toEqual({ insideGitRepo: true, dirty: false, comparison: "contains_head" });
@@ -409,9 +409,9 @@ describe("Cursor cloud local state identity", () => {
 		}
 	});
 
-	it("fails closed for an explicit repo without a starting ref because the server default is not locally provable", () => {
+	it("fails closed for an explicit repo without a starting ref because the server default is not locally provable", async () => {
 		initTrackedRepo(fixture.root);
-		const localState = inspectCursorCloudLocalState(fixture.root, {
+		const localState = await inspectCursorCloudLocalState(fixture.root, {
 			repo: "https://github.com/example/repo.git",
 		});
 

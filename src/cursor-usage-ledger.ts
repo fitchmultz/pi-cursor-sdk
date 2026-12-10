@@ -4,6 +4,8 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { AgentUsage, SDKAgent, TokenUsage, UsageCost } from "@cursor/sdk";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 import { appendDurableFrame, fsyncExistingRegularFile, readDurableFramePrefix } from "./cursor-durable-fs.js";
 import { fetchCursorSdkAgentUsage, readCursorBilledSnapshot, readCursorUsageTokens, type CursorBillingObservation } from "./cursor-sdk-billed-usage.js";
 import { asRecord } from "./cursor-record-utils.js";
@@ -103,18 +105,29 @@ function journalPath(origin: CursorUsageOrigin): string | undefined {
 	return join(dirname(origin.sessionFile), `cursor-usage-${digest}.journal`);
 }
 const storageKey = (origin: CursorUsageOrigin) => journalPath(origin) ?? origin.sessionId;
+const TextSchema = Type.String({ minLength: 1, maxLength: 4096, pattern: "^[^\\x00-\\x1f]*$" });
+const OriginSchema = Type.Object({
+	sessionId: TextSchema,
+	sessionFile: Type.Optional(TextSchema),
+	anchorId: Type.Union([TextSchema, Type.Null()]),
+}, { additionalProperties: false });
+const ClaimSchema = Type.Object({
+	version: Type.Literal(1),
+	turnId: TextSchema,
+	origin: OriginSchema,
+}, { additionalProperties: false });
+
 function text(value: unknown): value is string {
-	return typeof value === "string" && value.length > 0 && value.length <= 4096 && !/[\x00-\x1f]/.test(value);
+	return Value.Check(TextSchema, value);
 }
 function only(record: Record<string, unknown>, keys: readonly string[]): boolean {
 	return Object.keys(record).every(key => keys.includes(key));
 }
 function validateOrigin(value: unknown): CursorUsageOrigin {
-	const origin = asRecord(value);
-	if (!origin || !only(origin, ["sessionFile", "sessionId", "anchorId"]) || !text(origin.sessionId) ||
-		(origin.sessionFile !== undefined && (!text(origin.sessionFile) || !isAbsolute(origin.sessionFile))) ||
-		(origin.anchorId !== null && !text(origin.anchorId))) throw new Error("invalid Cursor usage origin");
-	return { sessionId: origin.sessionId, sessionFile: origin.sessionFile, anchorId: origin.anchorId };
+	if (!Value.Check(OriginSchema, value) || (value.sessionFile !== undefined && !isAbsolute(value.sessionFile))) {
+		throw new Error("invalid Cursor usage origin");
+	}
+	return { sessionId: value.sessionId, sessionFile: value.sessionFile, anchorId: value.anchorId };
 }
 function cleanSelection(value: unknown): StartData["modelSelection"] {
 	const selection = asRecord(value);
@@ -369,18 +382,15 @@ export function readCursorUsageView(pi: CursorUsageApi, ctx: ExtensionContext): 
 	const lineageGaps: string[] = [];
 	const readClaims = (entries: typeof branch, recordGap: boolean) => entries.flatMap(entry => {
 		if (entry.type !== "custom" || entry.customType !== CLAIM_TYPE) return [];
-		const data = asRecord(entry.data);
-		if (!data || !only(data, ["version", "turnId", "origin"]) || data.version !== 1 || !text(data.turnId)) throw new Error("invalid Cursor usage origin claim");
-		const rawOrigin = asRecord(data.origin);
-		if (rawOrigin && only(rawOrigin, ["sessionFile", "sessionId", "anchorId"]) && text(rawOrigin.sessionId) &&
-			typeof rawOrigin.sessionFile === "string" && text(rawOrigin.sessionFile) && !isAbsolute(rawOrigin.sessionFile) &&
-			(rawOrigin.anchorId === null || text(rawOrigin.anchorId))) {
+		if (!Value.Check(ClaimSchema, entry.data)) throw new Error("invalid Cursor usage origin claim");
+		const { turnId, origin: rawOrigin } = entry.data;
+		if (rawOrigin.sessionFile !== undefined && !isAbsolute(rawOrigin.sessionFile)) {
 			if (recordGap) {
 				lineageGaps.push(`Origin ${rawOrigin.sessionId}: skipped legacy usage claim with relative sessionFile; accounting may be incomplete.`);
 			}
 			return [];
 		}
-		return [{ entryId: entry.id, turnId: data.turnId, origin: validateOrigin(data.origin) }];
+		return [{ entryId: entry.id, turnId, origin: validateOrigin(rawOrigin) }];
 	});
 	const claims = readClaims(branch, true);
 	const sessionClaims = readClaims(ctx.sessionManager.getEntries(), false);

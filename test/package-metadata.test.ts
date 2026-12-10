@@ -68,7 +68,7 @@ function npmPack(args: string[], cwd: string): string {
 				cwd,
 				encoding: "utf8",
 				stdio: ["ignore", "pipe", "pipe"],
-				shell: process.platform === "win32",
+
 			});
 }
 

@@ -12,7 +12,7 @@ describe("custom persistent store native filesystem boundary", () => {
 	beforeEach(() => {
 		home = mkdtempSync(join(tmpdir(), "pi-cursor-custom-path-"));
 		vi.stubEnv("HOME", home);
-		vi.stubEnv("USERPROFILE", home);
+
 	});
 	afterEach(() => {
 		storeTests.setSdkOperations(undefined);

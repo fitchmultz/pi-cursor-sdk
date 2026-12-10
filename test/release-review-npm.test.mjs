@@ -14,7 +14,7 @@ function runPack(t, archive) {
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 	const bin = join(root, "bin"), evidence = join(root, "evidence");
 	mkdirSync(bin); mkdirSync(evidence);
-	const npm = join(bin, process.platform === "win32" ? "npm.cjs" : "npm");
+	const npm = join(bin, "npm");
 	writeFileSync(npm, `#!/usr/bin/env node
 const fs = require("node:fs"), path = require("node:path");
 const args = process.argv.slice(2);
@@ -25,11 +25,8 @@ fs.writeFileSync(path.join(destination, filename), ${JSON.stringify(archive)});
 console.log(JSON.stringify([{ name: "pi-cursor-sdk", version: "0.5.5", filename, integrity: ${JSON.stringify(integrity)} }]));
 `);
 	chmodSync(npm, 0o755);
-	if (process.platform === "win32") {
-		writeFileSync(join(bin, "npm.cmd"), `@"${process.execPath}" "%~dp0npm.cjs" %*\r\n`);
-	}
 	const program = `
-process.execPath = ${JSON.stringify(join(bin, process.platform === "win32" ? "node.exe" : "node"))};
+process.execPath = ${JSON.stringify(join(bin, "node"))};
 const { packPublishedPackage } = await import(${JSON.stringify(moduleUrl)});
 const result = packPublishedPackage(${JSON.stringify(root)}, { name: "pi-cursor-sdk", version: "0.5.5" }, ${JSON.stringify(evidence)});
 console.log(JSON.stringify(result));

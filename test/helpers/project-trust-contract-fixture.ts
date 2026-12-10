@@ -15,7 +15,7 @@ const piPackage = JSON.parse(readFileSync(join(piPackageRoot, "package.json"), "
 export const piCli = join(piPackageRoot, piPackage.bin.pi);
 const trustManagerUrl = pathToFileURL(join(piPackageRoot, "dist/core/trust-manager.js")).href;
 const rpcFramingText = "RPC framing: x\u2028y\u2029z \uD83D\uDC08";
-const OS_ENV_KEYS = new Set(["PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TMPDIR", "TMP", "TEMP"]);
+const OS_ENV_KEYS = new Set(["PATH", "TMPDIR", "TMP", "TEMP"]);
 
 // Packed-fixture creation and recursive teardown share this filesystem I/O budget.
 export const PROJECT_TRUST_FIXTURE_SETUP_TIMEOUT_MS = 180_000;
@@ -37,7 +37,6 @@ export function isolatedPiEnv(homeDir: string, agentDir: string): NodeJS.Process
 	return {
 		...Object.fromEntries(Object.entries(process.env).filter(([name]) => OS_ENV_KEYS.has(name.toUpperCase()))),
 		HOME: homeDir,
-		USERPROFILE: homeDir,
 		XDG_CONFIG_HOME: join(homeDir, ".config"),
 		XDG_CACHE_HOME: join(homeDir, ".cache"),
 		PI_CODING_AGENT_DIR: agentDir,
@@ -105,12 +104,11 @@ function preparePackedProbeExtension(fixtureRoot: string): { packedPackageRoot: 
 				encoding: "utf8",
 				timeout: 60_000,
 			})
-			: spawnSync("npm", packArgs, {
-					cwd: packageRoot,
+		: spawnSync("npm", packArgs, {
+				cwd: packageRoot,
 				encoding: "utf8",
-				shell: process.platform === "win32",
-					timeout: 60_000,
-				});
+				timeout: 60_000,
+			});
 	expect(pack.error).toBeUndefined();
 	expect(pack.status, pack.stderr).toBe(0);
 	const tarballName = pack.stdout.trim().split(/\r?\n/).filter(Boolean).pop();
@@ -132,7 +130,7 @@ function preparePackedProbeExtension(fixtureRoot: string): { packedPackageRoot: 
 	symlinkSync(
 		join(packageRoot, "node_modules", "@cursor", "sdk"),
 		join(cursorScope, "sdk"),
-		process.platform === "win32" ? "junction" : "dir",
+		"dir",
 	);
 	expect(existsSync(join(packedPackageRoot, "src", "index.ts"))).toBe(true);
 	const probeExtensionPath = join(packedPackageRoot, "src", "project-trust-contract-probe.ts");

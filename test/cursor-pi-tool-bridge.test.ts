@@ -465,7 +465,7 @@ describe("cursor pi tool bridge loopback MCP lifecycle", () => {
 		const dispatch = vi.fn(() => new Response("unexpected dispatch"));
 		app.all("*", dispatch);
 		// Exercise the installed adapter's complete body reader directly: an eager socket upload
-		// can race its early rejection on Windows, obscuring the response with ECONNRESET.
+		// can race its early rejection, obscuring the response with ECONNRESET.
 		const oversizedBody = "x".repeat(4 * 1024 * 1024 + 1);
 		const request = (origin?: string) => new Request("http://127.0.0.1/mcp", {
 			method: "POST",

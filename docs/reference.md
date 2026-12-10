@@ -48,6 +48,7 @@ If pi started without a key, run `/cursor-refresh-models` after `/login` to refr
 
 ## Requirements
 
+- npm allows installation on macOS, Linux, and Android. The Cursor SDK ships native packages for Apple Silicon macOS and Linux, but does not ship one for Android (Termux)
 - Node.js 24.22.3 or newer in the 24.x line, or 26.13.1 and newer
 - This package requires official Pi 1.9.0 or later. The latest stable official Pi and current `fitchmultz/pi` main are required compatibility targets, resolved once per workflow run; locked development Pi packages are reproducible snapshots, not validation targets
 - optional Pi and TypeBox peer metadata uses `"*"` ranges per Pi package guidance

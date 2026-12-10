@@ -86,18 +86,6 @@ function collectAliasModelIds(metadata: readonly CursorModelMetadata[] = []): Re
 	}
 	return ids;
 }
-type CursorRegistry = {
-	getProvider(id: string): { streamSimple?: object } | undefined;
-	getRegisteredNativeProvider?(id: string): { streamSimple?: object } | undefined;
-};
-function nativeCursorStream(registry: CursorRegistry | undefined): object | undefined {
-	if (registry && typeof registry.getRegisteredNativeProvider === "function") {
-		const native = registry.getRegisteredNativeProvider("cursor")?.streamSimple;
-		if (native) return native;
-	}
-	return registry?.getProvider("cursor")?.streamSimple;
-}
-
 /** One closure per ExtensionAPI, including direct compaction/tree/bug-report streams. */
 export function registerCursorProviderBinding(
 	pi: BindingExtension,
@@ -198,7 +186,7 @@ export function registerCursorProviderBinding(
 			binding,
 			pi,
 			listener: (issue, metadata, provenance) => onCatalog?.(provenance ?? { source: "unknown", issue }, metadata),
-			servingStream: () => nativeCursorStream(registry),
+			servingStream: () => registry?.getRegisteredNativeProvider("cursor")?.streamSimple,
 		};
 		subscriber = { strongAnchor: nextSubscriber, reference: new WeakRef(nextSubscriber) };
 		catalogSubscribers.add(subscriber.reference);

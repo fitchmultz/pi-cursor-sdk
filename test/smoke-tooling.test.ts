@@ -10,7 +10,7 @@ import { CURSOR_REPLAY_SOURCE_TOOL_NAMES } from "../src/cursor-replay-source-nam
 import { getScenario, renderPrompt, SCENARIOS } from "../scripts/platform-smoke/scenarios.mjs";
 
 function run(command: string, args: string[], env = process.env, cwd = process.cwd()) {
-	return spawnSync(command, args, { cwd, encoding: "utf8", env, shell: process.platform === "win32" && command === "npm" });
+	return spawnSync(command, args, { cwd, encoding: "utf8", env });
 }
 
 describe("smoke tooling behavior", () => {

@@ -66,9 +66,7 @@ type RawQuestionOption = string | { label?: string; value?: string; description?
 type RawQuestion = {
 	id?: string;
 	question?: string;
-	prompt?: string;
 	options?: RawQuestionOption[];
-	choices?: RawQuestionOption[];
 	allowCustom?: boolean;
 };
 
@@ -82,26 +80,22 @@ const QuestionOptionSchema = Type.Union([
 		label: Type.String({ description: "User-facing option label" }),
 		value: Type.Optional(Type.String({ description: "Optional value returned to Cursor; defaults to label" })),
 		description: Type.Optional(Type.String({ description: "Optional helper text shown by compatible pi UIs" })),
-	}),
+	}, { additionalProperties: false }),
 ]);
 
 const QuestionSchema = Type.Object({
 	id: Type.Optional(Type.String({ description: "Stable question identifier" })),
 	question: Type.Optional(Type.String({ description: "Question to ask the user" })),
-	prompt: Type.Optional(Type.String({ description: "Alias for question" })),
 	options: Type.Optional(Type.Array(QuestionOptionSchema, { description: "Choices the user can select" })),
-	choices: Type.Optional(Type.Array(QuestionOptionSchema, { description: "Alias for options" })),
 	allowCustom: Type.Optional(Type.Boolean({ description: "Allow a typed answer in addition to listed options; defaults to true" })),
-});
+}, { additionalProperties: false });
 
 const CursorAskQuestionParamsSchema = Type.Object({
 	question: Type.Optional(Type.String({ description: "Question to ask the user" })),
-	prompt: Type.Optional(Type.String({ description: "Alias for question" })),
 	options: Type.Optional(Type.Array(QuestionOptionSchema, { description: "Choices the user can select" })),
-	choices: Type.Optional(Type.Array(QuestionOptionSchema, { description: "Alias for options" })),
 	allowCustom: Type.Optional(Type.Boolean({ description: "Allow a typed answer in addition to listed options; defaults to true" })),
 	questions: Type.Optional(Type.Array(QuestionSchema, { description: "Ask multiple questions sequentially" })),
-});
+}, { additionalProperties: false });
 
 function normalizeOption(option: RawQuestionOption, index: number): CursorQuestionOption | undefined {
 	if (typeof option === "string") {
@@ -121,12 +115,12 @@ function normalizeOptions(options: RawQuestionOption[] | undefined): CursorQuest
 }
 
 function normalizeQuestion(raw: RawQuestion, index: number): CursorQuestion | undefined {
-	const question = raw.question?.trim() || raw.prompt?.trim();
+	const question = raw.question?.trim();
 	if (!question) return undefined;
 	return {
 		id: raw.id?.trim() || `question_${index + 1}`,
 		question,
-		options: normalizeOptions(raw.options ?? raw.choices),
+		options: normalizeOptions(raw.options),
 		allowCustom: raw.allowCustom !== false,
 	};
 }

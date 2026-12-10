@@ -118,7 +118,11 @@ describe("registerCursorSkillTool", () => {
 
 		expect(result?.systemPrompt).toContain(CURSOR_ACTIVATE_SKILL_MCP_NAME);
 		expect(pi._activeToolNames()).toContain(CURSOR_ACTIVATE_SKILL_TOOL_NAME);
-		expect(buildCursorPiToolBridgeSnapshot(pi).piToolNameToMcpToolName.get(CURSOR_ACTIVATE_SKILL_TOOL_NAME)).toBe(CURSOR_ACTIVATE_SKILL_MCP_NAME);
+		expect(buildCursorPiToolBridgeSnapshot(pi).tools).toContainEqual(expect.objectContaining({
+			piToolName: CURSOR_ACTIVATE_SKILL_TOOL_NAME,
+			mcpToolName: CURSOR_ACTIVATE_SKILL_MCP_NAME,
+			inputSchema: expect.objectContaining({ additionalProperties: false }),
+		}));
 
 		const tool = getHarnessRegisteredTool(pi._tools, CURSOR_ACTIVATE_SKILL_TOOL_NAME);
 		const toolResult = await tool.execute("call-1", { name: "global-skill" }, undefined, undefined, createExtensionTestContext({ model: makeModel("composer-2.5"), cwd: dir }));

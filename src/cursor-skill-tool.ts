@@ -179,7 +179,7 @@ export function registerCursorSkillTool(pi: CursorSkillToolExtensionApi): void {
 		description: "Load full pi Agent Skill instructions for Cursor. Use with a skill name from the current <available_skills> catalog before applying that skill.",
 		parameters: Type.Object({
 			name: Type.String({ description: "Skill name from the current <available_skills> catalog" }),
-		}),
+		}, { additionalProperties: false }),
 		async execute(_toolCallId, params) {
 			const requestedName = (params as CursorActivateSkillParams).name?.trim();
 			if (!requestedName) {

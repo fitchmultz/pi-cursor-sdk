@@ -35,7 +35,7 @@ function fixture(t, behavior = "pass") {
 	command(repo, "git", ["add", "."]);
 	command(repo, "git", ["commit", "--quiet", "-m", "baseline"]);
 	const base = command(repo, "git", ["rev-parse", "HEAD"]);
-	const fake = join(bin, process.platform === "win32" ? "pi.cjs" : "pi");
+	const fake = join(bin, "pi");
 	writeFileSync(fake, `#!/usr/bin/env node
 const fs = require("node:fs"), cp = require("node:child_process"), path = require("node:path");
 if (process.argv.includes("--version")) { console.log("1.4.0"); process.exit(0); }
@@ -116,9 +116,6 @@ if (kind !== "unsettled") console.log(JSON.stringify({type:"agent_settled",abort
 })().catch((error) => { console.error(error); process.exitCode = 1; });
 `);
 	chmodSync(fake, 0o755);
-	if (process.platform === "win32") {
-		writeFileSync(join(bin, "pi.cmd"), `@"${process.execPath}" "%~dp0pi.cjs" %*\r\n`);
-	}
 	const receipt = join(directory, "review.json");
 	const env = { ...process.env, PATH: [bin, process.env.PATH].join(delimiter), PI_RELEASE_REVIEW_SKILL: join(skill, "SKILL.md"),
 		ZAI_API_KEY: "model-key-for-test", UNRELATED_SECRET: "not-for-the-model",
@@ -315,7 +312,7 @@ test("an interrupted review cannot leave an earlier passing receipt in place", (
 	writeFileSync(f.receipt, JSON.stringify({ status: "passed" }));
 	const result = f.run("pre-commit");
 	assert.notEqual(result.status, 0);
-	assert.equal(JSON.parse(readFileSync(f.receipt, "utf8")).status, process.platform === "win32" ? "failed" : "pending");
+	assert.equal(JSON.parse(readFileSync(f.receipt, "utf8")).status, "pending");
 });
 
 test("pre-push reviews the outgoing commit even when it has an empty tree diff", (t) => {

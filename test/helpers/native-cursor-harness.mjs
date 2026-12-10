@@ -54,7 +54,7 @@ export async function concurrentFixture(t, run) {
   const errors = [];
   const originalFetch = globalThis.fetch;
   Object.assign(process.env, {
-    HOME: root, USERPROFILE: root,
+    HOME: root,
     PI_CODING_AGENT_DIR: join(root, "agent"), PI_OFFLINE: "1", PI_CURSOR_SETTING_SOURCES: "none",
     CURSOR_API_KEY: "offline-fixture-only", PI_CURSOR_NATIVE_TOOL_DISPLAY: "1",
     PI_CURSOR_ASK_QUESTION: "0", PI_CURSOR_LOCAL_RESUME: "0", PI_CURSOR_SDK_EVENT_DEBUG: "1",
@@ -70,7 +70,7 @@ export async function concurrentFixture(t, run) {
     for (const path of ["dist", "shared", "package.json"]) {
       await cp(join(repositoryRoot, path), join(extensionPath, path), { recursive: true });
     }
-    await symlink(join(repositoryRoot, "node_modules"), join(extensionPath, "node_modules"), "junction");
+    await symlink(join(repositoryRoot, "node_modules"), join(extensionPath, "node_modules"), "dir");
     return extensionPath;
   }
   async function create(name, { cwd: inheritedCwd, tool, toolDescription, systemPrompt, model: inheritedModel, runtime, manager: inheritedManager, sessionStartEvent, bind = true, preferences = [], flags = {}, compaction = {}, beforeExtensions = [], afterExtensions = [], extensionPath = repositoryRoot } = {}) {

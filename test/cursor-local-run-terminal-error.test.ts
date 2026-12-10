@@ -61,8 +61,7 @@ async function runInstalledSdk(mode: "baseline" | "observed", backendUrl: string
 	const child = spawn(process.execPath, [resolve("test/fixtures/cursor-local-run-terminal-error-child.mjs"), mode, root], {
 		cwd: process.cwd(),
 		env: {
-			PATH: process.env.PATH, HOME: home, USERPROFILE: home, CURSOR_BACKEND_URL: backendUrl,
-			...(process.platform === "win32" && process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+			PATH: process.env.PATH, HOME: home, CURSOR_BACKEND_URL: backendUrl,
 		},
 		stdio: ["ignore", "pipe", "pipe"],
 	});

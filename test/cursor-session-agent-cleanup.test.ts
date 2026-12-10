@@ -487,7 +487,7 @@ describe("cursor-session-agent-cleanup", () => {
 		}
 	});
 
-	it.skipIf(process.platform === "win32")("fails closed before SDK delete when the session file is a symlink, leaving its target untouched", async () => {
+	it("fails closed before SDK delete when the session file is a symlink, leaving its target untouched", async () => {
 		cleanupTestUtils.setAppendDurability(undefined);
 		const outsideDir = mkdtempSync(join(tmpdir(), "cursor-local-cleanup-target-"));
 		const linkDir = mkdtempSync(join(tmpdir(), "cursor-local-cleanup-symlink-"));

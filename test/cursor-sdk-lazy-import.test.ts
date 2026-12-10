@@ -624,13 +624,10 @@ describe("Cursor SDK lazy runtime imports", () => {
 		expect(sdkPlatformPackage).toBeDefined();
 		const sdkNativeVendorRoot = join(sdkPlatformPackage!, "vendor");
 		const env: NodeJS.ProcessEnv = {
-			HOME: tmpAgentDir, USERPROFILE: tmpAgentDir,
-			APPDATA: tmpAgentDir, LOCALAPPDATA: tmpAgentDir,
+			HOME: tmpAgentDir,
 			XDG_CONFIG_HOME: tmpAgentDir, XDG_DATA_HOME: tmpAgentDir, XDG_CACHE_HOME: tmpAgentDir,
 			TMPDIR: tmpAgentDir, TMP: tmpAgentDir, TEMP: tmpAgentDir, PATH: "",
 		};
-		// Windows needs its OS directory, not the caller's credentials, PATH, or NODE_OPTIONS.
-		if (process.platform === "win32") env.SystemRoot = process.env.SystemRoot;
 		const child = spawnSync(process.execPath, [
 			"--input-type=module", "--eval", firstSendProbe,
 			import.meta.resolve("@cursor/sdk"), sdkRoot, String(denyLazyImport), sdkNativeVendorRoot,

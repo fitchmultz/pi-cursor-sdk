@@ -43,10 +43,9 @@ for (const kind of ["corrects", "second-gap", "progresses", "complete", "refuses
 		writeFileSync(join(skill, "references/review-rubric.md"), "Report all material findings.\n");
 		const scenario = join(root, "scenario.json"), requests = join(root, "requests.jsonl");
 		writeFileSync(scenario, JSON.stringify({ repo: command(repo, ["rev-parse", "--show-toplevel"]), kind, requests }));
-		const wrapper = join(bin, process.platform === "win32" ? "pi.cjs" : "pi");
+		const wrapper = join(bin, "pi");
 		writeFileSync(wrapper, `#!/usr/bin/env node\nconst cp = require("node:child_process");\nconst result = cp.spawnSync(${JSON.stringify(process.execPath)}, [${JSON.stringify(cli)}, "--extension", ${JSON.stringify(transport)}, ...process.argv.slice(2)], {stdio:"inherit", env:{...process.env, REVIEW_NATIVE_SCENARIO:${JSON.stringify(scenario)}}});\nif (result.error) throw result.error;\nprocess.exit(result.status ?? 1);\n`);
 		chmodSync(wrapper, 0o755);
-		if (process.platform === "win32") writeFileSync(join(bin, "pi.cmd"), `@"${process.execPath}" "%~dp0pi.cjs" %*\r\n`);
 		const receipt = join(root, "review.json");
 		const result = spawnSync(process.execPath, [script, "pre-commit", "--review-context", context, "--receipt", receipt], {
 			cwd: repo, encoding: "utf8", env: { PATH: [dirname(process.execPath), bin, process.env.PATH].join(delimiter),

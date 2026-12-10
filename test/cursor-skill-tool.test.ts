@@ -102,7 +102,7 @@ describe("registerCursorSkillTool", () => {
 		await mkdir(join(skillDir, "references"), { recursive: true });
 		const skillPath = join(skillDir, "SKILL.md");
 		await writeFile(skillPath, "---\nname: global-skill\ndescription: Global skill\n---\n# Global Skill\nFollow this skill.");
-		await writeFile(join(skillDir, "references", "guide.md"), "Reference details");
+		await writeFile(join(skillDir, "references", "a\\b.md"), "Reference details");
 		const skill = makeSkill({ name: "global-skill", description: "Global skill", filePath: skillPath });
 		const pi = createPiHarness({ activeTools: ["read"] });
 		registerCursorSkillTool(pi);
@@ -131,7 +131,7 @@ describe("registerCursorSkillTool", () => {
 		expect(toolResult).not.toMatchObject({ isError: true });
 		expect(text).toContain("<skill_content name=\"global-skill\">");
 		expect(text).toContain("# Global Skill");
-		expect(text).toContain("references/guide.md");
+		expect(text).toContain("<file>references/a\\b.md</file>");
 	});
 
 	it("keeps the activation tool inactive and omits the catalog in cloud runtime", async () => {

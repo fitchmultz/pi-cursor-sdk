@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import type {
 	BuildSystemPromptOptions,
 	ExtensionContext,
@@ -18,12 +19,8 @@ export const CURSOR_PRESERVE_PI_AGENTS_MD_ENV = "PI_CURSOR_PRESERVE_PI_AGENTS_MD
 export const PI_PROJECT_INSTRUCTIONS_OPEN_PREFIX = '<project_instructions path="';
 const PI_PROJECT_INSTRUCTIONS_CLOSE = "</project_instructions>";
 
-function normalizeContextPath(filePath: string): string {
-	return filePath.replace(/\\/g, "/");
-}
-
 function normalizeDirPath(dirPath: string): string {
-	const normalized = normalizeContextPath(dirPath).replace(/\/+$/, "");
+	const normalized = dirPath.replace(/\/+$/, "");
 	return normalized || "/";
 }
 
@@ -39,8 +36,7 @@ export type PiAgentsContextOverlap = "none" | "cursor-user-agents" | "cursor-pro
 const CURSOR_OVERLAPPING_CONTEXT_BASE_NAMES = new Set(["agents.md", "claude.md"]);
 
 function getAgentsContextFileBaseName(filePath: string): string {
-	const normalized = normalizeContextPath(filePath);
-	return normalized.slice(normalized.lastIndexOf("/") + 1).toLowerCase();
+	return basename(filePath).toLowerCase();
 }
 
 function isPiAgentDirContextFilePath(
@@ -48,9 +44,8 @@ function isPiAgentDirContextFilePath(
 	fileName: "agents.md" | "claude.md",
 	agentDir: string = getAgentDir(),
 ): boolean {
-	const normalized = normalizeContextPath(filePath);
 	const expectedPath = `${normalizeDirPath(agentDir)}/${fileName}`;
-	return normalized.toLowerCase() === expectedPath.toLowerCase();
+	return filePath.toLowerCase() === expectedPath.toLowerCase();
 }
 
 /** Actual pi agent dir `AGENTS.md` — overlaps Cursor `user` setting source (global agent instructions). */

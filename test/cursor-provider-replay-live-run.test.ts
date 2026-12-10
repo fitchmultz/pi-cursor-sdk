@@ -168,7 +168,7 @@ describe("streamCursor native replay live run", () => {
 		expect(replayDone.message.content).toEqual([{ type: "text", text: "Final answer only." }]);
 	});
 
-	it.each(["step ID", "matched start"] as const)("attributes model usage across cloned tool completions using the %s", async (identity) => {
+	it.each(["step ID", "matched start", "shared object without start"] as const)("attributes model usage across tool completions using %s", async (identity) => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
@@ -181,7 +181,8 @@ describe("streamCursor native replay live run", () => {
 				opts.onDelta({ update: { type: "tool-call-started", callId: "c1", modelCallId: "model-call-1", toolCall: { name: toolCall.name, args: toolCall.args } } });
 			}
 			opts.onStep({ step: { type: "toolCall", ...(identity === "step ID" ? { id: "c1" } : {}), message: toolCall } });
-			opts.onDelta({ update: { type: "tool-call-completed", callId: "c1", modelCallId: "model-call-1", toolCall: structuredClone(toolCall) } });
+			const deltaToolCall = identity === "shared object without start" ? toolCall : structuredClone(toolCall);
+			opts.onDelta({ update: { type: "tool-call-completed", callId: "c1", modelCallId: "model-call-1", toolCall: deltaToolCall } });
 			// Captured SDK 1.4.2 order: the request completes after its tool call; turn-ended arrives only when the run ends.
 			opts.onDelta({
 				update: {

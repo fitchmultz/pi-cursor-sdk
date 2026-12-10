@@ -366,19 +366,28 @@ export function readCursorUsageView(pi: CursorUsageApi, ctx: ExtensionContext): 
 	const origin = originOf(ctx);
 	const branch = ctx.sessionManager.getBranch();
 	const mirrors = branch.flatMap(entry => entry.type === "custom" && entry.customType === CUSTOM_TYPE ? [validateRecord(entry.data)] : []);
-	const readClaims = (entries: typeof branch) => entries.flatMap(entry => {
+	const lineageGaps: string[] = [];
+	const readClaims = (entries: typeof branch, recordGap: boolean) => entries.flatMap(entry => {
 		if (entry.type !== "custom" || entry.customType !== CLAIM_TYPE) return [];
 		const data = asRecord(entry.data);
 		if (!data || !only(data, ["version", "turnId", "origin"]) || data.version !== 1 || !text(data.turnId)) throw new Error("invalid Cursor usage origin claim");
+		const rawOrigin = asRecord(data.origin);
+		if (rawOrigin && only(rawOrigin, ["sessionFile", "sessionId", "anchorId"]) && text(rawOrigin.sessionId) &&
+			typeof rawOrigin.sessionFile === "string" && text(rawOrigin.sessionFile) && !isAbsolute(rawOrigin.sessionFile) &&
+			(rawOrigin.anchorId === null || text(rawOrigin.anchorId))) {
+			if (recordGap) {
+				lineageGaps.push(`Origin ${rawOrigin.sessionId}: skipped legacy usage claim with relative sessionFile; accounting may be incomplete.`);
+			}
+			return [];
+		}
 		return [{ entryId: entry.id, turnId: data.turnId, origin: validateOrigin(data.origin) }];
 	});
-	const claims = readClaims(branch);
-	const sessionClaims = readClaims(ctx.sessionManager.getEntries());
+	const claims = readClaims(branch, true);
+	const sessionClaims = readClaims(ctx.sessionManager.getEntries(), false);
 	const origins = new Map<string, CursorUsageOrigin>();
 	for (const inherited of [...claims.map(claim => claim.origin), ...mirrors.map(record => record.origin), origin]) origins.set(storageKey(inherited), inherited);
 	const groups = new Map<string, CursorUsageRecord[]>();
 	const incompleteGroups = new Set<string>();
-	const lineageGaps: string[] = [];
 	const incompleteJournals: string[] = [];
 	for (const [key, owner] of origins) {
 		let records: CursorUsageRecord[];

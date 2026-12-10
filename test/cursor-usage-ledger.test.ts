@@ -40,8 +40,9 @@ describe("origin usage recorder and supported view", () => {
 		});
 	});
 
-	it("rejects a claim with a relative session file", async () => {
+	it("isolates legacy relative claims without resolving them against cwd or breaking valid branch history", async () => {
 		const s = setup();
+		const rootLeaf = s.manager.getLeafId()!;
 		await s.start(agent());
 		const sessionFile = s.manager.getSessionFile()!;
 		const lines = readFileSync(sessionFile, "utf8").trimEnd().split("\n").map((line) => {
@@ -53,7 +54,18 @@ describe("origin usage recorder and supported view", () => {
 		writeFileSync(sessionFile, `${lines.join("\n")}\n`);
 		s.replace(SessionManager.open(sessionFile));
 
-		expect(() => readCursorUsageView(s.pi, s.ctx())).toThrow("invalid Cursor usage origin");
+		const legacyView = readCursorUsageView(s.pi, s.ctx());
+		expect(legacyView.persistenceStatus).toBe("incomplete");
+		expect(legacyView.lineageGaps).toContainEqual(expect.stringContaining("relative sessionFile"));
+		expect(legacyView.records).toEqual([]);
+
+		// A valid sibling branch remains readable even with a legacy relative claim off-branch.
+		s.manager.branch(rootLeaf);
+		await s.start({ agentId: "agent-valid", getUsage: async () => bill() } as SDKAgent);
+		const activeView = readCursorUsageView(s.pi, s.ctx());
+		expect(activeView.persistenceStatus).toBe("ok");
+		expect(activeView.lineageGaps).toEqual([]);
+		expect(activeView.records).toContainEqual(expect.objectContaining({ kind: "start", data: expect.objectContaining({ agentId: "agent-valid" }) }));
 	});
 
 	it("preserves an optional Pi image-output rate when reopening the usage journal", async () => {

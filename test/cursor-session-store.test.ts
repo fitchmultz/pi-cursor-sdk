@@ -73,7 +73,7 @@ describe("cursor session store identity", () => {
 		const marker = join(outside, "keep.txt");
 		writeFileSync(marker, "keep");
 		rmSync(removalRoot, { recursive: true });
-		symlinkSync(outside, removalRoot, "dir");
+		symlinkSync(outside, removalRoot);
 		try {
 			await expect(selection.sessionStore.dispose()).rejects.toThrow("removal path contains a link");
 			expect(existsSync(marker)).toBe(true);

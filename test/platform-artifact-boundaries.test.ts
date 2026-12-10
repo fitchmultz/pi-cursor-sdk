@@ -101,7 +101,7 @@ describe("platform artifact bundle boundaries", () => {
 		writeFileSync(join(outside, "secret.txt"), "outside target");
 		symlinkSync(join(outside, "secret.txt"), join(root, "file-link.txt"));
 		symlinkSync(join(outside, "secret.txt"), join(root, ".platform-artifact-bundle.gz"));
-		symlinkSync(outside, join(root, "directory-link"), "dir");
+		symlinkSync(outside, join(root, "directory-link"));
 
 		const findings = scanArtifacts(root);
 		expect(findings).toHaveLength(3);
@@ -123,7 +123,7 @@ describe("platform artifact bundle boundaries", () => {
 		const linkedBase = tempDir("platform-traversal-linked-base-");
 		const actualParent = tempDir("platform-traversal-actual-parent-");
 		mkdirSync(join(actualParent, "root"));
-		symlinkSync(actualParent, join(linkedBase, "parent"), "dir");
+		symlinkSync(actualParent, join(linkedBase, "parent"));
 		const linkedRoot = join(linkedBase, "parent", "root");
 		expect(scanArtifacts(linkedRoot)).toEqual([{ file: ".", violation: "artifact scan directory-read" }]);
 		const linkedBundle = buildPlatformArtifactBundle(linkedRoot, "evidence");
@@ -139,7 +139,7 @@ import { renameSync, symlinkSync } from "node:fs";
 const [path, outside] = process.argv.slice(1);
 const safe = path + ".safe";
 const link = path + ".link";
-symlinkSync(outside, link, "dir");
+symlinkSync(outside, link);
 const wait = new Int32Array(new SharedArrayBuffer(4));
 process.stdout.write("ready\n");
 while (true) {
@@ -192,10 +192,10 @@ while (true) {
 		writeFileSync(sentinel, "outside-sentinel");
 
 		const linkedOutput = join(root, "linked-output");
-		symlinkSync(outside, linkedOutput, "dir");
+		symlinkSync(outside, linkedOutput);
 		expect(extractPlatformArtifactBundle(linkedOutput, formatPlatformArtifactBundle(bundle("new.txt"))).ok).toBe(false);
 
-		symlinkSync(outside, join(root, "linked-parent"), "dir");
+		symlinkSync(outside, join(root, "linked-parent"));
 		expect(extractPlatformArtifactBundle(root, formatPlatformArtifactBundle(bundle("linked-parent/sentinel.txt"))).ok).toBe(false);
 
 		symlinkSync(sentinel, join(root, "linked-final.txt"));
@@ -231,7 +231,7 @@ import { renameSync, symlinkSync } from "node:fs";
 const [path, outside] = process.argv.slice(1);
 const safe = path + ".safe";
 const link = path + ".link";
-symlinkSync(outside, link, "dir");
+symlinkSync(outside, link);
 const wait = new Int32Array(new SharedArrayBuffer(4));
 process.stdout.write("ready\n");
 while (true) {
@@ -312,7 +312,7 @@ import { renameSync, symlinkSync } from "node:fs";
 const [path, outside] = process.argv.slice(1);
 const safe = path + ".safe";
 const link = path + ".link";
-symlinkSync(outside, link, "dir");
+symlinkSync(outside, link);
 const wait = new Int32Array(new SharedArrayBuffer(4));
 process.stdout.write("ready\n");
 while (true) {

@@ -70,7 +70,7 @@ export async function concurrentFixture(t, run) {
     for (const path of ["dist", "shared", "package.json"]) {
       await cp(join(repositoryRoot, path), join(extensionPath, path), { recursive: true });
     }
-    await symlink(join(repositoryRoot, "node_modules"), join(extensionPath, "node_modules"), "dir");
+    await symlink(join(repositoryRoot, "node_modules"), join(extensionPath, "node_modules"));
     return extensionPath;
   }
   async function create(name, { cwd: inheritedCwd, tool, toolDescription, systemPrompt, model: inheritedModel, runtime, manager: inheritedManager, sessionStartEvent, bind = true, preferences = [], flags = {}, compaction = {}, beforeExtensions = [], afterExtensions = [], extensionPath = repositoryRoot } = {}) {

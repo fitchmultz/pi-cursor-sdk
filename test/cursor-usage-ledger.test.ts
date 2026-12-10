@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { SessionManager, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { AgentUsage, SDKAgent } from "@cursor/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,9 +11,9 @@ const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 const cached = { inputTokens: 136, outputTokens: 3, cacheReadTokens: 4096, cacheWriteTokens: 0, totalTokens: 4235 };
 const bill = (tokens = cached, chargedCents = 0.2): AgentUsage => ({ usage: tokens, cost: { rawCostCents: 0.3, chargedCents }, runs: [{ runId: "uuid-a", usage: tokens, cost: { rawCostCents: 0.3, chargedCents } }] });
-function setup() {
+function setup(relativeSessionDir = false) {
 	const root = mkdtempSync(join(tmpdir(), "cursor-usage-test-")); roots.push(root);
-	let manager = SessionManager.create(root, root);
+	let manager = SessionManager.create(root, relativeSessionDir ? relative(process.cwd(), root) : root);
 	manager.appendMessage({ role: "user", content: "not exported", timestamp: 1 }); manager.appendMessage(makeAssistantMessage());
 	const harness = createPiHarness(); const pi = harness as unknown as ExtensionAPI;
 	harness.appendEntry.mockImplementation((kind, data) => { manager.appendCustomEntry(kind, data); });
@@ -26,6 +26,38 @@ function setup() {
 }
 function agent(getUsage: SDKAgent["getUsage"] = async () => bill()): SDKAgent { return { agentId: "agent-test", getUsage } as SDKAgent; }
 describe("origin usage recorder and supported view", () => {
+	it("records an absolute origin when Pi creates a session in a relative directory", async () => {
+		const s = setup(true);
+		const sessionFile = s.manager.getSessionFile()!;
+		expect(isAbsolute(sessionFile)).toBe(false);
+		await s.start(agent());
+
+		const view = readCursorUsageView(s.pi, s.ctx());
+		expect(view).toMatchObject({
+			origin: { sessionFile: resolve(sessionFile) },
+			persistenceStatus: "ok",
+			records: [{ kind: "start", origin: { sessionFile: resolve(sessionFile) } }],
+		});
+	});
+
+	it("matches a legacy relative claim to its absolute journal origin", async () => {
+		const s = setup();
+		await s.start(agent());
+		const sessionFile = s.manager.getSessionFile()!;
+		const lines = readFileSync(sessionFile, "utf8").trimEnd().split("\n").map((line) => {
+			const entry = JSON.parse(line);
+			if (entry.customType !== "pi-cursor-sdk:usage-origin-v1") return line;
+			entry.data.origin.sessionFile = relative(process.cwd(), sessionFile);
+			return JSON.stringify(entry);
+		});
+		writeFileSync(sessionFile, `${lines.join("\n")}\n`);
+		s.replace(SessionManager.open(sessionFile));
+
+		const view = readCursorUsageView(s.pi, s.ctx());
+		expect(view).toMatchObject({ persistenceStatus: "ok", records: [{ kind: "start", origin: { sessionFile } }] });
+		expect(view.unclaimedRecords).toEqual([]);
+	});
+
 	it("preserves an optional Pi image-output rate when reopening the usage journal", async () => {
 		const s = setup();
 		const model = makeModel();

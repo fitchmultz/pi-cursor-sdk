@@ -6,6 +6,8 @@ import {
 	createLsToolDefinition,
 	createReadToolDefinition,
 	createWriteToolDefinition,
+	type BashToolOptions,
+	type ExtensionAPI,
 	type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
@@ -39,9 +41,10 @@ import {
 type AnyToolDefinition = ToolDefinition<TSchema, unknown, unknown>;
 type RenderCall = NonNullable<AnyToolDefinition["renderCall"]>;
 type RenderResult = NonNullable<AnyToolDefinition["renderResult"]>;
+type BashSettings = Pick<BashToolOptions, "shellPath" | "commandPrefix">;
 
 type NativeReplayStrategy = {
-	createDefinition: (cwd: string) => AnyToolDefinition;
+	createDefinition: (cwd: string, bashSettings?: BashSettings) => AnyToolDefinition;
 	renderReplayCall?: (
 		args: Parameters<RenderCall>[0],
 		theme: Parameters<RenderCall>[1],
@@ -126,7 +129,7 @@ const NATIVE_CURSOR_TOOL_STRATEGIES: Record<BuiltinNativeCursorToolName, NativeR
 		renderReplayCall: renderReadReplayCall,
 		renderReplayResult: renderReadReplayResult,
 	},
-	bash: { createDefinition: (cwd) => createBashToolDefinition(cwd) as AnyToolDefinition },
+	bash: { createDefinition: (cwd, settings) => createBashToolDefinition(cwd, settings) as AnyToolDefinition },
 	edit: {
 		createDefinition: (cwd) => createEditToolDefinition(cwd) as AnyToolDefinition,
 		renderReplayCall: (args, theme, context) =>
@@ -202,21 +205,26 @@ export function wrapNativeCursorTool<TParams extends TSchema, TDetails, TState>(
 	};
 }
 
-export function createNativeCursorToolDefinition(toolName: NativeCursorToolName, cwd: string): ToolDefinition<TSchema, unknown, unknown> {
+export function createNativeCursorToolDefinition(toolName: NativeCursorToolName, cwd: string, bashSettings?: BashSettings): AnyToolDefinition {
 	const strategy = getNativeReplayStrategy(toolName);
-	if (strategy) return strategy.createDefinition(cwd);
+	if (strategy) return strategy.createDefinition(cwd, bashSettings);
 	if (isCursorReplayToolName(toolName)) return createCursorReplayOnlyToolDefinition(toolName) as ToolDefinition<TSchema, unknown, unknown>;
 	throw new Error(`Unsupported Cursor native replay tool: ${toolName}`);
 }
 
 export function registerNativeCursorTool(
-	pi: Pick<import("@earendil-works/pi-coding-agent").ExtensionAPI, "registerTool">,
+	pi: Pick<ExtensionAPI, "registerTool" | "getSettings">,
 	toolName: NativeCursorToolName,
 	getCwd: () => string,
 	state: CursorNativeToolDisplayState,
 ): void {
-	const definition = createNativeCursorToolDefinition(toolName, getCwd());
-	pi.registerTool(wrapNativeCursorTool(definition, () => createNativeCursorToolDefinition(toolName, getCwd()), state));
+	const getDefinition = () => {
+		const cwd = getCwd();
+		if (toolName !== "bash") return createNativeCursorToolDefinition(toolName, cwd);
+		const { shellPath, shellCommandPrefix } = pi.getSettings();
+		return createNativeCursorToolDefinition(toolName, cwd, { shellPath, commandPrefix: shellCommandPrefix });
+	};
+	pi.registerTool(wrapNativeCursorTool(getDefinition(), getDefinition, state));
 }
 
 export { CURSOR_MODEL_ACTIVE_REPLAY_TOOL_NAMES, CURSOR_REPLAY_TOOL_NAMES };

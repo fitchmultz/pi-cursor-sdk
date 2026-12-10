@@ -295,6 +295,7 @@ export async function createNativeToolDisplayPiForTest(registeredTools: Register
 			pi.registerTool(tool as RegisteredTool);
 		},
 		getAllTools: pi.getAllTools,
+		getSettings: pi.getSettings,
 		getActiveTools: pi.getActiveTools,
 		setActiveTools: pi.setActiveTools,
 	};

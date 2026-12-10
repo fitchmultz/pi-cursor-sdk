@@ -1,5 +1,5 @@
 import { hash } from "node:crypto";
-import { closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, readFileSync, readSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { fuzzyFilter, type AutocompleteItem } from "@earendil-works/pi-tui";
@@ -13,7 +13,7 @@ import {
 	CLOUD_LIFECYCLE_ENTRY_TYPE,
 	CLOUD_LIFECYCLE_JOURNAL_PREFIX,
 } from "../shared/cursor-cloud-lifecycle-constants.mjs";
-import { createRegularFileExclusive, fsyncExistingRegularFile, openExistingRegularFileNoFollow } from "./cursor-durable-fs.js";
+import { createRegularFileExclusive, fsyncDirectoryIfSupported, fsyncExistingRegularFile, openExistingRegularFileNoFollow } from "./cursor-durable-fs.js";
 import { truncateCursorDisplayLine } from "./cursor-display-text.js";
 import { asRecord, getString } from "./cursor-record-utils.js";
 import { scrubSensitiveText } from "./cursor-sensitive-text.js";
@@ -230,7 +230,6 @@ function appendDurableCloudLifecycleEntry(data: CursorCloudLifecycleEntryData, a
 	const path = durableLedgerPath(sessionFile, sessionId);
 	let created = false;
 	let fd: number | undefined;
-	let directoryFd: number | undefined;
 	try {
 		const flags = constants.O_RDWR | constants.O_APPEND;
 		try {
@@ -246,18 +245,14 @@ function appendDurableCloudLifecycleEntry(data: CursorCloudLifecycleEntryData, a
 		const needsFrameBoundary = size > 0 && readSync(fd, lastByte, 0, 1, size - 1) === 1 && lastByte[0] !== 0x0a;
 		writeFileSync(fd, `${needsFrameBoundary ? "\n" : ""}${JSON.stringify(entry)}\n`);
 		fsyncSync(fd);
-		if (created) {
-			directoryFd = openSync(dirname(path), "r");
-			fsyncSync(directoryFd);
-		}
+		if (created) fsyncDirectoryIfSupported(dirname(path));
 		return true;
 	} catch {
 		return false;
 	} finally {
-		for (const openFd of [fd, directoryFd]) {
-			if (openFd === undefined) continue;
+		if (fd !== undefined) {
 			try {
-				closeSync(openFd);
+				closeSync(fd);
 			} catch {
 				// fsync already established the durability decision.
 			}

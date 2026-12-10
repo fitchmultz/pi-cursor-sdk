@@ -129,7 +129,13 @@ describe("registerCursorSkillTool", () => {
 		}));
 
 		const tool = getHarnessRegisteredTool(pi._tools, CURSOR_ACTIVATE_SKILL_TOOL_NAME);
-		const toolResult = await tool.execute("call-1", { name: "global-skill" }, undefined, undefined, createExtensionTestContext({ model: makeModel("composer-2.5"), cwd: dir }));
+		const args = { skill: "global-skill" };
+		expect(tool.prepareArguments?.({ name: "global-skill" })).toEqual(args);
+		expect(tool.prepareArguments?.(args)).toBe(args);
+		for (const invalid of [null, { name: 123 }, { skill: 123, name: "global-skill" }]) {
+			expect(tool.prepareArguments?.(invalid)).toBe(invalid);
+		}
+		const toolResult = await tool.execute("call-1", args, undefined, undefined, createExtensionTestContext({ model: makeModel("composer-2.5"), cwd: dir }));
 		const text = toolResult.content?.[0]?.type === "text" ? toolResult.content[0].text : "";
 
 		expect(toolResult).not.toMatchObject({ isError: true });

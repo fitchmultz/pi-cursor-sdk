@@ -168,7 +168,7 @@ describe("streamCursor native replay live run", () => {
 		expect(replayDone.message.content).toEqual([{ type: "text", text: "Final answer only." }]);
 	});
 
-	it("uses the completed model request's usage for a native toolUse turn emitted before the SDK turn ends", async () => {
+	it.each(["step ID", "matched start"] as const)("attributes model usage across cloned tool completions using the %s", async (identity) => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
@@ -177,8 +177,11 @@ describe("streamCursor native replay live run", () => {
 		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler; onStep: CursorStepHandler }) => {
 			opts.onDelta({ update: { type: "text-delta", text: "I am checking files." } });
 			const toolCall = { name: "read", args: { path: "README.md" }, result: { status: "success", value: { content: "# pi-cursor-sdk" } } };
-			opts.onStep({ step: { type: "toolCall", message: toolCall } });
-			opts.onDelta({ update: { type: "tool-call-completed", callId: "c1", modelCallId: "model-call-1", toolCall } });
+			if (identity === "matched start") {
+				opts.onDelta({ update: { type: "tool-call-started", callId: "c1", modelCallId: "model-call-1", toolCall: { name: toolCall.name, args: toolCall.args } } });
+			}
+			opts.onStep({ step: { type: "toolCall", ...(identity === "step ID" ? { id: "c1" } : {}), message: toolCall } });
+			opts.onDelta({ update: { type: "tool-call-completed", callId: "c1", modelCallId: "model-call-1", toolCall: structuredClone(toolCall) } });
 			// Captured SDK 1.4.2 order: the request completes after its tool call; turn-ended arrives only when the run ends.
 			opts.onDelta({
 				update: {

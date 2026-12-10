@@ -40,7 +40,7 @@ describe("origin usage recorder and supported view", () => {
 		});
 	});
 
-	it("matches a legacy relative claim to its absolute journal origin", async () => {
+	it("rejects a claim with a relative session file", async () => {
 		const s = setup();
 		await s.start(agent());
 		const sessionFile = s.manager.getSessionFile()!;
@@ -53,9 +53,7 @@ describe("origin usage recorder and supported view", () => {
 		writeFileSync(sessionFile, `${lines.join("\n")}\n`);
 		s.replace(SessionManager.open(sessionFile));
 
-		const view = readCursorUsageView(s.pi, s.ctx());
-		expect(view).toMatchObject({ persistenceStatus: "ok", records: [{ kind: "start", origin: { sessionFile } }] });
-		expect(view.unclaimedRecords).toEqual([]);
+		expect(() => readCursorUsageView(s.pi, s.ctx())).toThrow("invalid Cursor usage origin");
 	});
 
 	it("preserves an optional Pi image-output rate when reopening the usage journal", async () => {

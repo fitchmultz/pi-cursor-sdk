@@ -109,12 +109,12 @@ function text(value: unknown): value is string {
 function only(record: Record<string, unknown>, keys: readonly string[]): boolean {
 	return Object.keys(record).every(key => keys.includes(key));
 }
-function validateOrigin(value: unknown, allowRelativeSessionFile = false): CursorUsageOrigin {
+function validateOrigin(value: unknown): CursorUsageOrigin {
 	const origin = asRecord(value);
 	if (!origin || !only(origin, ["sessionFile", "sessionId", "anchorId"]) || !text(origin.sessionId) ||
-		(origin.sessionFile !== undefined && (!text(origin.sessionFile) || (!allowRelativeSessionFile && !isAbsolute(origin.sessionFile)))) ||
+		(origin.sessionFile !== undefined && (!text(origin.sessionFile) || !isAbsolute(origin.sessionFile))) ||
 		(origin.anchorId !== null && !text(origin.anchorId))) throw new Error("invalid Cursor usage origin");
-	return { ...origin, sessionFile: origin.sessionFile === undefined ? undefined : resolve(origin.sessionFile) } as CursorUsageOrigin;
+	return { sessionId: origin.sessionId, sessionFile: origin.sessionFile, anchorId: origin.anchorId };
 }
 function cleanSelection(value: unknown): StartData["modelSelection"] {
 	const selection = asRecord(value);
@@ -370,8 +370,7 @@ export function readCursorUsageView(pi: CursorUsageApi, ctx: ExtensionContext): 
 		if (entry.type !== "custom" || entry.customType !== CLAIM_TYPE) return [];
 		const data = asRecord(entry.data);
 		if (!data || !only(data, ["version", "turnId", "origin"]) || data.version !== 1 || !text(data.turnId)) throw new Error("invalid Cursor usage origin claim");
-		// Older Pi sessions may already contain a relative native claim from before journal validation.
-		return [{ entryId: entry.id, turnId: data.turnId, origin: validateOrigin(data.origin, true) }];
+		return [{ entryId: entry.id, turnId: data.turnId, origin: validateOrigin(data.origin) }];
 	});
 	const claims = readClaims(branch);
 	const sessionClaims = readClaims(ctx.sessionManager.getEntries());

@@ -15,6 +15,8 @@ import { createAssistantMessageEventStream, getCurrentSystemPrompt, getCurrentTo
 import { CURSOR_ACTIVATE_SKILL_MCP_NAME, CURSOR_ACTIVATE_SKILL_TOOL_NAME, registerCursorSkillTool } from "../src/cursor-skill-tool.js";
 import { registerCursorPiToolBridge, type CursorPiToolBridgeRun, type CursorPiBridgeToolRequest } from "../src/cursor-pi-tool-bridge.js";
 import { computeCursorContextFingerprint } from "../src/context.js";
+import { registerCursorAgentsContextDedup } from "../src/cursor-agents-context-registration.js";
+import { CURSOR_SETTING_SOURCES_ENV } from "../src/cursor-setting-sources.js";
 import { planCursorSessionSend } from "../src/cursor-session-send-policy.js";
 import { getCursorPiBridgeMcpUrl, makeAssistantMessage } from "./helpers/pi-harness.js";
 
@@ -246,3 +248,51 @@ it.each(["session_start", "activation", "model_select"] as const)(
 	},
 	15000,
 );
+
+it("preserves later extensions' systemPromptOptions.sections alongside Cursor skill and context hooks", async () => {
+	const previousSettingSources = process.env[CURSOR_SETTING_SOURCES_ENV];
+	process.env[CURSOR_SETTING_SOURCES_ENV] = "all";
+	const root = await mkdtemp(join(tmpdir(), "cursor-skill-sections-"));
+	const skill = await createSkill(root, "proof", "Follow the proof skill instructions.");
+	const captured: Context[] = [];
+	const contextFixture: ExtensionFactory = (pi) => {
+		pi.on("before_agent_start", (event) => {
+			event.systemPromptOptions.contextFiles = [
+				{ path: join(root, "AGENTS.md"), content: "OVERLAPPING_PROJECT_AGENTS" },
+				{ path: join(root, "NOTES.md"), content: "PRESERVED_PROJECT_NOTES" },
+			];
+		});
+	};
+	const laterSectionExtension: ExtensionFactory = (pi) => {
+		pi.on("before_agent_start", (event) => {
+			const sections = (event.systemPromptOptions.sections ??= {});
+			sections.reply_style = "Format replies with status pills.";
+		});
+	};
+	const { session } = await createNativeSkillSession(
+		root,
+		[skill],
+		(context) => {
+			captured.push({ ...context, messages: structuredClone(context.messages) });
+			return [{ type: "text", text: "OK" }];
+		},
+		[contextFixture, registerCursorAgentsContextDedup, laterSectionExtension],
+	);
+	try {
+		await session.prompt("Hello.");
+		expect(captured).toHaveLength(1);
+		const systemPrompt = getCurrentSystemPrompt(captured[0].messages);
+		expect(systemPrompt).toContain("call pi__cursor_activate_skill");
+		expect(systemPrompt).toContain("<reply_style>\nFormat replies with status pills.\n</reply_style>");
+		expect(systemPrompt).not.toContain("OVERLAPPING_PROJECT_AGENTS");
+		expect(systemPrompt).toContain("PRESERVED_PROJECT_NOTES");
+	} finally {
+		if (previousSettingSources === undefined) {
+			delete process.env[CURSOR_SETTING_SOURCES_ENV];
+		} else {
+			process.env[CURSOR_SETTING_SOURCES_ENV] = previousSettingSources;
+		}
+		session.dispose();
+		await rm(root, { recursive: true, force: true });
+	}
+}, 15000);

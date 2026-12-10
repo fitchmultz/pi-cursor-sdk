@@ -1,6 +1,7 @@
 import type {
 	BeforeAgentStartEvent,
 	BeforeAgentStartEventResult,
+	BuildSystemPromptOptions,
 	ExtensionContext,
 	ExtensionHandler,
 	SessionStartEvent,
@@ -16,6 +17,13 @@ type CursorModelSessionStartHandler = ExtensionHandler<SessionStartEvent>;
 type CursorModelSelectHandler = (event: CursorModelSelectEvent, ctx: CursorModelLifecycleContext) => Promise<void> | void;
 type CursorModelTurnStartHandler = ExtensionHandler<TurnStartEvent>;
 type CursorModelBeforeAgentStartHandler = ExtensionHandler<BeforeAgentStartEvent, BeforeAgentStartEventResult>;
+
+/** Pi only renders editable prompt sections when an earlier hook has not forced the whole prompt. */
+export function canEditSystemPromptOptions(
+	options: BuildSystemPromptOptions | undefined,
+): options is BuildSystemPromptOptions & { forceSystemPrompt?: undefined } {
+	return options !== undefined && options.forceSystemPrompt === undefined;
+}
 
 export interface CursorModelLifecycleExtensionApi {
 	on(event: "session_start", handler: ExtensionHandler<SessionStartEvent>): void;

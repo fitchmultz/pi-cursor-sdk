@@ -86,18 +86,6 @@ function shouldRemovePiAgentsContextFile(
 	}
 }
 
-function shouldSuppressPiAgentsContext(
-	model: ExtensionContext["model"],
-	contextFiles: readonly PiAgentsContextFile[],
-	settingSources: SettingSource[] | undefined,
-	agentDir?: string,
-): boolean {
-	if (!isCursorModel(model)) return false;
-	if (parseEnvBoolean(process.env[CURSOR_PRESERVE_PI_AGENTS_MD_ENV], false)) return false;
-	if (contextFiles.length === 0) return false;
-	return contextFiles.some((file) => shouldRemovePiAgentsContextFile(file, settingSources, agentDir));
-}
-
 /** Exact pi `buildSystemPrompt()` serialization for one context file block. */
 export function serializePiProjectInstructionsBlock(file: PiAgentsContextFile): string {
 	return `${PI_PROJECT_INSTRUCTIONS_OPEN_PREFIX}${file.path}">\n${file.content}\n${PI_PROJECT_INSTRUCTIONS_CLOSE}`;
@@ -116,23 +104,11 @@ export function serializePiProjectContextSection(contextFiles: readonly PiAgents
 }
 
 /** Remove pi context blocks that overlap Cursor setting sources. */
-export function removePiAgentsContextFromSystemPrompt(
+function replacePiProjectContextSection(
 	systemPrompt: string,
 	contextFiles: readonly PiAgentsContextFile[],
-	settingSources: SettingSource[] | undefined,
-	agentDir?: string,
+	retainedContextFiles: readonly PiAgentsContextFile[],
 ): string {
-	const retainedContextFiles: PiAgentsContextFile[] = [];
-	let removedAny = false;
-	for (const file of contextFiles) {
-		if (shouldRemovePiAgentsContextFile(file, settingSources, agentDir)) {
-			removedAny = true;
-			continue;
-		}
-		retainedContextFiles.push(file);
-	}
-	if (!removedAny) return systemPrompt;
-
 	// Match only the exact known files; never strip arbitrary user-authored XML
 	// or neighboring custom sections.
 	const originalSection = serializePiProjectContextSection(contextFiles);
@@ -140,6 +116,23 @@ export function removePiAgentsContextFromSystemPrompt(
 	if (start < 0) return systemPrompt;
 	const replacementSection = serializePiProjectContextSection(retainedContextFiles);
 	return systemPrompt.slice(0, start) + replacementSection + systemPrompt.slice(start + originalSection.length);
+}
+
+export function filterCursorAgentsContextFiles(
+	model: ExtensionContext["model"],
+	contextFiles: readonly PiAgentsContextFile[],
+	settingSourcesRaw?: string,
+	agentDir?: string,
+	runtime: CursorRuntime = "local",
+): PiAgentsContextFile[] | undefined {
+	if (runtime === "cloud" || !isCursorModel(model) || contextFiles.length === 0) return undefined;
+	if (parseEnvBoolean(process.env[CURSOR_PRESERVE_PI_AGENTS_MD_ENV], false)) return undefined;
+	const settingSources =
+		settingSourcesRaw === undefined
+			? getEffectiveCursorSettingSources()
+			: resolveCursorSettingSources(settingSourcesRaw);
+	const retained = contextFiles.filter((file) => !shouldRemovePiAgentsContextFile(file, settingSources, agentDir));
+	return retained.length < contextFiles.length ? retained : undefined;
 }
 
 export function resolveCursorFacingSystemPrompt(
@@ -150,14 +143,7 @@ export function resolveCursorFacingSystemPrompt(
 	agentDir?: string,
 	runtime: CursorRuntime = "local",
 ): string {
-	if (runtime === "cloud" || !systemPromptOptions) return systemPrompt;
-	const contextFiles = systemPromptOptions.contextFiles ?? [];
-	const settingSources =
-		settingSourcesRaw === undefined
-			? getEffectiveCursorSettingSources()
-			: resolveCursorSettingSources(settingSourcesRaw);
-	if (!shouldSuppressPiAgentsContext(model, contextFiles, settingSources, agentDir)) {
-		return systemPrompt;
-	}
-	return removePiAgentsContextFromSystemPrompt(systemPrompt, contextFiles, settingSources, agentDir);
+	const contextFiles = systemPromptOptions?.contextFiles ?? [];
+	const retained = filterCursorAgentsContextFiles(model, contextFiles, settingSourcesRaw, agentDir, runtime);
+	return retained ? replacePiProjectContextSection(systemPrompt, contextFiles, retained) : systemPrompt;
 }

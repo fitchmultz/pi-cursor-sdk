@@ -33,7 +33,17 @@ function isWithin(root: string, path: string): boolean {
 }
 
 function canonicalPath(path: string): string {
-	try { return realpathSync(path); } catch { return path; }
+	try {
+		return realpathSync(path);
+	} catch {
+		const parent = dirname(path);
+		if (parent === path) return path;
+		try {
+			return join(realpathSync(parent), basename(path));
+		} catch {
+			return path;
+		}
+	}
 }
 
 /** Exact pi `buildSystemPrompt()` serialization for one context file block. */
@@ -92,15 +102,16 @@ export function filterCursorAgentsContextFiles(
 	const realRoot = canonicalPath(root);
 	const home = homedir();
 	const scanNested = repoRoot !== undefined && relative(canonicalPath(home), realRoot) !== "";
-	const cursorUserRoot = cursorSettingSourcesIncludes(settingSources, "user") ? join(home, ".cursor") : undefined;
+	const cursorUserRoot = cursorSettingSourcesIncludes(settingSources, "user") ? canonicalPath(join(home, ".cursor")) : undefined;
 	const duplicates = new Set(candidates.filter(({ path }) => {
-		const directory = dirname(resolve(path));
-		if (!isWithin(root, directory)) return false;
-		const nested = relative(root, directory);
+		const directory = canonicalPath(dirname(resolve(path)));
+		if (!isWithin(realRoot, directory)) return false;
+		const nested = relative(realRoot, directory);
 		if (nested && (!scanNested || nested.split(sep).some((part) => part.startsWith(".")))) return false;
+		const realPath = canonicalPath(path);
 		// User settings don't load standalone AGENTS.md/CLAUDE.md from ~/.cursor.
-		if (cursorUserRoot && isWithin(cursorUserRoot, path)) return false;
-		return isWithin(realRoot, canonicalPath(path));
+		if (cursorUserRoot && isWithin(cursorUserRoot, realPath)) return false;
+		return isWithin(realRoot, realPath);
 	}));
 	const retained = contextFiles.filter((file) => !duplicates.has(file));
 	return retained.length < contextFiles.length ? retained : undefined;

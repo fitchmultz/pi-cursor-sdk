@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import childProcess, { spawnSync } from "node:child_process";
-import spawn from "cross-spawn";
+import { spawnSync as crossSpawnSync } from "cross-spawn";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -81,7 +81,7 @@ for (const scenario of [undefined, "build", "verify", "native", "forwarded"]) {
     delete env.NODE_TEST_CONTEXT;
     delete env.BASH_ENV;
     const args = ["run", "check:compat", ...(scenario === "forwarded" ? ["--", "test/forwarded.test.mjs"] : [])];
-    const result = spawn.sync("npm", args, { cwd, encoding: "utf8", env });
+    const result = crossSpawnSync("npm", args, { cwd, encoding: "utf8", env });
     if (process.env.PI_CURSOR_TEST_EVIDENCE_DIR) writeRawTestEvidence(process.env.PI_CURSOR_TEST_EVIDENCE_DIR,
       `compat-command-${scenario ?? "pass"}.json`, JSON.stringify({ status: result.status,
         signal: result.signal, error: result.error?.message, stdout: result.stdout, stderr: result.stderr,

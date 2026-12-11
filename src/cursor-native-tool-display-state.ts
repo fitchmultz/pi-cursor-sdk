@@ -64,10 +64,6 @@ export function setCursorNativeToolDisplayRuntimeRequested(requested: boolean, p
 	getCursorNativeToolDisplayState(pi).runtimeRequested = requested;
 }
 
-export function isCursorNativeToolDisplayEnabled(): boolean {
-	return getCursorNativeToolDisplayState().registeredNativeToolSources.size > 0;
-}
-
 export function isCursorNativeToolDisplayRuntimeEnabled(state = getCursorNativeToolDisplayState()): boolean {
 	return state.runtimeRequested && readBooleanEnv(NATIVE_CURSOR_TOOL_DISPLAY_ENV) !== false && state.registeredNativeToolSources.size > 0;
 }
@@ -102,10 +98,6 @@ export function consumeCursorNativeToolDisplay(id: string, state: CursorNativeTo
 
 export function isCursorReplayToolCallId(toolCallId: string): boolean {
 	return toolCallId.startsWith("cursor-replay-");
-}
-
-export function isCursorFileMutationToolName(toolName: string): toolName is "edit" | "write" {
-	return toolName === "edit" || toolName === "write";
 }
 
 export const __testUtils = {

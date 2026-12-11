@@ -80,10 +80,10 @@
   },
   "dependencies": {
     "@cursor/sdk": "1.5.6",
-    "@hono/node-server": "2.1.8",
+    "@hono/node-server": "2.1.11",
     "@modelcontextprotocol/hono": "2.0.2",
-    "@modelcontextprotocol/server": "2.3.1",
-    "hono": "4.13.18",
+    "@modelcontextprotocol/server": "2.5.0",
+    "hono": "4.13.24",
     "zod": "4.6.6"
   },
   "bundledDependencies": [
@@ -99,20 +99,20 @@
     "typebox": "*"
   },
   "devDependencies": {
-    "@connectrpc/connect": "2.2.0",
+    "@connectrpc/connect": "2.3.2",
     "@earendil-works/pi-ai": "1.9.1",
     "@earendil-works/pi-coding-agent": "1.9.1",
     "@earendil-works/pi-tui": "1.9.1",
-    "@modelcontextprotocol/client": "2.3.1",
-    "@types/node": "24.19.1",
+    "@modelcontextprotocol/client": "2.5.0",
+    "@types/node": "24.19.4",
     "@typescript/typescript6": "6.0.2",
     "@xterm/xterm": "6.0.0",
-    "cross-spawn": "7.1.2",
+    "cross-spawn": "8.0.0",
     "node-pty": "1.1.0",
-    "playwright": "1.64.0",
+    "playwright": "1.65.2",
     "typebox": "1.4.8",
     "typescript": "7.0.2",
-    "vitest": "5.0.3",
+    "vitest": "5.1.2",
     "yaml": "2.9.1"
   },
   "pi": {
@@ -138,6 +138,6 @@
     }
   },
   "overrides": {
-    "minimatch": "11.0.10"
+    "minimatch": "11.0.12"
   }
 }

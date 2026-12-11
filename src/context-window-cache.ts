@@ -55,15 +55,6 @@ export function loadContextWindowCache(): Map<string, number> {
 	return cache;
 }
 
-export function getCachedContextWindowExact(modelId: string): number | undefined {
-	return loadContextWindowCache().get(modelId);
-}
-
-export function getCachedContextWindow(modelId: string): number | undefined {
-	const cache = loadContextWindowCache();
-	return cache.get(modelId) ?? cache.get("default");
-}
-
 export function getCheckpointContextWindow(checkpoint: unknown): number | undefined {
 	const tokenDetails = asRecord(checkpoint)?.tokenDetails;
 	const maxTokens = asRecord(tokenDetails)?.maxTokens;

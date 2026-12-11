@@ -225,8 +225,10 @@ describe("registerCursorSkillTool", () => {
 		const pi = createPiHarness({ activeTools: ["read"] });
 		registerCursorSkillTool(pi);
 		const render = loadInstalledPiBuildSystemPrompt();
+		const ctx = { model: makeModel("composer-2.5"), cwd: "/repo" };
 		const options = {
-			...createDefaultSystemPromptOptions("/repo"),
+			...createDefaultSystemPromptOptions(ctx.cwd),
+			model: ctx.model,
 			selectedTools: ["read"],
 			skills: [
 				makeSkill({ name: "global-skill", filePath: "/repo/SKILL.md" }),
@@ -236,15 +238,17 @@ describe("registerCursorSkillTool", () => {
 		const systemPrompt = render(options);
 		expect(systemPrompt).toContain("<skills>");
 		const event = { type: "before_agent_start", messageType: "user", prompt: "hello", systemPrompt } as const;
-		const ctx = { model: makeModel("composer-2.5"), cwd: "/repo" };
 		const forced = await pi.invokeEvent("before_agent_start", {
 			...event, systemPromptOptions: { ...options, forceSystemPrompt: systemPrompt },
 		}, ctx);
 		const structured = await pi.invokeEvent("before_agent_start", { ...event, systemPromptOptions: options }, ctx);
 
 		expect(structured).toBeUndefined();
-		expect(forced?.systemPrompt).toBe(render(options));
-		expect(render(options).includes(CURSOR_ACTIVATE_SKILL_MCP_NAME)).toBe(runtime === "local");
+		const rendered = render(options);
+		expect(forced?.systemPrompt).toBe(rendered);
+		expect(rendered).toContain("<model>");
+		expect(rendered).toContain("composer-2.5");
+		expect(rendered.includes(CURSOR_ACTIVATE_SKILL_MCP_NAME)).toBe(runtime === "local");
 	});
 
 	it("ignores invalid Cursor runtime overrides for non-Cursor models", async () => {

@@ -287,8 +287,9 @@ describe("registerCursorAgentsContextDedup", () => {
 		const pi = createEventHarness();
 		registerCursorAgentsContextDedup(pi);
 
-		const options = makeSystemPromptOptions([PROJECT_FILE]);
-		const prompt = buildPiSystemPromptWithContextFiles([PROJECT_FILE]);
+		const render = loadInstalledPiBuildSystemPrompt();
+		const options = { ...makeSystemPromptOptions([PROJECT_FILE]), model: makeModel("composer-2.5") };
+		const prompt = render(options);
 		const event = {
 			type: "before_agent_start",
 			messageType: "user",
@@ -301,14 +302,15 @@ describe("registerCursorAgentsContextDedup", () => {
 		expect(hookResult).toBeUndefined();
 		expect(options.contextFiles).toEqual([]);
 
-		const rendered = loadInstalledPiBuildSystemPrompt()(options);
 		const ctx: Context = {
-			systemPrompt: rendered,
+			systemPrompt: render(options),
 			messages: [],
 		};
 		const result = buildCursorPrompt(ctx);
 		expect(result.text).not.toContain("Project guidance");
 		expect(result.text).not.toContain("<project_context>");
+		expect(result.text).toContain("<model>");
+		expect(result.text).toContain("composer-2.5");
 	});
 
 	it("falls back to returning systemPrompt when forceSystemPrompt is already set", async () => {
@@ -316,17 +318,20 @@ describe("registerCursorAgentsContextDedup", () => {
 		const pi = createEventHarness();
 		registerCursorAgentsContextDedup(pi);
 
-		const prompt = buildPiSystemPromptWithContextFiles([PROJECT_FILE]);
+		const options = { ...makeSystemPromptOptions([PROJECT_FILE]), model: makeModel("composer-2.5") };
+		const prompt = loadInstalledPiBuildSystemPrompt()(options);
 		const event = {
 			type: "before_agent_start",
 			messageType: "user",
 			prompt: "hello",
 			systemPrompt: prompt,
-			systemPromptOptions: { ...makeSystemPromptOptions([PROJECT_FILE]), forceSystemPrompt: prompt },
+			systemPromptOptions: { ...options, forceSystemPrompt: prompt },
 		} satisfies BeforeAgentStartEvent & { messageType: "user" };
 		const hookResult = await pi.invokeEvent("before_agent_start", event, cursorModelOverrides);
 
 		expect(hookResult?.systemPrompt).toBeTypeOf("string");
 		expect(hookResult?.systemPrompt).not.toContain("Project guidance");
+		expect(hookResult?.systemPrompt).toContain("<model>");
+		expect(hookResult?.systemPrompt).toContain("composer-2.5");
 	});
 });

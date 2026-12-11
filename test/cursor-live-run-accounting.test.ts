@@ -226,4 +226,36 @@ describe("cursor live-run accounting", () => {
 		});
 	});
 
+	it.each([false, true])("keeps completion order when both tool and stop samples arrive before the first take (with aggregate: %s)", (withAggregate) => {
+		const ledger = new CursorLiveSdkUsageLedger();
+		ledger.recordModelCallCompleted("tool-step", callA);
+		ledger.recordModelCallCompleted("stop-step", callB);
+		if (withAggregate) ledger.recordTurnEnded(aggregate);
+
+		expect(ledger.takeUsage({ modelCallIds: ["tool-step"] })).toEqual({
+			turn: callA,
+			spend: { kind: "charge", entries: withAggregate ? [callA, callB] : [callA] },
+		});
+
+		expect(ledger.takeUsage({ terminal: true, estimateMissingSpend: true })).toEqual({
+			turn: callB,
+			spend: { kind: "charge", entries: withAggregate ? [] : [callB] },
+		});
+	});
+
+	it("does not regress terminal occupancy when a later tool step timed out without a sample", () => {
+		const ledger = new CursorLiveSdkUsageLedger();
+		ledger.takeUsage();
+		ledger.recordModelCallCompleted("bridge-step", callA);
+
+		expect(ledger.takeUsage({ modelCallIds: ["native-timeout"] })).toEqual({
+			turn: undefined,
+			spend: { kind: "charge", entries: [] },
+		});
+
+		expect(ledger.takeUsage({ terminal: true, estimateMissingSpend: true })).toEqual({
+			turn: undefined,
+			spend: { kind: "charge", entries: [callA] },
+		});
+	});
 });

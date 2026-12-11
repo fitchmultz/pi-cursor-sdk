@@ -115,7 +115,8 @@ export interface CursorLiveRunCoordinator {
 	attachSdkRun(run: CursorLiveRun, sdkRun: CursorLiveSdkRun): void;
 	settle(run: CursorLiveRun, outcome: CursorLiveRunSettledOutcome): void;
 	recordSdkTurnEnded(run: CursorLiveRun, usage?: CursorSdkTurnUsage): void;
-	recordSdkModelCallCompleted(run: CursorLiveRun, modelCallId: string, usage: CursorSdkTurnUsage): void;
+	noteSdkModelCall(run: CursorLiveRun, modelCallId: string): void;
+	recordSdkModelCallCompleted(run: CursorLiveRun, modelCallId: string, usage?: CursorSdkTurnUsage): void;
 	hasUntakenSdkTurnObservation(run: CursorLiveRun): boolean;
 	hasPendingSiblingNativeTools(run: CursorLiveRun): boolean;
 	hasQueuedNativeToolUsage(run: CursorLiveRun): boolean;
@@ -130,7 +131,9 @@ export interface CursorLiveRunCoordinator {
 	getPendingFromContext(context: Context, getReplayId: CursorReplayIdResolver, scopeKey: string): CursorLiveRun | undefined;
 	getActiveForScope(scopeKey?: string): CursorLiveRun | undefined;
 	isReady(run: CursorLiveRun): boolean;
+	getChangeVersion(run: CursorLiveRun): number;
 	waitForProgress(run: CursorLiveRun, signal?: AbortSignal): Promise<void>;
+	waitForChange(run: CursorLiveRun, sinceVersion: number, signal?: AbortSignal): Promise<void>;
 	withRunLease<T>(run: CursorLiveRun, signal: AbortSignal | undefined, body: () => Promise<T>): Promise<CursorLiveRunLeaseResult<T>>;
 	requestIdleDispose(run: CursorLiveRun): void;
 	release(run: CursorLiveRun): Promise<void>;
@@ -184,6 +187,7 @@ type CursorLiveRunIdleExpiry =
 	| { kind: "armed"; timer: ReturnType<typeof setTimeout> };
 
 interface CursorLiveRunPrivateState {
+	version: number;
 	readonly sdkUsage: CursorLiveSdkUsageLedger;
 	waiters: Set<ProgressWaiter>;
 	pendingCallUnsubscribers?: Array<() => void>;
@@ -229,7 +233,7 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 	function getPrivateState(run: CursorLiveRun): CursorLiveRunPrivateState {
 		let state = privateStates.get(run);
 		if (!state) {
-			state = { sdkUsage: new CursorLiveSdkUsageLedger(), waiters: new Set(), lease: { kind: "free" }, idle: { kind: "none" } };
+			state = { version: 0, sdkUsage: new CursorLiveSdkUsageLedger(), waiters: new Set(), lease: { kind: "free" }, idle: { kind: "none" } };
 			privateStates.set(run, state);
 		}
 		return state;
@@ -269,6 +273,7 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 
 	function notifyProgress(run: CursorLiveRun): void {
 		const state = getPrivateState(run);
+		state.version += 1;
 		const waiters = [...state.waiters];
 		state.waiters.clear();
 		for (const waiter of waiters) {
@@ -440,9 +445,15 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 			notifyProgress(run);
 		},
 
+		noteSdkModelCall(run, modelCallId): void {
+			if (run.resources.kind !== "open") return;
+			getPrivateState(run).sdkUsage.noteModelCall(modelCallId);
+			notifyProgress(run);
+		},
+
 		recordSdkModelCallCompleted(run, modelCallId, usage): void {
 			if (run.resources.kind !== "open") return;
-			getPrivateState(run).sdkUsage.recordModelCallCompleted(modelCallId, usage);
+			if (usage) getPrivateState(run).sdkUsage.recordModelCallCompleted(modelCallId, usage);
 			notifyProgress(run);
 		},
 
@@ -454,20 +465,16 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 			if (run.resources.kind !== "open" || run.outcome.kind !== "running") return false;
 			if ([run.bridgeRun, run.sessionBridgeRun].some((bridge) => bridge?.hasPendingToolCalls())) return false;
 			if (run.pendingEvents[0]?.type !== "tool") return false;
-			const modelCallIds = new Set<string>();
+			const headModelCallId = run.pendingEvents[0].tool.modelCall?.id;
+			if (!headModelCallId) return false;
 			for (const event of run.pendingEvents) {
 				if (event.type === "bridge-tool" || event.type === "text-delta" || event.type === "text-completed") return false;
-				if (event.type === "tool" && event.tool.modelCall?.id) modelCallIds.add(event.tool.modelCall.id);
+				if (event.type === "tool" && event.tool.modelCall?.id !== headModelCallId) return false;
 			}
-			for (const modelCallId of modelCallIds) {
-				if (
-					!getPrivateState(run).sdkUsage.hasRecordedModelCallUsage(modelCallId)
-					&& run.hasPendingStartedToolForModelCall?.(modelCallId) === true
-				) {
-					return true;
-				}
-			}
-			return false;
+			return (
+				!getPrivateState(run).sdkUsage.hasRecordedModelCallUsage(headModelCallId)
+				&& run.hasPendingStartedToolForModelCall?.(headModelCallId) === true
+			);
 		},
 
 		hasQueuedNativeToolUsage(run): boolean {
@@ -564,11 +571,21 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 			return run.resources.kind !== "open" || run.pendingEvents.length > 0 || run.outcome.kind !== "running";
 		},
 
+		getChangeVersion(run): number {
+			return getPrivateState(run).version;
+		},
+
 		async waitForProgress(run, signal): Promise<void> {
 			if (signal?.aborted) throw new CursorLiveRunAbortError();
 			if (coordinator.isReady(run)) return;
+			await coordinator.waitForChange(run, getPrivateState(run).version, signal);
+		},
+
+		async waitForChange(run, sinceVersion, signal): Promise<void> {
+			if (signal?.aborted) throw new CursorLiveRunAbortError();
+			const state = getPrivateState(run);
+			if (run.resources.kind !== "open" || state.version !== sinceVersion) return;
 			await new Promise<void>((resolve, reject) => {
-				const state = getPrivateState(run);
 				const waiter: ProgressWaiter = { resolve, reject, signal };
 				const cleanup = (): void => {
 					state.waiters.delete(waiter);
@@ -586,6 +603,11 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 				state.waiters.add(waiter);
 				if (signal?.aborted) {
 					onAbort();
+					return;
+				}
+				if (run.resources.kind !== "open" || state.version !== sinceVersion) {
+					cleanup();
+					resolve();
 					return;
 				}
 				signal?.addEventListener("abort", onAbort, { once: true });

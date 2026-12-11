@@ -54,6 +54,7 @@ export function createCursorLiveRunAccountingState(promptInputTokens: number): C
 
 interface ModelCall {
 	readonly usage: CursorSdkTurnUsage;
+	readonly seq: number;
 	coveredByAggregate: boolean;
 }
 
@@ -61,6 +62,9 @@ const ZERO_USAGE: CursorSdkTurnUsage = { inputTokens: 0, outputTokens: 0, cacheR
 
 /** Owned by one live run. Mutable SDK events never enter the prompt accounting snapshots. */
 export class CursorLiveSdkUsageLedger {
+	private nextSeq = 1;
+	private representedSeq = 0;
+	private readonly seqById = new Map<string, number>();
 	private readonly calls = new Map<string, ModelCall | "emitted">();
 	private readonly currentCalls = new Set<ModelCall>();
 	private observation: CursorLiveSdkTurnUsageObservation = { kind: "awaiting" };
@@ -71,14 +75,24 @@ export class CursorLiveSdkUsageLedger {
 		return this.observation.kind === "available";
 	}
 
+	noteModelCall(id: string): number {
+		const existing = this.seqById.get(id);
+		if (existing !== undefined) return existing;
+		const seq = this.nextSeq;
+		this.nextSeq += 1;
+		this.seqById.set(id, seq);
+		return seq;
+	}
+
 	hasRecordedModelCallUsage(id: string): boolean {
 		const call = this.calls.get(id);
 		return call !== undefined && call !== "emitted";
 	}
 
 	recordModelCallCompleted(id: string, usage: CursorSdkTurnUsage): void {
+		const seq = this.noteModelCall(id);
 		if (this.calls.has(id)) return;
-		const call = { usage, coveredByAggregate: false };
+		const call: ModelCall = { usage, seq, coveredByAggregate: false };
 		this.calls.set(id, call);
 		this.currentCalls.add(call);
 	}
@@ -129,24 +143,28 @@ export class CursorLiveSdkUsageLedger {
 			}
 		};
 		for (const id of modelCallIds) {
+			const seq = this.noteModelCall(id);
+			this.representedSeq = Math.max(this.representedSeq, seq);
 			const call = this.calls.get(id);
 			// Preserve the tombstone even if completion arrives after the tool turn.
-			this.calls.delete(id);
 			this.calls.set(id, "emitted");
 			if (!call || call === "emitted") continue;
 			turn = call.usage;
 			chargeCall(call);
 		}
+		if (!terminal && modelCallIds.length === 0) {
+			this.representedSeq = Math.max(this.representedSeq, this.nextSeq - 1);
+		}
 		if (terminal) {
 			let untakenTurn: CursorSdkTurnUsage | undefined;
 			for (const [id, call] of this.calls) {
-				if (call === "emitted") {
-					untakenTurn = undefined;
-					continue;
-				}
+				if (call === "emitted") continue;
 				this.calls.set(id, "emitted");
-				untakenTurn = call.usage;
 				chargeCall(call);
+				if (call.seq > this.representedSeq) {
+					untakenTurn = call.usage;
+					this.representedSeq = call.seq;
+				}
 			}
 			if (turn === undefined && (observation.kind !== "available" || observation.usage === undefined)) {
 				turn = untakenTurn;

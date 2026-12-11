@@ -1093,4 +1093,61 @@ describe("streamCursor native replay live run", () => {
 			await cursorProviderTestUtils.releaseAllPendingCursorLiveRunsForTests();
 		}
 	});
+
+	it("aborts instead of emitting a native toolUse turn when cancelled in the same tick that wakes sibling coalescing", async () => {
+		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		const registeredTools: RegisteredTool[] = [];
+		await registerNativeToolDisplayForTest(registeredTools);
+
+		const controller = new AbortController();
+		const run = deferredRunWait();
+		const cancelRun = vi.fn().mockResolvedValue(undefined);
+		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+			opts.onDelta({
+				update: {
+					type: "tool-call-started",
+					callId: "c1",
+					modelCallId: "model-abort-race",
+					toolCall: { name: "read", args: { path: "a.md" } },
+				},
+			});
+			opts.onDelta({
+				update: {
+					type: "tool-call-started",
+					callId: "c2",
+					modelCallId: "model-abort-race",
+					toolCall: { name: "read", args: { path: "b.md" } },
+				},
+			});
+			opts.onDelta({
+				update: {
+					type: "tool-call-completed",
+					callId: "c1",
+					modelCallId: "model-abort-race",
+					toolCall: { name: "read", args: { path: "a.md" }, result: { status: "success", value: { content: "a" } } },
+				},
+			});
+			setTimeout(() => {
+				opts.onDelta({
+					update: {
+						type: "model-call-completed",
+						modelCallId: "model-abort-race",
+						usage: { inputTokens: 20_000, outputTokens: 40, cacheReadTokens: 19_000, cacheWriteTokens: 0 },
+					},
+				});
+				controller.abort();
+			}, 250);
+			return asMockCursorRun({ id: "run-abort-race", agentId: "agent-1", status: "running", wait: run.wait, cancel: cancelRun });
+		});
+		mockCreatedAgent({ send: mockSend });
+
+		const eventsPromise = collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key", signal: controller.signal }));
+		await vi.advanceTimersByTimeAsync(260);
+		const events = await eventsPromise;
+
+		expect(hasEventType(events, "done")).toBe(false);
+		expect(getErrorEvent(events).reason).toBe("aborted");
+		expect(cursorProviderTestUtils.pendingCursorNativeRunCount()).toBe(0);
+		expect(cancelRun).toHaveBeenCalled();
+	});
 });

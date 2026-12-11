@@ -8,6 +8,7 @@ import {
 	recordCursorLiveSdkTurnEnded,
 	takeCursorLiveSdkTurnUsage,
 	type CursorLiveSdkUsage,
+	type CursorLiveSdkUsageDelivery,
 	takeCursorLiveTurnInputTokens,
 	type CursorLiveRunAccountingState,
 	type CursorLiveToolResultConsumption,
@@ -122,7 +123,7 @@ export interface CursorLiveRunCoordinator {
 	collectBridgeToolBatch(run: CursorLiveRun): CursorPiBridgeToolRequest[];
 	consumeToolResults(run: CursorLiveRun, context: Context, getReplayId: CursorReplayIdResolver): CursorLiveToolResultConsumption;
 	takeTurnInputTokens(run: CursorLiveRun, toolResultInputTokens: number): number;
-	takeSdkTurnUsage(run: CursorLiveRun, modelCallIds?: readonly (string | undefined)[]): CursorLiveSdkUsage;
+	takeSdkTurnUsage(run: CursorLiveRun, delivery?: CursorLiveSdkUsageDelivery): CursorLiveSdkUsage;
 	getPendingFromContext(context: Context, getReplayId: CursorReplayIdResolver, scopeKey: string): CursorLiveRun | undefined;
 	getActiveForScope(scopeKey?: string): CursorLiveRun | undefined;
 	isReady(run: CursorLiveRun): boolean;
@@ -492,8 +493,8 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 			return taken.sessionInputTokens;
 		},
 
-		takeSdkTurnUsage(run, modelCallIds): CursorLiveSdkUsage {
-			const taken = takeCursorLiveSdkTurnUsage(run.accounting, modelCallIds);
+		takeSdkTurnUsage(run, delivery): CursorLiveSdkUsage {
+			const taken = takeCursorLiveSdkTurnUsage(run.accounting, delivery);
 			run.accounting = taken.state;
 			return taken.usage;
 		},

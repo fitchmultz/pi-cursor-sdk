@@ -267,7 +267,10 @@ function emitCursorNativeToolUseTurn(
 	}
 	applyCursorUsage(partial, model, context, cursorLiveRuns.takeTurnInputTokens(run, toolResultInputTokens), {
 		runtime: "local",
-		...cursorLiveRuns.takeSdkTurnUsage(run, tools.map((tool) => tool.modelCall?.id)),
+		...cursorLiveRuns.takeSdkTurnUsage(run, {
+			modelCallIds: tools.map((tool) => tool.modelCall?.id),
+			estimateMissingSpend: shouldTerminate,
+		}),
 		occupancyFloor,
 	});
 	// Terminating replay results end Pi's loop, so this can be the run's last delivery. A replay that fails
@@ -344,7 +347,7 @@ async function emitCursorLiveRunPendingToolUseTurn(
 	if (eventType !== "tool" && eventType !== "bridge-tool") return undefined;
 	await settleCursorLiveToolBatch(run);
 	// A native split emitted before its SDK turn ends can use its own model-call-completed usage
-	// (falling back to estimates). A late aggregate is only used to reconcile spend.
+	// (falling back to estimated occupancy). A late aggregate is only used to reconcile spend.
 	await waitForCursorLiveSdkTurnEnded(run, options.signal);
 	if (options.signal?.aborted) throw new CursorLiveRunAbortError();
 	if (eventType === "tool") {
@@ -445,7 +448,7 @@ export async function drainCursorLiveRunTurn(
 					}
 					applyCursorUsage(partial, model, context, cursorLiveRuns.takeTurnInputTokens(run, toolResultInputTokens), {
 						runtime: "local",
-						...cursorLiveRuns.takeSdkTurnUsage(run),
+						...cursorLiveRuns.takeSdkTurnUsage(run, { estimateMissingSpend: true }),
 						occupancyFloor: options.occupancyFloor,
 					});
 					if (run.resumeNotice) {

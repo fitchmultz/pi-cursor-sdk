@@ -44,16 +44,18 @@ describe("streamCursor native replay live run", () => {
 	beforeEach(resetCursorProviderTestState);
 	installCursorProviderVirtualTime();
 
-	it("uses bounded approximate usage on the final native replay stop turn when no turn-ended usage arrives", async () => {
+	it.each([false, true])("keeps replay occupancy bounded and charges usage once (late aggregate: %s)", async (lateAggregate) => {
 		const model = { ...makeModel(), cost: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0.5 } };
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
 		const run = deferredRunWait();
+		let onDelta!: CursorDeltaHandler;
 		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+			onDelta = opts.onDelta;
 			opts.onDelta({ update: { type: "text-delta", text: "I am checking files." } });
-			emitCompletedSdkToolCall(opts.onDelta, { callId: "c1", name: "read", args: { path: "README.md" }, value: { content: "# pi-cursor-sdk" } });
+			emitCompletedSdkToolCall(opts.onDelta, { callId: "c1", modelCallId: "model-call-1", name: "read", args: { path: "README.md" }, value: { content: "# pi-cursor-sdk" } });
 			return asMockCursorRun({ id: "run-1", agentId: "agent-1", status: "running", wait: run.wait });
 		});
 		mockCreatedAgent({ send: mockSend });
@@ -66,11 +68,13 @@ describe("streamCursor native replay live run", () => {
 		const readTool = registeredTools.find((tool) => tool.name === "read");
 		const toolResult = await readTool!.execute(toolCall!.id, toolCall!.arguments, undefined, undefined, createExtensionTestContext());
 
+		const usage = { inputTokens: 500, outputTokens: 50, cacheReadTokens: 400, cacheWriteTokens: 10 };
+		if (lateAggregate) onDelta({ update: { type: "turn-ended", usage } });
 		run.settle({
 			id: "run-1",
 			status: "finished",
 			result: "Final answer only.",
-			usage: { inputTokens: 500, outputTokens: 50, cacheReadTokens: 400, cacheWriteTokens: 10, totalTokens: 960 },
+			usage: { ...usage, totalTokens: 960 },
 		});
 
 		const replayContext = makeContext();
@@ -81,12 +85,12 @@ describe("streamCursor native replay live run", () => {
 
 		expect(replayDone.reason).toBe("stop");
 		expect(collectTextDeltas(replayEvents)).toBe("Final answer only.");
-		expect(firstDone.message.usage.cost.input).toBeGreaterThan(0);
-		expect(firstDone.message.usage.cost.input).toBeCloseTo(firstDone.message.usage.input / 1_000_000, 10);
-		expect(replayDone.message.usage.cost.output).toBeGreaterThan(0);
-		expect(replayDone.message.usage.cost.total).toBeCloseTo(
-			(replayDone.message.usage.input + replayDone.message.usage.output * 2) / 1_000_000, 10,
-		);
+		expect(firstDone.message.usage.totalTokens).toBeGreaterThan(0);
+		expect(firstDone.message.usage.cost.total).toBe(0);
+		const expectedCost = lateAggregate
+			? (90 + 50 * 2 + 400 * 0.1 + 10 * 0.5) / 1_000_000
+			: (replayDone.message.usage.input + replayDone.message.usage.output * 2) / 1_000_000;
+		expect(firstDone.message.usage.cost.total + replayDone.message.usage.cost.total).toBeCloseTo(expectedCost, 12);
 		expect(replayDone.message.usage.cacheRead).toBe(0);
 		expect(replayDone.message.usage.cacheWrite).toBe(0);
 		expect(replayDone.message.usage.input).toBeLessThan(500);
@@ -217,10 +221,13 @@ describe("streamCursor native replay live run", () => {
 		expect(replayDone.reason).toBe("stop");
 	});
 
-	it("charges all calls in one native replay delivery while reporting only the latest call's occupancy", async () => {
+	it.each([false, true])("prices each call in a native replay batch at its own tier (aggregate first: %s)", async (aggregateFirst) => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
 		await registerNativeToolDisplayForTest([]);
-		const model = { ...makeModel(), cost: { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 } };
+		const model = { ...makeModel(), cost: {
+			input: 1, output: 1, cacheRead: 1, cacheWrite: 1,
+			tiers: [{ inputTokensAbove: 25, input: 10, output: 10, cacheRead: 10, cacheWrite: 10 }],
+		} };
 		const send = vi.fn().mockImplementation(async (_message: unknown, { onDelta }: { onDelta: CursorDeltaHandler }) => {
 			for (const inputTokens of [10, 20]) {
 				const id = `call-${inputTokens}`;
@@ -231,6 +238,9 @@ describe("streamCursor native replay live run", () => {
 					inputTokens, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0,
 				} } });
 			}
+			if (aggregateFirst) onDelta({ update: { type: "turn-ended", usage: {
+				inputTokens: 35, outputTokens: 3, cacheReadTokens: 0, cacheWriteTokens: 0,
+			} } });
 			return asMockCursorRun({
 				id: "run-model-call-batch", agentId: "agent-1", status: "running",
 				wait: async () => ({ id: "run-model-call-batch", status: "finished", result: "" }),
@@ -243,7 +253,7 @@ describe("streamCursor native replay live run", () => {
 			expect(done.reason).toBe("toolUse");
 			expect(done.message.content.filter(isToolCallBlock)).toHaveLength(2);
 			expect(done.message.usage.totalTokens).toBe(21);
-			expect(done.message.usage.cost.total).toBeCloseTo(32 / 1_000_000, 10);
+			expect(done.message.usage.cost.total).toBeCloseTo((aggregateFirst ? 38 : 32) / 1_000_000, 12);
 		} finally {
 			await cursorProviderTestUtils.releaseAllPendingCursorLiveRunsForTests();
 		}

@@ -419,10 +419,8 @@ describe("streamCursor bridge MCP", () => {
 			expect(runWait).toHaveBeenCalledTimes(1);
 			expect(replayText).toBe("Bridge complete.");
 			expect(replayDone.reason).toBe("stop");
-			expect(firstDone.message.usage.cost.input).toBeGreaterThan(0);
-			expect(firstDone.message.usage.cost.total).toBeCloseTo(
-				(firstDone.message.usage.input + firstDone.message.usage.output * 2) / 1_000_000, 10,
-			);
+			expect(firstDone.message.usage.input).toBeGreaterThan(0);
+			expect(firstDone.message.usage.cost.total).toBe(0);
 			expect(replayDone.message.usage.cost.total).toBeCloseTo(
 				(replayDone.message.usage.input + replayDone.message.usage.output * 2) / 1_000_000, 10,
 			);

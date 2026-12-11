@@ -9,13 +9,14 @@ import {
 	takeCursorLiveSdkTurnUsage,
 	takeCursorLiveTurnInputTokens,
 } from "../src/cursor-live-run-accounting.js";
+import { applyCursorUsage } from "../src/cursor-usage-accounting.js";
+import { makeAssistantMessage, makeContext, makeModel } from "./helpers/pi-harness.js";
 
 const earlierTurn = { inputTokens: 25_432, outputTokens: 612, cacheReadTokens: 24_000, cacheWriteTokens: 123 };
 const laterTurn = { inputTokens: 26_044, outputTokens: 95, cacheReadTokens: 25_408, cacheWriteTokens: 0 };
 const callA = { inputTokens: 10, outputTokens: 1, cacheReadTokens: 2, cacheWriteTokens: 1 };
 const callB = { inputTokens: 19, outputTokens: 2, cacheReadTokens: 4, cacheWriteTokens: 2 };
 const aggregate = { inputTokens: 29, outputTokens: 3, cacheReadTokens: 6, cacheWriteTokens: 3 };
-const noSpend = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
 
 function makeToolResult(toolCallId: string, text: string): ToolResultMessage {
 	return {
@@ -99,29 +100,47 @@ describe("cursor live-run accounting", () => {
 		recordCursorLiveSdkModelCallCompleted(state, "step-2", laterTurn);
 		recordCursorLiveSdkModelCallCompleted(state, "step-1", earlierTurn);
 
-		const first = takeCursorLiveSdkTurnUsage(state, ["step-1"]);
+		const first = takeCursorLiveSdkTurnUsage(state, { modelCallIds: ["step-1"] });
 		expect(first.usage.turn).toEqual(earlierTurn);
-		const second = takeCursorLiveSdkTurnUsage(first.state, ["step-2"]);
+		const second = takeCursorLiveSdkTurnUsage(first.state, { modelCallIds: ["step-2"] });
 		expect(second.usage.turn).toEqual(laterTurn);
-		expect(takeCursorLiveSdkTurnUsage(second.state, ["step-2"]).usage.turn).toBeUndefined();
+		expect(takeCursorLiveSdkTurnUsage(second.state, { modelCallIds: ["step-2"] }).usage.turn).toBeUndefined();
 	});
 
 	it("discards a step 1 completion that arrives after its tool turn timed out", () => {
-		const first = takeCursorLiveSdkTurnUsage(createCursorLiveRunAccountingState(100), ["step-1"]);
+		const first = takeCursorLiveSdkTurnUsage(createCursorLiveRunAccountingState(100), { modelCallIds: ["step-1"] });
 		expect(first.usage.turn).toBeUndefined();
 
 		recordCursorLiveSdkModelCallCompleted(first.state, "step-1", earlierTurn);
 		expect(first.state.sdkModelCallUsage.get("step-1")).toBeUndefined();
-		const second = takeCursorLiveSdkTurnUsage(first.state, ["step-2"]);
+		const second = takeCursorLiveSdkTurnUsage(first.state, { modelCallIds: ["step-2"] });
 		expect(second.usage.turn).toBeUndefined();
+	});
+
+	it("prices a late aggregate once, leaving the earlier estimated occupancy uncharged", () => {
+		const model = { ...makeModel(), cost: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 } };
+		const context = makeContext();
+		const first = takeCursorLiveSdkTurnUsage(createCursorLiveRunAccountingState(100), { modelCallIds: ["a"] });
+		const toolTurn = makeAssistantMessage();
+		applyCursorUsage(toolTurn, model, context, 100, { runtime: "local", ...first.usage });
+		expect(toolTurn.usage.input).toBeGreaterThanOrEqual(100);
+		expect(toolTurn.usage.cost.total).toBe(0);
+
+		recordCursorLiveSdkModelCallCompleted(first.state, "a", callA);
+		const ended = recordCursorLiveSdkTurnEnded(first.state, callA);
+		const second = takeCursorLiveSdkTurnUsage(ended, { estimateMissingSpend: true });
+		expect(second.usage).toEqual({ turn: undefined, spend: [callA] });
+		const stopTurn = makeAssistantMessage();
+		applyCursorUsage(stopTurn, model, context, 0, { runtime: "local", ...second.usage });
+		expect(toolTurn.usage.cost.total + stopTurn.usage.cost.total).toBeCloseTo(19 / 1_000_000, 12);
 	});
 
 	it("separates aggregate spend from the covered model call's occupancy", () => {
 		const state = createCursorLiveRunAccountingState(100);
-		recordCursorLiveSdkModelCallCompleted(state, "step-1", earlierTurn);
-		const taken = takeCursorLiveSdkTurnUsage(recordCursorLiveSdkTurnEnded(state, laterTurn), ["step-1"]);
-		expect(taken.usage).toEqual({ turn: earlierTurn, spend: laterTurn });
-		expect(takeCursorLiveSdkTurnUsage(taken.state, ["step-1"]).usage.turn).toBeUndefined();
+		recordCursorLiveSdkModelCallCompleted(state, "step-1", callA);
+		const taken = takeCursorLiveSdkTurnUsage(recordCursorLiveSdkTurnEnded(state, aggregate), { modelCallIds: ["step-1"] });
+		expect(taken.usage).toEqual({ turn: callA, spend: [callA, callB] });
+		expect(takeCursorLiveSdkTurnUsage(taken.state, { modelCallIds: ["step-1"] }).usage.turn).toBeUndefined();
 	});
 
 	it.each([false, true])("does not count aggregate and constituent calls twice across drains (aggregate first: %s)", (aggregateFirst) => {
@@ -130,21 +149,21 @@ describe("cursor live-run accounting", () => {
 		recordCursorLiveSdkModelCallCompleted(state, "b", callB);
 		if (aggregateFirst) state = recordCursorLiveSdkTurnEnded(state, aggregate);
 
-		const first = takeCursorLiveSdkTurnUsage(state, ["a"]);
+		const first = takeCursorLiveSdkTurnUsage(state, { modelCallIds: ["a"] });
 		state = aggregateFirst ? first.state : recordCursorLiveSdkTurnEnded(first.state, aggregate);
-		const second = takeCursorLiveSdkTurnUsage(state, ["b"]);
-		expect(first.usage).toEqual({ turn: callA, spend: aggregateFirst ? aggregate : callA });
-		expect(second.usage).toEqual({ turn: callB, spend: aggregateFirst ? noSpend : callB });
+		const second = takeCursorLiveSdkTurnUsage(state, { modelCallIds: ["b"] });
+		expect(first.usage).toEqual({ turn: callA, spend: aggregateFirst ? [callA, callB] : [callA] });
+		expect(second.usage).toEqual({ turn: callB, spend: aggregateFirst ? [] : [callB] });
 	});
 
 	it("attributes every distinct model call in a batch and keeps the latest occupancy", () => {
 		const state = createCursorLiveRunAccountingState(100);
 		recordCursorLiveSdkModelCallCompleted(state, "a", callA);
 		recordCursorLiveSdkModelCallCompleted(state, "b", callB);
-		const taken = takeCursorLiveSdkTurnUsage(state, ["a", "b", "b"]);
-		expect(taken.usage).toEqual({ turn: callB, spend: aggregate });
+		const taken = takeCursorLiveSdkTurnUsage(state, { modelCallIds: ["a", "b", "b"] });
+		expect(taken.usage).toEqual({ turn: callB, spend: [callA, callB] });
 		const ended = recordCursorLiveSdkTurnEnded(taken.state, aggregate);
-		expect(takeCursorLiveSdkTurnUsage(ended).usage).toEqual({ turn: undefined, spend: noSpend });
+		expect(takeCursorLiveSdkTurnUsage(ended, { estimateMissingSpend: true }).usage).toEqual({ turn: undefined, spend: [] });
 	});
 
 	it("does not treat late aggregates as occupancy after emitting a split turn", () => {

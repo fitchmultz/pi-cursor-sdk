@@ -24,7 +24,7 @@ Apple Silicon macOS and Linux are actively tested. Android (Termux) supports HTT
 ### Release review gate (maintainer)
 
 - Before every commit, push, or release, run the independent thermo-nuclear maintainability review on the exact diff via `scripts/release-review.mjs` (`pre-commit`, `pre-push`, or `release`; see `docs/development.md`), remediate every material finding, and re-run until zero material findings remain.
-- When acting as the parent maintainer session orchestrating PR review remediation, delegate code/docs fixes to a child worker and keep review/re-review loops in the parent; delegated child workers implement their assigned scope directly without spawning children.
+- When remediating PR review findings, reuse the existing lane worker via `agent_runs(continue)` when one exists; otherwise apply fixes directly in the warm parent session (or delegate a first worker only for large independent changes rather than spawning a cold replacement for an existing worker). Delegated children cannot spawn children.
 
 ## Non-obvious CLI / VM caveats
 

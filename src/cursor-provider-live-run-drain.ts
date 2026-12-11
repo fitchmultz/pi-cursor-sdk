@@ -219,6 +219,7 @@ async function coalesceAndAwaitNativeToolBatch(
 ): Promise<void> {
 	let usageDeadline: number | undefined;
 	while (true) {
+		if (signal?.aborted) throw new CursorLiveRunAbortError();
 		const version = cursorLiveRuns.getChangeVersion(run);
 		const siblingInFlight = cursorLiveRuns.hasPendingSiblingNativeTools(run);
 		flushEligibleNativeBatchTraces(turn, run, siblingInFlight);
@@ -226,6 +227,7 @@ async function coalesceAndAwaitNativeToolBatch(
 		if (siblingInFlight) {
 			usageDeadline = undefined;
 			await cursorLiveRuns.waitForChange(run, version, signal);
+			if (signal?.aborted) throw new CursorLiveRunAbortError();
 			continue;
 		}
 		if (
@@ -428,6 +430,7 @@ async function emitCursorLiveRunPendingToolUseTurn(
 	// (falling back to estimated occupancy). A late aggregate is only used to reconcile spend.
 	if (eventType === "tool") {
 		await coalesceAndAwaitNativeToolBatch(turn, run, options.signal);
+		if (options.signal?.aborted) throw new CursorLiveRunAbortError();
 		const { active, inactive } = partitionNativeToolsByActiveContext(context, cursorLiveRuns.collectNativeToolBatch(run));
 		emitInactiveCursorReplayTrace(turn, inactive, debugRecorder);
 		if (active.length === 0) {

@@ -297,7 +297,7 @@ function serializeMessageForFingerprint(message: Message, index: number): string
 				`toolResult:${message.timestamp ?? index}:${message.toolCallId}:${message.toolName}:${JSON.stringify(message.content)}:${message.isError === true}`,
 			);
 		default:
-			// System messages are handled by serializeRawPiMessageForFingerprint.
+			// System messages are hashed via systemHash before conversation-message fingerprinting.
 			throw new Error("Unsupported Pi message role in Cursor context fingerprint.");
 	}
 }
@@ -305,15 +305,6 @@ function serializeMessageForFingerprint(message: Message, index: number): string
 function serializeRawPiMessageForFingerprint(message: Context["messages"][number], index: number): string {
 	const role = (message as { role?: string }).role;
 	switch (role) {
-		case "system": {
-			const entry = message as {
-				content: unknown; sections?: unknown; toolsAdded?: unknown; toolsRemoved?: unknown;
-			};
-			return hashCursorContextValue(JSON.stringify({
-				role, content: entry.content, sections: entry.sections,
-				toolsAdded: entry.toolsAdded, toolsRemoved: entry.toolsRemoved,
-			}));
-		}
 		case "branchSummary": {
 			const entry = message as { summary?: string; fromId?: string; timestamp?: number };
 			return hashCursorContextValue(
@@ -365,9 +356,10 @@ function parseCursorContextFingerprint(fingerprint: string): CursorContextFinger
 }
 
 export function computeCursorContextFingerprint(context: Context): string {
+	const conversationMessages = getCursorConversationMessages(context);
 	const payload: CursorContextFingerprintPayload = {
 		systemHash: hashCursorContextValue(JSON.stringify(resolveCursorPiContext(context))),
-		messageHashes: context.messages.map((message, index) => serializeRawPiMessageForFingerprint(message, index)),
+		messageHashes: conversationMessages.map((message, index) => serializeRawPiMessageForFingerprint(message, index)),
 	};
 	return JSON.stringify(payload);
 }
@@ -387,17 +379,18 @@ export function shouldBootstrapCursorContext(
 	const current = parseCursorContextFingerprint(computeCursorContextFingerprint(context));
 	if (!current) return true;
 	if (current.systemHash !== previous.systemHash) return true;
+	const conversationMessages = getCursorConversationMessages(context);
 	if (current.messageHashes.length < previous.messageHashes.length) return true;
 	if (current.messageHashes.length > previous.messageHashes.length) {
-		for (let index = previous.messageHashes.length; index < context.messages.length; index += 1) {
-			const role = (context.messages[index] as { role?: string }).role;
+		for (let index = previous.messageHashes.length; index < conversationMessages.length; index += 1) {
+			const role = (conversationMessages[index] as { role?: string }).role;
 			if (role === "branchSummary" || role === "compactionSummary") return true;
 		}
 	}
 	for (let index = 0; index < previous.messageHashes.length; index += 1) {
 		if (current.messageHashes[index] !== previous.messageHashes[index]) return true;
 	}
-	const appended = normalizePiContextMessages(context.messages.slice(previous.messageHashes.length));
+	const appended = normalizePiContextMessages(conversationMessages.slice(previous.messageHashes.length));
 	if (nativeSourceRoles) {
 		const messages = normalizePiContextMessages(context.messages);
 		const offset = messages.length - appended.length;

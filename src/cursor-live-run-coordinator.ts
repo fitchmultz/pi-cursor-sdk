@@ -85,6 +85,7 @@ export interface CursorLiveRun extends CursorLocalRunPolicy {
 	resources: CursorLiveRunResources;
 	debugRecorder?: CursorSdkEventDebugRecorder;
 	nativeDisplay?: CursorNativeToolDisplayState;
+	hasPendingStartedToolForModelCall?: (modelCallId: string) => boolean;
 }
 
 export interface CursorLiveRunCreateParams extends CursorLocalRunPolicy {
@@ -116,6 +117,8 @@ export interface CursorLiveRunCoordinator {
 	recordSdkTurnEnded(run: CursorLiveRun, usage?: CursorSdkTurnUsage): void;
 	recordSdkModelCallCompleted(run: CursorLiveRun, modelCallId: string, usage: CursorSdkTurnUsage): void;
 	hasUntakenSdkTurnObservation(run: CursorLiveRun): boolean;
+	hasPendingSiblingNativeTools(run: CursorLiveRun): boolean;
+	hasQueuedNativeToolUsage(run: CursorLiveRun): boolean;
 	queueEvent(run: CursorLiveRun, event: CursorLiveQueuedEvent): void;
 	peekEvent(run: CursorLiveRun): CursorLiveQueuedEvent | undefined;
 	shiftEvent(run: CursorLiveRun): CursorLiveQueuedEvent | undefined;
@@ -409,6 +412,7 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 			const state = getPrivateState(run);
 			state.pendingCallUnsubscribers = [...new Set([run.bridgeRun, run.sessionBridgeRun])].flatMap((bridge) =>
 				bridge ? [bridge.onPendingToolCallsChanged(() => {
+					notifyProgress(run);
 					if (state.idle.kind !== "none") coordinator.requestIdleDispose(run);
 				})] : [],
 			);
@@ -439,10 +443,46 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 		recordSdkModelCallCompleted(run, modelCallId, usage): void {
 			if (run.resources.kind !== "open") return;
 			getPrivateState(run).sdkUsage.recordModelCallCompleted(modelCallId, usage);
+			notifyProgress(run);
 		},
 
 		hasUntakenSdkTurnObservation(run): boolean {
 			return getPrivateState(run).sdkUsage.hasUntakenTurn;
+		},
+
+		hasPendingSiblingNativeTools(run): boolean {
+			if (run.resources.kind !== "open" || run.outcome.kind !== "running") return false;
+			if ([run.bridgeRun, run.sessionBridgeRun].some((bridge) => bridge?.hasPendingToolCalls())) return false;
+			if (run.pendingEvents[0]?.type !== "tool") return false;
+			const modelCallIds = new Set<string>();
+			for (const event of run.pendingEvents) {
+				if (event.type === "bridge-tool" || event.type === "text-delta" || event.type === "text-completed") return false;
+				if (event.type === "tool" && event.tool.modelCall?.id) modelCallIds.add(event.tool.modelCall.id);
+			}
+			for (const modelCallId of modelCallIds) {
+				if (
+					!getPrivateState(run).sdkUsage.hasRecordedModelCallUsage(modelCallId)
+					&& run.hasPendingStartedToolForModelCall?.(modelCallId) === true
+				) {
+					return true;
+				}
+			}
+			return false;
+		},
+
+		hasQueuedNativeToolUsage(run): boolean {
+			if (run.pendingEvents[0]?.type !== "tool") return false;
+			const { sdkUsage } = getPrivateState(run);
+			let sawModelCallId = false;
+			for (const event of run.pendingEvents) {
+				if (event.type === "thinking-delta" || event.type === "thinking-completed") continue;
+				if (event.type !== "tool") break;
+				const id = event.tool.modelCall?.id;
+				if (!id) return false;
+				sawModelCallId = true;
+				if (!sdkUsage.hasRecordedModelCallUsage(id)) return false;
+			}
+			return sawModelCallId;
 		},
 
 		queueEvent(run, event): void {

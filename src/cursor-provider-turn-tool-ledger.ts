@@ -20,6 +20,7 @@ export class CursorToolCompletionLedger {
 	// start classified differently, a start after completion); none is rejected. startedToolCalls insertion order
 	// drives fingerprint matching and incomplete-tool discard.
 	private readonly startedToolCalls = new Map<string, unknown>();
+	private readonly startedToolModelCallIds = new Map<string, string>();
 	private readonly bridgeStartedToolCallIds = new Set<string>();
 	private readonly completedToolIdentities = new Set<string>();
 	// Fingerprints of shown completions, kept apart from identities because steps, ID-less deltas and transcript
@@ -36,8 +37,28 @@ export class CursorToolCompletionLedger {
 		return this.startedToolCalls.has(callId);
 	}
 
-	registerStartedToolCall(callId: string, toolCall: unknown): void {
+	registerStartedToolCall(callId: string, toolCall: unknown, modelCallId?: string): void {
 		this.startedToolCalls.set(callId, toolCall);
+		if (modelCallId) this.startedToolModelCallIds.set(callId, modelCallId);
+	}
+
+	hasPendingStartedToolForModelCall(modelCallId: string): boolean {
+		for (const [callId, startedModelCallId] of this.startedToolModelCallIds) {
+			if (startedModelCallId === modelCallId && !this.completedToolIdentities.has(getCursorToolCallIdentity(callId))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	clearStartedModelCall(modelCallId?: string): void {
+		if (modelCallId === undefined) {
+			this.startedToolModelCallIds.clear();
+			return;
+		}
+		for (const [callId, startedModelCallId] of this.startedToolModelCallIds) {
+			if (startedModelCallId === modelCallId) this.startedToolModelCallIds.delete(callId);
+		}
 	}
 
 	markBridgeStarted(callId: string): void {
@@ -52,6 +73,7 @@ export class CursorToolCompletionLedger {
 
 	clearStartedToolCall(callId: string): void {
 		this.startedToolCalls.delete(callId);
+		this.startedToolModelCallIds.delete(callId);
 		this.bridgeStartedToolCallIds.delete(callId);
 	}
 
@@ -108,6 +130,7 @@ export class CursorToolCompletionLedger {
 
 	clearStartedToolCalls(): void {
 		this.startedToolCalls.clear();
+		this.startedToolModelCallIds.clear();
 		this.bridgeStartedToolCallIds.clear();
 	}
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { closeSync, openSync, writeFileSync } from "node:fs";
-import spawn from "cross-spawn";
+import { spawnSync } from "cross-spawn";
 
 export { hash } from "./release-review-hash.mjs";
 
@@ -8,7 +8,7 @@ export function run(command, args, { cwd, env, output, allowed = [0] } = {}) {
 	const fd = output ? openSync(output, "w") : undefined;
 	let result;
 	try {
-		result = spawn.sync(command, args, { cwd, env, encoding: "utf8", stdio: ["ignore", fd ?? "pipe", "pipe"] });
+		result = spawnSync(command, args, { cwd, env, encoding: "utf8", stdio: ["ignore", fd ?? "pipe", "pipe"] });
 	} finally {
 		if (fd !== undefined) closeSync(fd);
 	}

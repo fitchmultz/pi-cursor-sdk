@@ -1,14 +1,6 @@
 import { asRecord, getBoolean, getNumber, getString } from "./cursor-record-utils.js";
 import { isCursorReplayActivitySourceName, type CursorReplayActivitySourceName } from "./cursor-replay-source-names.js";
 
-/** Replay detail variants keyed by replay card disposition, not SDK source tool alone. */
-export type CursorReplayToolDetailsVariant =
-	| "nativeEdit"
-	| "nativeWrite"
-	| "activity"
-	| "generateImage"
-	| "genericFallback";
-
 /**
  * Sentinel source tool name for activity cards whose SDK name is not a known registry entry.
  * Display identity lives in `title` and replay args.
@@ -315,10 +307,4 @@ export function isCursorReplayActivityDetails(
 	details: CursorReplayToolDetails,
 ): details is CursorReplayActivityDetails {
 	return details.variant === "activity";
-}
-
-export function isCursorReplayGenericFallbackDetails(
-	details: CursorReplayToolDetails,
-): details is CursorReplayGenericFallbackDetails {
-	return details.variant === "genericFallback";
 }

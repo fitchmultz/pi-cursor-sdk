@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
-import spawn from "cross-spawn";
+import { spawnSync } from "cross-spawn";
 import { scrubSensitiveText } from "../shared/cursor-sensitive-text.mjs";
 import { CATALOG_STALE_EXIT_CODE } from "./lib/cursor-catalog-status.mjs";
 import { sealedNodePath } from "./lib/cursor-smoke-env.mjs";
@@ -50,7 +50,7 @@ function runCatalog(root, receipt, directory, staged) {
 	const outputFd = openSync(outputPath, "w");
 	let result;
 	try {
-		result = spawn.sync("npm", ["run", "check:cursor-snapshots"], {
+		result = spawnSync("npm", ["run", "check:cursor-snapshots"], {
 			cwd: root, stdio: ["ignore", outputFd, outputFd], env: isolatedEnv(directory, { CURSOR_API_KEY: process.env.CURSOR_API_KEY }),
 		});
 	} finally {
@@ -99,7 +99,7 @@ function runReview(root, scope, receipt, directory) {
 	const rubric = readFileSync(rubricPath, "utf8");
 	assert.ok(process.env.ZAI_API_KEY?.trim(), "ZAI_API_KEY is required for the release reviewer");
 	const env = isolatedEnv(directory, { ZAI_API_KEY: process.env.ZAI_API_KEY });
-	const version = spawn.sync("pi", ["--version"], { cwd: root, env, encoding: "utf8" });
+	const version = spawnSync("pi", ["--version"], { cwd: root, env, encoding: "utf8" });
 	if (version.error) throw version.error;
 	assert.equal(version.status, 0, "Native Pi CLI is unavailable");
 	const model = process.env.PI_RELEASE_REVIEW_MODEL || "glm-5.3-flash";
@@ -125,7 +125,7 @@ function runReview(root, scope, receipt, directory) {
 	const stdout = openSync(raw, "w"), stderr = openSync(errors, "w");
 	let result;
 	try {
-		result = spawn.sync("pi", ["--mode", "json", "--no-session", "--no-extensions", "--no-mcp", "--no-skills",
+		result = spawnSync("pi", ["--mode", "json", "--no-session", "--no-extensions", "--no-mcp", "--no-skills",
 			"--no-prompt-templates", "--no-approve", "--extension", feedback, "--tools", "read,grep,find,ls", "--provider", "zai",
 			"--model", model, "--thinking", "max", "--append-system-prompt", system, `@${promptPath}`],
 		{ cwd: root, env, stdio: ["ignore", stdout, stderr] });

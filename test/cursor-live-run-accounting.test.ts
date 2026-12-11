@@ -176,4 +176,67 @@ describe("cursor live-run accounting", () => {
 			state = taken.state;
 		}
 	});
+
+	it.each([false, true])("uses an untaken trailing model call for terminal stop occupancy and charges it once (with aggregate: %s)", (withAggregate) => {
+		let state = createCursorLiveRunAccountingState(100);
+		recordCursorLiveSdkModelCallCompleted(state, "tool-step", callA);
+		const toolDelivery = takeCursorLiveSdkTurnUsage(state, { modelCallIds: ["tool-step"] });
+		expect(toolDelivery.usage).toEqual({ turn: callA, spend: [callA] });
+
+		state = toolDelivery.state;
+		recordCursorLiveSdkModelCallCompleted(state, "stop-step", callB);
+		if (withAggregate) state = recordCursorLiveSdkTurnEnded(state, aggregate);
+
+		const stopDelivery = takeCursorLiveSdkTurnUsage(state, { terminal: true, estimateMissingSpend: true });
+		expect(stopDelivery.usage).toEqual({ turn: callB, spend: [callB] });
+		expect(takeCursorLiveSdkTurnUsage(stopDelivery.state, { terminal: true }).usage).toEqual({
+			turn: undefined,
+			spend: [],
+		});
+	});
+
+	it("does not regress terminal occupancy to an untaken call from before a later taken tool step", () => {
+		let state = createCursorLiveRunAccountingState(100);
+		// Bridge tool turn emitted before its model-call-completed arrived.
+		state = takeCursorLiveSdkTurnUsage(state).state;
+		recordCursorLiveSdkModelCallCompleted(state, "bridge-step", callA);
+		recordCursorLiveSdkModelCallCompleted(state, "native-step", callB);
+
+		const nativeDelivery = takeCursorLiveSdkTurnUsage(state, { modelCallIds: ["native-step"] });
+		expect(nativeDelivery.usage).toEqual({ turn: callB, spend: [callB] });
+
+		const stopDelivery = takeCursorLiveSdkTurnUsage(nativeDelivery.state, { terminal: true, estimateMissingSpend: true });
+		expect(stopDelivery.usage).toEqual({ turn: undefined, spend: [callA] });
+	});
+
+	it.each([false, true])("keeps completion order when both tool and stop samples arrive before the first take (with aggregate: %s)", (withAggregate) => {
+		let state = createCursorLiveRunAccountingState(100);
+		recordCursorLiveSdkModelCallCompleted(state, "tool-step", callA);
+		recordCursorLiveSdkModelCallCompleted(state, "stop-step", callB);
+		if (withAggregate) state = recordCursorLiveSdkTurnEnded(state, aggregate);
+
+		const toolDelivery = takeCursorLiveSdkTurnUsage(state, { modelCallIds: ["tool-step"] });
+		expect(toolDelivery.usage).toEqual({
+			turn: callA,
+			spend: withAggregate ? [callA, callB] : [callA],
+		});
+
+		const stopDelivery = takeCursorLiveSdkTurnUsage(toolDelivery.state, { terminal: true, estimateMissingSpend: true });
+		expect(stopDelivery.usage).toEqual({
+			turn: callB,
+			spend: withAggregate ? [] : [callB],
+		});
+	});
+
+	it("does not regress terminal occupancy when a later tool step timed out without a sample", () => {
+		let state = createCursorLiveRunAccountingState(100);
+		state = takeCursorLiveSdkTurnUsage(state).state;
+		recordCursorLiveSdkModelCallCompleted(state, "bridge-step", callA);
+
+		const timedOutNative = takeCursorLiveSdkTurnUsage(state, { modelCallIds: ["native-timeout"] });
+		expect(timedOutNative.usage).toEqual({ turn: undefined, spend: [] });
+
+		const stopDelivery = takeCursorLiveSdkTurnUsage(timedOutNative.state, { terminal: true, estimateMissingSpend: true });
+		expect(stopDelivery.usage).toEqual({ turn: undefined, spend: [callA] });
+	});
 });

@@ -1018,4 +1018,79 @@ describe("streamCursor native replay live run", () => {
 			await cursorProviderTestUtils.releaseAllPendingCursorLiveRunsForTests();
 		}
 	});
+
+	it("coalesces a sibling native tool and trace that first appear during the usage wait", async () => {
+		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		const registeredTools: RegisteredTool[] = [];
+		await registerNativeToolDisplayForTest(registeredTools);
+
+		const run = deferredRunWait();
+		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+			emitCompletedSdkToolCall(opts.onDelta, {
+				callId: "c1",
+				modelCallId: "model-late-sibling",
+				name: "read",
+				args: { path: "first.md" },
+				value: { content: "# First" },
+			});
+			// Both 75 ms initial settle windows have elapsed at 150 ms; fire inside the 125 ms usage wait.
+			setTimeout(() => {
+				opts.onDelta({
+					update: {
+						type: "tool-call-started",
+						callId: "c2",
+						modelCallId: "model-late-sibling",
+						toolCall: { name: "bash", args: { command: "echo second" } },
+					},
+				});
+				opts.onDelta({
+					update: {
+						type: "shell-output-delta",
+						event: { case: "stdout", value: { data: "second\n" } },
+					},
+				});
+				opts.onDelta({
+					update: {
+						type: "tool-call-completed",
+						callId: "c2",
+						modelCallId: "model-late-sibling",
+						toolCall: {
+							name: "bash",
+							args: { command: "echo second" },
+							result: { status: "success", value: { stdout: "second\n", stderr: "", exitCode: 0 } },
+						},
+					},
+				});
+				opts.onDelta({
+					update: {
+						type: "model-call-completed",
+						modelCallId: "model-late-sibling",
+						usage: { inputTokens: 32_000, outputTokens: 90, cacheReadTokens: 30_500, cacheWriteTokens: 0 },
+					},
+				});
+			}, 180);
+			return asMockCursorRun({ id: "run-late-sibling", agentId: "agent-1", status: "running", wait: run.wait });
+		});
+		mockCreatedAgent({ send: mockSend });
+
+		try {
+			const eventsPromise = collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
+			await vi.advanceTimersByTimeAsync(250);
+			const events = await eventsPromise;
+			const done = getDoneEvent(events);
+
+			expect(done.reason).toBe("toolUse");
+			expect(done.message.content.filter(isToolCallBlock).map((block) => block.name)).toEqual(["read", "bash"]);
+			expect(collectThinkingDeltas(events)).toContain("Cursor shell stdout: second");
+			expect(done.message.usage).toMatchObject({
+				input: 1_500,
+				output: 90,
+				cacheRead: 30_500,
+				totalTokens: 32_090,
+			});
+		} finally {
+			run.settle({ id: "run-late-sibling", status: "finished", result: "" });
+			await cursorProviderTestUtils.releaseAllPendingCursorLiveRunsForTests();
+		}
+	});
 });

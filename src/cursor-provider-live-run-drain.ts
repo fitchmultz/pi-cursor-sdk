@@ -211,24 +211,45 @@ function flushEligibleNativeBatchTraces(
 	}
 }
 
-async function coalesceNativeToolBatch(
+async function coalesceAndAwaitNativeToolBatch(
 	turn: CursorLiveTurnState,
 	run: CursorLiveRun,
 	signal?: AbortSignal,
 ): Promise<void> {
 	let waitedForSibling = false;
+	let usageDeadline: number | undefined;
 	while (true) {
 		const version = cursorLiveRuns.getChangeVersion(run);
 		const siblingInFlight = cursorLiveRuns.hasPendingSiblingNativeTools(run);
 		flushEligibleNativeBatchTraces(turn, run, siblingInFlight);
-		if (!siblingInFlight) break;
-		waitedForSibling = true;
-		await cursorLiveRuns.waitForChange(run, version, signal);
-	}
-	if (waitedForSibling) {
-		await scheduler.wait(75);
+		if (run.resources.kind !== "open" || run.outcome.kind !== "running") return;
+		if (siblingInFlight) {
+			waitedForSibling = true;
+			usageDeadline = undefined;
+			await cursorLiveRuns.waitForChange(run, version, signal);
+			continue;
+		}
+		if (waitedForSibling) {
+			waitedForSibling = false;
+			await scheduler.wait(75);
+			if (signal?.aborted) throw new CursorLiveRunAbortError();
+			continue;
+		}
+		if (
+			cursorLiveRuns.hasUntakenSdkTurnObservation(run)
+			|| cursorLiveRuns.hasQueuedNativeToolUsage(run)
+		) {
+			flushEligibleNativeBatchTraces(turn, run, false);
+			return;
+		}
+		usageDeadline ??= Date.now() + 125;
+		const remainingMs = usageDeadline - Date.now();
+		if (remainingMs <= 0) {
+			flushEligibleNativeBatchTraces(turn, run, false);
+			return;
+		}
+		await scheduler.wait(Math.min(25, remainingMs));
 		if (signal?.aborted) throw new CursorLiveRunAbortError();
-		flushEligibleNativeBatchTraces(turn, run, false);
 	}
 }
 
@@ -422,14 +443,10 @@ async function emitCursorLiveRunPendingToolUseTurn(
 	if (eventType !== "tool" && eventType !== "bridge-tool") return undefined;
 	await settleCursorLiveToolBatch(run);
 	if (options.signal?.aborted) throw new CursorLiveRunAbortError();
-	if (eventType === "tool") {
-		await coalesceNativeToolBatch(turn, run, options.signal);
-	}
 	// A native split emitted before its SDK turn ends can use its own model-call-completed usage
 	// (falling back to estimated occupancy). A late aggregate is only used to reconcile spend.
-	await waitForCursorLiveSdkTurnEnded(run, options.signal);
-	if (options.signal?.aborted) throw new CursorLiveRunAbortError();
 	if (eventType === "tool") {
+		await coalesceAndAwaitNativeToolBatch(turn, run, options.signal);
 		const { active, inactive } = partitionNativeToolsByActiveContext(context, cursorLiveRuns.collectNativeToolBatch(run));
 		emitInactiveCursorReplayTrace(turn, inactive, debugRecorder);
 		if (active.length === 0) {
@@ -439,6 +456,8 @@ async function emitCursorLiveRunPendingToolUseTurn(
 		turn.emitter.closeAll();
 		emitCursorNativeToolUseTurn(stream, partial, model, context, run, toolResultInputTokens, active, options.occupancyFloor, debugRecorder);
 	} else {
+		await waitForCursorLiveSdkTurnEnded(run, options.signal);
+		if (options.signal?.aborted) throw new CursorLiveRunAbortError();
 		const requests = cursorLiveRuns.collectBridgeToolBatch(run);
 		if (requests.length === 0) return "handled";
 		turn.emitter.closeAll();

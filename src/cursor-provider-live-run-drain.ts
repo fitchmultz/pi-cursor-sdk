@@ -149,12 +149,7 @@ export async function settleCursorLiveToolBatch(run: CursorLiveRun): Promise<voi
 
 async function waitForCursorLiveSdkTurnEnded(run: CursorLiveRun, signal?: AbortSignal): Promise<void> {
 	const deadline = Date.now() + 125;
-	while (
-		!cursorLiveRuns.hasUntakenSdkTurnObservation(run)
-		&& !cursorLiveRuns.hasQueuedNativeToolUsage(run)
-		&& run.outcome.kind === "running"
-		&& run.resources.kind === "open"
-	) {
+	while (!cursorLiveRuns.hasUntakenSdkTurnObservation(run) && run.outcome.kind === "running" && run.resources.kind === "open") {
 		const remainingMs = deadline - Date.now();
 		if (remainingMs <= 0) return;
 		await scheduler.wait(Math.min(25, remainingMs));

@@ -15,7 +15,7 @@ export function registerCursorAgentsContextDedup(pi: CursorAgentsContextExtensio
 				const filtered = filterCursorAgentsContextFiles(
 					ctx.model,
 					options.contextFiles ?? [],
-					undefined,
+					ctx.cwd,
 					undefined,
 					runtime,
 				);
@@ -29,8 +29,8 @@ export function registerCursorAgentsContextDedup(pi: CursorAgentsContextExtensio
 				ctx.model,
 				options,
 				undefined,
-				undefined,
 				runtime,
+				ctx.cwd,
 			);
 			if (resolved === event.systemPrompt) return undefined;
 			return { systemPrompt: resolved };

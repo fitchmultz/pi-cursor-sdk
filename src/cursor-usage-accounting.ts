@@ -23,6 +23,29 @@ export interface CursorSdkTurnUsage {
 	cacheWriteTokens: number;
 }
 
+export function addCursorSdkUsage(left: CursorSdkTurnUsage | undefined, right: CursorSdkTurnUsage): CursorSdkTurnUsage {
+	if (!left) return right;
+	return {
+		inputTokens: left.inputTokens + right.inputTokens,
+		outputTokens: left.outputTokens + right.outputTokens,
+		cacheReadTokens: left.cacheReadTokens + right.cacheReadTokens,
+		cacheWriteTokens: left.cacheWriteTokens + right.cacheWriteTokens,
+	};
+}
+
+export function subtractCursorSdkUsage(total: CursorSdkTurnUsage, attributed?: CursorSdkTurnUsage): CursorSdkTurnUsage {
+	if (!attributed) return total;
+	const cacheReadTokens = Math.max(0, total.cacheReadTokens - attributed.cacheReadTokens);
+	const cacheWriteTokens = Math.max(0, total.cacheWriteTokens - attributed.cacheWriteTokens);
+	const uncached = Math.max(0, getCursorSdkUncachedInputTokens(total) - getCursorSdkUncachedInputTokens(attributed));
+	return {
+		inputTokens: uncached + cacheReadTokens + cacheWriteTokens,
+		outputTokens: Math.max(0, total.outputTokens - attributed.outputTokens),
+		cacheReadTokens,
+		cacheWriteTokens,
+	};
+}
+
 function getPromptInputTokenBudget(model: Model<Api>): number {
 	const outputReserveTokens = Math.min(model.maxTokens, Math.max(1, Math.floor(model.contextWindow * 0.2)));
 	return Math.max(1, model.contextWindow - outputReserveTokens);
@@ -98,15 +121,18 @@ function getCursorSdkUncachedInputTokens(turnUsage: CursorSdkTurnUsage): number 
 	return turnUsage.inputTokens - turnUsage.cacheReadTokens - turnUsage.cacheWriteTokens;
 }
 
-export function isCursorSdkUsagePartitionSafe(turnUsage: CursorSdkTurnUsage, model: Model<Api>): boolean {
+function hasValidCursorSdkUsagePartition(turnUsage: CursorSdkTurnUsage): boolean {
 	const counts = [turnUsage.inputTokens, turnUsage.outputTokens, turnUsage.cacheReadTokens, turnUsage.cacheWriteTokens];
 	const uncachedInput = getCursorSdkUncachedInputTokens(turnUsage);
 	return (
 		counts.every((count) => Number.isFinite(count) && count >= 0) &&
 		Number.isFinite(uncachedInput) &&
-		uncachedInput >= 0 &&
-		turnUsage.outputTokens <= model.maxTokens
+		uncachedInput >= 0
 	);
+}
+
+export function isCursorSdkUsagePartitionSafe(turnUsage: CursorSdkTurnUsage, model: Model<Api>): boolean {
+	return hasValidCursorSdkUsagePartition(turnUsage) && turnUsage.outputTokens <= model.maxTokens;
 }
 
 export function isCursorSdkUsageSafeForPiMessage(turnUsage: CursorSdkTurnUsage, model: Model<Api>): boolean {
@@ -119,6 +145,8 @@ export function isCursorSdkUsageSafeForPiMessage(turnUsage: CursorSdkTurnUsage, 
 export interface CursorSdkUsageApplyOptions {
 	runtime: CursorRuntime;
 	turn?: CursorSdkTurnUsage;
+	/** Cumulative usage attributed to this delivery, independent of the latest call's occupancy. */
+	spend?: CursorSdkTurnUsage;
 	occupancyFloor?: number;
 }
 
@@ -162,5 +190,16 @@ export function applyCursorUsage(
 	} else {
 		applyCursorApproximateUsage(partial, model, context, sessionInputTokens, sdkUsage?.occupancyFloor);
 	}
-	calculateCost(model, partial.usage);
+	const spend = sdkUsage?.spend;
+	if (sdkUsage?.runtime === "local" && spend && hasValidCursorSdkUsagePartition(spend)) {
+		calculateCost(model, {
+			...partial.usage,
+			input: getCursorSdkUncachedInputTokens(spend),
+			output: spend.outputTokens,
+			cacheRead: spend.cacheReadTokens,
+			cacheWrite: spend.cacheWriteTokens,
+		});
+	} else {
+		calculateCost(model, partial.usage);
+	}
 }

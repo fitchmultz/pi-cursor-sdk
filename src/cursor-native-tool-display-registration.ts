@@ -1,7 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { arePiToolsDisabled } from "./cursor-active-tools.js";
 import {
-	CURSOR_MODEL_ACTIVE_REPLAY_TOOL_NAMES,
 	isNativeCursorToolName,
 	NATIVE_CURSOR_TOOL_NAMES,
 	type NativeCursorToolName,
@@ -17,18 +15,9 @@ import {
 	registerCursorNativeToolDisplayState,
 	setCursorNativeToolDisplayRuntimeRequested,
 } from "./cursor-native-tool-display-state.js";
-import { isCursorReplayToolName } from "./cursor-tool-presentation-registry.js";
 import { registerNativeCursorTool } from "./cursor-native-tool-display-tools.js";
 
-export const CURSOR_CORE_PI_REPLAY_TOOL_NAMES = ["read", "bash", "edit", "write"] as const;
-const CORE_PI_TOOL_NAMES = new Set<string>(CURSOR_CORE_PI_REPLAY_TOOL_NAMES);
-
-function isCursorCorePiReplayToolName(toolName: string): toolName is (typeof CURSOR_CORE_PI_REPLAY_TOOL_NAMES)[number] {
-	return CORE_PI_TOOL_NAMES.has(toolName);
-}
-
-type CursorNativeToolActivationApi = Pick<ExtensionAPI, "getActiveTools" | "setActiveTools">;
-type CursorNativeToolRegistryApi = CursorNativeToolActivationApi & Pick<ExtensionAPI, "getAllTools" | "getSettings" | "registerTool">;
+type CursorNativeToolRegistryApi = Pick<ExtensionAPI, "getActiveTools" | "getAllTools" | "getSettings" | "registerTool" | "setActiveTools">;
 
 export type CursorNativeToolDisplayExtensionApi = CursorNativeToolRegistryApi
 	& CursorModelLifecycleExtensionApi & Parameters<typeof registerCursorNativeToolDisplayState>[0];
@@ -58,6 +47,7 @@ function registerNativeCursorToolsFromSet(
 		filteredRegistrations.set(pi, filteredToolNames);
 	}
 	const newlySkippedToolNames: NativeCursorToolName[] = [];
+	const activeToolNames = new Set(pi.getActiveTools());
 	for (const toolName of toolNames) {
 		if (registeredNativeToolSources.has(toolName) || filteredToolNames.has(toolName)) continue;
 		if (hasNonBuiltinTool(pi, toolName)) {
@@ -72,6 +62,9 @@ function registerNativeCursorToolsFromSet(
 		if (registeredTool) registeredNativeToolSources.set(toolName, registeredTool.sourceInfo);
 		else filteredToolNames.add(toolName);
 	}
+	// Older hosts and Pi's allowlist refresh can activate definitions on registration.
+	// Preserve the existing loadout even if the host overrides defaultActive.
+	if (pi.getActiveTools().some((toolName) => !activeToolNames.has(toolName))) pi.setActiveTools([...activeToolNames]);
 	return newlySkippedToolNames;
 }
 
@@ -83,53 +76,7 @@ function notifySkippedNativeCursorToolsIfNeeded(ctx: NativeRegistrationContext, 
 	);
 }
 
-function removeRegisteredNonCoreNativeCursorTools(pi: CursorNativeToolActivationApi): void {
-	const { registeredNativeToolSources } = getCursorNativeToolDisplayState(pi);
-	if (registeredNativeToolSources.size === 0) return;
-	const activeToolNames = new Set(pi.getActiveTools());
-	let changed = false;
-	for (const toolName of registeredNativeToolSources.keys()) {
-		if (isCursorCorePiReplayToolName(toolName)) continue;
-		if (!activeToolNames.delete(toolName)) continue;
-		changed = true;
-	}
-	if (changed) pi.setActiveTools([...activeToolNames]);
-}
-
-export function syncRegisteredNativeCursorToolsForModel(
-	pi: CursorNativeToolActivationApi,
-	model: ExtensionContext["model"],
-): void {
-	const { registeredNativeToolSources } = getCursorNativeToolDisplayState(pi);
-	if (registeredNativeToolSources.size === 0) return;
-	if (!isCursorModel(model)) {
-		removeRegisteredNonCoreNativeCursorTools(pi);
-		return;
-	}
-	if (arePiToolsDisabled(pi)) return;
-	const activeToolNames = new Set(pi.getActiveTools());
-	let changed = false;
-	for (const toolName of registeredNativeToolSources.keys()) {
-		if (isCursorReplayToolName(toolName) && !CURSOR_MODEL_ACTIVE_REPLAY_TOOL_NAMES.some((activeReplayToolName) => activeReplayToolName === toolName)) continue;
-		if (activeToolNames.has(toolName)) continue;
-		activeToolNames.add(toolName);
-		changed = true;
-	}
-	if (changed) pi.setActiveTools([...activeToolNames]);
-}
-
-function ensureNativeCursorToolsRegisteredForModel(pi: CursorNativeToolRegistryApi, ctx: NativeRegistrationContext, getCwd: () => string): void {
-	if (!isCursorModel(ctx.model)) return;
-
-	const nonCoreToolNames = NATIVE_CURSOR_TOOL_NAMES.filter((toolName) => !isCursorCorePiReplayToolName(toolName));
-	const skippedToolNames = [
-		...registerNativeCursorToolsFromSet(pi, nonCoreToolNames, getCwd),
-		...registerNativeCursorToolsFromSet(pi, CURSOR_CORE_PI_REPLAY_TOOL_NAMES, getCwd),
-	];
-	notifySkippedNativeCursorToolsIfNeeded(ctx, skippedToolNames);
-}
-
-function ensureThenSyncNativeCursorToolsForModel(pi: CursorNativeToolRegistryApi, ctx: NativeRegistrationContext, getCwd: () => string): void {
+function ensureNativeCursorToolsForModel(pi: CursorNativeToolRegistryApi, ctx: NativeRegistrationContext, getCwd: () => string): void {
 	const { registeredNativeToolSources } = getCursorNativeToolDisplayState(pi);
 	const currentTools = pi.getAllTools();
 	for (const [toolName, sourceInfo] of registeredNativeToolSources) {
@@ -139,12 +86,10 @@ function ensureThenSyncNativeCursorToolsForModel(pi: CursorNativeToolRegistryApi
 	}
 	const requested = isCursorNativeToolRegistrationRequested(ctx.mode);
 	setCursorNativeToolDisplayRuntimeRequested(requested, pi);
-	if (!requested) {
-		removeRegisteredNonCoreNativeCursorTools(pi);
-		return;
+	if (requested && isCursorModel(ctx.model)) {
+		const skippedToolNames = registerNativeCursorToolsFromSet(pi, NATIVE_CURSOR_TOOL_NAMES, getCwd);
+		notifySkippedNativeCursorToolsIfNeeded(ctx, skippedToolNames);
 	}
-	ensureNativeCursorToolsRegisteredForModel(pi, ctx, getCwd);
-	syncRegisteredNativeCursorToolsForModel(pi, ctx.model);
 }
 
 export function registerCursorNativeToolDisplay(pi: CursorNativeToolDisplayExtensionApi): void {
@@ -152,7 +97,7 @@ export function registerCursorNativeToolDisplay(pi: CursorNativeToolDisplayExten
 	let cwd = process.cwd();
 	registerCursorModelLifecycle(pi, (ctx) => {
 		cwd = ctx.cwd;
-		ensureThenSyncNativeCursorToolsForModel(pi, ctx, () => cwd);
+		ensureNativeCursorToolsForModel(pi, ctx, () => cwd);
 	});
 }
 

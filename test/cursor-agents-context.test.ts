@@ -1,13 +1,8 @@
-import { resolve } from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("@earendil-works/pi-coding-agent")>();
-	return {
-		...actual,
-		getAgentDir: () => "/Users/me/.pi/agent",
-	};
-});
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { runGit } from "./helpers/git-repo.js";
 
 import type { BeforeAgentStartEvent, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Context } from "@earendil-works/pi-ai";
@@ -25,13 +20,8 @@ import { createEventHarness, makeModel } from "./helpers/pi-harness.js";
 import { buildPiSystemPromptWithContextFiles, loadInstalledPiBuildSystemPrompt, makeSystemPromptOptions } from "./helpers/pi-system-prompt.js";
 
 const GLOBAL_AGENTS_PATH = "/Users/me/.pi/agent/AGENTS.md";
-const GLOBAL_CLAUDE_PATH = "/Users/me/.pi/agent/CLAUDE.md";
 const PROJECT_AGENTS_PATH = "/repo/AGENTS.md";
 const PROJECT_CLAUDE_PATH = "/repo/CLAUDE.md";
-const DEFAULT_AGENT_DIR = "/Users/me/.pi/agent";
-const CUSTOM_AGENT_DIR = "/custom/pi-agent";
-const NESTED_UNDER_AGENT_AGENTS_PATH = `${DEFAULT_AGENT_DIR}/my-project/AGENTS.md`;
-const NESTED_UNDER_AGENT_CLAUDE_PATH = `${DEFAULT_AGENT_DIR}/my-project/CLAUDE.md`;
 
 const GLOBAL_FILE = { path: GLOBAL_AGENTS_PATH, content: "Global guidance" };
 const PROJECT_FILE = { path: PROJECT_AGENTS_PATH, content: "Project guidance" };
@@ -45,40 +35,18 @@ beforeEach(() => {
 
 describe("installed Pi context deduplication", () => {
 	it.each([
-		[GLOBAL_AGENTS_PATH, "all", DEFAULT_AGENT_DIR, true],
-		[GLOBAL_AGENTS_PATH, "user", DEFAULT_AGENT_DIR, true],
-		[GLOBAL_AGENTS_PATH, "project", DEFAULT_AGENT_DIR, false],
-		[PROJECT_AGENTS_PATH, "all", DEFAULT_AGENT_DIR, true],
-		[PROJECT_AGENTS_PATH, "project", DEFAULT_AGENT_DIR, true],
-		[PROJECT_AGENTS_PATH, "user", DEFAULT_AGENT_DIR, false],
-		[PROJECT_CLAUDE_PATH, "all", DEFAULT_AGENT_DIR, true],
-		[PROJECT_CLAUDE_PATH, "project", DEFAULT_AGENT_DIR, true],
-		[PROJECT_CLAUDE_PATH, "user", DEFAULT_AGENT_DIR, false],
-		[GLOBAL_CLAUDE_PATH, "all", DEFAULT_AGENT_DIR, false],
-		[`${CUSTOM_AGENT_DIR}/AGENTS.md`, "user", CUSTOM_AGENT_DIR, true],
-		[`${CUSTOM_AGENT_DIR}/AGENTS.md`, "project", CUSTOM_AGENT_DIR, false],
-		["/home/u/.pi/agent/AGENTS.md", "user", "/home/u/.pi/agent/", true],
-		["/home/u/.pi/agent/AGENTS.md", "user", "/home/u/.pi/agent///", true],
-		["/AGENTS.md", "user", "/", true],
-		["/a/b/AGENTS.md", "user", "/a//b", true],
-		["/a/b/AGENTS.md", "user", "/a/./b/../b", true],
-		[resolve("./agent", "AGENTS.md"), "user", "./agent", true],
-		[resolve("./agent", "CLAUDE.md"), "all", "./agent", false],
-		[`${CUSTOM_AGENT_DIR}/CLAUDE.md`, "all", CUSTOM_AGENT_DIR, false],
-		[`${CUSTOM_AGENT_DIR}/projects/foo/AGENTS.md`, "project", CUSTOM_AGENT_DIR, true],
-		[`${CUSTOM_AGENT_DIR}/projects/foo/AGENTS.md`, "user", CUSTOM_AGENT_DIR, false],
-		[GLOBAL_AGENTS_PATH, "project", CUSTOM_AGENT_DIR, true],
-		[GLOBAL_AGENTS_PATH, "user", CUSTOM_AGENT_DIR, false],
-		[NESTED_UNDER_AGENT_AGENTS_PATH, "project", DEFAULT_AGENT_DIR, true],
-		[NESTED_UNDER_AGENT_AGENTS_PATH, "user", DEFAULT_AGENT_DIR, false],
-		[NESTED_UNDER_AGENT_CLAUDE_PATH, "project", DEFAULT_AGENT_DIR, true],
-		[NESTED_UNDER_AGENT_CLAUDE_PATH, "user", DEFAULT_AGENT_DIR, false],
-		["/repo/AGENTS.MD", "all", DEFAULT_AGENT_DIR, true],
-		["/repo/CLAUDE.MD", "all", DEFAULT_AGENT_DIR, true],
-		["/repo/prefix\\AGENTS.md", "project", DEFAULT_AGENT_DIR, process.platform === "win32"],
-		["/custom\\pi-agent/AGENTS.md", "user", CUSTOM_AGENT_DIR, process.platform === "win32"],
-		["/custom\\pi-agent/AGENTS.md", "user", "/custom\\pi-agent", true],
-	] as const)("deduplicates path=%s sources=%s agentDir=%s (remove=%s)", (path, sources, agentDir, remove) => {
+		[GLOBAL_AGENTS_PATH, "all", false],
+		[GLOBAL_AGENTS_PATH, "user", false],
+		[PROJECT_AGENTS_PATH, "all", true],
+		[PROJECT_AGENTS_PATH, "project", true],
+		[PROJECT_AGENTS_PATH, "user", false],
+		[PROJECT_CLAUDE_PATH, "all", true],
+		[PROJECT_CLAUDE_PATH, "project", true],
+		[PROJECT_CLAUDE_PATH, "user", false],
+		["/unrelated/context/AGENTS.md", "all", false],
+		["/repo-sibling/CLAUDE.md", "project", false],
+		["/repo/AGENTS.MD", "all", false],
+	] as const)("deduplicates path=%s sources=%s (remove=%s)", (path, sources, remove) => {
 		const files = [
 			{ path, content: "RULE_TO_CHECK" },
 			{ path: "/repo/NOTES.md", content: "NEIGHBOR_TO_PRESERVE" },
@@ -86,11 +54,41 @@ describe("installed Pi context deduplication", () => {
 		const options = makeSystemPromptOptions(files);
 		const prompt = loadInstalledPiBuildSystemPrompt()(options);
 		expect(prompt).toContain("RULE_TO_CHECK");
-		const resolved = resolveCursorFacingSystemPrompt(prompt, makeModel("composer-2.5"), options, sources, agentDir);
+		const resolved = resolveCursorFacingSystemPrompt(prompt, makeModel("composer-2.5"), options, sources);
 		expect(resolved.includes("RULE_TO_CHECK")).toBe(!remove);
 		expect(resolved).toContain("NEIGHBOR_TO_PRESERVE");
 		expect(resolved).toContain(PI_PROJECT_INSTRUCTIONS_OPEN_PREFIX);
 		expect(resolved).toContain("<project_context>");
+	});
+
+	it("uses the Git workspace for project rules and preserves extension-provided files outside it", () => {
+		const root = mkdtempSync(join(tmpdir(), "cursor-context-"));
+		onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+		const repo = join(root, "workspace");
+		const cwd = join(repo, "src");
+		const external = join(root, "workspace-sibling");
+		for (const dir of [cwd, external]) mkdirSync(dir, { recursive: true });
+		runGit(repo, ["init"]);
+		const files = [
+			{ path: join(repo, "AGENTS.md"), content: "Repo instructions" },
+			{ path: join(cwd, "CLAUDE.md"), content: "Workspace instructions" },
+			{ path: join(root, "AGENTS.md"), content: "Ancestor outside the Git root" },
+			{ path: join(external, "AGENTS.md"), content: "External extension context" },
+		];
+		for (const file of files) writeFileSync(file.path, file.content);
+		if (process.platform !== "win32") {
+			const path = join(cwd, "AGENTS.md");
+			symlinkSync(files[3]!.path, path);
+			files.push({ path, content: "Outside via workspace symlink" });
+		}
+		const options = makeSystemPromptOptions(files, cwd);
+		const prompt = loadInstalledPiBuildSystemPrompt()(options);
+		const resolved = resolveCursorFacingSystemPrompt(prompt, makeModel("composer-2.5"), options, "all");
+		expect(resolved).toContain("External extension context");
+		expect(resolved).toContain("Ancestor outside the Git root");
+		expect(resolved).not.toContain("Repo instructions");
+		expect(resolved).not.toContain("Workspace instructions");
+		if (process.platform !== "win32") expect(resolved).toContain("Outside via workspace symlink");
 	});
 });
 
@@ -172,7 +170,7 @@ describe("resolveCursorFacingSystemPrompt", () => {
 		);
 		expect(resolved).not.toContain("Project guidance");
 		expect(resolved).not.toContain("Project claude guidance");
-		expect(resolved).not.toContain("Global guidance");
+		expect(resolved).toContain("Global guidance");
 	});
 
 	it("honors PI_CURSOR_PRESERVE_PI_AGENTS_MD=1", () => {
@@ -185,7 +183,7 @@ describe("resolveCursorFacingSystemPrompt", () => {
 });
 
 describe("registerCursorAgentsContextDedup", () => {
-	const cursorModelOverrides = { model: makeModel("composer-2.5") };
+	const cursorModelOverrides = { model: makeModel("composer-2.5"), cwd: "/repo" };
 
 	it("preserves project instructions through registration in cloud runtime", async () => {
 		process.env.PI_CURSOR_RUNTIME = "cloud";

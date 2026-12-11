@@ -39,6 +39,7 @@ import {
 	resolveCursorAskQuestionEnabled,
 } from "../src/cursor-question-tool.js";
 import { CURSOR_ACTIVATE_SKILL_TOOL_NAME } from "../src/cursor-skill-tool.js";
+import { isCursorNativeToolDisplayRuntimeEnabled } from "../src/cursor-native-tool-display-state.js";
 import { __testUtils as cursorSdkProcessErrorGuardTestUtils } from "../src/cursor-sdk-process-error-guard.js";
 
 const mockedDiscover = vi.mocked(discoverModels);
@@ -219,14 +220,14 @@ describe("extension registration and discovery", () => {
 		expect(pi._tools.map((tool) => tool.name)).toEqual([
 			CURSOR_ASK_QUESTION_TOOL_NAME,
 			CURSOR_ACTIVATE_SKILL_TOOL_NAME,
-			"grep",
-			"find",
-			"ls",
-			"cursor",
 			"read",
 			"bash",
 			"edit",
 			"write",
+			"grep",
+			"find",
+			"ls",
+			"cursor",
 		]);
 		expect(pi._tools.find((tool) => tool.name === CURSOR_ASK_QUESTION_TOOL_NAME)?.promptSnippet).toContain("Do not prompt");
 		const skillTool = pi._tools.find((tool) => tool.name === CURSOR_ACTIVATE_SKILL_TOOL_NAME);
@@ -241,10 +242,6 @@ describe("extension registration and discovery", () => {
 			"bash",
 			"edit",
 			"write",
-			"grep",
-			"find",
-			"ls",
-			"cursor",
 			CURSOR_ASK_QUESTION_TOOL_NAME,
 		]);
 		expect(pi.on).toHaveBeenCalledWith("session_start", expect.any(Function));
@@ -317,14 +314,14 @@ describe("extension registration and discovery", () => {
 		expect(result.errorMessage).not.toContain(apiKey);
 	});
 
-	it("keeps only canonical Cursor replay tools active for Cursor models", async () => {
+	it("keeps registered replay tools inactive by default across model changes", async () => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi();
 		await extensionFactory(pi);
 		await pi.runSessionStart();
 
-		expect(pi._activeToolNames()).toContain("cursor");
+		expect(pi._activeToolNames()).not.toContain("cursor");
 		expect(pi._activeToolNames()).toContain(CURSOR_ASK_QUESTION_TOOL_NAME);
 
 		await pi.runModelSelect(makeHarnessModel("openai-codex", "openai-codex-responses", "gpt-5.5"));
@@ -335,11 +332,11 @@ describe("extension registration and discovery", () => {
 		expect(pi._activeToolNames()).toContain("read");
 
 		await pi.runModelSelect(makeModel("composer-2.5"));
-		expect(pi._activeToolNames()).toContain("cursor");
+		expect(pi._activeToolNames()).not.toContain("cursor");
 		expect(pi._activeToolNames()).toContain(CURSOR_ASK_QUESTION_TOOL_NAME);
 	});
 
-	it("registers and resyncs Cursor-only tools before a turn when session startup did not know the model", async () => {
+	it("registers replay wrappers without activating them when session startup did not know the model", async () => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi();
@@ -355,8 +352,8 @@ describe("extension registration and discovery", () => {
 
 		expect(pi._tools.map((tool) => tool.name)).toContain("cursor");
 		expect(pi._tools.map((tool) => tool.name)).toContain("grep");
-		expect(pi._activeToolNames()).toContain("cursor");
-		expect(pi._activeToolNames()).toContain("grep");
+		expect(pi._activeToolNames()).not.toContain("cursor");
+		expect(pi._activeToolNames()).not.toContain("grep");
 		expect(pi._activeToolNames()).toContain(CURSOR_ASK_QUESTION_TOOL_NAME);
 		expect(buildCursorPiToolBridgeSnapshot(pi).piToolNameToMcpToolName.get(CURSOR_ASK_QUESTION_TOOL_NAME)).toBe("pi__cursor_ask_question");
 
@@ -367,8 +364,8 @@ describe("extension registration and discovery", () => {
 
 		await pi.runTurnStart({ model: makeModel("composer-2.5") });
 
-		expect(pi._activeToolNames()).toContain("cursor");
-		expect(pi._activeToolNames()).toContain("grep");
+		expect(pi._activeToolNames()).not.toContain("cursor");
+		expect(pi._activeToolNames()).not.toContain("grep");
 		expect(pi._activeToolNames()).toContain(CURSOR_ASK_QUESTION_TOOL_NAME);
 	});
 
@@ -398,8 +395,8 @@ describe("extension registration and discovery", () => {
 		expect(pi._tools.map((tool) => tool.name)).toContain("cursor");
 		expect(pi._tools.map((tool) => tool.name)).toContain("grep");
 		expect(pi._activeToolNames()).toContain(CURSOR_ASK_QUESTION_TOOL_NAME);
-		expect(pi._activeToolNames()).toContain("cursor");
-		expect(pi._activeToolNames()).toContain("grep");
+		expect(pi._activeToolNames()).not.toContain("cursor");
+		expect(pi._activeToolNames()).not.toContain("grep");
 	});
 
 	it("keeps print mode native replay registration off by default", async () => {
@@ -417,27 +414,24 @@ describe("extension registration and discovery", () => {
 		expect(pi._activeToolNames()).not.toContain("grep");
 	});
 
-	it("deactivates non-core native replay tools when a later turn switches to print mode", async () => {
+	it("disables replay in print mode without touching the active loadout", async () => {
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi();
 		await extensionFactory(pi);
 
 		await pi.runSessionStart({ mode: "json", hasUI: false });
-		await pi.runTurnStart({ mode: "json", hasUI: false, model: makeModel("composer-2.5") });
-
-		expect(pi._activeToolNames()).toContain("cursor");
-		expect(pi._activeToolNames()).toContain("grep");
+		pi.setActiveTools(["grep", CURSOR_ASK_QUESTION_TOOL_NAME]);
+		expect(isCursorNativeToolDisplayRuntimeEnabled()).toBe(true);
 
 		await pi.runTurnStart({ mode: "print", hasUI: false, model: makeModel("composer-2.5") });
 
-		expect(pi._activeToolNames()).toContain(CURSOR_ASK_QUESTION_TOOL_NAME);
-		expect(pi._activeToolNames()).not.toContain("cursor");
-		expect(pi._activeToolNames()).not.toContain("grep");
+		expect(isCursorNativeToolDisplayRuntimeEnabled()).toBe(false);
+		expect(pi._activeToolNames()).toEqual(["grep", CURSOR_ASK_QUESTION_TOOL_NAME]);
 
 		await pi.runTurnStart({ mode: "json", hasUI: false, model: makeModel("composer-2.5") });
 
-		expect(pi._activeToolNames()).toContain("cursor");
-		expect(pi._activeToolNames()).toContain("grep");
+		expect(isCursorNativeToolDisplayRuntimeEnabled()).toBe(true);
+		expect(pi._activeToolNames()).toEqual(["grep", CURSOR_ASK_QUESTION_TOOL_NAME]);
 	});
 
 	it.each([

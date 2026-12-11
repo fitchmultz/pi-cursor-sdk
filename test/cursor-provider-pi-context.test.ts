@@ -208,7 +208,7 @@ describe("installed Pi provider context boundary", () => {
 		expect(local).not.toContain("PROJECT_RULE");
 		expect(local).toContain("KEEP_RULE");
 		expect(resolveCursorFacingSystemPrompt(prompt, makeModel(), options, "none")).toBe(prompt);
-		expect(resolveCursorFacingSystemPrompt(prompt, makeModel(), options, "project", undefined, "cloud")).toBe(prompt);
+		expect(resolveCursorFacingSystemPrompt(prompt, makeModel(), options, "project", "cloud")).toBe(prompt);
 		const text = buildCursorPrompt({ systemPrompt: local, messages: [user] }).text;
 		expect(text).not.toContain("PI_ONLY_TOOL_SENTINEL");
 		expect(text).not.toContain("PI_ONLY_RULE_SENTINEL");

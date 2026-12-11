@@ -65,6 +65,8 @@ test("compiled provider registers and shapes native Pi transcript/tool transitio
   process.env.PI_OFFLINE = "1";
   delete process.env.CURSOR_API_KEY;
   process.env.PI_CURSOR_SETTING_SOURCES = "none";
+  process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+  process.env.PI_CURSOR_ASK_QUESTION = "0";
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => { throw new Error("Native Cursor contract must not access the network"); };
   t.after(async () => {
@@ -113,7 +115,7 @@ test("compiled provider registers and shapes native Pi transcript/tool transitio
   const { session } = await createAgentSession({
     cwd: root, agentDir, modelRuntime, model: modelRuntime.getModel("native-contract", "test"),
     resourceLoader: loader, settingsManager, sessionManager: SessionManager.inMemory(root),
-    tools: ["contract_alpha", "contract_beta"],
+    tools: ["contract_alpha", "contract_beta", "read"],
     customTools: ["contract_alpha", "contract_beta"].map((name) => ({
       name, label: name, description: `${name} description`, parameters: Type.Object({ value: Type.String() }),
       execute: async () => ({ content: [{ type: "text", text: "unused" }], details: {} }),
@@ -166,6 +168,14 @@ test("compiled provider registers and shapes native Pi transcript/tool transitio
     assert.equal(requests.length, 5);
     assert.match(requests[4].prompt.text, /NATIVE_CURSOR_SYSTEM_SENTINEL/);
     assert.deepEqual(requests[4].resolved.tools, [], "removed tools stay absent after context filtering");
+    session.setActiveToolsByName(["read"]);
+    assert.deepEqual(session.getActiveToolNames(), ["read"]);
+    await session.setModel(modelRuntime.getModel("cursor", "grok-4.6"));
+    assert.deepEqual(session.getActiveToolNames(), ["read"], "wrapper registration preserves active tools");
+    await session.prompt("Cursor prompt with only read active").catch((error) => {
+      assert.match(String(error), /API key/i);
+    });
+    assert.deepEqual(session.getActiveToolNames(), ["read"], "a Cursor prompt does not activate replay tools");
     assert.deepEqual(errors, []);
   } finally {
     await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });

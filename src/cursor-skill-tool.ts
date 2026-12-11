@@ -19,7 +19,10 @@ import { resolveEffectiveCursorConfigForContext } from "./cursor-runtime-state.j
 export const CURSOR_ACTIVATE_SKILL_TOOL_NAME = "cursor_activate_skill";
 export const CURSOR_ACTIVATE_SKILL_MCP_NAME = "pi__cursor_activate_skill";
 
-const AVAILABLE_SKILLS_SECTION_PATTERN = /(?:\n\n)?<skills>\nThe following skills provide specialized instructions for specific tasks\.[\s\S]*?<\/available_skills>\n<\/skills>|(?:\n\n)?The following skills provide specialized instructions for specific tasks\.[\s\S]*?<\/available_skills>/;
+const GENERATED_CATALOG = /The following skills provide specialized instructions for specific tasks\.\n(?:(?!<\/?(?:skills|available_skills)>)[\s\S])*?<available_skills>(?:(?!<\/?(?:skills|available_skills)>)[\s\S])*?<\/available_skills>/;
+const SKILLS_BLOCK = new RegExp(String.raw`(?:\n\n|(?<![^\n]))<skills>\n${GENERATED_CATALOG.source}\n</skills>(?=\n|$)`);
+// Pi's structured `sections.skills` value is the body, before Pi adds its outer tag.
+const SKILLS_SECTION_BODY = new RegExp(String.raw`^\s*${GENERATED_CATALOG.source}\s*$`);
 const MAX_SKILL_RESOURCES = 80;
 const RESOURCE_DIR_NAMES = ["scripts", "references", "assets"] as const;
 
@@ -81,31 +84,17 @@ export function formatCursorSkillsForPrompt(skills: readonly Skill[]): string {
 }
 
 function replaceGeneratedSkillsCatalog(text: string, replacement: string): string {
-	return text.replace(AVAILABLE_SKILLS_SECTION_PATTERN, (section) => {
+	return text.replace(SKILLS_BLOCK, (section) => {
 		const separator = section.startsWith("\n\n") ? "\n\n" : "";
-		if (section.trimStart().startsWith("<skills>")) {
-			return `${separator}<skills>\n${replacement.trim()}\n</skills>`;
-		}
-		return `${separator}${replacement.trim()}`;
+		return `${separator}<skills>\n${replacement.trim()}\n</skills>`;
 	});
-}
-
-function stripGeneratedSkillsCatalog(text: string): string {
-	return text.replace(AVAILABLE_SKILLS_SECTION_PATTERN, "").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 function applyCursorSkillsPromptOptions(options: BuildSystemPromptOptions, runtime: CursorRuntime): void {
 	const existingSection = options.sections?.skills;
 	if (runtime === "cloud") {
 		options.skills = [];
-		if (existingSection !== undefined && AVAILABLE_SKILLS_SECTION_PATTERN.test(existingSection)) {
-			const remaining = stripGeneratedSkillsCatalog(existingSection);
-			if (remaining) {
-				options.sections!.skills = remaining;
-			} else {
-				delete options.sections!.skills;
-			}
-		}
+		if (existingSection !== undefined && SKILLS_SECTION_BODY.test(existingSection)) delete options.sections!.skills;
 		return;
 	}
 	const catalog = formatCursorSkillsForPrompt(options.skills ?? []).trim();
@@ -113,8 +102,8 @@ function applyCursorSkillsPromptOptions(options: BuildSystemPromptOptions, runti
 	const sections = (options.sections ??= {});
 	if (!existingSection) {
 		sections.skills = catalog;
-	} else if (AVAILABLE_SKILLS_SECTION_PATTERN.test(existingSection)) {
-		sections.skills = replaceGeneratedSkillsCatalog(existingSection, catalog);
+	} else if (SKILLS_SECTION_BODY.test(existingSection)) {
+		sections.skills = catalog;
 	} else {
 		sections.skills = `${existingSection.trimEnd()}\n\n${catalog}`;
 	}
@@ -127,10 +116,10 @@ export function resolveCursorSkillSystemPrompt(
 	runtime: CursorRuntime = "local",
 ): string {
 	if (!isCursorModel(model)) return systemPrompt;
-	if (runtime === "cloud") return systemPrompt.replace(AVAILABLE_SKILLS_SECTION_PATTERN, "");
+	if (runtime === "cloud") return systemPrompt.replace(SKILLS_BLOCK, "");
 	const replacement = formatCursorSkillsForPrompt(systemPromptOptions?.skills ?? []);
 	if (!replacement) return systemPrompt;
-	if (AVAILABLE_SKILLS_SECTION_PATTERN.test(systemPrompt)) {
+	if (SKILLS_BLOCK.test(systemPrompt)) {
 		return replaceGeneratedSkillsCatalog(systemPrompt, replacement);
 	}
 	return `${systemPrompt}${replacement}`;

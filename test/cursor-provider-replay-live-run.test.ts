@@ -217,6 +217,38 @@ describe("streamCursor native replay live run", () => {
 		expect(replayDone.reason).toBe("stop");
 	});
 
+	it("charges all calls in one native replay delivery while reporting only the latest call's occupancy", async () => {
+		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		await registerNativeToolDisplayForTest([]);
+		const model = { ...makeModel(), cost: { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 } };
+		const send = vi.fn().mockImplementation(async (_message: unknown, { onDelta }: { onDelta: CursorDeltaHandler }) => {
+			for (const inputTokens of [10, 20]) {
+				const id = `call-${inputTokens}`;
+				emitCompletedSdkToolCall(onDelta, {
+					callId: id, modelCallId: id, name: "read", args: { path: `${id}.md` }, value: { content: id },
+				});
+				onDelta({ update: { type: "model-call-completed", modelCallId: id, usage: {
+					inputTokens, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0,
+				} } });
+			}
+			return asMockCursorRun({
+				id: "run-model-call-batch", agentId: "agent-1", status: "running",
+				wait: async () => ({ id: "run-model-call-batch", status: "finished", result: "" }),
+			});
+		});
+		mockCreatedAgent({ send });
+
+		try {
+			const done = getDoneEvent(await collectEvents(streamCursor(model, makeContext(), { apiKey: "test-key" })));
+			expect(done.reason).toBe("toolUse");
+			expect(done.message.content.filter(isToolCallBlock)).toHaveLength(2);
+			expect(done.message.usage.totalTokens).toBe(21);
+			expect(done.message.usage.cost.total).toBeCloseTo(32 / 1_000_000, 10);
+		} finally {
+			await cursorProviderTestUtils.releaseAllPendingCursorLiveRunsForTests();
+		}
+	});
+
 	it("ignores late oversized SDK usage for replay occupancy but persists it once on the original origin", async () => {
 		const root = mkdtempSync(join(tmpdir(), "cursor-late-usage-"));
 		try {

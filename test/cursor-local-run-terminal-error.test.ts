@@ -185,7 +185,9 @@ describe("cursor local run terminal error", () => {
 		const stalledStored = formatStoredRunError(stalled);
 		expect(stalledStored).not.toBe(stalled.message);
 		expect(stalledStored).toContain(stalled.code);
-		expect(await report("stalled", stalledStored)).toBe(stalledStored);
+		const stalledReported = await report("stalled", stalledStored);
+		expect(stalledReported).toContain("Cursor SDK run interrupted");
+		expect(retried(stalledReported)).toBe(false);
 		// An uncoded failure is stored and reported as its message alone.
 		const uncoded = toRunError(new Error("stream failed"));
 		expect(uncoded).toEqual({ message: "stream failed" });
@@ -199,21 +201,21 @@ describe("cursor local run terminal error", () => {
 		expect(await report("rejected", rejectedStored)).toBe(`Cursor SDK authentication failed. ${rejectedStored}`);
 		expect(await report("rejected-message", rejected.message)).toBe(rejected.message);
 
-		// A rate-limit code makes Pi's own retry check match; the message alone does not.
+		// The stored code must not opt a run that already dispatched into Pi retry.
 		const limited: RunError = { message: "Slow down", code: "RATE_LIMITED" };
 		const limitedReported = await report("limited", formatStoredRunError(limited));
-		expect(limitedReported).toBe(formatStoredRunError(limited));
-		expect(retried(limitedReported)).toBe(true);
+		expect(limitedReported).toContain("Cursor SDK run interrupted");
+		expect(retried(limitedReported)).toBe(false);
 		expect(retried(await report("limited-message", limited.message))).toBe(false);
 
 		// A Connect error always has message text, so an empty backend message is not reported as a generic failure.
 		const emptyStored = formatStoredRunError(toRunError(new ConnectError("", Code.Unavailable!)));
 		expect(emptyStored).toContain("unavailable");
 		expect(await report("empty", emptyStored)).toBe(emptyStored);
-		// A generic message uses the retryable fallback text only when the failure has no code.
+		// A generic post-dispatch failure exposes run details without opting into retry.
 		const genericReported = await report("generic", formatStoredRunError(toRunError(new Error("Error"))));
 		expect(genericReported).toContain("Cursor SDK run failed");
-		expect(retried(genericReported)).toBe(true);
+		expect(retried(genericReported)).toBe(false);
 		const codedGenericStored = formatStoredRunError(toRunError(new ConnectError("Error", Code.Unavailable!)));
 		const codedGenericReported = await report("coded-generic", codedGenericStored);
 		expect(codedGenericReported).toBe(codedGenericStored);

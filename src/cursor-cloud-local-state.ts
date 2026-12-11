@@ -1,10 +1,7 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { devNull } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { promisify } from "node:util";
-
-const execFileAsync = promisify(execFile);
 
 export type CursorCloudLocalStateUnknownReason =
 	| { code: "bare_repo" }
@@ -92,20 +89,58 @@ export function sanitizeCursorCloudGitEnvironment(source: NodeJS.ProcessEnv = pr
 
 async function runGitWithEnvironment(cwd: string, args: string[], env: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<string | undefined> {
 	signal?.throwIfAborted();
-	try {
-		const { stdout } = await execFileAsync("git", args, {
+	return await new Promise((resolve, reject) => {
+		const windows = process.platform === "win32";
+		const child = spawn("git", args, {
 			cwd,
 			env,
-			encoding: "utf8",
-			signal,
-			timeout: 30_000,
-			maxBuffer: 64 * 1024 * 1024,
+			detached: !windows,
+			windowsHide: true,
+			stdio: ["ignore", "pipe", "ignore"],
 		});
-		return stdout.endsWith("\n") ? stdout.slice(0, -1) : stdout;
-	} catch {
-		signal?.throwIfAborted();
-		return undefined;
-	}
+		const chunks: Buffer[] = [];
+		let bytes = 0;
+		let settled = false;
+		const finish = (output?: string) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timeout);
+			signal?.removeEventListener("abort", stop);
+			if (signal?.aborted) reject(signal.reason);
+			else resolve(output);
+		};
+		const killChild = () => {
+			try { child.kill("SIGKILL"); } catch { /* already exited */ }
+		};
+		const stop = () => {
+			if (settled) return;
+			if (child.pid !== undefined) {
+				if (windows) {
+					const taskkill = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe");
+					execFile(taskkill, ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }, (error) => {
+						if (error) killChild();
+					});
+				} else {
+					try { process.kill(-child.pid, "SIGKILL"); } catch { killChild(); }
+				}
+			}
+			child.stdout.destroy();
+			finish();
+		};
+		const timeout = setTimeout(stop, 30_000);
+		child.once("error", () => finish());
+		child.once("close", (code) => {
+			if (settled || code !== 0) return finish();
+			const stdout = Buffer.concat(chunks, bytes).toString("utf8");
+			finish(stdout.endsWith("\n") ? stdout.slice(0, -1) : stdout);
+		});
+		child.stdout.on("data", (chunk: Buffer) => {
+			bytes += chunk.length;
+			if (bytes > 64 * 1024 * 1024) stop();
+			else chunks.push(chunk);
+		});
+		signal?.addEventListener("abort", stop, { once: true });
+	});
 }
 
 export function runCursorCloudGit(cwd: string, args: string[], signal?: AbortSignal): Promise<string | undefined> {

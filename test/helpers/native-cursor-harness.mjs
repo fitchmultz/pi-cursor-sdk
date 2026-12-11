@@ -77,7 +77,7 @@ export async function concurrentFixture(t, run) {
     const cwd = inheritedCwd ?? join(root, name);
     await mkdir(cwd, { recursive: true });
     const settingsManager = SettingsManager.inMemory({
-      defaultTools: ["fixture_bridge"], compaction: { enabled: false, keepRecentTokens: 1, ...compaction }, retry: { enabled: false },
+      defaultTools: ["fixture_bridge", "read", "bash"], compaction: { enabled: false, keepRecentTokens: 1, ...compaction }, retry: { enabled: false },
     });
     const loader = new DefaultResourceLoader({
       cwd, agentDir: process.env.PI_CODING_AGENT_DIR, settingsManager,

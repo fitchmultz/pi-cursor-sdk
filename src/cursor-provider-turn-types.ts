@@ -59,6 +59,8 @@ export interface CursorProviderTurnSendMeta {
 
 interface CursorProviderTurnRuntimeBase {
 	turnCoordinator: CursorSdkTurnCoordinator;
+	/** Set at entry to agent.send(), including when it throws before handing back a run. */
+	dispatchAttempted?: true;
 	/** The one run attachment: written by send when `agent.send()` resolves, read by abort and terminal accounting. */
 	sdkRun?: Awaited<ReturnType<SDKAgent["send"]>>;
 	/**

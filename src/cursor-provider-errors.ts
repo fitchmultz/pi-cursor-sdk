@@ -1,4 +1,5 @@
 import type { RunError, RunResult } from "@cursor/sdk";
+import { isContextOverflow, isRetryableAssistantError, type AssistantMessage } from "@earendil-works/pi-ai";
 import type { CursorRuntime } from "./cursor-config.js";
 import { asRecord } from "./cursor-record-utils.js";
 import { scrubSensitiveText } from "./cursor-sensitive-text.js";
@@ -14,6 +15,8 @@ const CLOUD_AUTH_CURSOR_SDK_ERROR_MESSAGE =
 // Keep "Network error" aligned with pi's agent-level retry classifier.
 const NETWORK_CURSOR_SDK_ERROR_MESSAGE =
 	"Network error: Cursor SDK request failed during network or service I/O. Check your connection.";
+const INTERRUPTED_CURSOR_SDK_RUN_MESSAGE =
+	"Cursor SDK run interrupted. Cursor may already have received the prompt or performed work. Check the run before resending.";
 
 // Keep this phrase aligned with pi's agent-level retry classifier (`provider.?returned.?error`).
 const RETRYABLE_CURSOR_RUN_FAILURE_PREFIX = "Provider returned error: Cursor SDK run failed";
@@ -166,11 +169,16 @@ function hasCursorStallCutCause(error: unknown): boolean {
 	return false;
 }
 
-const cursorSdkStackPath = /@cursor[\\/]sdk/;
-const cursorSdkInstalledDistPath = new RegExp(String.raw`(?:^|[\\/])node_modules[\\/]${cursorSdkStackPath.source}[\\/]dist[\\/]`);
+const cursorSdkPackageSegments = String.raw`@cursor[\\/]sdk`;
+const cursorSdkStackPath = new RegExp(String.raw`(?:^|[\\/])${cursorSdkPackageSegments}(?:[\\/]|$)`);
+const cursorSdkInstalledDistPath = new RegExp(String.raw`(?:^|[\\/])node_modules[\\/]${cursorSdkPackageSegments}[\\/]dist[\\/]`);
 
 export function hasCursorSdkStackFrame(stack: string, scope: "package" | "installed-dist" = "package"): boolean {
 	return (scope === "installed-dist" ? cursorSdkInstalledDistPath : cursorSdkStackPath).test(stack);
+}
+
+function isCursorSdkStallCut(error: unknown): boolean {
+	return hasCursorStallCutCause(error) && hasCursorSdkStackFrame(collectConnectErrorStacks(error, asRecord(error)));
 }
 
 /**
@@ -226,9 +234,7 @@ export function classifyCursorConnectError(error: unknown): CursorConnectErrorCl
 	const cause = asRecord(record?.cause);
 	const causeName = getErrorStringField(cause, "name");
 	const stack = getErrorStack(error, record);
-	const stackEvidence = collectConnectErrorStacks(error, record);
-
-	if (hasCursorSdkStackFrame(stackEvidence) && hasCursorStallCutCause(error)) {
+	if (isCursorSdkStallCut(error)) {
 		return { kind: "network", source: "cursor-sdk-stack" };
 	}
 
@@ -316,7 +322,7 @@ export function formatCursorSdkRunFailureDetail(
 		return withRunErrorCode(fromRun, errorCode);
 	}
 
-	const parts = [RETRYABLE_CURSOR_RUN_FAILURE_PREFIX];
+	const parts = ["Cursor SDK run failed"];
 	if (errorCode) parts.push(`code ${errorCode}`);
 	if (result.model?.id) parts.push(`model ${result.model.id}`);
 	parts.push(`run ${shortRunId(result.id)}`);
@@ -371,6 +377,22 @@ export function sanitizeCursorProviderError(
 	error: unknown,
 	apiKey?: string,
 	runtimeTarget?: CursorRuntime,
+	dispatch: "not-sent" | "possibly-sent" = "not-sent",
+): string {
+	const message = formatCursorProviderError(error, apiKey, runtimeTarget);
+	// Pi's classifier reads only these two fields. Do not pass through arbitrary
+	// SDK details that can independently trigger Pi's retry policy.
+	if (dispatch === "possibly-sent") {
+		const failure = { stopReason: "error", errorMessage: message } as AssistantMessage;
+		if (!isContextOverflow(failure) && isRetryableAssistantError(failure)) return INTERRUPTED_CURSOR_SDK_RUN_MESSAGE;
+	}
+	return message;
+}
+
+function formatCursorProviderError(
+	error: unknown,
+	apiKey: string | undefined,
+	runtimeTarget: CursorRuntime | undefined,
 ): string {
 	const record = asRecord(error);
 	const message = typeof error === "string" ? error : getErrorStringField(record, "message") ?? "";
@@ -392,7 +414,8 @@ export function sanitizeCursorProviderError(
 	if (connectClassification?.kind === "unauthenticated" || isLikelyAuthError(scrubbed)) {
 		return `Cursor SDK authentication failed. ${scrubbed}`;
 	}
-	if (connectClassification?.kind === "network" || isCursorSdkConnectionStalledError(error) || isLikelyNetworkTimeout(scrubbed)) return NETWORK_CURSOR_SDK_ERROR_MESSAGE;
+	if (connectClassification?.kind === "network" || isCursorSdkStallCut(error) || isCursorSdkConnectionStalledError(error) || isLikelyNetworkTimeout(scrubbed) ||
+		/^(?:\[connection_stalled\] )?Connection stalled(?: repeatedly)?(?: \(code: [^)]+\))?$/i.test(message.trim())) return NETWORK_CURSOR_SDK_ERROR_MESSAGE;
 	if (isGenericCursorRunFailureMessage(scrubbed)) return RETRYABLE_CURSOR_RUN_FAILURE_PREFIX;
 	if (isGenericErrorMessage(scrubbed)) return GENERIC_CURSOR_SDK_ERROR_MESSAGE;
 	return scrubbed || GENERIC_CURSOR_SDK_ERROR_MESSAGE;

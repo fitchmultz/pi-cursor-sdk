@@ -67,9 +67,9 @@ describe("streamCursor bridge MCP", () => {
 			id: "run-abc123456789", status: "error", result: "Cursor SDK run failed",
 			durationMs: 900, model: { id: "composer-2.5" },
 		}, ["model composer-2.5", "900ms"]],
-		["explicit SDK detail", {
+		["an explicit SDK error that cannot retry a dispatched prompt", {
 			id: "run-1", status: "error", result: "MCP tool call timed out after 60s",
-		}, ["MCP tool call timed out after 60s"]],
+		}, ["Cursor SDK run interrupted"]],
 	] as const)("surfaces live-run wait errors with %s", async (_label, result, expected) => {
 		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
 			opts.onDelta({ update: { type: "text-delta", text: "partial" } });

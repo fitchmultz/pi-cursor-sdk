@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { makeCursorSdkStallCutConnectError, makeWindowsCursorSdkStallCutConnectError } from "./helpers/cursor-sdk-stall-error.js";
 import {
 	classifyCursorConnectError,
+	hasCursorSdkStackFrame,
 	isCursorSdkConnectionStalledError,
 	formatCursorSdkAbortMessage,
 	formatCursorSdkRunFailureDetail,
@@ -106,6 +107,16 @@ function makeCursorBackendUnavailableConnectError(): Error & {
 }
 
 describe("cursor-provider-errors", () => {
+	it.each([
+		[String.raw`C:\deps\@cursor\sdk-utils\code.js`, false],
+		["/deps/@cursor/sdk-next/dist/index.js", false],
+		["/deps/not@cursor/sdk/dist/index.js", false],
+		[String.raw`C:\deps\@cursor\sdk\dist\code.js`, true],
+		["/deps/@cursor/sdk/dist/index.js", true],
+	])("checks for complete SDK path segments in %s", (stack, owned) => {
+		expect(hasCursorSdkStackFrame(stack)).toBe(owned);
+	});
+
 	it("preserves structured loader details and causes without blaming the key or leaking headers", () => {
 		const error = {
 			name: "ResolveMessage", code: "ERR_MODULE_NOT_FOUND",
@@ -172,7 +183,7 @@ describe("cursor-provider-errors", () => {
 			durationMs: 1200,
 		});
 
-		expect(detail).toContain("Provider returned error");
+		expect(detail).not.toContain("Provider returned error");
 		expect(detail).toContain("model composer-2.5");
 		expect(detail).toContain("run run-abc1…");
 		expect(detail).toContain("request 6e0d261c…");
@@ -256,7 +267,7 @@ describe("cursor-provider-errors", () => {
 		const detail = formatCursorSdkRunFailureDetail({ id: "run-3", status: "error" });
 		const message = sanitizeCursorProviderError(detail, "test-key");
 
-		expect(message).toContain("Provider returned error");
+		expect(message).not.toContain("Provider returned error");
 		expect(message).toContain("run run-3");
 		expect(message).toContain("Cursor SDK run failed");
 	});

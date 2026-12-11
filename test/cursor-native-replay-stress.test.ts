@@ -57,16 +57,16 @@ describe("native replay stress", () => {
 		},
 		{
 			name: "task",
-			args: { description: "Verify plan-strip resync" },
+			args: { description: "Verify explicit replay loadout" },
 			result: { result: { success: { command: "echo ok", stdout: "ok\n" } } },
-			expected: { name: "cursor", arguments: { activityTitle: "Cursor subagent", activitySummary: "Verify plan-strip resync: $ echo ok" } },
+			expected: { name: "cursor", arguments: { activityTitle: "Cursor subagent", activitySummary: "Verify explicit replay loadout: $ echo ok" } },
 		},
-	])("plan strip then turn_start resync replays $name when context.tools match active tools", async ({ name, args, result, expected }) => {
+	])("replays $name when its display tool is explicitly active", async ({ name, args, result, expected }) => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
 		const pi = await createNativeToolDisplayPiForTest();
-		pi.setActiveTools(["read", "bash", "edit", "write"]);
+		pi.setActiveTools(["read", expected.name]);
 		await pi.runTurnStart({ model: CURSOR_MODEL });
-		expect(pi.getActiveTools()).toEqual(expect.arrayContaining([expected.name, "cursor"]));
+		expect(pi.getActiveTools()).toEqual(["read", expected.name]);
 
 		mockCreatedAgent({
 			agentId: "agent-1",

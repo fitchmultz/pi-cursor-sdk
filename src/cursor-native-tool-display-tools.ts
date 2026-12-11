@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
 import {
 	createBashToolDefinition,
 	createEditToolDefinition,
@@ -14,8 +16,6 @@ import { Text } from "@earendil-works/pi-tui";
 import type { TSchema } from "typebox";
 import {
 	BUILTIN_NATIVE_CURSOR_TOOL_NAMES,
-	CURSOR_MODEL_ACTIVE_REPLAY_TOOL_NAMES,
-	CURSOR_REPLAY_TOOL_NAMES,
 	isNativeCursorToolName,
 	NATIVE_CURSOR_TOOL_NAMES,
 	type BuiltinNativeCursorToolName,
@@ -161,6 +161,7 @@ export function wrapNativeCursorTool<TParams extends TSchema, TDetails, TState>(
 	const strategy = getNativeReplayStrategy(definition.name);
 	return {
 		...definition,
+		defaultActive: false,
 		async execute(toolCallId, params, signal, onUpdate, ctx) {
 			const cursorDisplay = consumeCursorNativeToolDisplay(toolCallId, state, definition.name);
 			if (cursorDisplay) {
@@ -210,6 +211,14 @@ export function createNativeCursorToolDefinition(toolName: NativeCursorToolName,
 	throw new Error(`Unsupported Cursor native replay tool: ${toolName}`);
 }
 
+function expandShellPath(path: string | undefined): string | undefined {
+	if (path === "~") return homedir();
+	if (path?.startsWith("~/") || (process.platform === "win32" && path?.startsWith("~\\"))) {
+		return join(homedir(), path.slice(2));
+	}
+	return path;
+}
+
 export function registerNativeCursorTool(
 	pi: Pick<ExtensionAPI, "registerTool" | "getSettings">,
 	toolName: NativeCursorToolName,
@@ -222,11 +231,9 @@ export function registerNativeCursorTool(
 		const settings = pi.getSettings();
 		const options: ToolsOptions = {
 			read: { autoResizeImages: settings.images?.autoResize ?? true },
-			bash: { shellPath: settings.shellPath, commandPrefix: settings.shellCommandPrefix },
+			bash: { shellPath: expandShellPath(settings.shellPath), commandPrefix: settings.shellCommandPrefix },
 		};
 		return createNativeCursorToolDefinition(toolName, cwd, options);
 	};
 	pi.registerTool(wrapNativeCursorTool(getDefinition(), getDefinition, state));
 }
-
-export { CURSOR_MODEL_ACTIVE_REPLAY_TOOL_NAMES, CURSOR_REPLAY_TOOL_NAMES };

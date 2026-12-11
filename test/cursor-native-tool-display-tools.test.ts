@@ -63,22 +63,27 @@ describe("wrapNativeCursorTool", () => {
 		expect((await execute()).content).toEqual(expectedResized.content);
 	});
 
-	it.skipIf(process.platform === "win32")("runs bridged bash with Pi's chosen shell and command prefix", async () => {
+	it.skipIf(process.platform === "win32").each([false, true])("runs bridged bash with Pi's chosen shell and command prefix (tilde: %s)", async (tilde) => {
 		const cwd = await mkdtemp(join(tmpdir(), "cursor-bridge-shell-"));
 		onTestFinished(() => rm(cwd, { recursive: true, force: true }));
 		const shellPath = join(cwd, "configured-shell");
 		await writeFile(shellPath, '#!/bin/sh\nexport CURSOR_TEST_SHELL=chosen\nexec /bin/sh "$@"\n', { mode: 0o700 });
 		const pi = createPiHarness();
-		pi.getSettings.mockReturnValue({ shellPath, shellCommandPrefix: "export CURSOR_TEST_PREFIX=applied;" });
-		registerNativeCursorTool(pi, "bash", () => cwd, getCursorNativeToolDisplayState());
+		if (tilde) vi.stubEnv("HOME", cwd);
+		try {
+			pi.getSettings.mockReturnValue({ shellPath: tilde ? "~/configured-shell" : shellPath, shellCommandPrefix: "export CURSOR_TEST_PREFIX=applied;" });
+			registerNativeCursorTool(pi, "bash", () => cwd, getCursorNativeToolDisplayState());
 
-		const tool = getHarnessRegisteredTool(pi._tools, "bash");
-		const result = await tool.execute(
-			buildCursorPiBridgeToolCallId(randomUUID(), 1),
-			{ command: 'printf "%s/%s" "$CURSOR_TEST_SHELL" "$CURSOR_TEST_PREFIX"' },
-			undefined, undefined, createExtensionTestContext({ cwd }),
-		);
-		expect(result.content).toEqual([{ type: "text", text: "chosen/applied" }]);
+			const tool = getHarnessRegisteredTool(pi._tools, "bash");
+			const result = await tool.execute(
+				buildCursorPiBridgeToolCallId(randomUUID(), 1),
+				{ command: 'printf "%s/%s" "$CURSOR_TEST_SHELL" "$CURSOR_TEST_PREFIX"' },
+				undefined, undefined, createExtensionTestContext({ cwd }),
+			);
+			expect(result.content).toEqual([{ type: "text", text: "chosen/applied" }]);
+		} finally {
+			if (tilde) vi.unstubAllEnvs();
+		}
 	});
 
 	it("does not use Cursor replay rendering for ordinary pi edit toolCallIds", () => {

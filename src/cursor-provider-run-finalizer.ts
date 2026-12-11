@@ -38,7 +38,7 @@ export type CursorTurnTerminalEvent =
 			outcome: CursorRunOutcome;
 			displayOnlyTraceBlock?: string;
 	  }
-	| { kind: "error"; prepared: CursorProviderTurnPrepareResult | StartedCursorProviderTurn | undefined; error: unknown };
+	| { kind: "error"; prepared: CursorProviderTurnPrepareResult | StartedCursorProviderTurn | undefined; error: unknown; continuingRun?: boolean };
 
 function applyLiveRunOutcome(
 	outcome: CursorRunOutcome,
@@ -107,7 +107,7 @@ export class CursorRunFinalizer {
 					? { kind: "cancelled", abortMessage: this.abortMessage() }
 					: {
 						kind: "error",
-						errorMessage: sanitizeCursorProviderError(error, this.params.resolvedApiKey() ?? runnerParams.options?.apiKey, "local"),
+						errorMessage: sanitizeCursorProviderError(error, this.params.resolvedApiKey() ?? runnerParams.options?.apiKey, "local", "possibly-sent"),
 					});
 				this.safeCleanup(() => sdkEventDebug?.recordWaitResult({ status: aborted ? "cancelled" : "error", error: String(error) }));
 				this.safeCleanup(() => sdkEventDebug?.recordError("run_wait", error));
@@ -125,7 +125,7 @@ export class CursorRunFinalizer {
 			this.terminalApplied = true;
 			return;
 		}
-		await this.applyErrorOutcome(event.prepared, event.error);
+		await this.applyErrorOutcome(event);
 		this.terminalApplied = true;
 	}
 
@@ -196,7 +196,7 @@ export class CursorRunFinalizer {
 		}
 	}
 
-	private async applyErrorOutcome(prepared: CursorProviderTurnPrepareResult | StartedCursorProviderTurn | undefined, error: unknown): Promise<void> {
+	private async applyErrorOutcome({ prepared, error, continuingRun }: Extract<CursorTurnTerminalEvent, { kind: "error" }>): Promise<void> {
 		const aborted = error instanceof CursorLiveRunAbortError || this.params.runnerParams.options?.signal?.aborted === true;
 		if (prepared && "usage" in prepared && (!prepared.runtime.sdkRun || prepared.runtime.kind !== "live")) {
 			await recordCursorProviderTerminalUsage(prepared, aborted ? "abort" : "error");
@@ -225,6 +225,7 @@ export class CursorRunFinalizer {
 					error,
 					this.params.resolvedApiKey() ?? this.params.runnerParams.options?.apiKey,
 					prepared?.runtimeTarget ?? this.params.runtimeTarget(),
+					prepared?.runtime.dispatchAttempted || continuingRun ? "possibly-sent" : "not-sent",
 				),
 			);
 		}

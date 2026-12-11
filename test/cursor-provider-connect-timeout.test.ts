@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isRetryableAssistantError } from "@earendil-works/pi-ai";
 import {
 	collectEvents,
+	collectTextDeltas,
+	asMockCursorRun,
 	getErrorEvent,
 	getEventsOfType,
 	makeContext,
@@ -9,9 +12,11 @@ import {
 	registerNativeToolDisplayForTest,
 	resetCursorProviderTestState,
 	mockCreatedAgent,
+	type CursorDeltaHandler,
 } from "./helpers/cursor-provider-harness.js";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 import { __testUtils as cursorSdkProcessGuardTestUtils } from "../src/cursor-sdk-process-error-guard.js";
+import { makeCursorSdkStallCutConnectError } from "./helpers/cursor-sdk-stall-error.js";
 
 const emitProcessEvent = (event: string | symbol, ...args: unknown[]): boolean =>
 	(process.emit as (event: string | symbol, ...args: unknown[]) => boolean).call(process, event, ...args);
@@ -83,6 +88,46 @@ describe("streamCursor connect timeout boundary", () => {
 		delete process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY;
 	});
 
+	it("keeps a transport failure retryable when creating the agent fails before dispatch", async () => {
+		mockedCreate.mockRejectedValueOnce(makeConnectTimeoutError());
+		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
+		expect(isRetryableAssistantError(getErrorEvent(events).error)).toBe(true);
+	});
+
+	it.each(["direct", "live"] as const)("does not retry a marked SDK stall after partial output (%s)", async (path) => {
+		if (path === "live") {
+			process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+			await registerNativeToolDisplayForTest([]);
+		}
+		const send = vi.fn().mockImplementation(async (_message: unknown, { onDelta }: { onDelta: CursorDeltaHandler }) => asMockCursorRun({
+			id: "run-partial-stall",
+			agentId: "agent-1",
+			status: "running",
+			wait: async () => {
+				onDelta({ update: { type: "text-delta", text: "Partial answer." } });
+				throw makeCursorSdkStallCutConnectError();
+			},
+			cancel: vi.fn(),
+		}));
+		mockCreatedAgent({ send });
+
+		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
+		const { error } = getErrorEvent(events);
+		expect(collectTextDeltas(events)).toBe("Partial answer.");
+		expect(error.errorMessage).toContain("Cursor SDK run interrupted");
+		expect(isRetryableAssistantError(error)).toBe(false);
+		expect(send).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not retry a rejected send with no run handle or output", async () => {
+		const send = vi.fn().mockRejectedValue(makeConnectTimeoutError());
+		mockCreatedAgent({ send });
+		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
+		const { error } = getErrorEvent(events);
+		expect(error.errorMessage).toContain("Cursor may already have received the prompt");
+		expect(isRetryableAssistantError(error)).toBe(false);
+	});
+
 	it("surfaces ConnectError from run.wait on the text-only path without unhandled rejections", async () => {
 		const { rejections, restore } = trackUnhandledRejections();
 		const connectError = makeConnectTimeoutError();
@@ -101,8 +146,8 @@ describe("streamCursor connect timeout boundary", () => {
 			const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 			const error = getErrorEvent(events);
 			expect(error.reason).toBe("error");
-			expect(error.error.errorMessage).toContain("Network error");
-			expect(error.error.errorMessage).toContain("failed during network or service I/O");
+			expect(error.error.errorMessage).toContain("Cursor SDK run interrupted");
+			expect(error.error.errorMessage).toContain("Cursor may already have received the prompt");
 			expect(rejections).toEqual([]);
 		} finally {
 			restore();
@@ -129,8 +174,8 @@ describe("streamCursor connect timeout boundary", () => {
 			const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 			const error = getErrorEvent(events);
 			expect(error.reason).toBe("error");
-			expect(error.error.errorMessage).toContain("Network error");
-			expect(error.error.errorMessage).toContain("failed during network or service I/O");
+			expect(error.error.errorMessage).toContain("Cursor SDK run interrupted");
+			expect(error.error.errorMessage).toContain("Cursor may already have received the prompt");
 			expect(rejections).toEqual([]);
 			await vi.waitFor(() => {
 				expect(cursorSdkProcessGuardTestUtils.activeProviderTurnCount()).toBe(0);
@@ -168,8 +213,8 @@ describe("streamCursor connect timeout boundary", () => {
 
 			expect(errors).toHaveLength(1);
 			expect(errors[0].reason).toBe("error");
-			expect(errors[0].error.errorMessage).toContain("Network error");
-			expect(errors[0].error.errorMessage).toContain("failed during network or service I/O");
+			expect(errors[0].error.errorMessage).toContain("Cursor SDK run interrupted");
+			expect(errors[0].error.errorMessage).toContain("Cursor may already have received the prompt");
 			expect(processListenerCalled).toBe(true);
 			expect(cursorSdkProcessGuardTestUtils.activeProviderTurnCount()).toBe(0);
 		} finally {
@@ -204,8 +249,8 @@ describe("streamCursor connect timeout boundary", () => {
 
 			expect(errors).toHaveLength(1);
 			expect(errors[0].reason).toBe("error");
-			expect(errors[0].error.errorMessage).toContain("Network error");
-			expect(errors[0].error.errorMessage).toContain("failed during network or service I/O");
+			expect(errors[0].error.errorMessage).toContain("Cursor SDK run interrupted");
+			expect(errors[0].error.errorMessage).toContain("Cursor may already have received the prompt");
 			expect(processListenerCalled).toBe(false);
 			expect(cursorSdkProcessGuardTestUtils.activeProviderTurnCount()).toBe(0);
 		} finally {

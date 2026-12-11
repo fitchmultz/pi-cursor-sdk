@@ -540,10 +540,24 @@ describe("extension native Cursor tool replay", () => {
 
 		expect(pi._tools.map((tool) => tool.name)).toContain("cursor");
 		expect(pi._tools.map((tool) => tool.name)).toContain("read");
-		expect(pi._activeToolNames()).toContain("cursor");
-		expect(pi._activeToolNames()).toContain("read");
+		expect(pi._activeToolNames()).toEqual(["read", "bash", "edit", "write", CURSOR_ASK_QUESTION_TOOL_NAME]);
 		expect(canRenderCursorToolNatively("cursor")).toBe(true);
 		expect(canRenderCursorToolNatively("read")).toBe(true);
+	});
+
+	it("keeps a read-only Pi loadout across native wrapper registration and a Cursor prompt", async () => {
+		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env.PI_CURSOR_ASK_QUESTION = "0";
+		mockedDiscover.mockResolvedValueOnce([]);
+		const pi = createExtensionPi();
+		await extensionFactory(pi);
+		pi.setActiveTools(["read"]);
+		await pi.runSessionStart();
+		await pi.runBeforeAgentStart();
+
+		expect(pi._activeToolNames()).toEqual(["read"]);
+		expect(getHarnessRegisteredTool(pi._tools, "bash").defaultActive).toBe(false);
+		expect(getHarnessRegisteredTool(pi._tools, "cursor").defaultActive).toBe(false);
 	});
 
 	it("core native Cursor wrappers delegate ordinary non-Cursor execution and rendering after model switch", async () => {
@@ -675,13 +689,13 @@ describe("extension native Cursor tool replay", () => {
 		expect(pi._tools.map((tool) => tool.name)).toEqual([
 			CURSOR_ASK_QUESTION_TOOL_NAME,
 			CURSOR_ACTIVATE_SKILL_TOOL_NAME,
+			"bash",
+			"edit",
+			"write",
 			"grep",
 			"find",
 			"ls",
 			"cursor",
-			"bash",
-			"edit",
-			"write",
 		]);
 		expect(canRenderCursorToolNatively("read")).toBe(false);
 		expect(canRenderCursorToolNatively("bash")).toBe(true);

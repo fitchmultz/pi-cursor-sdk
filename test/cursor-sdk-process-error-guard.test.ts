@@ -210,6 +210,21 @@ function makeProvenanceFreeNetworkConnectError(): Error & { rawMessage: string; 
 }
 
 describe("Cursor SDK process error guard", () => {
+	it("does not suppress a network failure from a similarly named Windows package", () => {
+		const error = makeCursorSdkNetworkConnectError();
+		error.stack = String.raw`ConnectError: [unavailable] at C:\deps\node_modules\@cursor\sdk-utils\dist\code.js:15:1`;
+		const guard = installCursorSdkProcessErrorGuard();
+		const listener = vi.fn();
+		process.once("uncaughtException", listener);
+		try {
+			emitProcessEvent("uncaughtException", error, "uncaughtException");
+			expect(listener).toHaveBeenCalledWith(error, "uncaughtException");
+		} finally {
+			process.off("uncaughtException", listener);
+			guard.dispose();
+		}
+	});
+
 	it("restores process hooks across repeated session guard cycles", () => {
 		const originalEmit = process.emit;
 		const originalUnhandledRejectionListeners = process.rawListeners("unhandledRejection");

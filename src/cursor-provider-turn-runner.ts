@@ -53,6 +53,7 @@ export class CursorProviderTurnRunner {
 	async run(sdkProcessErrorGuard: ReturnType<typeof installCursorSdkProcessErrorGuard>): Promise<void> {
 		const { stream, partial, model, context, options, sdkEventDebugRef } = this.params;
 		let phase: CursorProviderTurnPhase = { kind: "unprepared" };
+		let continuingRun = false;
 		const runFinalizer = new CursorRunFinalizer({
 			runnerParams: this.params,
 			sdkEventDebug: () => this.sdkEventDebug,
@@ -81,9 +82,11 @@ export class CursorProviderTurnRunner {
 			sdkEventDebugRef.current = this.sdkEventDebug;
 			this.sdkEventDebug?.recordContextSnapshot(context);
 			if (resolvedConfig.runtime.value === "local" && this.params.request.purpose === "normal") {
+				continuingRun = cursorLiveRuns.getActiveForScope(scope.scopeKey) !== undefined;
 				const drained = await drainExistingCursorLiveRunBeforeSend(stream, partial, model, context, options?.signal, this.sdkEventDebug, scope.scopeKey, this.params.request.occupancyFloor, nativeToolsEnabled);
 				// A toolUse or terminal drain already ended this provider turn.
 				if (drained !== "continueSend") return;
+				continuingRun = false;
 			}
 			this.throwIfAborted();
 
@@ -181,7 +184,7 @@ export class CursorProviderTurnRunner {
 				const pending = cursorLiveRuns.getActiveForScope(this.params.scope.scopeKey);
 				if (pending) await cursorLiveRuns.release(pending);
 			}
-			await runFinalizer.applyTerminalEvent({ kind: "error", prepared: phase.kind === "unprepared" ? undefined : phase.prepared, error });
+			await runFinalizer.applyTerminalEvent({ kind: "error", prepared: phase.kind === "unprepared" ? undefined : phase.prepared, error, continuingRun });
 		} finally {
 			await runFinalizer.cleanup(phase);
 		}

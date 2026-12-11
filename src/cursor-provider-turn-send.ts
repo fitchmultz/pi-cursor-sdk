@@ -119,6 +119,7 @@ export async function sendCursorProviderTurn(sendParams: SendCursorProviderTurnP
 		if (prepared.runtimeTarget === "local" && prepared.execution === "conversation" && consumeCursorLocalForceOverride(prepared.localForce, params.scope.scopeKey)) {
 			sendOptions.local = { force: true };
 		}
+		runtime.dispatchAttempted = true;
 		const runPromise = agent.send(payload, sendOptions);
 		// Record at send initiation (promise created), including later reject/cancel paths.
 		if (prepared.runtimeTarget === "local" && prepared.execution === "conversation") {

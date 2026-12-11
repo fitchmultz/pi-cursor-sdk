@@ -1,4 +1,6 @@
 import { appendFileSync, chmodSync, copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -12,6 +14,37 @@ import { useTrackedGitRepoFixture, runGit as git } from "./helpers/git-repo.js";
 describe("Cursor cloud local state safety", () => {
 	const fixture = useTrackedGitRepoFixture();
 	const { initTrackedRepo } = fixture;
+
+	it.skipIf(process.platform === "win32")("aborts Git and its running filter child", async () => {
+		initTrackedRepo(fixture.root);
+		const server = createServer();
+		const controller = new AbortController();
+		let helper: Socket | undefined;
+		let probe: Promise<string | undefined> | undefined;
+		server.on("connection", (socket) => { helper = socket; });
+		try {
+			server.listen(0, "127.0.0.1");
+			await once(server, "listening");
+			const address = server.address();
+			if (!address || typeof address === "string") throw new Error("Expected Git filter test port");
+			writeFileSync(join(fixture.root, ".gitattributes"), "*.txt filter=fixture\n");
+			writeFileSync(join(fixture.root, "fixture-filter.cjs"), `require("node:net").connect(${address.port}, "127.0.0.1").on("close", () => process.exit());\nprocess.stdin.resume();\n`);
+			git(fixture.root, ["config", "filter.fixture.clean", `exec ${JSON.stringify(process.execPath)} ./fixture-filter.cjs`]);
+			const connected = once(server, "connection", { signal: AbortSignal.timeout(3_000) });
+			probe = runCursorCloudGit(fixture.root, ["hash-object", "--path=src/file.txt", "src/file.txt"], controller.signal);
+			const [socket] = await connected as [Socket];
+			const helperExited = once(socket, "close", { signal: AbortSignal.timeout(3_000) });
+			const reason = new Error("stop preflight");
+			controller.abort(reason);
+			await expect(probe).rejects.toBe(reason);
+			await helperExited;
+		} finally {
+			controller.abort();
+			await probe?.catch(() => {});
+			helper?.destroy();
+			server.close();
+		}
+	});
 
 	it("preserves current-upstream validation when no explicit target is configured", async () => {
 		initTrackedRepo(fixture.root);

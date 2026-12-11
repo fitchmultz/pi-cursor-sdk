@@ -58,9 +58,8 @@ describe("resolveCursorSkillSystemPrompt", () => {
 	const cursorModel = makeModel("composer-2.5");
 	const otherModel = { provider: "anthropic", id: "claude-sonnet-4-5" } as ReturnType<typeof makeModel>;
 	const skill = makeSkill({ name: "global-skill", description: "Global pi skill", filePath: "/Users/me/.pi/agent/skills/global-skill/SKILL.md" });
-	const piSkillSection = [
-		"System prompt before skills.",
-		"",
+	const skillsBlock = [
+		"<skills>",
 		"The following skills provide specialized instructions for specific tasks.",
 		"Use the read tool to load a skill's file when the task matches its description.",
 		"",
@@ -71,12 +70,24 @@ describe("resolveCursorSkillSystemPrompt", () => {
 		"    <location>/Users/me/.pi/agent/skills/global-skill/SKILL.md</location>",
 		"  </skill>",
 		"</available_skills>",
+		"</skills>",
 	].join("\n");
+	const piSkillSection = `System prompt before skills.\n\n${skillsBlock}`;
 
 	it("does not change prompts for non-Cursor models", () => {
 		expect(
 			resolveCursorSkillSystemPrompt(piSkillSection, otherModel, { ...createDefaultSystemPromptOptions("/repo"), skills: [skill] }),
 		).toBe(piSkillSection);
+	});
+
+	it("strips only the generated Cloud skills block, preserving the quoted header and intervening rules", () => {
+		const prefix = "<docs>Example wording: The following skills provide specialized instructions for specific tasks.</docs>\n\n<rules>Always preserve these rules.</rules>";
+		expect(resolveCursorSkillSystemPrompt(`${prefix}\n\n${skillsBlock}`, cursorModel, undefined, "cloud")).toBe(prefix);
+	});
+
+	it("does not cross a premature closing skills tag to complete a malformed catalog", () => {
+		const prompt = "<skills>\nThe following skills provide specialized instructions for specific tasks.\n</skills>\n<rules>Keep these rules.</rules>\n<available_skills></available_skills>\n</skills>";
+		expect(resolveCursorSkillSystemPrompt(prompt, cursorModel, undefined, "cloud")).toBe(prompt);
 	});
 
 	it("replaces pi's raw read-based skill wording and preserves the catalog through prompt sanitization", () => {

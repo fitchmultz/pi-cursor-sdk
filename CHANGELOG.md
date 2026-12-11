@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- Preserve real Cursor `model-call-completed` cache splits across parallel native tool batches and post-tool `stop` turns, and ignore `system` message position in context fingerprints so pre-system custom messages do not recreate the pooled agent on turn 2.
 - Upgrade to Cursor SDK 1.5.6. Local runs honor Cursor's commit and PR attribution settings, and Pi continues to report SDK connection stalls as retryable network errors.
 
 ## 0.5.55 - 2026-12-09

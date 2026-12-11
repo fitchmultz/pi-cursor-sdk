@@ -36,6 +36,8 @@ export type CursorLiveSdkUsage = Pick<CursorSdkUsageApplyOptions, "turn" | "spen
 
 export interface CursorLiveSdkUsageDelivery {
 	modelCallIds?: readonly (string | undefined)[];
+	/** Consume untaken post-tool model calls at terminal delivery. */
+	terminal?: boolean;
 	/** Only estimate spend when no later aggregate can arrive for this delivery. */
 	estimateMissingSpend?: boolean;
 }
@@ -101,13 +103,20 @@ export function recordCursorLiveSdkModelCallCompleted(
 	}
 }
 
+export function hasRecordedCursorLiveSdkModelCallUsage(
+	state: CursorLiveRunAccountingState,
+	modelCallId: string,
+): boolean {
+	return state.sdkModelCallUsage.get(modelCallId) !== undefined;
+}
+
 /**
  * Use the latest represented model call for context occupancy; charge every new call or its
  * aggregate exactly once. Mark emitted calls even when the SDK hasn't reported their usage yet.
  */
 export function takeCursorLiveSdkTurnUsage(
 	state: CursorLiveRunAccountingState,
-	{ modelCallIds = [], estimateMissingSpend = false }: CursorLiveSdkUsageDelivery = {},
+	{ modelCallIds = [], terminal = false, estimateMissingSpend = false }: CursorLiveSdkUsageDelivery = {},
 ): {
 	state: CursorLiveRunAccountingState;
 	usage: CursorLiveSdkUsage;
@@ -116,17 +125,36 @@ export function takeCursorLiveSdkTurnUsage(
 	let turn: CursorSdkTurnUsage | undefined;
 	let spend = state.pendingSpend && [...state.pendingSpend];
 	let attributedModelCallSpend = state.attributedModelCallSpend;
-	for (const id of modelCallIds) {
-		if (id === undefined) continue;
-		const call = state.sdkModelCallUsage.get(id);
-		state.sdkModelCallUsage.set(id, undefined);
-		if (!call) continue;
-		turn = call.usage;
+	const chargeCall = (call: { usage: CursorSdkTurnUsage; turnIndex: number; coveredByAggregate: boolean }): void => {
 		if (call.coveredByAggregate) {
 			spend ??= [];
 		} else if (hasValidCursorSdkUsagePartition(call.usage)) {
 			(spend ??= []).push(call.usage);
 			if (call.turnIndex === state.sdkTurnIndex) attributedModelCallSpend = addCursorSdkUsage(attributedModelCallSpend, call.usage);
+		}
+	};
+	for (const id of modelCallIds) {
+		if (id === undefined) continue;
+		const call = state.sdkModelCallUsage.get(id);
+		state.sdkModelCallUsage.delete(id);
+		state.sdkModelCallUsage.set(id, undefined);
+		if (!call) continue;
+		turn = call.usage;
+		chargeCall(call);
+	}
+	if (terminal) {
+		let untakenTurn: CursorSdkTurnUsage | undefined;
+		for (const [id, call] of state.sdkModelCallUsage) {
+			if (!call) {
+				untakenTurn = undefined;
+				continue;
+			}
+			state.sdkModelCallUsage.set(id, undefined);
+			untakenTurn = call.usage;
+			chargeCall(call);
+		}
+		if (turn === undefined && (observation.kind !== "available" || observation.usage === undefined)) {
+			turn = untakenTurn;
 		}
 	}
 	return {

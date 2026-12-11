@@ -719,4 +719,223 @@ describe("streamCursor native replay live run", () => {
 		expect(cancelRun).toHaveBeenCalledTimes(1);
 		expect(mockDispose).toHaveBeenCalledTimes(1);
 	});
+
+	it("preserves trailing model-call cache splits on post-tool stop turns", async () => {
+		const model = { ...makeModel(), cost: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0.5 } };
+		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		const registeredTools: RegisteredTool[] = [];
+		await registerNativeToolDisplayForTest(registeredTools);
+
+		const run = deferredRunWait();
+		let onDelta!: CursorDeltaHandler;
+		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+			onDelta = opts.onDelta;
+			emitCompletedSdkToolCall(opts.onDelta, {
+				callId: "c1",
+				modelCallId: "model-call-1",
+				name: "bash",
+				args: { command: "git status" },
+				value: { stdout: "clean\n", stderr: "", exitCode: 0 },
+			});
+			opts.onDelta({
+				update: {
+					type: "model-call-completed",
+					modelCallId: "model-call-1",
+					usage: { inputTokens: 105_419, outputTokens: 263, cacheReadTokens: 102_953, cacheWriteTokens: 0 },
+				},
+			});
+			return asMockCursorRun({ id: "run-1", agentId: "agent-1", status: "running", wait: run.wait });
+		});
+		mockCreatedAgent({ send: mockSend });
+
+		const firstDone = getDoneEvent(await collectEvents(streamCursor(model, makeContext(), { apiKey: "test-key" })));
+		expect(firstDone.reason).toBe("toolUse");
+		expect(firstDone.message.usage).toMatchObject({
+			input: 2_466,
+			output: 263,
+			cacheRead: 102_953,
+			cacheWrite: 0,
+			totalTokens: 105_682,
+		});
+
+		const toolCall = firstDone.message.content.find(isToolCallBlock)!;
+		const bashTool = registeredTools.find((tool) => tool.name === "bash")!;
+		const toolResult = await bashTool.execute(toolCall.id, toolCall.arguments, undefined, undefined, createExtensionTestContext());
+
+		onDelta({ update: { type: "text-delta", text: "All checks passed." } });
+		onDelta({
+			update: {
+				type: "model-call-completed",
+				modelCallId: "model-call-2",
+				usage: { inputTokens: 107_278, outputTokens: 748, cacheReadTokens: 104_779, cacheWriteTokens: 0 },
+			},
+		});
+		onDelta({
+			update: {
+				type: "turn-ended",
+				usage: { inputTokens: 212_697, outputTokens: 1_011, cacheReadTokens: 207_732, cacheWriteTokens: 0 },
+			},
+		});
+		run.settle({ id: "run-1", status: "finished", result: "All checks passed." });
+
+		const replayContext = makeContext();
+		replayContext.messages = [...replayContext.messages, firstDone.message, toolResultMessage(toolCall, toolResult, 2)];
+		const replayDone = getDoneEvent(await collectEvents(streamCursor(model, replayContext, { apiKey: "test-key" })));
+
+		expect(replayDone.reason).toBe("stop");
+		expect(replayDone.message.usage).toMatchObject({
+			input: 2_499,
+			output: 748,
+			cacheRead: 104_779,
+			cacheWrite: 0,
+			totalTokens: 108_026,
+		});
+		const expectedTotalCost =
+			((2_466 + 2_499) * 1 + (263 + 748) * 2 + (102_953 + 104_779) * 0.1) / 1_000_000;
+		expect(firstDone.message.usage.cost.total + replayDone.message.usage.cost.total).toBeCloseTo(expectedTotalCost, 12);
+	});
+
+	it("coalesces staggered sibling native tools from the same model call and preserves their cache split", async () => {
+		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		const registeredTools: RegisteredTool[] = [];
+		await registerNativeToolDisplayForTest(registeredTools);
+
+		const run = deferredRunWait();
+		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+			opts.onDelta({
+				update: {
+					type: "tool-call-started",
+					callId: "c1",
+					modelCallId: "model-call-parallel",
+					toolCall: { name: "read", args: { path: "size.md" } },
+				},
+			});
+			opts.onDelta({
+				update: {
+					type: "tool-call-started",
+					callId: "c2",
+					modelCallId: "model-call-parallel",
+					toolCall: { name: "bash", args: { command: "az keyvault show" } },
+				},
+			});
+			opts.onDelta({
+				update: {
+					type: "tool-call-completed",
+					callId: "c1",
+					modelCallId: "model-call-parallel",
+					toolCall: { name: "read", args: { path: "size.md" }, result: { status: "success", value: { content: "# Size" } } },
+				},
+			});
+			setTimeout(() => {
+				opts.onDelta({
+					update: {
+						type: "shell-output-delta",
+						event: { stdout: "{\"softDelete\":true}\n" },
+					},
+				});
+			}, 300);
+			setTimeout(() => {
+				opts.onDelta({
+					update: {
+						type: "tool-call-completed",
+						callId: "c2",
+						modelCallId: "model-call-parallel",
+						toolCall: {
+							name: "bash",
+							args: { command: "az keyvault show" },
+							result: { status: "success", value: { stdout: "{\"softDelete\":true}\n", stderr: "", exitCode: 0 } },
+						},
+					},
+				});
+				opts.onDelta({
+					update: {
+						type: "model-call-completed",
+						modelCallId: "model-call-parallel",
+						usage: { inputTokens: 51_047, outputTokens: 612, cacheReadTokens: 47_234, cacheWriteTokens: 0 },
+					},
+				});
+			}, 600);
+			return asMockCursorRun({ id: "run-parallel", agentId: "agent-1", status: "running", wait: run.wait });
+		});
+		mockCreatedAgent({ send: mockSend });
+
+		try {
+			const firstEventsPromise = collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
+			await vi.advanceTimersByTimeAsync(700);
+			const firstEvents = await firstEventsPromise;
+			const firstDone = getDoneEvent(firstEvents);
+
+			expect(firstDone.reason).toBe("toolUse");
+			expect(firstDone.message.content.filter(isToolCallBlock).map((block) => block.name)).toEqual(["read", "bash"]);
+			expect(collectThinkingDeltas(firstEvents)).toContain("Cursor shell: az keyvault show");
+			expect(firstDone.message.usage).toMatchObject({
+				input: 3_813,
+				output: 612,
+				cacheRead: 47_234,
+				cacheWrite: 0,
+				totalTokens: 51_659,
+			});
+		} finally {
+			run.settle({ id: "run-parallel", status: "finished", result: "" });
+			await cursorProviderTestUtils.releaseAllPendingCursorLiveRunsForTests();
+		}
+	});
+
+	it("releases a partial batch immediately if model-call-completed arrives before an orphaned started sibling finishes", async () => {
+		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		const registeredTools: RegisteredTool[] = [];
+		await registerNativeToolDisplayForTest(registeredTools);
+
+		const run = deferredRunWait();
+		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+			opts.onDelta({
+				update: {
+					type: "tool-call-started",
+					callId: "c1",
+					modelCallId: "model-orphan",
+					toolCall: { name: "read", args: { path: "README.md" } },
+				},
+			});
+			opts.onDelta({
+				update: {
+					type: "tool-call-started",
+					callId: "c2-orphan",
+					modelCallId: "model-orphan",
+					toolCall: { name: "read", args: { path: "missing.md" } },
+				},
+			});
+			opts.onDelta({
+				update: {
+					type: "tool-call-completed",
+					callId: "c1",
+					modelCallId: "model-orphan",
+					toolCall: { name: "read", args: { path: "README.md" }, result: { status: "success", value: { content: "ok" } } },
+				},
+			});
+			setTimeout(() => {
+				opts.onDelta({
+					update: {
+						type: "model-call-completed",
+						modelCallId: "model-orphan",
+						usage: { inputTokens: 20_000, outputTokens: 50, cacheReadTokens: 18_500, cacheWriteTokens: 0 },
+					},
+				});
+			}, 250);
+			return asMockCursorRun({ id: "run-orphan", agentId: "agent-1", status: "running", wait: run.wait });
+		});
+		mockCreatedAgent({ send: mockSend });
+
+		try {
+			const firstEventsPromise = collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
+			await vi.advanceTimersByTimeAsync(400);
+			const firstDone = getDoneEvent(await firstEventsPromise);
+
+			expect(firstDone.reason).toBe("toolUse");
+			expect(firstDone.message.content.filter(isToolCallBlock)).toHaveLength(1);
+			expect(firstDone.message.usage.cacheRead).toBe(18_500);
+		} finally {
+			run.settle({ id: "run-orphan", status: "finished", result: "" });
+			await cursorProviderTestUtils.releaseAllPendingCursorLiveRunsForTests();
+		}
+	});
 });

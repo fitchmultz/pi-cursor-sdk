@@ -141,19 +141,71 @@ async function emitTextDeltas(
 	return emitter.closeText();
 }
 
-export async function settleCursorLiveToolBatch(run: CursorLiveRun): Promise<void> {
+export async function settleCursorLiveToolBatch(run: CursorLiveRun, signal?: AbortSignal): Promise<void> {
 	const eventType = cursorLiveRuns.peekEvent(run)?.type;
 	if (eventType !== "tool" && eventType !== "bridge-tool") return;
 	await scheduler.wait(75);
+	if (signal?.aborted) throw new CursorLiveRunAbortError();
+	while (eventType === "tool" && cursorLiveRuns.hasPendingSiblingNativeTools(run)) {
+		await cursorLiveRuns.waitForProgress(run, signal);
+		await scheduler.wait(75);
+		if (signal?.aborted) throw new CursorLiveRunAbortError();
+	}
 }
 
 async function waitForCursorLiveSdkTurnEnded(run: CursorLiveRun, signal?: AbortSignal): Promise<void> {
 	const deadline = Date.now() + 125;
-	while (!cursorLiveRuns.hasUntakenSdkTurnObservation(run) && run.outcome.kind === "running" && run.resources.kind === "open") {
+	while (
+		!cursorLiveRuns.hasUntakenSdkTurnObservation(run)
+		&& !cursorLiveRuns.hasQueuedNativeToolUsage(run)
+		&& run.outcome.kind === "running"
+		&& run.resources.kind === "open"
+	) {
 		const remainingMs = deadline - Date.now();
 		if (remainingMs <= 0) return;
 		await scheduler.wait(Math.min(25, remainingMs));
 		if (signal?.aborted) throw new CursorLiveRunAbortError();
+	}
+}
+
+function flushSameModelCallTracesBeforeNativeToolBatch(turn: CursorLiveTurnState, run: CursorLiveRun): void {
+	if (run.pendingEvents[0]?.type !== "tool") return;
+	const headModelCallId = run.pendingEvents[0].tool.modelCall?.id;
+	if (!headModelCallId) return;
+	const reordered: CursorLiveQueuedEvent[] = [];
+	let index = 0;
+	while (index < run.pendingEvents.length && run.pendingEvents[index]?.type === "tool") {
+		reordered.push(run.pendingEvents[index]!);
+		index += 1;
+	}
+	while (index < run.pendingEvents.length) {
+		const traceStart = index;
+		while (
+			index < run.pendingEvents.length
+			&& (run.pendingEvents[index]?.type === "thinking-delta" || run.pendingEvents[index]?.type === "thinking-completed")
+		) {
+			index += 1;
+		}
+		const next = run.pendingEvents[index];
+		if (traceStart === index || next?.type !== "tool" || next.tool.modelCall?.id !== headModelCallId) {
+			index = traceStart;
+			break;
+		}
+		for (let traceIndex = traceStart; traceIndex < index; traceIndex += 1) {
+			const traceEvent = run.pendingEvents[traceIndex];
+			if (traceEvent && traceEvent.type !== "tool" && traceEvent.type !== "bridge-tool") {
+				emitCursorLiveQueuedEvent(turn, traceEvent, run);
+			}
+		}
+		while (index < run.pendingEvents.length) {
+			const candidate = run.pendingEvents[index]!;
+			if (candidate.type !== "tool" || candidate.tool.modelCall?.id !== headModelCallId) break;
+			reordered.push(candidate);
+			index += 1;
+		}
+	}
+	if (index > reordered.length) {
+		run.pendingEvents = [...reordered, ...run.pendingEvents.slice(index)];
 	}
 }
 
@@ -345,12 +397,13 @@ async function emitCursorLiveRunPendingToolUseTurn(
 	const debugRecorder = options.debugRecorder ?? run.debugRecorder;
 	const eventType = cursorLiveRuns.peekEvent(run)?.type;
 	if (eventType !== "tool" && eventType !== "bridge-tool") return undefined;
-	await settleCursorLiveToolBatch(run);
+	await settleCursorLiveToolBatch(run, options.signal);
 	// A native split emitted before its SDK turn ends can use its own model-call-completed usage
 	// (falling back to estimated occupancy). A late aggregate is only used to reconcile spend.
 	await waitForCursorLiveSdkTurnEnded(run, options.signal);
 	if (options.signal?.aborted) throw new CursorLiveRunAbortError();
 	if (eventType === "tool") {
+		flushSameModelCallTracesBeforeNativeToolBatch(turn, run);
 		const { active, inactive } = partitionNativeToolsByActiveContext(context, cursorLiveRuns.collectNativeToolBatch(run));
 		emitInactiveCursorReplayTrace(turn, inactive, debugRecorder);
 		if (active.length === 0) {
@@ -448,7 +501,7 @@ export async function drainCursorLiveRunTurn(
 					}
 					applyCursorUsage(partial, model, context, cursorLiveRuns.takeTurnInputTokens(run, toolResultInputTokens), {
 						runtime: "local",
-						...cursorLiveRuns.takeSdkTurnUsage(run, { estimateMissingSpend: true }),
+						...cursorLiveRuns.takeSdkTurnUsage(run, { terminal: true, estimateMissingSpend: true }),
 						occupancyFloor: options.occupancyFloor,
 					});
 					if (run.resumeNotice) {

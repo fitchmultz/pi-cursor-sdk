@@ -31,7 +31,7 @@
 
 ## Context and accounting boundaries
 
-- Native Pi usage (`src/cursor-usage-accounting.ts`) reports coherent current-context tokens (`input = inputTokens - cacheRead - cacheWrite`, `totalTokens = inputTokens + outputTokens` for attributable LOCAL `turn-ended` events); a split native tool turn can use `model-call-completed` usage for the matching call when turn usage is unavailable. Cumulative bills never enter native context totals.
+- Native Pi usage (`src/cursor-usage-accounting.ts`) reports coherent current-context tokens (`input = inputTokens - cacheRead - cacheWrite`, `totalTokens = inputTokens + outputTokens` for attributable LOCAL `turn-ended` events); split native tool batches and terminal post-tool `stop` deliveries use matching or untaken trailing `model-call-completed` usage when turn usage is unavailable. Cumulative bills never enter native context totals.
 - `src/cursor-usage-ledger.ts` and `/cursor-usage` (`view|refresh|export|help`) record append-only, fsynced per-session-ID journals (16 MiB cap, `0600` POSIX permissions) separating raw turn telemetry, terminal outcomes, and bounded `Agent.getUsage()` snapshots (whose disjoint categories already include cache without double subtraction).
 - LOCAL compaction and `/tree` summaries (`src/cursor-provider-turn-summary.ts`) run in fresh, non-pooled ephemeral agents (`tools: []`, `settingSources: []`, no bridge/manifest/resume/lineage) and await store disposal before terminal emission.
 

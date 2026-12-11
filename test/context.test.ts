@@ -672,4 +672,49 @@ describe("cursor session prompt assembly", () => {
 		expect(prompt.text).toContain("conversation history before this point was compacted");
 		expect(prompt.text).toContain("Earlier work covered auth setup.");
 	});
+
+	it("keeps context fingerprints invariant when a custom message precedes the system entry on rebuild", () => {
+		const systemEntry = {
+			role: "system",
+			content: "",
+			sections: { preamble: "Be helpful.", reply_style: "Label every reply." },
+			timestamp: 1,
+		} as unknown as Context["messages"][number];
+		const adhdRules = {
+			role: "custom",
+			customType: "i-have-adhd-rules",
+			content: "ADHD MODE ACTIVE.",
+			display: false,
+		} as unknown as Context["messages"][number];
+		const firstUser: UserMessage = { role: "user", content: "Start task", timestamp: 2 };
+		const firstAssistant = {
+			role: "assistant",
+			content: [{ type: "text", text: "Done." }],
+			api: "cursor-sdk",
+			provider: "cursor",
+			model: "gemini-4-neon@1m",
+			usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 15, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+			stopReason: "stop",
+			timestamp: 3,
+		} satisfies Context["messages"][number];
+		const secondUser: UserMessage = { role: "user", content: "Continue", timestamp: 4 };
+
+		const turn1LiveContext: Context = {
+			messages: [systemEntry, adhdRules, firstUser, firstAssistant],
+		};
+		const turn2RebuiltContext: Context = {
+			messages: [adhdRules, systemEntry, firstUser, firstAssistant, secondUser],
+		};
+		const sendState = {
+			bootstrapped: true,
+			contextFingerprint: computeCursorContextFingerprint(turn1LiveContext),
+			incrementalSendCount: 0,
+		};
+
+		expect(computeCursorContextFingerprint({ messages: [adhdRules, systemEntry, firstUser, firstAssistant] })).toBe(
+			sendState.contextFingerprint,
+		);
+		expect(shouldBootstrapCursorContext(sendState, turn2RebuiltContext)).toBe(false);
+		expect(planCursorSessionSend(sendState, turn2RebuiltContext).mode).toBe("incremental");
+	});
 });

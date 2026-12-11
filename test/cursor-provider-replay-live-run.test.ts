@@ -795,12 +795,13 @@ describe("streamCursor native replay live run", () => {
 		expect(firstDone.message.usage.cost.total + replayDone.message.usage.cost.total).toBeCloseTo(expectedTotalCost, 12);
 	});
 
-	it("coalesces staggered sibling native tools from the same model call and preserves their cache split", async () => {
+	it("coalesces staggered sibling native tools while streaming live shell progress before the sibling finishes", async () => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
 		const run = deferredRunWait();
+		let siblingFinished = false;
 		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
 			opts.onDelta({
 				update: {
@@ -830,11 +831,12 @@ describe("streamCursor native replay live run", () => {
 				opts.onDelta({
 					update: {
 						type: "shell-output-delta",
-						event: { stdout: "{\"softDelete\":true}\n" },
+						event: { case: "stdout", value: { data: "{\"softDelete\":true}\n" } },
 					},
 				});
 			}, 300);
 			setTimeout(() => {
+				siblingFinished = true;
 				opts.onDelta({
 					update: {
 						type: "tool-call-completed",
@@ -854,20 +856,30 @@ describe("streamCursor native replay live run", () => {
 						usage: { inputTokens: 51_047, outputTokens: 612, cacheReadTokens: 47_234, cacheWriteTokens: 0 },
 					},
 				});
-			}, 600);
+			}, 900);
 			return asMockCursorRun({ id: "run-parallel", agentId: "agent-1", status: "running", wait: run.wait });
 		});
 		mockCreatedAgent({ send: mockSend });
 
 		try {
-			const firstEventsPromise = collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
+			const streamed: Awaited<ReturnType<typeof collectEvents>> = [];
+			const consumePromise = (async () => {
+				for await (const event of streamCursor(makeModel(), makeContext(), { apiKey: "test-key" })) {
+					streamed.push(event);
+				}
+			})();
+
+			await vi.advanceTimersByTimeAsync(400);
+			expect(siblingFinished).toBe(false);
+			expect(hasEventType(streamed, "done")).toBe(false);
+			expect(collectThinkingDeltas(streamed)).toContain("Cursor shell stdout: {\"softDelete\":true}");
+
 			await vi.advanceTimersByTimeAsync(700);
-			const firstEvents = await firstEventsPromise;
-			const firstDone = getDoneEvent(firstEvents);
+			await consumePromise;
+			const firstDone = getDoneEvent(streamed);
 
 			expect(firstDone.reason).toBe("toolUse");
 			expect(firstDone.message.content.filter(isToolCallBlock).map((block) => block.name)).toEqual(["read", "bash"]);
-			expect(collectThinkingDeltas(firstEvents)).toContain("Cursor shell: az keyvault show");
 			expect(firstDone.message.usage).toMatchObject({
 				input: 3_813,
 				output: 612,
@@ -879,6 +891,74 @@ describe("streamCursor native replay live run", () => {
 			run.settle({ id: "run-parallel", status: "finished", result: "" });
 			await cursorProviderTestUtils.releaseAllPendingCursorLiveRunsForTests();
 		}
+	});
+
+	it("preserves stop occupancy when both tool and final-answer model calls finish before Pi drains the tool turn", async () => {
+		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		const registeredTools: RegisteredTool[] = [];
+		await registerNativeToolDisplayForTest(registeredTools);
+
+		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+			emitCompletedSdkToolCall(opts.onDelta, {
+				callId: "c1",
+				modelCallId: "model-call-1",
+				name: "read",
+				args: { path: "README.md" },
+				value: { content: "# README" },
+			});
+			opts.onDelta({
+				update: {
+					type: "model-call-completed",
+					modelCallId: "model-call-1",
+					usage: { inputTokens: 40_000, outputTokens: 100, cacheReadTokens: 38_000, cacheWriteTokens: 0 },
+				},
+			});
+			opts.onDelta({ update: { type: "text-delta", text: "Summary ready." } });
+			opts.onDelta({
+				update: {
+					type: "model-call-completed",
+					modelCallId: "model-call-2",
+					usage: { inputTokens: 41_500, outputTokens: 200, cacheReadTokens: 39_900, cacheWriteTokens: 0 },
+				},
+			});
+			opts.onDelta({
+				update: {
+					type: "turn-ended",
+					usage: { inputTokens: 81_500, outputTokens: 300, cacheReadTokens: 77_900, cacheWriteTokens: 0 },
+				},
+			});
+			return asMockCursorRun({
+				id: "run-fast",
+				agentId: "agent-1",
+				status: "finished",
+				wait: async () => ({ id: "run-fast", status: "finished", result: "Summary ready." }),
+			});
+		});
+		mockCreatedAgent({ send: mockSend });
+
+		const firstDone = getDoneEvent(await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" })));
+		expect(firstDone.reason).toBe("toolUse");
+		expect(firstDone.message.usage).toMatchObject({
+			input: 2_000,
+			output: 100,
+			cacheRead: 38_000,
+			totalTokens: 40_100,
+		});
+
+		const toolCall = firstDone.message.content.find(isToolCallBlock)!;
+		const readTool = registeredTools.find((tool) => tool.name === "read")!;
+		const toolResult = await readTool.execute(toolCall.id, toolCall.arguments, undefined, undefined, createExtensionTestContext());
+		const replayContext = makeContext();
+		replayContext.messages = [...replayContext.messages, firstDone.message, toolResultMessage(toolCall, toolResult, 2)];
+
+		const replayDone = getDoneEvent(await collectEvents(streamCursor(makeModel(), replayContext, { apiKey: "test-key" })));
+		expect(replayDone.reason).toBe("stop");
+		expect(replayDone.message.usage).toMatchObject({
+			input: 1_600,
+			output: 200,
+			cacheRead: 39_900,
+			totalTokens: 41_700,
+		});
 	});
 
 	it("releases a partial batch immediately if model-call-completed arrives before an orphaned started sibling finishes", async () => {

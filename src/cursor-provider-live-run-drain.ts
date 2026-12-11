@@ -141,16 +141,10 @@ async function emitTextDeltas(
 	return emitter.closeText();
 }
 
-export async function settleCursorLiveToolBatch(run: CursorLiveRun, signal?: AbortSignal): Promise<void> {
+export async function settleCursorLiveToolBatch(run: CursorLiveRun): Promise<void> {
 	const eventType = cursorLiveRuns.peekEvent(run)?.type;
 	if (eventType !== "tool" && eventType !== "bridge-tool") return;
 	await scheduler.wait(75);
-	if (signal?.aborted) throw new CursorLiveRunAbortError();
-	while (eventType === "tool" && cursorLiveRuns.hasPendingSiblingNativeTools(run)) {
-		await cursorLiveRuns.waitForProgress(run, signal);
-		await scheduler.wait(75);
-		if (signal?.aborted) throw new CursorLiveRunAbortError();
-	}
 }
 
 async function waitForCursorLiveSdkTurnEnded(run: CursorLiveRun, signal?: AbortSignal): Promise<void> {
@@ -168,7 +162,11 @@ async function waitForCursorLiveSdkTurnEnded(run: CursorLiveRun, signal?: AbortS
 	}
 }
 
-function flushSameModelCallTracesBeforeNativeToolBatch(turn: CursorLiveTurnState, run: CursorLiveRun): void {
+function flushEligibleNativeBatchTraces(
+	turn: CursorLiveTurnState,
+	run: CursorLiveRun,
+	siblingInFlight: boolean,
+): void {
 	if (run.pendingEvents[0]?.type !== "tool") return;
 	const headModelCallId = run.pendingEvents[0].tool.modelCall?.id;
 	if (!headModelCallId) return;
@@ -186,8 +184,12 @@ function flushSameModelCallTracesBeforeNativeToolBatch(turn: CursorLiveTurnState
 		) {
 			index += 1;
 		}
+		if (traceStart === index) break;
 		const next = run.pendingEvents[index];
-		if (traceStart === index || next?.type !== "tool" || next.tool.modelCall?.id !== headModelCallId) {
+		const eligible =
+			(next?.type === "tool" && next.tool.modelCall?.id === headModelCallId)
+			|| (next === undefined && siblingInFlight);
+		if (!eligible) {
 			index = traceStart;
 			break;
 		}
@@ -206,6 +208,27 @@ function flushSameModelCallTracesBeforeNativeToolBatch(turn: CursorLiveTurnState
 	}
 	if (index > reordered.length) {
 		run.pendingEvents = [...reordered, ...run.pendingEvents.slice(index)];
+	}
+}
+
+async function coalesceNativeToolBatch(
+	turn: CursorLiveTurnState,
+	run: CursorLiveRun,
+	signal?: AbortSignal,
+): Promise<void> {
+	let waitedForSibling = false;
+	while (true) {
+		const version = cursorLiveRuns.getChangeVersion(run);
+		const siblingInFlight = cursorLiveRuns.hasPendingSiblingNativeTools(run);
+		flushEligibleNativeBatchTraces(turn, run, siblingInFlight);
+		if (!siblingInFlight) break;
+		waitedForSibling = true;
+		await cursorLiveRuns.waitForChange(run, version, signal);
+	}
+	if (waitedForSibling) {
+		await scheduler.wait(75);
+		if (signal?.aborted) throw new CursorLiveRunAbortError();
+		flushEligibleNativeBatchTraces(turn, run, false);
 	}
 }
 
@@ -397,13 +420,16 @@ async function emitCursorLiveRunPendingToolUseTurn(
 	const debugRecorder = options.debugRecorder ?? run.debugRecorder;
 	const eventType = cursorLiveRuns.peekEvent(run)?.type;
 	if (eventType !== "tool" && eventType !== "bridge-tool") return undefined;
-	await settleCursorLiveToolBatch(run, options.signal);
+	await settleCursorLiveToolBatch(run);
+	if (options.signal?.aborted) throw new CursorLiveRunAbortError();
+	if (eventType === "tool") {
+		await coalesceNativeToolBatch(turn, run, options.signal);
+	}
 	// A native split emitted before its SDK turn ends can use its own model-call-completed usage
 	// (falling back to estimated occupancy). A late aggregate is only used to reconcile spend.
 	await waitForCursorLiveSdkTurnEnded(run, options.signal);
 	if (options.signal?.aborted) throw new CursorLiveRunAbortError();
 	if (eventType === "tool") {
-		flushSameModelCallTracesBeforeNativeToolBatch(turn, run);
 		const { active, inactive } = partitionNativeToolsByActiveContext(context, cursorLiveRuns.collectNativeToolBatch(run));
 		emitInactiveCursorReplayTrace(turn, inactive, debugRecorder);
 		if (active.length === 0) {

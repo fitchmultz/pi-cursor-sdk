@@ -37,7 +37,7 @@ export async function emitCursorLiveTurn(emitParams: EmitCursorLiveTurnParams): 
 	try {
 		const lease = await cursorLiveRuns.withRunLease(liveRun, options?.signal, async () => {
 			await cursorLiveRuns.waitForProgress(liveRun, options?.signal);
-			await settleCursorLiveToolBatch(liveRun, options?.signal);
+			await settleCursorLiveToolBatch(liveRun);
 			turnCoordinator.closeTraceBlock();
 			await drainCursorLiveRunTurn(params.stream, params.partial, model, params.context, liveRun, 0, {
 				emitter,

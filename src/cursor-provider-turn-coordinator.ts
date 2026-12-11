@@ -166,6 +166,7 @@ export class CursorSdkTurnCoordinator {
 
 	private bindStartedModelCall(callId: unknown, modelCallId: unknown): void {
 		if (!this.liveRun || typeof callId !== "string" || typeof modelCallId !== "string" || !modelCallId) return;
+		cursorLiveRuns.noteSdkModelCall(this.liveRun, modelCallId);
 		const modelCall = this.stepModelCalls.get(callId) ?? {};
 		modelCall.id = modelCallId;
 		this.stepModelCalls.set(callId, modelCall);
@@ -235,6 +236,7 @@ export class CursorSdkTurnCoordinator {
 				?? {};
 			this.stepModelCalls.delete(update.callId);
 			if (toolCallObj) this.stepToolModelCalls.delete(toolCallObj);
+			if (this.liveRun && update.modelCallId) cursorLiveRuns.noteSdkModelCall(this.liveRun, update.modelCallId);
 			modelCall.id = update.modelCallId;
 			const resolution = resolveCursorToolCompletion({
 				source: "delta",

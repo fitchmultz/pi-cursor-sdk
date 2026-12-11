@@ -1007,7 +1007,7 @@ describe("streamCursor native replay live run", () => {
 
 		try {
 			const firstEventsPromise = collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
-			await vi.advanceTimersByTimeAsync(400);
+			await vi.advanceTimersByTimeAsync(260);
 			const firstDone = getDoneEvent(await firstEventsPromise);
 
 			expect(firstDone.reason).toBe("toolUse");

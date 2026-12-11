@@ -216,7 +216,6 @@ async function coalesceAndAwaitNativeToolBatch(
 	run: CursorLiveRun,
 	signal?: AbortSignal,
 ): Promise<void> {
-	let waitedForSibling = false;
 	let usageDeadline: number | undefined;
 	while (true) {
 		const version = cursorLiveRuns.getChangeVersion(run);
@@ -224,15 +223,8 @@ async function coalesceAndAwaitNativeToolBatch(
 		flushEligibleNativeBatchTraces(turn, run, siblingInFlight);
 		if (run.resources.kind !== "open" || run.outcome.kind !== "running") return;
 		if (siblingInFlight) {
-			waitedForSibling = true;
 			usageDeadline = undefined;
 			await cursorLiveRuns.waitForChange(run, version, signal);
-			continue;
-		}
-		if (waitedForSibling) {
-			waitedForSibling = false;
-			await scheduler.wait(75);
-			if (signal?.aborted) throw new CursorLiveRunAbortError();
 			continue;
 		}
 		if (

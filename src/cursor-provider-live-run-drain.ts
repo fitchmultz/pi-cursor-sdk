@@ -226,7 +226,6 @@ async function coalesceAndAwaitNativeToolBatch(
 		if (siblingInFlight) {
 			usageDeadline = undefined;
 			await cursorLiveRuns.waitForChange(run, version, signal);
-			if (signal?.aborted) throw new CursorLiveRunAbortError();
 			continue;
 		}
 		if (
@@ -243,7 +242,6 @@ async function coalesceAndAwaitNativeToolBatch(
 			return;
 		}
 		await scheduler.wait(Math.min(25, remainingMs));
-		if (signal?.aborted) throw new CursorLiveRunAbortError();
 	}
 }
 

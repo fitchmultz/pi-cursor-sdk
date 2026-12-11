@@ -100,13 +100,20 @@ export function filterCursorAgentsContextFiles(
 	const repoRoot = resolveCursorSessionRepoRoot(workspace);
 	const root = repoRoot ?? workspace;
 	const realRoot = canonicalPath(root);
+	// Preserve the caller's lexical spelling of the Git root (for example macOS /var/folders
+	// vs git's /private/var/folders) without accepting external symlink aliases into the workspace.
+	const derivedLexicalRoot = repoRoot
+		? resolve(workspace, relative(canonicalPath(workspace), realRoot))
+		: workspace;
+	const lexicalRoot = canonicalPath(derivedLexicalRoot) === realRoot ? derivedLexicalRoot : root;
 	const home = homedir();
 	const scanNested = repoRoot !== undefined && relative(canonicalPath(home), realRoot) !== "";
 	const cursorUserRoot = cursorSettingSourcesIncludes(settingSources, "user") ? canonicalPath(join(home, ".cursor")) : undefined;
 	const duplicates = new Set(candidates.filter(({ path }) => {
-		const directory = canonicalPath(dirname(resolve(path)));
-		if (!isWithin(realRoot, directory)) return false;
-		const nested = relative(realRoot, directory);
+		const directory = dirname(resolve(path));
+		const matchedRoot = isWithin(root, directory) ? root : isWithin(lexicalRoot, directory) ? lexicalRoot : undefined;
+		if (matchedRoot === undefined) return false;
+		const nested = relative(matchedRoot, directory);
 		if (nested && (!scanNested || nested.split(sep).some((part) => part.startsWith(".")))) return false;
 		const realPath = canonicalPath(path);
 		// User settings don't load standalone AGENTS.md/CLAUDE.md from ~/.cursor.

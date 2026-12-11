@@ -80,6 +80,9 @@ describe("installed Pi context deduplication", () => {
 			const path = join(cwd, "AGENTS.md");
 			symlinkSync(files[3]!.path, path);
 			files.push({ path, content: "Outside via workspace symlink" });
+			const externalAgentDir = join(root, "pi-agent-link");
+			symlinkSync(repo, externalAgentDir);
+			files.push({ path: join(externalAgentDir, "AGENTS.md"), content: "External symlinked agent dir" });
 		}
 		const options = makeSystemPromptOptions(files, cwd);
 		const prompt = loadInstalledPiBuildSystemPrompt()(options);
@@ -88,7 +91,10 @@ describe("installed Pi context deduplication", () => {
 		expect(resolved).toContain("Ancestor outside the Git root");
 		expect(resolved).not.toContain("Repo instructions");
 		expect(resolved).not.toContain("Workspace instructions");
-		if (process.platform !== "win32") expect(resolved).toContain("Outside via workspace symlink");
+		if (process.platform !== "win32") {
+			expect(resolved).toContain("Outside via workspace symlink");
+			expect(resolved).toContain("External symlinked agent dir");
+		}
 	});
 });
 

@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- On Windows, Cursor keeps its own shell choice so local commands work even when Pi finds Git Bash outside `PATH` (PEA-248).
+
 ## 0.5.58 - 2026-12-12
 
 <!-- npm-release:unreleased:start -->
@@ -11,7 +13,7 @@
 
 <!-- npm-release:carried:start -->
 - Require Pi 1.9.0 or later. When aliases are enabled, `--list-models` lists canonical Cursor models before aliases, and `/model` search favors them on close matches (PEA-243).
-- Remove the remaining Windows-specific runtime workarounds. Windows support is best-effort, without a CI lane (PEA-243).
+- Windows support is best-effort, without a CI lane (PEA-243).
 
 - Upgrade to Cursor SDK 1.5.6. Local runs honor Cursor's commit and PR attribution settings. If the connection stalls after dispatch, Pi reports an interrupted run instead of automatically sending the request again.
 

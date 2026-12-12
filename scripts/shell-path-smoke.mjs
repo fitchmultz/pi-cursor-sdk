@@ -4,8 +4,8 @@
  *
  * Each block gets its own Pi agent directory, so a host `shellPath` cannot decide
  * the result. One block sets a bash path, one leaves it unset, and one loads no
- * extension. The expected SHELL is that setting, or Pi's own default when the
- * setting is unset. It is not computed by calling the override under test.
+ * extension. On POSIX, expect that setting or Pi's default. On Windows,
+ * expect no override. Do not call the override to compute the expectation.
  */
 import { spawn } from "node:child_process";
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -64,8 +64,8 @@ Options:
 
 Output:
   One probe line per block plus the expectation it was checked against.
-  An explicit bash shellPath must be applied verbatim. An unset shellPath must
-  become Pi's platform default. The control keeps the pinned starting shell.
+  On POSIX, expect the explicit bash shellPath or Pi's default when unset.
+  Windows and the control keep the pinned starting shell.
 
 Exit codes:
   0  every block matched its expectation
@@ -255,7 +255,7 @@ async function main(argv = process.argv.slice(2)) {
 		console.log(`starting SHELL: ${startingShell}`);
 		for (const block of blocks) {
 			console.log(`--- ${block.label} ---`);
-			const expectedShell = block.control
+			const expectedShell = block.control || process.platform === "win32"
 				? startingShell
 				: expectedAppliedShell(block.shellPath, piDefaultShell);
 			const result = await runPi(

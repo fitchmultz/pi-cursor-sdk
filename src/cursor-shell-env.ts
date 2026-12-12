@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { getShellConfig } from "@earendil-works/pi-coding-agent";
 
 /**
- * Cursor's shell picker reads `SHELL` and checks zsh before bash. A zsh path
+ * Cursor's POSIX shell picker reads `SHELL` and checks zsh before bash. A zsh path
  * selects the executor that kills the process group when `close` is late, and
  * its close-timeout line then has to be filtered out of Pi's input area.
  * Return Pi's own path when it is a bash so the picker chooses that executor,
@@ -44,6 +44,9 @@ export function applyPiShellToCursorProcess(
 	shellPath: string | undefined,
 	env: NodeJS.ProcessEnv = process.env,
 ): void {
+	// On Windows, SHELL can select Bash without telling Cursor where to find it.
+	// Pi can find Git Bash outside PATH; leave Cursor's own shell selection intact.
+	if (process.platform === "win32") return;
 	const next = cursorShellEnvValue(resolvePiShell(shellPath) ?? "");
 	if (next) env.SHELL = next;
 }

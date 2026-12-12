@@ -19,10 +19,12 @@ test("release feedback enumerates every genuine gap using the final gate's exact
 	};
 	const target = file("catalog.ts", lines(100));
 	const base = file("base/catalog.ts", lines(100));
-	const deleted = file("base/deleted.txt", "deleted\n");
+	// A file can be deleted even though its path still exists as a directory.
+	const deleted = file("base/cli", "deleted\n");
+	const replacement = file("cli/index.mjs", "export {};\n");
 	const artifact = file("candidate/package/catalog.ts", lines(100));
 	const input = file("input.json");
-	const scope = { mode: "release", sourceBase: join(root, "base"), sourceFiles: ["catalog.ts", "deleted.txt"],
+	const scope = { mode: "release", sourceBase: join(root, "base"), sourceFiles: ["catalog.ts", "cli", "cli/index.mjs"],
 		newDir: join(root, "candidate"), oldDir: join(root, "previous"), artifactFiles: ["package/catalog.ts"],
 		patch: file("source.diff"), commits: file("commits.txt"), artifactPatch: file("package.diff"), notes: file("notes.md"),
 		context: file("context.json"), catalogReceipt: file("catalog.json"), catalogOutput: file("catalog.log"),
@@ -38,7 +40,7 @@ test("release feedback enumerates every genuine gap using the final gate's exact
 		for (const event of [start, end]) { events.push(event); coverage.observe(event); }
 	}
 	for (const path of [input, scope.patch, scope.commits, scope.artifactPatch, scope.notes, scope.context,
-		scope.catalogReceipt, scope.catalogOutput, scope.preparedReviewContext.path, scope.reviewContext.path, deleted]) await read(path);
+		scope.catalogReceipt, scope.catalogOutput, scope.preparedReviewContext.path, scope.reviewContext.path, deleted, replacement]) await read(path);
 	await read(base, 1, 40); await read(target, 41); await read(artifact, 1, 10);
 	await read(scope.npmReceipt, 1, 420); await read(scope.npmReceipt, 13744);
 	await read(scope.previousRelease, 1, 120);

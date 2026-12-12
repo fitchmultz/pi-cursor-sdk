@@ -7,7 +7,6 @@ const isFile = path => statSync(path, { throwIfNoEntry: false })?.isFile();
 
 // Both native feedback and the independent post-process gate consume this ledger.
 export function createReviewReadCoverage(root, scope, inputPath) {
-	const deleted = new Set(scope.deletedSourceFiles);
 	const starts = new Map();
 	const reads = new Map();
 	let successfulReads = 0;
@@ -70,8 +69,9 @@ export function createReviewReadCoverage(root, scope, inputPath) {
 		if (scope.preparedReviewContext) requireRead("prepared verification context", scope.preparedReviewContext.path);
 		if (scope.reviewContext) requireRead("supplied review context", scope.reviewContext.path);
 		const sourceReads = [];
-		for (const path of scope.sourceFiles) {
-			const sourceTree = deleted.has(path) ? "base" : "target";
+		for (const { path, status } of scope.sourceFiles) {
+			assert.ok(status, `Missing Git status for changed source ${path}`);
+			const sourceTree = status === "D" ? "base" : "target";
 			const absolutePath = resolve(sourceTree === "base" ? scope.sourceBase : root, path);
 			requireRead(`changed source ${path}`, absolutePath);
 			if (scope.mode === "release") sourceReads.push({ path, sourceTree, absolutePath, sha256: hash(absolutePath) });

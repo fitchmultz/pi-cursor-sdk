@@ -72,14 +72,13 @@ async function readAll(path) {
     offset += truncation.outputLines;
   }
 }
-for (const file of [inputPath, input.patch, input.commits, ...(kind === "unread" ? [] : input.sourceFiles),
+for (const file of [inputPath, input.patch, input.commits, ...(kind === "unread" ? [] : input.sourceFiles.map(({ path: file, status }) => status === "D" ? path.join(input.sourceBase, file) : file)),
   ...(input.preparedReviewContext ? [input.preparedReviewContext.path] : []),
   ...(input.reviewContext && kind !== "unread-context" ? [input.reviewContext.path] : [])]) {
-  const target = fs.existsSync(file) ? file : path.join(input.sourceBase, file);
-  if (file === "candidate.txt" && kind === "partial-file") await read(target, 1, 1);
-  else if (file === "candidate.txt" && kind === "truncated-file") await read(target);
-  else if (file === "candidate.txt" && kind === "paginated-file") { await read(target, 1, 1); await read(target, 2); }
-  else await readAll(target);
+  if (file === "candidate.txt" && kind === "partial-file") await read(file, 1, 1);
+  else if (file === "candidate.txt" && kind === "truncated-file") await read(file);
+  else if (file === "candidate.txt" && kind === "paginated-file") { await read(file, 1, 1); await read(file, 2); }
+  else await readAll(file);
 }
 if (input.mode === "release") {
   for (const file of input.artifactFiles) {
@@ -142,8 +141,7 @@ test("a settled zero-finding review records the exact staged tree with an isolat
 	assert.equal(receipt.status, "passed");
 	assert.equal(receipt.scope.base, f.base);
 	assert.equal(receipt.scope.targetTree, command(f.repo, "git", ["write-tree"]));
-	assert.deepEqual(receipt.scope.sourceFiles, ["candidate.txt"]);
-	assert.deepEqual(receipt.scope.sourceLineCounts, [{ path: "candidate.txt", before: 1, after: 1 }]);
+	assert.deepEqual(receipt.scope.sourceFiles, [{ path: "candidate.txt", status: "M", before: 1, after: 1 }]);
 	assert.deepEqual(receipt.readEvidence, { successfulReads: 4, sourceFiles: 1, artifactFiles: 0 });
 	assert.ok(readFileSync(`${f.receipt}.events.jsonl`, "utf8").includes('"agent_settled"'));
 });
@@ -156,7 +154,7 @@ test("a deleted source file must be read completely from the recorded base", (t)
 		if (behavior === "pass") {
 			assert.equal(result.status, 0, result.stderr);
 			const receipt = JSON.parse(readFileSync(f.receipt, "utf8"));
-			assert.deepEqual(receipt.scope.sourceLineCounts, [{ path: "candidate.txt", before: 1, after: null }]);
+			assert.deepEqual(receipt.scope.sourceFiles, [{ path: "candidate.txt", status: "D", before: 1, after: null }]);
 		} else {
 			assert.equal(result.status, 1, result.stdout);
 			assert.match(result.stderr, /No successful read recorded for changed source candidate.txt/);
@@ -439,7 +437,7 @@ test("staged review baseline extracts the actual Git archive", (t) => {
 	mkdirSync(evidence);
 	const scope = captureCommitReview(f.repo, "pre-commit", undefined, evidence);
 	assert.equal(readFileSync(join(scope.sourceBase, "candidate.txt"), "utf8"), "before\n");
-	assert.deepEqual(scope.sourceFiles, ["candidate.txt"]);
+	assert.deepEqual(scope.sourceFiles, [{ path: "candidate.txt", status: "M", before: 1, after: 1 }]);
 });
 
 test("only Git deletions use baseline evidence when a file becomes a directory or a link", (t) => {
@@ -450,7 +448,10 @@ test("only Git deletions use baseline evidence when a file becomes a directory o
 	writeFileSync(join(path, "index.mjs"), "export {};\n");
 	command(repo, "git", ["add", "candidate.txt"]);
 	const capture = () => captureCommitReview(repo, "pre-commit", undefined, mkdtempSync(join(repo, "review-")));
-	assert.deepEqual(capture().deletedSourceFiles, ["candidate.txt"]);
+	assert.deepEqual(capture().sourceFiles, [
+		{ path: "candidate.txt", status: "D", before: 1, after: null },
+		{ path: "candidate.txt/index.mjs", status: "A", before: null, after: 1 },
+	]);
 	rmSync(path, { recursive: true });
 	symlinkSync(".", path, "dir");
 	command(repo, "git", ["add", "candidate.txt"]);

@@ -41,19 +41,17 @@ function sourceDiff(root, base, target, directory) {
 	// With rename detection off, every status has exactly one NUL-delimited path.
 	const fields = readFileSync(paths, "utf8").split("\0");
 	const baseline = sourceBaseline(root, base, directory);
-	const sourceFiles = [], deletedSourceFiles = [], sourceLineCounts = [];
+	const sourceFiles = [];
 	for (let index = 0; index < fields.length - 1; index += 2) {
 		const status = fields[index], path = fields[index + 1];
 		const before = status === "A" ? null : lineCount(join(baseline.sourceBase, path));
 		const after = status === "D" ? null : lineCount(join(root, path));
 		if (status === "D") {
 			assert.notEqual(before, null, `Cannot review non-regular baseline: ${path}`);
-			deletedSourceFiles.push(path);
 		} else assert.notEqual(after, null, `Cannot review non-regular target: ${path}`);
-		sourceFiles.push(path);
-		sourceLineCounts.push({ path, before, after });
+		sourceFiles.push({ path, status, before, after });
 	}
-	return { patch, diffSha256: hash(patch), sourceFiles, deletedSourceFiles, sourceLineCounts, ...baseline };
+	return { patch, diffSha256: hash(patch), sourceFiles, ...baseline };
 }
 
 export function requireCleanWorkingFiles(root) {
@@ -117,7 +115,7 @@ export function assertCommitReviewUnchanged(root, scope, directory) {
 	}
 	assert.equal(hash(scope.patch), scope.diffSha256, "Reviewed source diff changed");
 	assert.equal(hash(scope.commits), scope.commitsSha256, "Reviewed commit context changed");
-	assert.deepEqual(current.sourceLineCounts, scope.sourceLineCounts, "Reviewed source line counts changed");
+	assert.deepEqual(current.sourceFiles, scope.sourceFiles, "Reviewed source records changed");
 	assertSourceBaseline(root, scope, current);
 }
 

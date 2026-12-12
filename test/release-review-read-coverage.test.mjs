@@ -24,8 +24,9 @@ test("release feedback enumerates every genuine gap using the final gate's exact
 	const replacement = file("cli/index.mjs", "export {};\n");
 	const artifact = file("candidate/package/catalog.ts", lines(100));
 	const input = file("input.json");
-	const scope = { mode: "release", sourceBase: join(root, "base"), sourceFiles: ["catalog.ts", "cli", "cli/index.mjs"],
-		deletedSourceFiles: ["cli"],
+	const scope = { mode: "release", sourceBase: join(root, "base"), sourceFiles: [
+			{ path: "catalog.ts", status: "M" }, { path: "cli", status: "D" }, { path: "cli/index.mjs", status: "A" },
+		],
 		newDir: join(root, "candidate"), oldDir: join(root, "previous"), artifactFiles: ["package/catalog.ts"],
 		patch: file("source.diff"), commits: file("commits.txt"), artifactPatch: file("package.diff"), notes: file("notes.md"),
 		context: file("context.json"), catalogReceipt: file("catalog.json"), catalogOutput: file("catalog.log"),
@@ -74,7 +75,7 @@ test("image read coverage enforces Pi's imageUnsupportedByModel read-tool detail
 	const image = join(root, "preview.png");
 	copyFileSync(fileURLToPath(new URL("../.github/readme/cursor-in-pi.png", import.meta.url)), image);
 	const input = file("input.json");
-	const scope = { mode: "pre-commit", sourceBase: join(root, "base"), sourceFiles: ["preview.png"],
+	const scope = { mode: "pre-commit", sourceBase: join(root, "base"), sourceFiles: [{ path: "preview.png", status: "A" }],
 		patch: file("source.diff"), commits: file("commits.txt") };
 	const coverage = createReviewReadCoverage(root, scope, input), events = [];
 	const reader = createReadTool(root);

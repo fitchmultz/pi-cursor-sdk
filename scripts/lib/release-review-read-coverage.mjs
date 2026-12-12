@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { hash } from "./release-review-hash.mjs";
+
+const isFile = path => statSync(path, { throwIfNoEntry: false })?.isFile();
 
 // Both native feedback and the independent post-process gate consume this ledger.
 export function createReviewReadCoverage(root, scope, inputPath) {
@@ -28,7 +30,7 @@ export function createReviewReadCoverage(root, scope, inputPath) {
 			for (const path of paths.map((item) => resolve(item))) {
 				const entries = reads.get(path);
 				if (!entries?.length) {
-					if (existsSync(path)) alternatives.push({ path, unopened: true });
+					if (isFile(path)) alternatives.push({ path, unopened: true });
 					continue;
 				}
 				const imageReads = entries.filter(({ result }) => result?.content?.some((part) =>
@@ -67,10 +69,10 @@ export function createReviewReadCoverage(root, scope, inputPath) {
 		if (scope.preparedReviewContext) requireRead("prepared verification context", scope.preparedReviewContext.path);
 		if (scope.reviewContext) requireRead("supplied review context", scope.reviewContext.path);
 		const sourceReads = [];
-		for (const path of scope.sourceFiles) {
-			const target = resolve(root, path);
-			const sourceTree = existsSync(target) ? "target" : "base";
-			const absolutePath = sourceTree === "target" ? target : resolve(scope.sourceBase, path);
+		for (const { path, status } of scope.sourceFiles) {
+			assert.ok(status, `Missing Git status for changed source ${path}`);
+			const sourceTree = status === "D" ? "base" : "target";
+			const absolutePath = resolve(sourceTree === "base" ? scope.sourceBase : root, path);
 			requireRead(`changed source ${path}`, absolutePath);
 			if (scope.mode === "release") sourceReads.push({ path, sourceTree, absolutePath, sha256: hash(absolutePath) });
 		}

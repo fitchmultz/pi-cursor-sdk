@@ -4,7 +4,49 @@
 
 ## Unreleased
 
+## 0.5.56 - 2026-12-12
+
+<!-- npm-release:unreleased:start -->
 - Upgrade to Cursor SDK 1.5.6. Local runs honor Cursor's commit and PR attribution settings, and Pi continues to report SDK connection stalls as retryable network errors.
+<!-- npm-release:unreleased:end -->
+
+<!-- npm-release:carried:start -->
+- Require Pi 1.9.0 or later. When aliases are enabled, `--list-models` lists canonical Cursor models before aliases, and `/model` search favors them on close matches (PEA-243).
+- Remove the remaining Windows-specific runtime workarounds. Windows is not supported (PEA-243).
+<!-- npm-release:carried:end -->
+
+- Supersedes unpublished 0.5.55 from 67db1810623801b2930602be751a7487f61e82e8. Includes all changes since v0.5.54; the original release records remain unchanged.
+
+- chore: sync Pi development dependencies to 1.10.0 (PEA-246) (#579) ([2fed6a7](https://github.com/fitchmultz/pi-cursor-sdk/commit/2fed6a71ff72af86c7ee1ede21c1db096939b969))
+
+### What's Changed
+* Use the secrets helper for isolated Cursor smoke auth by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/554
+* Rank canonical Cursor models ahead of aliases on Pi 1.9.0 (PEA-243) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/555
+* Declare supported OS targets and provide agentDir on context fixtures (PEA-243) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/556
+* chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/543
+* Tighten Cursor bridge schemas and remove Windows test shims by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/557
+* Remove remaining Windows assumptions and document Termux behavior by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/559
+* Preserve literal backslashes in POSIX paths by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/560
+* Normalize Pi agent directory paths for context deduplication by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/561
+* Fix Cursor context deduplication for relative Pi agent paths by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/562
+* Restore best-effort Windows support by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/563
+* Remove the npm OS allowlist by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/564
+* chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/558
+* Fix Cursor journal persistence and bridged shell settings by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/566
+* Attribute Cursor tool-turn usage to the matching model call by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/567
+* Normalize Cursor skill aliases before Pi validation by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/565
+* Preserve Pi system prompt sections on Cursor models by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/568
+* Upgrade Cursor SDK to 1.5.6 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/570
+* Honor Pi tool settings, validate usage records, and retry Cursor SDK stalls by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/569
+* Recognize Windows SDK stacks and cancel cloud Git preflight by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/571
+* chore: upgrade Pi devDependencies to 1.9.1 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/572
+* fix: prevent retry resends after dispatch, preserve active tools, bound skills/AGENTS filters, fix live accounting, and kill git trees by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/574
+* chore: upgrade dependencies and remove dead exports by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/575
+* docs: align PR remediation subagent rule with lane reuse by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/576
+* chore: sync Pi development dependencies to 1.10.0 (PEA-246) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/579
+
+
+**Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.54...v0.5.56
 
 ## 0.5.55 - 2026-12-09
 

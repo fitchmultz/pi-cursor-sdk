@@ -1,16 +1,83 @@
 import assert from "node:assert/strict";
+import { isUtf8 } from "node:buffer";
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { hash } from "./release-review-hash.mjs";
+import { digest, hash } from "./release-review-hash.mjs";
 
 const isFile = path => statSync(path, { throwIfNoEntry: false })?.isFile();
+
+export function verifiedBytes({ path, start, end, sha256 }, file = readFileSync(path)) {
+	const bytes = file.subarray(start, end);
+	assert.ok(bytes.length === end - start && digest(bytes) === sha256, `Review input changed: ${path}`);
+	return bytes;
+}
+
+// A slice is authorized by an assigned record, never by a model-supplied path.
+// Verify its entire original range before selecting the requested UTF-8 bytes.
+export function createSliceReader({ records, budget }) {
+	return ({ id, start, end }) => {
+		const record = records[id - 1];
+		assert.ok(record && [id, start, end].every(Number.isSafeInteger)
+			&& record.start <= start && start < end && end <= record.end, "Invalid review record or byte range");
+		assert.ok(end - start <= budget, `Synthesis byte budget remaining: ${budget}`);
+		const bytes = verifiedBytes(record).subarray(start - record.start, end - record.start);
+		assert.ok(isUtf8(bytes), "Select a range ending and starting at UTF-8 character boundaries");
+		budget -= bytes.length;
+		return bytes.toString("utf8");
+	};
+}
+
+export function reviewContextReads(scope, inputPath) {
+	const context = [["review input", inputPath], ["commit context", scope.commits]];
+	if (scope.preparedReviewContext) context.push(["prepared verification context", scope.preparedReviewContext.path]);
+	if (scope.reviewContext) context.push(["supplied review context", scope.reviewContext.path]);
+	const release = scope.mode === "release" ? [
+		["release notes", scope.notes], ["PR and issue context", scope.context],
+		["catalog receipt", scope.catalogReceipt], ["catalog output", scope.catalogOutput],
+		["npm registry receipt", scope.npmReceipt], ["previous GitHub release", scope.previousRelease],
+	] : [];
+	return { common: context, release };
+}
 
 // Both native feedback and the independent post-process gate consume this ledger.
 export function createReviewReadCoverage(root, scope, inputPath) {
 	const starts = new Map();
 	const reads = new Map();
+	const readSlice = scope.group?.synthesis && createSliceReader(scope.group.synthesis);
 	let successfulReads = 0;
+	let groupRead;
 	function observe(event) {
+		if (groupRead === "compacted") return;
+		// The deciding turn must still have the originals, even after follow-up tools.
+		if (scope.group && (event.type === "session_before_compact" || event.type === "compaction_start")) {
+			// Reopening reports cannot restore the slices chosen during synthesis.
+			groupRead = readSlice ? "compacted" : undefined;
+			reads.clear();
+			starts.clear();
+			return;
+		}
+		if (groupRead === "pending" && event.type === "message_end" && event.message.role === "assistant"
+			&& event.message.stopReason === "stop") groupRead = "reviewed";
+		if (readSlice && event.toolName === "read_review_slice") {
+			if (event.type === "tool_execution_start") starts.set(event.toolCallId, event.args);
+			if (event.type === "tool_execution_end" && event.isError === false) {
+				const expected = readSlice(starts.get(event.toolCallId));
+				const content = event.result.content;
+				assert.ok(content.length === 1 && content[0].type === "text" && content[0].text === expected, "Inexact synthesis slice");
+				successfulReads++;
+			}
+			return;
+		}
+		if (scope.group && event.toolName === "read_review_group") {
+			if (event.type === "tool_execution_start") starts.set(event.toolCallId, { group: true });
+			if (event.type === "tool_execution_end" && starts.get(event.toolCallId)?.group && event.isError === false
+				&& event.result.content.length === 1 && event.result.content[0].type === "text"
+				&& digest(event.result.content[0].text) === scope.group.sha256) {
+				groupRead = "pending";
+				successfulReads++;
+			}
+			return;
+		}
 		if (event.type === "tool_execution_start" && event.toolName === "read" && typeof event.args?.path === "string") {
 			starts.set(event.toolCallId, { ...event.args, path: resolve(root, event.args.path) });
 		}
@@ -63,11 +130,15 @@ export function createReviewReadCoverage(root, scope, inputPath) {
 			}
 			missing.push({ label, alternatives, message: incomplete ?? `No successful read recorded for ${label}` });
 		};
-		for (const [label, path] of [["review input", inputPath], ["source diff", scope.patch], ["commit context", scope.commits]]) {
-			requireRead(label, path);
+		if (scope.group) {
+			if (groupRead === "compacted") missing.push({ message: "Synthesis compacted before the verdict", terminal: true });
+			else if (groupRead !== "reviewed") missing.push({ message: "Missing or inexact read_review_group result" });
+			for (const path of scope.group.images) requireRead(`changed image ${path}`, path);
+			return { missing, evidence: { successfulReads, sha256: scope.group.sha256 } };
 		}
-		if (scope.preparedReviewContext) requireRead("prepared verification context", scope.preparedReviewContext.path);
-		if (scope.reviewContext) requireRead("supplied review context", scope.reviewContext.path);
+		requireRead("source diff", scope.patch);
+		const { common, release } = reviewContextReads(scope, inputPath);
+		for (const [label, path] of common) requireRead(label, path);
 		const sourceReads = [];
 		for (const { path, status } of scope.sourceFiles) {
 			assert.ok(status, `Missing Git status for changed source ${path}`);
@@ -91,11 +162,8 @@ export function createReviewReadCoverage(root, scope, inputPath) {
 				if (reused) artifactSourceReads.push({ path, artifactTree: reused.artifactTree, source: reused.source.path,
 					sourceTree: reused.source.sourceTree, sha256: reused.sha256 });
 			}
-			for (const [label, path] of [
-				["package diff", scope.artifactPatch], ["release notes", scope.notes], ["PR and issue context", scope.context],
-				["catalog receipt", scope.catalogReceipt], ["catalog output", scope.catalogOutput],
-				["npm registry receipt", scope.npmReceipt], ["previous GitHub release", scope.previousRelease],
-			]) requireRead(label, path);
+			requireRead("package diff", scope.artifactPatch);
+			for (const [label, path] of release) requireRead(label, path);
 		}
 		return { missing, evidence: { successfulReads, sourceFiles: scope.sourceFiles.length, artifactFiles: scope.artifactFiles?.length ?? 0,
 			...(artifactSourceReads.length ? { artifactSourceReads } : {}) } };

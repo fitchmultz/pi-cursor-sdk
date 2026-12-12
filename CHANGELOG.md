@@ -4,7 +4,19 @@
 
 ## Unreleased
 
+## 0.5.59 - 2026-12-12
+
+<!-- npm-release:unreleased:start -->
 - On Windows, Cursor keeps its own shell choice so local commands work even when Pi finds Git Bash outside `PATH` (PEA-248).
+<!-- npm-release:unreleased:end -->
+
+- Keep Cursor’s Windows shell selection and stabilize RPC shutdown checks (#586) ([022ee3f](https://github.com/fitchmultz/pi-cursor-sdk/commit/022ee3f50f3ff295df9c39cbd1429fbfe70fdc03))
+
+### What's Changed
+* Keep Cursor’s Windows shell selection and stabilize RPC shutdown checks by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/586
+
+
+**Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.58...v0.5.59
 
 ## 0.5.58 - 2026-12-12
 

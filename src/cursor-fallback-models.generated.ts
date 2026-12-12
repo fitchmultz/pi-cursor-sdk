@@ -1,6 +1,6 @@
 import type { ModelListItem } from "@cursor/sdk";
 
-// Generated with @cursor/sdk@1.4.2 from 59 Cursor models.
+// Generated with @cursor/sdk@1.5.6 from 59 Cursor models.
 // Refresh with: npm run refresh:cursor-snapshots -- --write
 // Do not add secrets; this file stores public model metadata only.
 export const FALLBACK_MODEL_ITEMS = [
@@ -4640,68 +4640,6 @@ export const FALLBACK_MODEL_ITEMS = [
 					}
 				],
 				displayName: "Claude Sonnet 4"
-			}
-		]
-	},
-	{
-		id: "claude-sonnet-4-5",
-		displayName: "Claude Sonnet 4.5",
-		aliases: [
-			"sonnet",
-			"sonnet-4.5",
-			"sonnet-4-5"
-		],
-		parameters: [
-			{
-				id: "thinking",
-				displayName: "Thinking",
-				values: [
-					{
-						value: "false"
-					},
-					{
-						value: "true"
-					}
-				]
-			},
-			{
-				id: "context",
-				displayName: "Context",
-				values: [
-					{
-						value: "200k",
-						displayName: "200K"
-					}
-				]
-			}
-		],
-		variants: [
-			{
-				params: [
-					{
-						id: "thinking",
-						value: "false"
-					},
-					{
-						id: "context",
-						value: "200k"
-					}
-				],
-				displayName: "Claude Sonnet 4.5"
-			},
-			{
-				params: [
-					{
-						id: "thinking",
-						value: "true"
-					},
-					{
-						id: "context",
-						value: "200k"
-					}
-				],
-				displayName: "Claude Sonnet 4.5",
-				isDefault: true
 			}
 		]
 	},
@@ -12240,6 +12178,408 @@ export const FALLBACK_MODEL_ITEMS = [
 					}
 				],
 				displayName: "GPT-6.2 Sol 1M Max Fast"
+			}
+		]
+	},
+	{
+		id: "gpt-6.3-astra",
+		displayName: "GPT-6.3 Astra",
+		parameters: [
+			{
+				id: "context",
+				displayName: "Context",
+				values: [
+					{
+						value: "272k",
+						displayName: "272K"
+					},
+					{
+						value: "1m",
+						displayName: "1M"
+					}
+				]
+			},
+			{
+				id: "reasoning",
+				displayName: "Reasoning",
+				values: [
+					{
+						value: "low",
+						displayName: "Low"
+					},
+					{
+						value: "medium",
+						displayName: "Medium"
+					},
+					{
+						value: "high",
+						displayName: "High"
+					},
+					{
+						value: "xhigh",
+						displayName: "Extra High"
+					},
+					{
+						value: "max",
+						displayName: "Max"
+					}
+				]
+			},
+			{
+				id: "fast",
+				displayName: "Fast",
+				values: [
+					{
+						value: "false"
+					},
+					{
+						value: "true",
+						displayName: "Fast"
+					}
+				]
+			}
+		],
+		variants: [
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.3 Astra Low"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.3 Astra Low Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.3 Astra Medium"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.3 Astra Medium Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.3 Astra High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.3 Astra High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.3 Astra Extra High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.3 Astra Extra High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.3 Astra Max"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "272k"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.3 Astra Max Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.3 Astra 1M Low"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "low"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.3 Astra 1M Low Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.3 Astra 1M Medium"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "medium"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.3 Astra 1M Medium Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.3 Astra 1M High",
+				isDefault: true
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "high"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.3 Astra 1M High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.3 Astra 1M Extra High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "xhigh"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.3 Astra 1M Extra High Fast"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "false"
+					}
+				],
+				displayName: "GPT-6.3 Astra 1M Max"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning",
+						value: "max"
+					},
+					{
+						id: "fast",
+						value: "true"
+					}
+				],
+				displayName: "GPT-6.3 Astra 1M Max Fast"
 			}
 		]
 	},

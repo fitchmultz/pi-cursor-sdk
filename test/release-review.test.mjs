@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +20,7 @@ function command(cwd, executable, args) {
 }
 
 function fixture(t, behavior = "pass") {
-	const directory = mkdtempSync(join(tmpdir(), "cursor release review test-"));
+	const directory = realpathSync(mkdtempSync(join(tmpdir(), "cursor release review test-")));
 	t.after(() => rmSync(directory, { recursive: true, force: true }));
 	const repo = join(directory, "repo"), bin = join(directory, "bin"), skill = join(directory, "skill");
 	mkdirSync(repo); mkdirSync(bin); mkdirSync(join(skill, "references"), { recursive: true });
@@ -40,14 +40,32 @@ function fixture(t, behavior = "pass") {
 const fs = require("node:fs"), cp = require("node:child_process"), path = require("node:path");
 if (process.argv.includes("--version")) { console.log("1.4.0"); process.exit(0); }
 (async () => {
+if (process.env.GH_TOKEN || process.env.CURSOR_API_KEY || process.env.RELEASE_GH_TOKEN || process.env.UNRELATED_SECRET) process.exit(3);
+const requestedModel = process.argv[process.argv.indexOf("--model") + 1];
+const kind = ${JSON.stringify(behavior)};
+const assignment = JSON.parse(fs.readFileSync(process.env.PI_RELEASE_REVIEW_FEEDBACK_INPUT, "utf8"));
+if (assignment.group) {
+  const { group, scopeId } = assignment;
+  const { readReviewGroup } = await import(${JSON.stringify(new URL("../scripts/lib/release-review-groups.mjs", import.meta.url).href)});
+  const text = readReviewGroup(group.records);
+  console.log(JSON.stringify({type:"tool_execution_start",toolCallId:"r",toolName:"read_review_group",args:{}}));
+  console.log(JSON.stringify({type:"tool_execution_end",toolCallId:"r",toolName:"read_review_group",isError:false,
+    result:{content:[{type:"text",text:kind === "missing-byte" ? text.slice(1) : text}]}}));
+  if (kind === "premature-compaction") console.log(JSON.stringify({type:"compaction_start"}));
+  const finding = (kind === "group-finding" && !group.synthesis) || (kind === "synthesis-finding" && group.synthesis);
+  const report = { scopeId, completed: kind !== "group-incomplete", findings: finding ? [{material:true,description:kind}] : [],
+    materialLimitations:[], summary:"Reviewed assigned evidence." };
+  console.log(JSON.stringify({type:"message_end",message:{role:"assistant",provider:"zai",model:requestedModel,stopReason:"stop",
+    content:[{type:"text",text:JSON.stringify(report)}]}}));
+  console.log(JSON.stringify({type:"agent_settled",aborted:false}));
+  return;
+}
 const { createReadTool } = await import(${JSON.stringify(piModule)});
 const { zaiProvider } = await import(${JSON.stringify(zaiModule)});
-const model = zaiProvider().getModels().find((entry) => entry.id === process.argv[process.argv.indexOf("--model") + 1]);
+const model = zaiProvider().getModels().find((entry) => entry.id === requestedModel);
 const reader = createReadTool(process.cwd());
-if (process.env.GH_TOKEN || process.env.CURSOR_API_KEY || process.env.RELEASE_GH_TOKEN || process.env.UNRELATED_SECRET) process.exit(3);
 const prompt = fs.readFileSync(process.argv.at(-1).slice(1), "utf8");
 const input = JSON.parse(fs.readFileSync(/Read ((?:[A-Za-z]:)?[\\\\/][^\\r\\n]+?[\\\\/]review-input\\.json) for immutable identities/.exec(prompt)[1], "utf8"));
-const kind = ${JSON.stringify(behavior)};
 if (kind === "automation-context" && (!input.automation?.versioner || !prompt.includes(input.automation.versioner))) process.exit(4);
 if (kind === "stale-catalog" && !prompt.includes('status "stale"')) process.exit(6);
 if (kind === "interrupted") { process.kill(process.ppid, "SIGTERM"); process.exit(0); }
@@ -568,6 +586,47 @@ test("release review preserves prepared verification beside additional user cont
 	assert.equal(changed.status, 1, changed.stdout);
 	assert.match(changed.stderr, /Prepared review context changed before review/);
 });
+
+for (const [behavior, failure] of [
+	["groups", undefined],
+	["missing-byte", /inexact read_review_group/],
+	["premature-compaction", /inexact read_review_group/],
+	["group-incomplete", /marked the review incomplete/],
+	["group-finding", /group-finding/],
+	["synthesis-finding", /synthesis-finding/],
+]) {
+	test(`oversized release review: ${behavior}`, (t) => {
+		const f = releaseFixture(t, behavior, "💡".repeat(210000));
+		const result = f.run("release", "--source", f.head, "--release-source", f.head, "--evidence", f.evidence);
+		const receipt = JSON.parse(readFileSync(f.receipt, "utf8"));
+		if (failure) {
+			assert.equal(result.status, 1);
+			assert.equal(receipt.status, "failed");
+			assert.match(result.stderr, failure);
+			return;
+		}
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(receipt.status, "passed");
+		const { groups } = receipt.readEvidence;
+		assert.ok(groups.length > 1);
+		const ranges = new Map();
+		for (const [index, { scopeId, sha256 }] of groups.entries()) {
+			const proof = JSON.parse(readFileSync(`${f.receipt}.groups/${index + 1}.json`, "utf8"));
+			assert.equal(proof.report.scopeId, scopeId);
+			assert.equal(proof.group.sha256, sha256);
+			for (const { path, start, end } of proof.group.records) {
+				assert.equal(start, ranges.get(path) ?? 0);
+				ranges.set(path, end);
+			}
+		}
+		const scope = JSON.parse(readFileSync(join(f.evidence, "scope.json"), "utf8"));
+		for (const path of [scope.patch, scope.artifactPatch, scope.commits, scope.notes, scope.context, scope.reviewContext.path,
+			scope.catalogReceipt, scope.catalogOutput, scope.npmReceipt, scope.previousRelease, join(scope.newDir, "package/candidate.txt"),
+			...scope.sourceFiles.map(({ path }) => join(f.repo, path))]) {
+			assert.equal(ranges.get(path), readFileSync(path).length, path);
+		}
+	});
+}
 
 test("release review retains non-material polish without failing and blocks material findings", (t) => {
 	const polish = releaseFixture(t, "polish");

@@ -50,4 +50,6 @@ node scripts/release-review.mjs pre-commit --receipt /tmp/pre-commit-review.json
 node scripts/release-review.mjs pre-push --base "$OUTGOING_BASE_SHA" --receipt /tmp/pre-push-review.json
 ```
 
+Large reviews use fresh native Pi sessions for bounded groups of related files and diff blocks. `read_review_group` opens each original and verifies the exact bytes, including lines too long for Pi’s standard `read`. Byte-identical copies and complete creation/deletion hunks share one presentation. The gate verifies each tool result against its assignment and requires a complete verdict with no material findings from every session. When there are multiple groups, a final reviewer reads all reports and assesses interactions. The receipt links the per-group evidence in `<receipt>.groups/`.
+
 Release qualification binds `catalog --receipt PATH`, `release-prepare --source SHA --release-source SHA --artifact DIR --catalog-receipt PATH --evidence DIR`, and `release --source SHA --release-source SHA --evidence DIR --receipt PATH` to the same `GITHUB_RUN_ID` and `GITHUB_RUN_ATTEMPT`. Focused offline tests: `node --test test/release-review.test.mjs test/release-review-read-coverage.test.mjs test/release-review-github.test.mjs test/release-review-npm.test.mjs`.

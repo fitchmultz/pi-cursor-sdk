@@ -1,6 +1,7 @@
 // Only the external Z.ai HTTP transport is substituted. The CLI, provider parser,
 // read tool, extension loader, continuation scheduler and final gate are real.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -22,6 +23,9 @@ function reads(paths) {
 export default function installOfflineModelTransport(pi) {
 	globalThis.fetch = offlineFetch;
 	pi.on("before_provider_request", (_event, ctx) => { abort = () => ctx.abort(); });
+	if (scenario.kind === "group-compaction") pi.on("session_before_compact", ({ preparation }) => ({
+		compaction: { summary: "Compacted before the evidence reached the reviewer.", firstKeptEntryId: null, tokensBefore: preparation.tokensBefore },
+	}));
 }
 function extractEntryText(entry) {
 	if (typeof entry?.content === "string") return entry.content;
@@ -29,7 +33,7 @@ function extractEntryText(entry) {
 	if (typeof entry?.output === "string") return entry.output;
 	return "";
 }
-function formatResponsesSse(model, calls, content) {
+function formatResponsesSse(model, calls, content, inputTokens) {
 	const responseId = `resp_offline_${request}`;
 	const events = [{ type: "response.created", response: { id: responseId, status: "in_progress", model, output: [] } }];
 	const output = [];
@@ -56,7 +60,8 @@ function formatResponsesSse(model, calls, content) {
 		);
 		output.push(done);
 	}
-	events.push({ type: "response.completed", response: { id: responseId, status: "completed", model, output, usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } });
+	events.push({ type: "response.completed", response: { id: responseId, status: "completed", model, output,
+		usage: { input_tokens: inputTokens, output_tokens: 1, total_tokens: inputTokens + 1 } } });
 	return events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("");
 }
 async function offlineFetch(url, options) {
@@ -70,7 +75,8 @@ async function offlineFetch(url, options) {
 	const text = [typeof body.instructions === "string" ? body.instructions : "", ...entries.map(extractEntryText)].join("\n");
 	if (!scope) {
 		// The @prompt file is expanded by native Pi before the provider request.
-		inputPath = /Read ((?:[A-Za-z]:)?[\\/][^\r\n]+?[\\/]review-input\.json) for immutable identities/.exec(text)?.[1];
+		inputPath = scenario.kind.startsWith("group") ? process.env.PI_RELEASE_REVIEW_FEEDBACK_INPUT
+			: /Read ((?:[A-Za-z]:)?[\\/][^\r\n]+?[\\/]review-input\.json) for immutable identities/.exec(text)?.[1];
 		assert.ok(inputPath, "native prompt expansion must include the immutable input path");
 		scope = JSON.parse(readFileSync(inputPath, "utf8"));
 	}
@@ -78,7 +84,22 @@ async function offlineFetch(url, options) {
 	let calls;
 	let content = null;
 	let finish = "stop";
-	if (request === 1 && !["error", "aborted"].includes(scenario.kind)) {
+	if (scope.group) {
+		if (request === 1 || (scenario.kind === "group-compaction" && request === 3)) {
+			if (request === 3) assert.match(text, /Release review read coverage:.*read_review_group/);
+			assert.ok(body.tools.some(tool => (tool.function?.name ?? tool.name) === "read_review_group"));
+			calls = [{ id: `group_${request}`, type: "function", function: { name: "read_review_group", arguments: "{}" } }];
+			finish = "tool_calls";
+		} else if (scenario.kind === "group-compaction" && request === 2) {
+			assert.match(text, /Compacted before the evidence/);
+			assert.ok(!entries.some(entry => entry.role === "tool" || entry.type === "function_call_output"));
+			content = report(); // Claim completion without ever seeing the result.
+		} else {
+			const result = entries.find(entry => entry.role === "tool" || entry.type === "function_call_output");
+			assert.equal(createHash("sha256").update(extractEntryText(result)).digest("hex"), scope.group.sha256);
+			content = report();
+		}
+	} else if (request === 1 && !["error", "aborted"].includes(scenario.kind)) {
 		const paths = [inputPath, scope.patch, scope.commits];
 		if (["complete", "second-gap"].includes(scenario.kind)) paths.push(join(scenario.repo, "catalog.json"), join(scope.sourceBase, "previous-release.json"));
 		if (scenario.kind === "complete") paths.push(scope.reviewContext.path);
@@ -122,12 +143,15 @@ async function offlineFetch(url, options) {
 		abort();
 		throw new DOMException("offline transport aborted", "AbortError");
 	}
+	// Trigger Pi's native between-turn threshold check immediately after the first read.
+	const inputTokens = scenario.kind === "group-compaction" && request === 1 ? 990000 : 1;
 	if (isResponses) {
-		return new Response(formatResponsesSse(body.model, calls, content), { headers: { "Content-Type": "text/event-stream" } });
+		return new Response(formatResponsesSse(body.model, calls, content, inputTokens), { headers: { "Content-Type": "text/event-stream" } });
 	}
 	const delta = { role: "assistant", ...(calls ? { tool_calls: calls.map((call, index) => ({ index, ...call })) } : { content }) };
 	const chunk = { id: `offline-${request}`, object: "chat.completion.chunk", created: 1, model: body.model,
 		choices: [{ index: 0, delta, finish_reason: null }] };
+	if (scenario.kind === "group-compaction") chunk.usage = { prompt_tokens: inputTokens, completion_tokens: 1, total_tokens: inputTokens + 1 };
 	return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta: {}, finish_reason: finish }] })}\n\ndata: [DONE]\n\n`,
 		{ headers: { "Content-Type": "text/event-stream" } });
 }

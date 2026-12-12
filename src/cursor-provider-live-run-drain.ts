@@ -158,34 +158,20 @@ async function waitForCursorLiveSdkTurnEnded(run: CursorLiveRun, signal?: AbortS
 }
 
 export function flushPendingCursorLiveRunTraceEventsToStream(
-	stream: AssistantMessageEventStream,
-	partial: AssistantMessage,
 	run: CursorLiveRun,
-	options?: { includeTracesBehindQueuedTools?: boolean; emitter?: CursorPartialContentEmitter },
+	emitter: CursorPartialContentEmitter,
 ): void {
 	if (run.resources.kind !== "open") return;
-	const turn: CursorLiveTurnState = {
-		emitter: options?.emitter ?? new CursorPartialContentEmitter(stream, partial, -1, true),
-		emittedText: "",
-	};
-	while (true) {
-		const event = cursorLiveRuns.peekEvent(run);
-		if (!event || event.type === "tool" || event.type === "bridge-tool") break;
-		cursorLiveRuns.shiftEvent(run);
-		emitCursorLiveQueuedEvent(turn, event, run);
-	}
-	if (options?.includeTracesBehindQueuedTools && run.pendingEvents.length > 0) {
-		const preserved: CursorLiveQueuedEvent[] = [];
-		for (const event of run.pendingEvents) {
-			if (event.type === "tool" || event.type === "bridge-tool") {
-				preserved.push(event);
-				continue;
-			}
+	const turn: CursorLiveTurnState = { emitter, emittedText: "" };
+	const preserved: CursorLiveQueuedEvent[] = [];
+	for (const event of run.pendingEvents) {
+		if (event.type === "tool" || event.type === "bridge-tool") {
+			preserved.push(event);
+		} else {
 			emitCursorLiveQueuedEvent(turn, event, run);
 		}
-		run.pendingEvents = preserved;
 	}
-	turn.emitter.closeAll();
+	run.pendingEvents = preserved;
 }
 
 function emitCursorLiveQueuedEvent(
@@ -415,6 +401,7 @@ export async function drainCursorLiveRunTurn(
 			}
 
 			if (run.resources.kind !== "open") {
+				turn.emitter.closeAll();
 				emitReleasedCursorLiveRunTurn(stream, partial);
 				outcome = "aborted";
 				outcomeDetails = { reason: "disposed" };
@@ -426,20 +413,17 @@ export async function drainCursorLiveRunTurn(
 					await cursorLiveRuns.waitForProgress(run, options.signal);
 					continue;
 				case "cancelled":
-					partial.stopReason = "aborted";
-					partial.errorMessage = sdkOutcome.abortMessage;
-					stream.push({ type: "error", reason: "aborted", error: partial });
+				case "error": {
+					turn.emitter.closeAll();
+					const reason = sdkOutcome.kind === "cancelled" ? "aborted" : "error";
+					partial.stopReason = reason;
+					partial.errorMessage = sdkOutcome.kind === "cancelled" ? sdkOutcome.abortMessage : sdkOutcome.errorMessage;
+					stream.push({ type: "error", reason, error: partial });
 					await cursorLiveRuns.release(run);
-					outcome = "aborted";
-					outcomeDetails = { reason: "cancelled" };
+					outcome = reason;
+					if (sdkOutcome.kind === "cancelled") outcomeDetails = { reason: "cancelled" };
 					return "terminal";
-				case "error":
-					partial.stopReason = "error";
-					partial.errorMessage = sdkOutcome.errorMessage;
-					stream.push({ type: "error", reason: "error", error: partial });
-					await cursorLiveRuns.release(run);
-					outcome = "error";
-					return "terminal";
+				}
 				case "finished": {
 					turn.emitter.closeAll();
 					const finalText = trimCurrentTurnAlreadyEmittedCursorText(sdkOutcome.finalText, turn.emittedText, run.emittedText);
@@ -470,6 +454,9 @@ export async function drainCursorLiveRunTurn(
 			}
 		}
 	} catch (error) {
+		// A supplied emitter is still owned by the initial turn, which may flush
+		// pending trace events into the same open block on abort.
+		if (!options.emitter) turn.emitter.closeAll();
 		if (!outcome) {
 			if (error instanceof CursorLiveRunAbortError) {
 				outcome = "aborted";

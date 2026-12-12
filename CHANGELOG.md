@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- Cursor streams now finish open text and thinking blocks before reporting cancellation or failure, including after a tool call.
+- Recording usage alone no longer prevents resuming a Cursor session or makes it eligible for cleanup.
+
 ## 0.5.56 - 2026-12-12
 
 <!-- npm-release:unreleased:start -->

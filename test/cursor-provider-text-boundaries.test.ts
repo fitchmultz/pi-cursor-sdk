@@ -272,5 +272,9 @@ describe("Cursor completed assistant-message boundaries", () => {
 		expect(getErrorEvent(events).error.errorMessage).toBe("Cancelled: Cursor SDK run was cancelled.");
 		expect(collectTextDeltas(events)).toBe("Working");
 		expect(getFinalAssistantText(getErrorEvent(events).error)).toBe("Working");
+		expect(blockEvents(events)).toEqual([
+			["text_start", 0], ["text_delta", 0, "Working"], ["text_end", 0, "Working"],
+		]);
+		expect(events.slice(-2).map((event) => event.type)).toEqual(["text_end", "error"]);
 	});
 });

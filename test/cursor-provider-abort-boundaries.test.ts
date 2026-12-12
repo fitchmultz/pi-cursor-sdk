@@ -10,6 +10,7 @@ import { AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 import { __testUtils } from "../src/cursor-provider.js";
+import { cursorLiveRuns } from "../src/cursor-provider-live-run-drain.js";
 import {
 	asMockCursorRun, collectEvents, collectTextDeltas, getDoneEvent, getErrorEvent, makeContext, makeModel,
 	mockCreatedAgent, registerNativeToolDisplayForTest, resetCursorProviderTestState,
@@ -21,7 +22,7 @@ function gate() {
 	return { promise, resolve };
 }
 
-describe("AbortSignal during native tool-batch drain", () => {
+describe("aborting a live Cursor turn", () => {
 	beforeEach(resetCursorProviderTestState);
 	afterEach(async () => {
 		vi.restoreAllMocks();
@@ -68,6 +69,49 @@ describe("AbortSignal during native tool-batch drain", () => {
 			controller.abort();
 			expect(cancel).toHaveBeenCalledTimes(finished ? 0 : 1);
 		} finally {
+			finishSdk.resolve();
+		}
+	});
+
+	it.each(["text", "thinking"] as const)("closes initial %s output when abort immediately releases the run", async (kind) => {
+		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		await registerNativeToolDisplayForTest([]);
+		const controller = new AbortController();
+		const finishSdk = gate();
+		const waitForProgress = vi.spyOn(cursorLiveRuns, "waitForProgress");
+		mockCreatedAgent({
+			send: vi.fn(async (_message: unknown, options: SendOptions = {}) => {
+				await options.onDelta?.({ update: { type: `${kind}-delta`, text: "Working" } });
+				return asMockCursorRun({
+					id: "run-1", agentId: "agent-1", status: "running",
+					wait: async () => {
+						await finishSdk.promise;
+						return { id: "run-1", status: "cancelled" as const };
+					},
+					cancel: vi.fn(async () => { finishSdk.resolve(); }),
+				});
+			}),
+		});
+
+		const stream = streamCursor(makeModel(), makeContext(), { apiKey: "test-key", signal: controller.signal });
+		const events: AssistantMessageEvent[] = [];
+		try {
+			for await (const event of stream) {
+				events.push(event);
+				if (event.type !== `${kind}_delta`) continue;
+				const run = cursorLiveRuns.getActiveForScope()!;
+				expect(waitForProgress).toHaveBeenCalledTimes(2);
+				// /cursor-abort signals Pi and starts release without yielding between them.
+				controller.abort();
+				await cursorLiveRuns.release(run);
+			}
+			expect(getErrorEvent(events).reason).toBe("aborted");
+			expect(events.map((event) => event.type)).toEqual([
+				"start", `${kind}_start`, `${kind}_delta`, `${kind}_end`, "error",
+			]);
+			expect(events.at(-2)).toMatchObject({ contentIndex: 0, content: "Working" });
+		} finally {
+			controller.abort();
 			finishSdk.resolve();
 		}
 	});

@@ -55,12 +55,11 @@ export async function emitCursorLiveTurn(emitParams: EmitCursorLiveTurnParams): 
 		if (caught instanceof CursorLiveRunAbortError) {
 			discardIncompleteTools({ status: "cancelled", signalAborted: true });
 			turnCoordinator.closeTraceBlock();
-			flushPendingCursorLiveRunTraceEventsToStream(params.stream, params.partial, liveRun, {
-				includeTracesBehindQueuedTools: true,
-				emitter,
-			});
+			flushPendingCursorLiveRunTraceEventsToStream(liveRun, emitter);
 		}
 		throw caught;
+	} finally {
+		emitter.closeAll();
 	}
 }
 

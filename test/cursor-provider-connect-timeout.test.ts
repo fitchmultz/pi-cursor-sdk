@@ -104,6 +104,7 @@ describe("streamCursor connect timeout boundary", () => {
 			agentId: "agent-1",
 			status: "running",
 			wait: async () => {
+				onDelta({ update: { type: "thinking-delta", text: "Working." } });
 				onDelta({ update: { type: "text-delta", text: "Partial answer." } });
 				throw makeCursorSdkStallCutConnectError();
 			},
@@ -114,6 +115,9 @@ describe("streamCursor connect timeout boundary", () => {
 		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 		const { error } = getErrorEvent(events);
 		expect(collectTextDeltas(events)).toBe("Partial answer.");
+		expect(getEventsOfType(events, "thinking_end")).toMatchObject([{ contentIndex: 0, content: "Working." }]);
+		expect(getEventsOfType(events, "text_end")).toMatchObject([{ contentIndex: 1, content: "Partial answer." }]);
+		expect(events.slice(-2).map((event) => event.type)).toEqual(["text_end", "error"]);
 		expect(error.errorMessage).toContain("Cursor SDK run interrupted");
 		expect(isRetryableAssistantError(error)).toBe(false);
 		expect(send).toHaveBeenCalledTimes(1);

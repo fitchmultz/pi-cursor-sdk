@@ -21,6 +21,10 @@ function invalid(path: string, reason: string): never {
 	throw new Error(`Cursor custom local store path ${reason}: ${path}`);
 }
 
+function currentUid(path: string): number {
+	return process.getuid?.() ?? invalid(path, "requires POSIX ownership checks");
+}
+
 function statIfPresent(path: string): Stats | undefined {
 	try { return lstatSync(path); }
 	catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; }
@@ -28,7 +32,7 @@ function statIfPresent(path: string): Stats | undefined {
 
 function assertDirectory(path: string, stat: Stats, privateDirectory: boolean, afterShared: boolean): void {
 	if (!stat.isDirectory()) invalid(path, "contains a link or non-directory");
-	const uid = process.getuid!();
+	const uid = currentUid(path);
 	if (privateDirectory || afterShared) {
 		if (stat.uid !== uid) invalid(path, "is not owned by the current user");
 	} else if (stat.uid !== 0 && stat.uid !== uid) invalid(path, "has an untrusted owner");
@@ -119,7 +123,7 @@ export function guardCursorCustomStorePath(customRoot: string, stateRoot: string
 				continue;
 			}
 			if (!stat.isFile() || stat.nlink !== 1) invalid(file, "contains a linked or nonregular SQLite file");
-			if (stat.uid !== process.getuid!() || (stat.mode & 0o022)) {
+			if (stat.uid !== currentUid(file) || (stat.mode & 0o022)) {
 				invalid(file, "contains an unowned or shared SQLite file");
 			}
 			const before = originalLeaves.get(file);

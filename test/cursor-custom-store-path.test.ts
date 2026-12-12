@@ -35,6 +35,19 @@ describe("custom persistent store native filesystem boundary", () => {
 		},
 	);
 
+	it("rejects custom storage before creating directories when ownership cannot be checked", async () => {
+		const storeRoot = join(home, "custom");
+		const getuid = process.getuid;
+		try {
+			delete process.getuid;
+			await expect(openCursorSessionStoreForScope({ cwd: home, scopeKey: "no-uid", persistent: true, storeRoot }))
+				.rejects.toThrow("requires POSIX ownership checks");
+			expect(existsSync(storeRoot)).toBe(false);
+		} finally {
+			if (getuid) process.getuid = getuid;
+		}
+	});
+
 	it.each(["ancestor", "root", "workspace", "pi-sessions", "session", "dangling-session", "index.db", "index.db-wal", "index.db-shm", "index.db-journal"])(
 		"rejects custom %s links before SQLite open without changing their target", async (component) => {
 			const custom = join(realpathSync(home), "parent", "custom");

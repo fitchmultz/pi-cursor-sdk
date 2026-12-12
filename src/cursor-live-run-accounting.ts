@@ -4,8 +4,8 @@ import {
 	addCursorSdkUsage,
 	hasValidCursorSdkUsagePartition,
 	subtractCursorSdkUsage,
+	type CursorSdkSpend,
 	type CursorSdkTurnUsage,
-	type CursorSdkUsageApplyOptions,
 } from "./cursor-usage-accounting.js";
 
 /**
@@ -22,20 +22,15 @@ export interface CursorLiveRunAccountingState {
 	promptInputTokens: number;
 	promptInputTokensReported: boolean;
 	consumedToolResultIds: ReadonlySet<string>;
-	sdkTurnUsage: CursorLiveSdkTurnUsageObservation;
-	sdkTurnIndex: number;
-	/** A present key with no usage marks a call whose Pi tool turn already emitted. */
-	sdkModelCallUsage: Map<string, { usage: CursorSdkTurnUsage; turnIndex: number; coveredByAggregate: boolean } | undefined>;
-	/** Calls charged since the last SDK turn-ended event. */
-	attributedModelCallSpend?: CursorSdkTurnUsage;
-	/** Uncharged per-call partitions and aggregate residuals from ended turns. */
-	pendingSpend?: readonly CursorSdkTurnUsage[];
 }
 
-export type CursorLiveSdkUsage = Pick<CursorSdkUsageApplyOptions, "turn" | "spend">;
+export interface CursorLiveSdkUsage {
+	turn?: CursorSdkTurnUsage;
+	spend: CursorSdkSpend;
+}
 
 export interface CursorLiveSdkUsageDelivery {
-	modelCallIds?: readonly (string | undefined)[];
+	modelCallIds?: readonly string[];
 	/** Only estimate spend when no later aggregate can arrive for this delivery. */
 	estimateMissingSpend?: boolean;
 }
@@ -52,95 +47,85 @@ export function createCursorLiveRunAccountingState(promptInputTokens: number): C
 		promptInputTokens,
 		promptInputTokensReported: false,
 		consumedToolResultIds: new Set(),
-		sdkTurnUsage: { kind: "awaiting" },
-		sdkTurnIndex: 0,
-		sdkModelCallUsage: new Map(),
 	};
 }
 
-export function recordCursorLiveSdkTurnEnded(
-	state: CursorLiveRunAccountingState,
-	usage?: CursorSdkTurnUsage,
-): CursorLiveRunAccountingState {
-	const aggregate = usage && hasValidCursorSdkUsagePartition(usage) ? usage : undefined;
-	const spend = aggregate ? [...(state.pendingSpend ?? [])] : undefined;
-	let attributed = state.attributedModelCallSpend;
-	let latestCoveredCall: CursorSdkTurnUsage | undefined;
-	for (const call of state.sdkModelCallUsage.values()) {
-		if (call?.turnIndex === state.sdkTurnIndex) {
-			latestCoveredCall = call.usage;
-			if (spend) {
-				call.coveredByAggregate = true;
-				if (hasValidCursorSdkUsagePartition(call.usage)) {
-					spend.push(call.usage);
-					attributed = addCursorSdkUsage(attributed, call.usage);
-				}
+interface ModelCall {
+	readonly usage: CursorSdkTurnUsage;
+	coveredByAggregate: boolean;
+}
+
+const ZERO_USAGE: CursorSdkTurnUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+
+/** Owned by one live run. Mutable SDK events never enter the prompt accounting snapshots. */
+export class CursorLiveSdkUsageLedger {
+	private readonly calls = new Map<string, ModelCall | "emitted">();
+	private readonly currentCalls = new Set<ModelCall>();
+	private observation: CursorLiveSdkTurnUsageObservation = { kind: "awaiting" };
+	private attributed = ZERO_USAGE;
+	private pendingSpend: CursorSdkSpend = { kind: "estimate" };
+
+	get hasUntakenTurn(): boolean {
+		return this.observation.kind === "available";
+	}
+
+	recordModelCallCompleted(id: string, usage: CursorSdkTurnUsage): void {
+		if (this.calls.has(id)) return;
+		const call = { usage, coveredByAggregate: false };
+		this.calls.set(id, call);
+		this.currentCalls.add(call);
+	}
+
+	/** A known charge, including zero, rules out fallback pricing for this delivery. */
+	private ensureCharge(): CursorSdkTurnUsage[] {
+		if (this.pendingSpend.kind === "estimate") this.pendingSpend = { kind: "charge", entries: [] };
+		return this.pendingSpend.entries;
+	}
+
+	recordTurnEnded(usage?: CursorSdkTurnUsage): void {
+		const aggregate = usage && hasValidCursorSdkUsagePartition(usage) ? usage : undefined;
+		let latest = usage;
+		for (const call of this.currentCalls) {
+			latest = call.usage;
+			if (!aggregate) continue;
+			call.coveredByAggregate = true;
+			if (hasValidCursorSdkUsagePartition(call.usage)) {
+				this.ensureCharge().push(call.usage);
+				this.attributed = addCursorSdkUsage(this.attributed, call.usage);
 			}
 		}
-	}
-	if (aggregate && spend) {
-		const residual = subtractCursorSdkUsage(aggregate, attributed);
-		if (residual.inputTokens > 0 || residual.outputTokens > 0) spend.push(residual);
-	}
-	return {
-		...state,
-		sdkTurnIndex: state.sdkTurnIndex + 1,
-		sdkTurnUsage: state.sdkTurnUsage.kind === "suppressed" ? state.sdkTurnUsage : { kind: "available", usage: latestCoveredCall ?? usage },
-		attributedModelCallSpend: undefined,
-		pendingSpend: spend ?? state.pendingSpend,
-	};
-}
-
-export function recordCursorLiveSdkModelCallCompleted(
-	state: CursorLiveRunAccountingState,
-	modelCallId: string,
-	usage: CursorSdkTurnUsage,
-): void {
-	if (!state.sdkModelCallUsage.has(modelCallId)) {
-		state.sdkModelCallUsage.set(modelCallId, { usage, turnIndex: state.sdkTurnIndex, coveredByAggregate: false });
-	}
-}
-
-/**
- * Use the latest represented model call for context occupancy; charge every new call or its
- * aggregate exactly once. Mark emitted calls even when the SDK hasn't reported their usage yet.
- */
-export function takeCursorLiveSdkTurnUsage(
-	state: CursorLiveRunAccountingState,
-	{ modelCallIds = [], estimateMissingSpend = false }: CursorLiveSdkUsageDelivery = {},
-): {
-	state: CursorLiveRunAccountingState;
-	usage: CursorLiveSdkUsage;
-} {
-	const observation = state.sdkTurnUsage;
-	let turn: CursorSdkTurnUsage | undefined;
-	let spend = state.pendingSpend && [...state.pendingSpend];
-	let attributedModelCallSpend = state.attributedModelCallSpend;
-	for (const id of modelCallIds) {
-		if (id === undefined) continue;
-		const call = state.sdkModelCallUsage.get(id);
-		state.sdkModelCallUsage.set(id, undefined);
-		if (!call) continue;
-		turn = call.usage;
-		if (call.coveredByAggregate) {
-			spend ??= [];
-		} else if (hasValidCursorSdkUsagePartition(call.usage)) {
-			(spend ??= []).push(call.usage);
-			if (call.turnIndex === state.sdkTurnIndex) attributedModelCallSpend = addCursorSdkUsage(attributedModelCallSpend, call.usage);
+		if (aggregate) {
+			const charges = this.ensureCharge();
+			const residual = subtractCursorSdkUsage(aggregate, this.attributed);
+			if (residual.inputTokens > 0 || residual.outputTokens > 0) charges.push(residual);
 		}
+		this.currentCalls.clear();
+		this.attributed = ZERO_USAGE;
+		if (this.observation.kind !== "suppressed") this.observation = { kind: "available", usage: latest };
 	}
-	return {
-		state: {
-			...state,
-			sdkTurnUsage: observation.kind === "available" ? { kind: "awaiting" } : { kind: "suppressed" },
-			pendingSpend: undefined,
-			attributedModelCallSpend,
-		},
-		usage: {
-			turn: turn ?? (observation.kind === "available" ? observation.usage : undefined),
-			spend: spend ?? (estimateMissingSpend ? undefined : []),
-		},
-	};
+
+	takeUsage({ modelCallIds = [], estimateMissingSpend = false }: CursorLiveSdkUsageDelivery = {}): CursorLiveSdkUsage {
+		let turn = this.observation.kind === "available" ? this.observation.usage : undefined;
+		this.observation = this.hasUntakenTurn ? { kind: "awaiting" } : { kind: "suppressed" };
+		for (const id of modelCallIds) {
+			const call = this.calls.get(id);
+			// Preserve the tombstone even if completion arrives after the tool turn.
+			this.calls.set(id, "emitted");
+			if (!call || call === "emitted") continue;
+			turn = call.usage;
+			const current = this.currentCalls.delete(call);
+			if (call.coveredByAggregate) {
+				this.ensureCharge();
+			} else if (hasValidCursorSdkUsagePartition(call.usage)) {
+				this.ensureCharge().push(call.usage);
+				if (current) this.attributed = addCursorSdkUsage(this.attributed, call.usage);
+			}
+		}
+		if (!estimateMissingSpend) this.ensureCharge();
+		const spend = this.pendingSpend;
+		this.pendingSpend = { kind: "estimate" };
+		return { turn, spend };
+	}
 }
 
 function asToolResultMessage(message: Message): ToolResultMessage | undefined {

@@ -228,7 +228,9 @@ function emitCursorNativeToolUseTurn(
 	debugRecorder?: CursorSdkEventDebugRecorder,
 ): void {
 	const shouldTerminate = isSettledWithoutFinalText(run.outcome) && !cursorLiveRuns.peekEvent(run);
-	for (const { modelCall: _modelCall, ...tool } of tools) {
+	const modelCallIds: string[] = [];
+	for (const { modelCall, ...tool } of tools) {
+		if (modelCall?.id !== undefined) modelCallIds.push(modelCall.id);
 		const contentIndex = partial.content.length;
 		// Pi persists JSON arguments: keep the completed call identical to its wire delta.
 		const serializedArgs = JSON.stringify(tool.args);
@@ -254,7 +256,7 @@ function emitCursorNativeToolUseTurn(
 	applyCursorUsage(partial, model, context, cursorLiveRuns.takeTurnInputTokens(run, toolResultInputTokens), {
 		runtime: "local",
 		...cursorLiveRuns.takeSdkTurnUsage(run, {
-			modelCallIds: tools.map((tool) => tool.modelCall?.id),
+			modelCallIds,
 			estimateMissingSpend: shouldTerminate,
 		}),
 		occupancyFloor,

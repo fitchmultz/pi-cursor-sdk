@@ -26,7 +26,9 @@ Keep the exact SDK peer `zod@4.6.6` external at the package root and keep the br
 
 CI qualifies latest stable official Pi and current `fitchmultz/pi` `main` (`npm run check:compat` locally; `node scripts/ci-compatibility.mjs --automation <path>` in CI). For an uncommitted snapshot check against the development pin, run the command printed by `node scripts/ci-compatibility.mjs --help`. Apple Silicon macOS additionally runs `node --test test/platform-smoke-live-runner-pty.test.mjs` with native `node-pty`.
 
-The development pin is separate from the Pi 1.9.0 runtime minimum. Pi 1.9.1 and later supply the `<model>` prompt section; Cursor's project context and skill edits leave it intact when present.
+The development pin is separate from the Pi 1.9.0 runtime minimum. [Pi's packaging rules](https://github.com/earendil-works/pi/blob/v1.9.0/packages/coding-agent/docs/packages.md#L112) require `"*"` for host-provided peers. The minimum host already implements [native provider lookup](https://github.com/earendil-works/pi/blob/v1.9.0/packages/coding-agent/src/core/model-registry.ts#L237-L239), [extension settings](https://github.com/earendil-works/pi/blob/v1.9.0/packages/coding-agent/src/core/agent-session.ts#L3648) and [inactive tool registration](https://github.com/earendil-works/pi/blob/v1.9.0/packages/coding-agent/src/core/agent-session.ts#L3827). Pi 1.9.1 and later supply the `<model>` prompt section; Cursor's project context and skill edits leave it intact when present.
+
+To check changes against the minimum host, run `node scripts/ci-compatibility.mjs --working-tree --official-only --versions 1.9.0`. This builds a scratch copy and runs native fixtures with a separate Pi install, temporary home and clean environment, so your Cursor store settings do not affect the check.
 
 ### Fallback catalog snapshots
 

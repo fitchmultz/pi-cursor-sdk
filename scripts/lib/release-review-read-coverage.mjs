@@ -3,11 +3,11 @@ import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { hash } from "./release-review-hash.mjs";
 
-// A file-to-directory change leaves the deleted file's name in the target tree.
 const isFile = path => statSync(path, { throwIfNoEntry: false })?.isFile();
 
 // Both native feedback and the independent post-process gate consume this ledger.
 export function createReviewReadCoverage(root, scope, inputPath) {
+	const deleted = new Set(scope.deletedSourceFiles);
 	const starts = new Map();
 	const reads = new Map();
 	let successfulReads = 0;
@@ -71,9 +71,8 @@ export function createReviewReadCoverage(root, scope, inputPath) {
 		if (scope.reviewContext) requireRead("supplied review context", scope.reviewContext.path);
 		const sourceReads = [];
 		for (const path of scope.sourceFiles) {
-			const target = resolve(root, path);
-			const sourceTree = isFile(target) ? "target" : "base";
-			const absolutePath = sourceTree === "target" ? target : resolve(scope.sourceBase, path);
+			const sourceTree = deleted.has(path) ? "base" : "target";
+			const absolutePath = resolve(sourceTree === "base" ? scope.sourceBase : root, path);
 			requireRead(`changed source ${path}`, absolutePath);
 			if (scope.mode === "release") sourceReads.push({ path, sourceTree, absolutePath, sha256: hash(absolutePath) });
 		}

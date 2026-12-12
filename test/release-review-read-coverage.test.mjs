@@ -25,6 +25,7 @@ test("release feedback enumerates every genuine gap using the final gate's exact
 	const artifact = file("candidate/package/catalog.ts", lines(100));
 	const input = file("input.json");
 	const scope = { mode: "release", sourceBase: join(root, "base"), sourceFiles: ["catalog.ts", "cli", "cli/index.mjs"],
+		deletedSourceFiles: ["cli"],
 		newDir: join(root, "candidate"), oldDir: join(root, "previous"), artifactFiles: ["package/catalog.ts"],
 		patch: file("source.diff"), commits: file("commits.txt"), artifactPatch: file("package.diff"), notes: file("notes.md"),
 		context: file("context.json"), catalogReceipt: file("catalog.json"), catalogOutput: file("catalog.log"),

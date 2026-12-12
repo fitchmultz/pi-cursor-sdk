@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -440,6 +440,21 @@ test("staged review baseline extracts the actual Git archive", (t) => {
 	const scope = captureCommitReview(f.repo, "pre-commit", undefined, evidence);
 	assert.equal(readFileSync(join(scope.sourceBase, "candidate.txt"), "utf8"), "before\n");
 	assert.deepEqual(scope.sourceFiles, ["candidate.txt"]);
+});
+
+test("only Git deletions use baseline evidence when a file becomes a directory or a link", (t) => {
+	const { repo } = fixture(t);
+	const path = join(repo, "candidate.txt");
+	rmSync(path);
+	mkdirSync(path);
+	writeFileSync(join(path, "index.mjs"), "export {};\n");
+	command(repo, "git", ["add", "candidate.txt"]);
+	const capture = () => captureCommitReview(repo, "pre-commit", undefined, mkdtempSync(join(repo, "review-")));
+	assert.deepEqual(capture().deletedSourceFiles, ["candidate.txt"]);
+	rmSync(path, { recursive: true });
+	symlinkSync(".", path, "dir");
+	command(repo, "git", ["add", "candidate.txt"]);
+	assert.throws(capture, /Cannot review non-regular target: candidate.txt/);
 });
 
 test("package comparison records added, modified, and removed artifact paths", (t) => {

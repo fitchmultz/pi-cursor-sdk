@@ -158,34 +158,20 @@ async function waitForCursorLiveSdkTurnEnded(run: CursorLiveRun, signal?: AbortS
 }
 
 export function flushPendingCursorLiveRunTraceEventsToStream(
-	stream: AssistantMessageEventStream,
-	partial: AssistantMessage,
 	run: CursorLiveRun,
-	options?: { includeTracesBehindQueuedTools?: boolean; emitter?: CursorPartialContentEmitter },
+	emitter: CursorPartialContentEmitter,
 ): void {
 	if (run.resources.kind !== "open") return;
-	const turn: CursorLiveTurnState = {
-		emitter: options?.emitter ?? new CursorPartialContentEmitter(stream, partial, -1, true),
-		emittedText: "",
-	};
-	while (true) {
-		const event = cursorLiveRuns.peekEvent(run);
-		if (!event || event.type === "tool" || event.type === "bridge-tool") break;
-		cursorLiveRuns.shiftEvent(run);
-		emitCursorLiveQueuedEvent(turn, event, run);
-	}
-	if (options?.includeTracesBehindQueuedTools && run.pendingEvents.length > 0) {
-		const preserved: CursorLiveQueuedEvent[] = [];
-		for (const event of run.pendingEvents) {
-			if (event.type === "tool" || event.type === "bridge-tool") {
-				preserved.push(event);
-				continue;
-			}
+	const turn: CursorLiveTurnState = { emitter, emittedText: "" };
+	const preserved: CursorLiveQueuedEvent[] = [];
+	for (const event of run.pendingEvents) {
+		if (event.type === "tool" || event.type === "bridge-tool") {
+			preserved.push(event);
+		} else {
 			emitCursorLiveQueuedEvent(turn, event, run);
 		}
-		run.pendingEvents = preserved;
 	}
-	turn.emitter.closeAll();
+	run.pendingEvents = preserved;
 }
 
 function emitCursorLiveQueuedEvent(

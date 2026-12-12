@@ -28,19 +28,7 @@ CI qualifies latest stable official Pi and current `fitchmultz/pi` `main` (`npm 
 
 The development pin is separate from the Pi 1.9.0 runtime minimum. [Pi's packaging rules](https://github.com/earendil-works/pi/blob/v1.9.0/packages/coding-agent/docs/packages.md#L112) require `"*"` for host-provided peers. The minimum host already implements [native provider lookup](https://github.com/earendil-works/pi/blob/v1.9.0/packages/coding-agent/src/core/model-registry.ts#L237-L239), [extension settings](https://github.com/earendil-works/pi/blob/v1.9.0/packages/coding-agent/src/core/agent-session.ts#L3648) and [inactive tool registration](https://github.com/earendil-works/pi/blob/v1.9.0/packages/coding-agent/src/core/agent-session.ts#L3827). Pi 1.9.1 and later supply the `<model>` prompt section; Cursor's project context and skill edits leave it intact when present.
 
-To check a binding or registration change against the minimum host, run `npm run build`, then use the native fixtures with a separate host install. They substitute Cursor transport and storage, not Pi's provider registry or extension loader.
-
-```sh
-(
-set -e
-floor=$(mktemp -d)
-trap 'rm -rf "$floor"' EXIT
-npm install --prefix "$floor" --ignore-scripts @earendil-works/pi-coding-agent@1.9.0
-PI_CURSOR_TEST_HOST="$floor/node_modules/@earendil-works/pi-coding-agent/dist/index.js" PI_OFFLINE=1 \
-  node --test --test-name-pattern='registered Cursor provider preserves|independent native managers reopening' \
-  test/native-cursor-flow.test.mjs test/native-cursor-ownership.test.mjs
-)
-```
+To check changes against the minimum host, run `node scripts/ci-compatibility.mjs --working-tree --official-only --versions 1.9.0`. This builds a scratch copy and runs native fixtures with a separate Pi install, temporary home and clean environment, so your Cursor store settings do not affect the check.
 
 ### Fallback catalog snapshots
 

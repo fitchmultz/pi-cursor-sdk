@@ -139,18 +139,20 @@ function hasToolExecutionEnd(events) {
 
 // Polls pi's stdout until one smoke phase is reached. Once pi has exited and closed its output no more
 // events can arrive, so the phase fails with pi's exit instead of polling out the timeout.
-function waitFor(getStdout, predicate, { phase, getExit, getStderr, timeoutMs = 300_000 }) {
+function waitFor(getStdout, predicate, { phase, getExit, getError, getStderr, timeoutMs = 300_000 }) {
 	const start = Date.now();
 	return new Promise((resolve, reject) => {
 		const tick = () => {
 			const events = parseJsonLines(getStdout());
-			if (predicate(events)) {
+			const error = getError();
+			if (!error && predicate(events)) {
 				resolve(events);
 				return;
 			}
 			const exit = getExit();
-			if (exit) {
-				reject(new Error(`pi exited (${describeProcessExit(exit.code, exit.signal)}) before ${phase}\n${smokeOutputTail(getStdout(), getStderr())}`));
+			if (exit || error) {
+				const status = exit ? `exited (${describeProcessExit(exit.code, exit.signal)})` : "RPC failed";
+				reject(new Error(`pi ${status} before ${phase}${error ? `: ${error.message}` : ""}\n${smokeOutputTail(getStdout(), getStderr())}`));
 				return;
 			}
 			if (Date.now() - start > timeoutMs) {
@@ -202,7 +204,13 @@ async function runPiRpcSmoke(sessionDir, piBin) {
 	child.once("close", (code, signal) => {
 		piExit = { code, signal };
 	});
-	const phaseOptions = (phase) => ({ phase, getExit: () => piExit, getStderr: () => stderr });
+	// A child can exit between the writable check and the OS accepting the write.
+	// Keep asynchronous spawn/write errors on the same failure and cleanup path.
+	let rpcError;
+	const recordError = (error) => { rpcError ??= error; };
+	child.once("error", recordError);
+	child.stdin.on("error", recordError);
+	const phaseOptions = (phase) => ({ phase, getExit: () => piExit, getError: () => rpcError, getStderr: () => stderr });
 
 	const send = (obj) => {
 		if (!child.stdin.writable) fail("pi stdin closed before smoke command could be sent");
@@ -255,6 +263,7 @@ async function runPiRpcSmoke(sessionDir, piBin) {
 		child.stdin.end();
 		const exitCode = await waitForChildCloseWithTimeout(child, DEFAULT_CHILD_CLOSE_TIMEOUT_MS, () => smokeOutputTail(stdout, stderr));
 		closed = true;
+		if (rpcError) throw rpcError;
 		if (exitCode !== 0) {
 			const status = child.signalCode ? `was killed by ${child.signalCode}` : `exited ${exitCode}`;
 			fail(`pi ${status}\nstderr=${scrubForReport(stderr.slice(-2000))}`);
@@ -279,10 +288,11 @@ async function runSelfTest() {
 		const fakePi = join(binDir, "pi");
 		const fakeNode = join(binDir, "node");
 		const fakeNodeMarker = join(tempDir, "fake-node-used");
-		const envCapture = join(tempDir, "fake-pi.env");
 		writeFileSync(
 			fakePi,
-			`#!/usr/bin/env node\nimport { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(envCapture)}, Object.entries(process.env).map(([key, value]) => key + "=" + (value ?? "")).join("\\n") + "\\n", "utf8");\n`,
+			`#!/usr/bin/env node
+if (!process.argv.includes("--version")) process.stdin.once("data", () => process.exit(0));
+`,
 			"utf8",
 		);
 		writeFileSync(fakeNode, `#!/bin/sh\necho fake-node-used > ${JSON.stringify(fakeNodeMarker)}\nexit 99\n`, "utf8");
@@ -323,8 +333,7 @@ async function runSelfTest() {
 				// Expected: sealed PATH should keep /usr/bin/env node away from the hostile fake node.
 			}
 			if (fakeNodeUsed) fail("self-test failed: steering child env used hostile fake node");
-			// This fake pi exits 0 before any RPC event: the first phase must fail with that exit at once,
-			// not poll out its 300s timeout.
+			// Read the prompt before exiting so this probes an early exit, not a race with the first write.
 			const earlyExit = await Promise.race([
 				runPiRpcSmoke(join(tempDir, "early-exit-session"), fakePi).then(
 					() => "resolved",

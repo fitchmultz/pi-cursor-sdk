@@ -4,8 +4,8 @@
  *
  * Each block gets its own Pi agent directory, so a host `shellPath` cannot decide
  * the result. One block sets a bash path, one leaves it unset, and one loads no
- * extension. The expected SHELL is that setting, or Pi's own default when the
- * setting is unset. It is not computed by calling the override under test.
+ * extension. This POSIX fixture uses a Bash symlink. Expect that setting
+ * or Pi's default, without calling the override under test.
  */
 import { spawn } from "node:child_process";
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -64,8 +64,9 @@ Options:
 
 Output:
   One probe line per block plus the expectation it was checked against.
-  An explicit bash shellPath must be applied verbatim. An unset shellPath must
-  become Pi's platform default. The control keeps the pinned starting shell.
+  POSIX only: expect the explicit bash shellPath or Pi's default when unset.
+  The control keeps the pinned starting shell. For the Windows contract,
+  see test/cursor-sdk-shell-env-contract.test.ts.
 
 Exit codes:
   0  every block matched its expectation
@@ -210,6 +211,10 @@ async function main(argv = process.argv.slice(2)) {
 	if (args.help) {
 		printHelp();
 		return;
+	}
+
+	if (process.platform === "win32") {
+		fail("This smoke needs POSIX Bash. See test/cursor-sdk-shell-env-contract.test.ts for Windows coverage.");
 	}
 
 	// The probe loads the built manifest, so a stale dist/ would validate

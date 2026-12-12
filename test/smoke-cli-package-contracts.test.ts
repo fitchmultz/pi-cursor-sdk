@@ -109,7 +109,7 @@ describe("smoke CLI and package contracts", () => {
 		// Concurrent package tests read dist/ from this checkout; the self-test must not rebuild it.
 		const distBefore = statSync("dist/index.js", { throwIfNoEntry: false })?.ino;
 		const steeringSelfTest = run(process.execPath, ["scripts/steering-rpc-smoke.mjs", "--self-test"]);
-		expect(steeringSelfTest.status).toBe(0);
+		expect(steeringSelfTest.status, steeringSelfTest.stderr).toBe(0);
 		expect(steeringSelfTest.stdout).toContain("self-test PASS");
 		expect(statSync("dist/index.js", { throwIfNoEntry: false })?.ino).toBe(distBefore);
 		const liveSelfTest = run("scripts/tmux-live-smoke.sh", ["--self-test"]);

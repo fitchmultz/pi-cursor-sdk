@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cp, mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createRequire, registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -66,11 +66,15 @@ export async function concurrentFixture(t, run) {
   };
   const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
   async function copyExtension(name) {
-    const extensionPath = join(root, "extension-copies", name);
+    // Keep disposable graphs out of retained fixture roots. Node resolves dependencies
+    // from the checkout without a node_modules link for the artifact uploader to follow.
+    const scratch = join(repositoryRoot, ".artifacts");
+    await mkdir(scratch, { recursive: true });
+    const extensionPath = await mkdtemp(join(scratch, `native-${name}-`));
+    t.after(() => rm(extensionPath, { recursive: true, force: true }));
     for (const path of ["dist", "shared", "package.json"]) {
       await cp(join(repositoryRoot, path), join(extensionPath, path), { recursive: true });
     }
-    await symlink(join(repositoryRoot, "node_modules"), join(extensionPath, "node_modules"));
     return extensionPath;
   }
   async function create(name, { cwd: inheritedCwd, tool, toolDescription, systemPrompt, model: inheritedModel, runtime, manager: inheritedManager, sessionStartEvent, bind = true, preferences = [], flags = {}, compaction = {}, beforeExtensions = [], afterExtensions = [], extensionPath = repositoryRoot } = {}) {

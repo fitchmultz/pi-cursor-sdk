@@ -51,7 +51,7 @@ export default function reviewReadFeedback(pi) {
 		if (event.outcome !== "completed" || report?.scopeId !== scope.scopeId || report.completed !== true
 			|| !Array.isArray(report.materialLimitations) || report.materialLimitations.length) return;
 		const { missing } = coverage.inspect();
-		if (!missing.length) return;
+		if (!missing.length || missing.some(entry => entry.terminal)) return;
 		const currentMissing = JSON.stringify(missing);
 		// Repeating an unchanged instruction cannot repair a reviewer that made no read progress.
 		if (currentMissing === previousMissing) return;

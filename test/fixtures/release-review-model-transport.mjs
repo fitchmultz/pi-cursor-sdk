@@ -24,7 +24,7 @@ function reads(paths) {
 export default function installOfflineModelTransport(pi) {
 	globalThis.fetch = offlineFetch;
 	pi.on("before_provider_request", (_event, ctx) => { abort = () => ctx.abort(); });
-	if (compactAfter) pi.on("session_before_compact", ({ preparation }) => ({
+	if (compactAfter || scenario.kind === "grouped-compaction") pi.on("session_before_compact", ({ preparation }) => ({
 		compaction: { summary: "Compacted before the evidence reached the reviewer.", firstKeptEntryId: null, tokensBefore: preparation.tokensBefore },
 	}));
 }
@@ -85,9 +85,11 @@ async function offlineFetch(url, options) {
 	let calls;
 	let content = null;
 	let finish = "stop";
+	const dropSlices = scenario.kind === "grouped-compaction" && scope.group?.synthesis;
 	if (scope.group) {
-		if (request === 1 || request === compactAfter + 2) {
-			if (request > 1) assert.match(text, /Release review read coverage:.*read_review_group/);
+		if (request === 1 || request === compactAfter + 2 || (dropSlices && request === 3)) {
+			if (dropSlices && request === 3) assert.match(text, /Compacted before the evidence/);
+			else if (request > 1) assert.match(text, /Release review read coverage:.*read_review_group/);
 			assert.ok(body.tools.some(tool => (tool.function?.name ?? tool.name) === "read_review_group"));
 			calls = [{ id: `group_${request}`, type: "function", function: { name: "read_review_group", arguments: "{}" } }];
 			finish = "tool_calls";
@@ -107,12 +109,13 @@ async function offlineFetch(url, options) {
 				assert.equal(reports.length, 2);
 				calls = reports.map(({ evidence }, index) => {
 					const [id, , start, end] = evidence.find(([, path]) => path.endsWith("npm-pack.json"));
-					const args = index === 0 ? { id, start, end: start + 12 } : { id, start: end - 11, end };
+					// Leave enough evidence to cross Pi's recent-message retention window.
+					const args = index === 0 ? { id, start, end: start + (dropSlices ? 120000 : 12) } : { id, start: end - 11, end };
 					return { id: `slice_${index}`, type: "function", function: { name: "read_review_slice", arguments: JSON.stringify(args) } };
 				});
 				finish = "tool_calls";
 			} else {
-				if (scope.group.synthesis) assert.deepEqual(results.slice(1), ["start-of-map", "end-of-map\n"]);
+				if (scope.group.synthesis) assert.deepEqual(results.slice(1), dropSlices ? [] : ["start-of-map", "end-of-map\n"]);
 				content = report();
 			}
 		}
@@ -161,14 +164,14 @@ async function offlineFetch(url, options) {
 		throw new DOMException("offline transport aborted", "AbortError");
 	}
 	// Trigger native compaction immediately after a group read or a later contract lookup.
-	const inputTokens = request === compactAfter ? 990000 : 1;
+	const inputTokens = request === compactAfter || (dropSlices && request === 2) ? 990000 : 1;
 	if (isResponses) {
 		return new Response(formatResponsesSse(body.model, calls, content, inputTokens), { headers: { "Content-Type": "text/event-stream" } });
 	}
 	const delta = { role: "assistant", ...(calls ? { tool_calls: calls.map((call, index) => ({ index, ...call })) } : { content }) };
 	const chunk = { id: `offline-${request}`, object: "chat.completion.chunk", created: 1, model: body.model,
 		choices: [{ index: 0, delta, finish_reason: null }] };
-	if (compactAfter) chunk.usage = { prompt_tokens: inputTokens, completion_tokens: 1, total_tokens: inputTokens + 1 };
+	if (compactAfter || dropSlices) chunk.usage = { prompt_tokens: inputTokens, completion_tokens: 1, total_tokens: inputTokens + 1 };
 	return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta: {}, finish_reason: finish }] })}\n\ndata: [DONE]\n\n`,
 		{ headers: { "Content-Type": "text/event-stream" } });
 }

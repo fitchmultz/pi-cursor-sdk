@@ -21,7 +21,7 @@ function command(cwd, args) {
 	assert.equal(result.status, 0, result.stderr);
 	return result.stdout.trim();
 }
-for (const kind of ["corrects", "second-gap", "progresses", "complete", "grouped", "group-compaction", "group-compaction-late", "refuses", "incomplete", "incomplete-after-correction", "limited", "wrong-scope", "finding", "error", "aborted"]) {
+for (const kind of ["corrects", "second-gap", "progresses", "complete", "grouped", "grouped-compaction", "group-compaction", "group-compaction-late", "refuses", "incomplete", "incomplete-after-correction", "limited", "wrong-scope", "finding", "error", "aborted"]) {
 	test(`native release-review read feedback: ${kind}`, { skip: !cli && "select a current native host with PI_HOST_CLI" }, (t) => {
 		const root = mkdtempSync(join(tmpdir(), "review-native-"));
 		t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -38,7 +38,7 @@ for (const kind of ["corrects", "second-gap", "progresses", "complete", "grouped
 		unlinkSync(join(repo, "previous-release.json"));
 		command(repo, ["add", "."]);
 		const context = join(root, "npm-pack.json");
-		writeFileSync(context, kind.startsWith("group") ? `start-of-map${"x".repeat(kind === "grouped" ? 900000 : 120000)}end-of-map\n`
+		writeFileSync(context, kind.startsWith("group") ? `start-of-map${"x".repeat(kind.startsWith("grouped") ? 900000 : 120000)}end-of-map\n`
 			: kind === "complete" ? "complete context\n" : lines(13802));
 		writeFileSync(join(skill, "SKILL.md"), "Read the complete exact diff and changed files.\n");
 		writeFileSync(join(skill, "references/review-rubric.md"), "Report all material findings.\n");
@@ -66,6 +66,13 @@ for (const kind of ["corrects", "second-gap", "progresses", "complete", "grouped
 		const expectedPass = ["corrects", "second-gap", "progresses", "complete", "grouped", "group-compaction", "group-compaction-late"].includes(kind);
 		assert.equal(result.status, expectedPass ? 0 : 1, result.stderr + stderr);
 		const bodies = readFileSync(requests, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line));
+		if (kind === "grouped-compaction") {
+			assert.match(result.stderr, /Synthesis compacted/);
+			assert.deepEqual(events.filter(event => event.type === "tool_execution_end" || event.type === "compaction_start")
+				.map(event => event.toolName ?? event.type),
+			["read_review_group", "read_review_slice", "read_review_slice", "compaction_start", "read_review_group"]);
+			return;
+		}
 		if (kind.startsWith("group-compaction")) {
 			assert.equal(bodies.length, kind === "group-compaction" ? 4 : 5);
 			assert.deepEqual(events.filter(event => (event.type === "tool_execution_end" && event.toolName === "read_review_group")

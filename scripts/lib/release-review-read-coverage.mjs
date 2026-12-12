@@ -47,11 +47,14 @@ export function createReviewReadCoverage(root, scope, inputPath) {
 	let successfulReads = 0;
 	let groupRead;
 	function observe(event) {
+		if (groupRead === "compacted") return;
 		// The deciding turn must still have the originals, even after follow-up tools.
 		if (scope.group && (event.type === "session_before_compact" || event.type === "compaction_start")) {
-			groupRead = undefined;
+			// Reopening reports cannot restore the slices chosen during synthesis.
+			groupRead = readSlice ? "compacted" : undefined;
 			reads.clear();
 			starts.clear();
+			return;
 		}
 		if (groupRead === "pending" && event.type === "message_end" && event.message.role === "assistant"
 			&& event.message.stopReason === "stop") groupRead = "reviewed";
@@ -128,7 +131,8 @@ export function createReviewReadCoverage(root, scope, inputPath) {
 			missing.push({ label, alternatives, message: incomplete ?? `No successful read recorded for ${label}` });
 		};
 		if (scope.group) {
-			if (groupRead !== "reviewed") missing.push({ message: "Missing or inexact read_review_group result" });
+			if (groupRead === "compacted") missing.push({ message: "Synthesis compacted before the verdict", terminal: true });
+			else if (groupRead !== "reviewed") missing.push({ message: "Missing or inexact read_review_group result" });
 			for (const path of scope.group.images) requireRead(`changed image ${path}`, path);
 			return { missing, evidence: { successfulReads, sha256: scope.group.sha256 } };
 		}

@@ -262,6 +262,21 @@ for (const behavior of ["pass", "unread-context", "changed-context"]) {
 	});
 }
 
+test("grouped review assigns a changed verification file once with both roles", t => {
+	const f = fixture(t);
+	const path = join(f.repo, "verification.txt");
+	writeFileSync(path, "x".repeat(60 * 1024));
+	command(f.repo, "git", ["add", "verification.txt"]);
+	const result = f.run("pre-commit", "--review-context", path);
+	assert.equal(result.status, 0, result.stderr);
+	const { readEvidence } = JSON.parse(readFileSync(f.receipt, "utf8"));
+	const records = readEvidence.group.records.filter(entry => entry.path === path);
+	assert.equal(records.length, 1);
+	assert.match(records[0].label, /source verification\.txt/);
+	assert.match(records[0].label, /supplied review context/);
+	assert.deepEqual([records[0].start, records[0].end], [0, 60 * 1024]);
+});
+
 test("review refuses a GitHub credential in the launching process", (t) => {
 	const f = fixture(t);
 	stageChange(f.repo);

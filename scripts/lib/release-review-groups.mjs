@@ -67,10 +67,10 @@ function* diffBlocks(read, label, path, entries) {
 		return next < 0 ? data.length : next + 1;
 	}
 	let start = 0;
-	for (const [name, file, typeChange] of entries) {
+	for (const [file, typeChange] of entries) {
 		let end = nextBlock(start);
 		if (typeChange) end = nextBlock(end);
-		yield { name, path: file, block: record(read, label, path, start, end) };
+		yield { path: file, block: record(read, label, path, start, end) };
 		start = end;
 	}
 	assert.equal(start, data.length, `Unassigned ${label} bytes: ${path}`);
@@ -79,20 +79,29 @@ function* diffBlocks(read, label, path, entries) {
 export function planReviewGroups(root, scope, inputPath) {
 	const read = reader();
 	const { common, release } = reviewContextReads(scope, inputPath);
-	const context = [...common, ...release];
+	// One path can supply several roles, e.g. a checked-in verification report.
+	const roles = new Map();
+	function assign(label, file) {
+		const path = resolve(file);
+		roles.set(path, roles.has(path) ? `${roles.get(path)}; ${label}` : label);
+		return path;
+	}
+	for (const [label, file] of [...common, ...release]) assign(label, file);
 	const files = scope.sourceFiles.map(({ path, status, before, after }) => {
 		assert.ok(status, `Missing Git status for changed source ${path}`);
 		const tree = status === "D" ? scope.sourceBase : root;
-		return [`${status} source ${path} (${before} → ${after} lines)`, resolve(tree, path), status === "T"];
+		return [assign(`${status} source ${path} (${before} → ${after} lines)`, resolve(tree, path)), status === "T"];
 	});
 	const typeChanges = new Set(scope.artifactTypeChanges);
 	const packages = (scope.artifactFiles ?? []).map(path => {
 		const candidate = resolve(scope.newDir, path), previous = resolve(scope.oldDir, path);
-		return statSync(candidate, { throwIfNoEntry: false })?.isFile()
-			? [`candidate artifact ${path}`, candidate, typeChanges.has(path)]
-			: [`previous artifact ${path}`, previous, typeChanges.has(path)];
+		const file = statSync(candidate, { throwIfNoEntry: false })?.isFile()
+			? assign(`candidate artifact ${path}`, candidate) : assign(`previous artifact ${path}`, previous);
+		return [file, typeChanges.has(path)];
 	});
-	const paths = [scope.patch, scope.artifactPatch, ...[...files, ...packages, ...context].map(([, path]) => path)].filter(Boolean);
+	const sourcePatch = assign("source diff", scope.patch);
+	const packagePatch = scope.mode === "release" && assign("package diff", scope.artifactPatch);
+	const paths = [...roles.keys()];
 	// Keep ordinary small reviews on Pi's built-in read. A single line over its
 	// 50 KiB cap cannot be paged with offset/limit, even in an otherwise tiny diff.
 	let size = 0;
@@ -134,12 +143,16 @@ export function planReviewGroups(root, scope, inputPath) {
 		used += bytes;
 	}
 	const units = new Map();
-	function pairFiles(entries, patch, label) {
+	function pairFiles(entries, patch) {
+		const label = roles.get(patch);
+		roles.delete(patch);
 		if (!entries.length) add([record(read, label, patch)]);
-		for (const { name, path, block } of diffBlocks(read, label, patch, entries)) {
-			if (image(path)) {
+		for (const { path, block } of diffBlocks(read, label, patch, entries)) {
+			const name = roles.get(path);
+			roles.delete(path);
+			if (!name || image(path)) {
 				add([block]);
-				images.push(path);
+				if (name) images.push(path);
 			} else {
 				// Keep matching source and package copies in the same context.
 				const file = record(read, name, path);
@@ -149,10 +162,10 @@ export function planReviewGroups(root, scope, inputPath) {
 			}
 		}
 	}
-	pairFiles(files, scope.patch, "source diff");
-	if (scope.mode === "release") pairFiles(packages, scope.artifactPatch, "package diff");
+	pairFiles(files, sourcePatch);
+	if (packagePatch) pairFiles(packages, packagePatch);
 	for (const unit of units.values()) add(unit);
-	for (const [label, path] of context) add([record(read, label, path)]);
+	for (const [path, label] of roles) add([record(read, label, path)]);
 	flush();
 	// Validate the partition independently of packing order and hunk reuse.
 	const ends = new Map();

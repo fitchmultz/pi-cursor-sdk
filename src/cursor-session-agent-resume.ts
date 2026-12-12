@@ -213,7 +213,7 @@ export function parseCursorSessionAgentResumeEntryData(value: unknown): CursorSe
 	};
 }
 
-function matchesResumeScope(data: CursorSessionAgentResumeEntryData, scope: CursorSessionAgentResumeScope): boolean {
+export function matchesResumeScope(data: CursorSessionAgentResumeEntryData, scope: CursorSessionAgentResumeScope): boolean {
 	return data.scopeKey === scope.scopeKey &&
 		data.sessionFile === scope.sessionFile &&
 		data.sessionId === scope.sessionId &&
@@ -221,20 +221,9 @@ function matchesResumeScope(data: CursorSessionAgentResumeEntryData, scope: Curs
 		data.repoRoot === scope.repoRoot;
 }
 
-function matchesCurrentSession(
-	data: CursorSessionAgentResumeEntryData,
-	branchPathHash: string,
-	compactionGeneration: number,
-	state: CursorSessionResumeState,
-): boolean {
-	return matchesResumeScope(data, state) &&
-		data.compactionGeneration === compactionGeneration &&
-		data.branchPathHash === branchPathHash;
-}
-
-function canResumeHandleSpanEntry(entry: SessionEntry): boolean {
-	if (entry.type === "custom" || entry.type === "label" || entry.type === "session_info") return true;
-	return entry.type === "message" && entry.message.role === "user";
+function canResumeHandleSpanEntry(entry: SessionEntry, unownedUserEntryIds?: ReadonlySet<string>): boolean {
+	if (entry.type === "custom" || entry.type === "label" || entry.type === "session_info" || entry.type === "usage") return true;
+	return entry.type === "message" && entry.message.role === "user" && !unownedUserEntryIds?.has(entry.id);
 }
 
 function resumeAgentLineageKey(data: CursorSessionAgentResumeEntryData): string {
@@ -273,24 +262,21 @@ interface ResumeBranchFoldState {
 	activeHandle?: CursorSessionAgentResumeEntryData;
 }
 
-interface ResumeBranchFoldParams {
-	matchesEntry: (data: CursorSessionAgentResumeEntryData, branchPathHash: string, compactionGeneration: number) => boolean;
-	canSpanEntry: (entry: SessionEntry) => boolean;
-}
-
 /** One fold step shared by the tree-wide and single-branch resume-handle walks: advances
  * branchPathHash/compactionGeneration and adopts a matching, non-superseded resume handle. */
 function advanceResumeBranchState(
 	entry: SessionEntry,
 	previous: ResumeBranchFoldState,
 	resumeIndex: { entryIds: Set<string>; latestEntryIdByLineage: Map<string, string> },
-	params: ResumeBranchFoldParams,
+	scope: CursorSessionAgentResumeScope,
+	unownedUserEntryIds?: ReadonlySet<string>,
 ): ResumeBranchFoldState {
 	if (entry.type === "custom" && entry.customType === CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE) {
 		const data = parseCursorSessionAgentResumeEntryData(entry.data);
 		const latestEntryId = data ? resumeIndex.latestEntryIdByLineage.get(resumeAgentLineageKey(data)) : undefined;
 		const superseded = resumeIndex.entryIds.has(entry.id) && latestEntryId !== entry.id;
-		if (data && params.matchesEntry(data, previous.branchPathHash, previous.compactionGeneration) && !superseded) {
+		if (data && !superseded && matchesResumeScope(data, scope) &&
+			data.branchPathHash === previous.branchPathHash && data.compactionGeneration === previous.compactionGeneration) {
 			return { ...previous, activeHandle: data };
 		}
 		return previous;
@@ -298,7 +284,7 @@ function advanceResumeBranchState(
 	return {
 		branchPathHash: hashBranchStep(previous.branchPathHash, entry),
 		compactionGeneration: entry.type === "compaction" ? previous.compactionGeneration + 1 : previous.compactionGeneration,
-		activeHandle: previous.activeHandle && !params.canSpanEntry(entry) ? undefined : previous.activeHandle,
+		activeHandle: previous.activeHandle && !canResumeHandleSpanEntry(entry, unownedUserEntryIds) ? undefined : previous.activeHandle,
 	};
 }
 
@@ -324,13 +310,7 @@ export function readResumableCursorSessionAgentIds(
 			compactionGeneration: parent?.compactionGeneration ?? 0,
 			activeHandle: parent?.activeHandle,
 		};
-		states.set(entry.id, advanceResumeBranchState(entry, previous, resumeIndex, {
-			matchesEntry: (data, branchPathHash, compactionGeneration) =>
-				matchesResumeScope(data, scope) &&
-				data.compactionGeneration === compactionGeneration &&
-				data.branchPathHash === branchPathHash,
-			canSpanEntry: canResumeHandleSpanEntry,
-		}));
+		states.set(entry.id, advanceResumeBranchState(entry, previous, resumeIndex, scope));
 	}
 	if (entries.length > 0 && rootCount !== 1) completeTree = false;
 	if (!completeTree) {
@@ -347,20 +327,12 @@ export function readResumableCursorSessionAgentIds(
 	return [...agentIds].sort((a, b) => a.localeCompare(b));
 }
 
-function canRestoreHandleSpanEntry(entry: SessionEntry, state: CursorSessionResumeState): boolean {
-	if (entry.type === "message" && entry.message.role === "user") return !state.unownedUserEntryIds.has(entry.id);
-	return canResumeHandleSpanEntry(entry);
-}
-
 function restoreFromBranch(branch: readonly SessionEntry[], allEntries: readonly SessionEntry[], state: CursorSessionResumeState): void {
 	const resumeIndex = indexLatestResumeEntries(allEntries);
 	let fold: ResumeBranchFoldState = { branchPathHash: EMPTY_BRANCH_HASH, compactionGeneration: 0 };
 	let lastBranchHandle: CursorSessionAgentResumeEntryData | undefined;
 	for (const entry of branch) {
-		const next = advanceResumeBranchState(entry, fold, resumeIndex, {
-			matchesEntry: (data, hash, generation) => matchesCurrentSession(data, hash, generation, state),
-			canSpanEntry: (entry) => canRestoreHandleSpanEntry(entry, state),
-		});
+		const next = advanceResumeBranchState(entry, fold, resumeIndex, state, state.unownedUserEntryIds);
 		if (next.activeHandle && next.activeHandle !== fold.activeHandle) lastBranchHandle = next.activeHandle;
 		fold = next;
 	}
@@ -375,11 +347,7 @@ export function getMatchingCursorSessionAgentResumeHandle(poolKey: string, scope
 	const handle = state?.activeHandle;
 	if (!state || !handle || !isCursorLocalAgentId(handle.agentId)) return undefined;
 	if (handle.poolKey !== poolKey) return undefined;
-	if (handle.scopeKey !== state.scopeKey) return undefined;
-	if (handle.sessionFile !== state.sessionFile) return undefined;
-	if (handle.sessionId !== state.sessionId) return undefined;
-	if (handle.cwd !== state.cwd) return undefined;
-	if (handle.repoRoot !== state.repoRoot) return undefined;
+	if (!matchesResumeScope(handle, state)) return undefined;
 	if (handle.compactionGeneration !== state.compactionGeneration) return undefined;
 	return {
 		...handle,

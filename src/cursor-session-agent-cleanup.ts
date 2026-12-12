@@ -10,6 +10,7 @@ import { claimCursorLocalAgent } from "./cursor-local-agent-ownership.js";
 import {
 	CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE,
 	isCursorLocalAgentId,
+	matchesResumeScope,
 	parseCursorSessionAgentResumeEntryData,
 	readResumableCursorSessionAgentIds,
 	resolveCursorSessionRepoRoot,
@@ -101,14 +102,6 @@ function readResumeEntries(entries: readonly SessionEntry[]): CursorSessionAgent
 	return records;
 }
 
-function resumeEntryMatchesCleanupScope(data: CursorSessionAgentResumeEntryData, scope: CursorSessionAgentCleanupScope): boolean {
-	return data.scopeKey === scope.scopeKey &&
-		data.sessionFile === scope.sessionFile &&
-		data.sessionId === scope.sessionId &&
-		data.cwd === scope.cwd &&
-		data.repoRoot === scope.repoRoot;
-}
-
 function getCurrentCleanupScope(ctx: LocalResumeCleanupCommandContext): CursorSessionAgentCleanupScope {
 	const sessionFile = ctx.sessionManager.getSessionFile();
 	const sessionId = ctx.sessionManager.getSessionId();
@@ -178,7 +171,7 @@ function readRecordedCleanupAgentOutcomes(entries: readonly SessionEntry[]): Map
 }
 
 function readLatestBranchAgentId(branch: readonly SessionEntry[], scope: CursorSessionAgentCleanupScope): string | undefined {
-	return readResumeEntries(branch).filter((entry) => resumeEntryMatchesCleanupScope(entry, scope)).at(-1)?.agentId;
+	return readResumeEntries(branch).filter((entry) => matchesResumeScope(entry, scope)).at(-1)?.agentId;
 }
 
 function readCursorSessionAgentCleanupPlanDetails(
@@ -194,7 +187,7 @@ function readCursorSessionAgentCleanupPlanDetails(
 		protectedAgentIds.has(agentId) ? "protected" : recordedOutcomes.get(agentId) ?? "eligible";
 	const candidates = new Map<string, CursorSessionAgentCleanupCandidate>();
 	for (const resume of readResumeEntries(entries)) {
-		if (!resumeEntryMatchesCleanupScope(resume, scope)) continue;
+		if (!matchesResumeScope(resume, scope)) continue;
 		const recordedCandidates: CursorSessionAgentCleanupCandidate[] = [
 			...(resume.cleanupCandidateAgentIds ?? []).map((agentId) => ({ agentId })),
 			...(resume.cleanupCandidates ?? []),

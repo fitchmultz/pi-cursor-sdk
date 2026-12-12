@@ -4,12 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionManager, type SessionEntry } from "@earendil-works/pi-coding-agent";
-import { getCursorSessionScopeSnapshot, registerCursorSessionScope, __testUtils as scopeTestUtils } from "../src/cursor-session-scope.js";
+import { cursorSessionScopeKeyForManager, getCursorSessionScopeSnapshot, registerCursorSessionScope, __testUtils as scopeTestUtils } from "../src/cursor-session-scope.js";
 import {
 	captureCursorSessionAgentResumeOrigin,
 	CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE,
 	getMatchingCursorSessionAgentResumeHandle,
 	parseCursorSessionAgentResumeEntryData,
+	readResumableCursorSessionAgentIds,
 	registerCursorSessionAgentResume,
 	__testUtils as resumeTestUtils,
 	type CursorSessionAgentResumeEntryData,
@@ -150,6 +151,32 @@ describe("cursor-session-agent-resume", () => {
 			agentId: "agent-1",
 			sendState: { bootstrapped: true, contextFingerprint: "fp", incrementalSendCount: 2 },
 		});
+	});
+
+	it("keeps a handle resumable and protected from cleanup across Pi usage-only entries", async () => {
+		const manager = SessionManager.inMemory("/tmp/project");
+		const pi = createPiHarness();
+		pi.appendEntry.mockImplementation((type, data) => { manager.appendCustomEntry(type, data); });
+		registerCursorSessionScope(pi);
+		registerCursorSessionAgentResume(pi);
+		const ctx = { cwd: manager.getCwd(), sessionManager: manager };
+		await pi.runSessionStart(ctx);
+		manager.appendMessage({ role: "user", content: "Hello", timestamp: 1 });
+		manager.appendMessage(makeAssistantMessage("Done"));
+		publishSend(pi, {
+			runtime: "local", agentId: "agent-1", poolKey: "pool-1",
+			sendState: { bootstrapped: true, contextFingerprint: "fp", incrementalSendCount: 0 },
+			storeIdentity: { version: 1, stateRoot: "/tmp/store" },
+		});
+		await pi.runTurnEnd({}, ctx);
+		manager.appendUsage("subagent", "cursor", "test-model", { ...makeAssistantMessage().usage, input: 10, totalTokens: 10 });
+		await pi.runBeforeAgentStart(ctx);
+
+		expect(getMatchingCursorSessionAgentResumeHandle("pool-1", runtimeScopeKey(pi))?.agentId).toBe("agent-1");
+		expect(readResumableCursorSessionAgentIds(manager.getEntries(), {
+			scopeKey: cursorSessionScopeKeyForManager(manager),
+			sessionId: manager.getSessionId(), cwd: ctx.cwd,
+		})).toEqual(["agent-1"]);
 	});
 
 	it("rejects a prompt that Pi persisted before a hard-killed provider process exited", async () => {

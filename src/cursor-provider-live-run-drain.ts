@@ -415,6 +415,7 @@ export async function drainCursorLiveRunTurn(
 			}
 
 			if (run.resources.kind !== "open") {
+				turn.emitter.closeAll();
 				emitReleasedCursorLiveRunTurn(stream, partial);
 				outcome = "aborted";
 				outcomeDetails = { reason: "disposed" };
@@ -426,20 +427,17 @@ export async function drainCursorLiveRunTurn(
 					await cursorLiveRuns.waitForProgress(run, options.signal);
 					continue;
 				case "cancelled":
-					partial.stopReason = "aborted";
-					partial.errorMessage = sdkOutcome.abortMessage;
-					stream.push({ type: "error", reason: "aborted", error: partial });
+				case "error": {
+					turn.emitter.closeAll();
+					const reason = sdkOutcome.kind === "cancelled" ? "aborted" : "error";
+					partial.stopReason = reason;
+					partial.errorMessage = sdkOutcome.kind === "cancelled" ? sdkOutcome.abortMessage : sdkOutcome.errorMessage;
+					stream.push({ type: "error", reason, error: partial });
 					await cursorLiveRuns.release(run);
-					outcome = "aborted";
-					outcomeDetails = { reason: "cancelled" };
+					outcome = reason;
+					if (sdkOutcome.kind === "cancelled") outcomeDetails = { reason: "cancelled" };
 					return "terminal";
-				case "error":
-					partial.stopReason = "error";
-					partial.errorMessage = sdkOutcome.errorMessage;
-					stream.push({ type: "error", reason: "error", error: partial });
-					await cursorLiveRuns.release(run);
-					outcome = "error";
-					return "terminal";
+				}
 				case "finished": {
 					turn.emitter.closeAll();
 					const finalText = trimCurrentTurnAlreadyEmittedCursorText(sdkOutcome.finalText, turn.emittedText, run.emittedText);
@@ -470,6 +468,9 @@ export async function drainCursorLiveRunTurn(
 			}
 		}
 	} catch (error) {
+		// A supplied emitter is still owned by the initial turn, which may flush
+		// pending trace events into the same open block on abort.
+		if (!options.emitter) turn.emitter.closeAll();
 		if (!outcome) {
 			if (error instanceof CursorLiveRunAbortError) {
 				outcome = "aborted";

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-	classifyCursorRunEmission,
 	isCursorRunFinishedSuccessfully,
 	resolveCursorRunOutcome,
 } from "../src/cursor-provider-run-outcome.js";
@@ -43,7 +42,6 @@ describe("cursor-provider-run-outcome", () => {
 			emittedText: "",
 		});
 		expect(isCursorRunFinishedSuccessfully(outcome)).toBe(true);
-		expect(classifyCursorRunEmission(outcome)).toBe("finished");
 		expect(outcome.kind).toBe("finished");
 		if (outcome.kind === "finished") {
 			expect(outcome.finalText).toBe("final answer");

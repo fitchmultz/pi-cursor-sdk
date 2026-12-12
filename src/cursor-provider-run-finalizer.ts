@@ -1,10 +1,6 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { cursorLiveRuns } from "./cursor-provider-live-run-drain.js";
-import {
-	classifyCursorRunEmission,
-	getCursorRunAbortMessage,
-	type CursorRunOutcome,
-} from "./cursor-provider-run-outcome.js";
+import type { CursorRunOutcome } from "./cursor-provider-run-outcome.js";
 import {
 	formatCursorSdkAbortMessage,
 	resolveCursorSdkAbortCause,
@@ -169,21 +165,19 @@ export class CursorRunFinalizer {
 		const { stream, partial, model, context } = this.params.runnerParams;
 		// Native summaries return at terminal emission, so release their temporary resources first.
 		if (prepared.execution === "summary") await prepared.lifecycle.dispose().catch(() => {});
-		prepared.runtime.turnCoordinator.closeTraceBlock();
-		switch (classifyCursorRunEmission(outcome)) {
+		const { turnCoordinator } = prepared.runtime;
+		switch (outcome.kind) {
 			case "cancelled":
+			case "error":
+				turnCoordinator.closeOutput();
 				await prepared.lifecycle.abandon();
-				this.pushTerminalError(partial, "aborted", getCursorRunAbortMessage(outcome));
-				break;
-			case "failed":
-				await prepared.lifecycle.abandon();
-				this.pushTerminalError(partial, "error", outcome.kind === "error" ? outcome.errorMessage : "Cursor SDK run failed.");
+				if (outcome.kind === "cancelled") this.pushTerminalError(partial, "aborted", outcome.abortMessage);
+				else this.pushTerminalError(partial, "error", outcome.errorMessage);
 				break;
 			case "finished":
+				turnCoordinator.closeTraceBlock();
 				prepared.lifecycle.commitSend(context, prepared.meta.bootstrap)?.publish();
-				prepared.runtime.turnCoordinator.flushText(
-					outcome.kind === "finished" && hasUsableText(outcome.finalText) ? [outcome.finalText] : [],
-				);
+				turnCoordinator.flushText(hasUsableText(outcome.finalText) ? [outcome.finalText] : []);
 				applyCursorUsage(partial, model, context, prepared.meta.promptInputTokens, {
 					runtime: prepared.runtimeTarget,
 					turn: prepared.runtime.turnCoordinator.lastSdkTurnUsage,
@@ -207,6 +201,7 @@ export class CursorRunFinalizer {
 				signalAborted: aborted,
 			}),
 		));
+		prepared?.runtime.turnCoordinator.closeOutput();
 		const activeLiveRun = prepared?.runtime.liveRun;
 		if (activeLiveRun?.resources.kind === "open") {
 			await cursorLiveRuns.release(activeLiveRun);

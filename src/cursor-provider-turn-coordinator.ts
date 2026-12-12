@@ -152,6 +152,10 @@ export class CursorSdkTurnCoordinator {
 		this.stepToolModelCalls = new WeakMap<object, CursorLiveToolModelCall>();
 	}
 
+	closeOutput(): void {
+		this.contentEmitter.closeAll();
+	}
+
 	closeTraceBlock(): void {
 		this.contentEmitter.closeThinking();
 	}

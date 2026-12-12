@@ -7,6 +7,7 @@ import {
 	collectEvents,
 	getDoneEvent,
 	getErrorEvent,
+	getEventsOfType,
 	isToolCallBlock,
 	registerNativeToolDisplayForTest,
 	type CursorDeltaHandler,
@@ -17,6 +18,7 @@ import {
 } from "./helpers/cursor-provider-harness.js";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 import { __testUtils as cursorProviderTestUtils } from "../src/cursor-provider.js";
+import { cursorLiveRuns } from "../src/cursor-provider-live-run-drain.js";
 import { __testUtils as nativeToolDisplayTestUtils } from "../src/cursor-native-tool-display-state.js";
 
 
@@ -69,7 +71,7 @@ describe("streamCursor native replay idle dispose", () => {
 	});
 
 
-	it("cleans up pending native replay runs when replay aborts mid-flight and abandons the session agent", async () => {
+	it.each(["signal", "disposed"] as const)("closes replay output and abandons the session agent on %s interruption", async (interruption) => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
@@ -83,7 +85,9 @@ describe("streamCursor native replay idle dispose", () => {
 					resolveRun = resolve;
 				}),
 		);
+		let emitDelta!: CursorDeltaHandler;
 		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+			emitDelta = opts.onDelta;
 			opts.onDelta({ update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "README.md" } }, callId: "c1" } });
 			opts.onDelta({
 				update: {
@@ -135,13 +139,25 @@ describe("streamCursor native replay idle dispose", () => {
 			},
 		];
 
-		const replayEventsPromise = collectEvents(streamCursor(makeModel(), replayContext, { apiKey: "test-key", signal: controller.signal }));
-		await Promise.resolve();
-		controller.abort();
-		const replayEvents = await replayEventsPromise;
+		emitDelta({ update: { type: "text-delta", text: "Partial response after tool use." } });
+		const replay = streamCursor(makeModel(), replayContext, { apiKey: "test-key", signal: controller.signal });
+		const replayEvents = [];
+		for await (const event of replay) {
+			replayEvents.push(event);
+			if (event.type !== "text_delta") continue;
+			if (interruption === "signal") controller.abort();
+			else await cursorLiveRuns.release(cursorLiveRuns.getActiveForScope()!);
+		}
 		const error = getErrorEvent(replayEvents);
 
 		expect(error.reason).toBe("aborted");
+		expect(error.error.errorMessage).toBe(interruption === "disposed"
+			? "Cancelled: Cursor SDK live run ended before completion."
+			: "Cancelled: prompt interrupted.");
+		expect(getEventsOfType(replayEvents, "text_end")).toMatchObject([
+			{ contentIndex: 0, content: "Partial response after tool use." },
+		]);
+		expect(replayEvents.slice(-2).map((event) => event.type)).toEqual(["text_end", "error"]);
 		expect(cursorProviderTestUtils.pendingCursorNativeRunCount()).toBe(0);
 		expect(nativeToolDisplayTestUtils.nativeToolResultCount()).toBe(0);
 		expect(mockDispose).toHaveBeenCalledTimes(1);

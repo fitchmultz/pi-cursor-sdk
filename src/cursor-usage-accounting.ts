@@ -23,8 +23,7 @@ export interface CursorSdkTurnUsage {
 	cacheWriteTokens: number;
 }
 
-export function addCursorSdkUsage(left: CursorSdkTurnUsage | undefined, right: CursorSdkTurnUsage): CursorSdkTurnUsage {
-	if (!left) return right;
+export function addCursorSdkUsage(left: CursorSdkTurnUsage, right: CursorSdkTurnUsage): CursorSdkTurnUsage {
 	return {
 		inputTokens: left.inputTokens + right.inputTokens,
 		outputTokens: left.outputTokens + right.outputTokens,
@@ -33,8 +32,7 @@ export function addCursorSdkUsage(left: CursorSdkTurnUsage | undefined, right: C
 	};
 }
 
-export function subtractCursorSdkUsage(total: CursorSdkTurnUsage, attributed?: CursorSdkTurnUsage): CursorSdkTurnUsage {
-	if (!attributed) return total;
+export function subtractCursorSdkUsage(total: CursorSdkTurnUsage, attributed: CursorSdkTurnUsage): CursorSdkTurnUsage {
 	const cacheReadTokens = Math.max(0, total.cacheReadTokens - attributed.cacheReadTokens);
 	const cacheWriteTokens = Math.max(0, total.cacheWriteTokens - attributed.cacheWriteTokens);
 	const uncached = Math.max(0, getCursorSdkUncachedInputTokens(total) - getCursorSdkUncachedInputTokens(attributed));
@@ -142,11 +140,15 @@ export function isCursorSdkUsageSafeForPiMessage(turnUsage: CursorSdkTurnUsage, 
 	);
 }
 
+export type CursorSdkSpend =
+	| { kind: "estimate" }
+	/** Price only these independent partitions. An empty charge is explicitly zero. */
+	| { kind: "charge"; entries: CursorSdkTurnUsage[] };
+
 export interface CursorSdkUsageApplyOptions {
 	runtime: CursorRuntime;
 	turn?: CursorSdkTurnUsage;
-	/** Independently priced calls and aggregate residuals. An empty list means no spend to charge. */
-	spend?: readonly CursorSdkTurnUsage[];
+	spend?: CursorSdkSpend;
 	occupancyFloor?: number;
 }
 
@@ -191,14 +193,14 @@ export function applyCursorUsage(
 	} else {
 		applyCursorApproximateUsage(partial, model, context, sessionInputTokens, sdkUsage?.occupancyFloor);
 	}
-	const spend = sdkUsage?.runtime === "local" ? sdkUsage.spend : undefined;
-	if (spend === undefined) {
+	if (sdkUsage?.runtime !== "local" || sdkUsage.spend?.kind !== "charge") {
 		calculateCost(model, partial.usage);
 		return;
 	}
 	const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
+	// Pi overwrites this scratch cost on every call; only cost accumulates.
 	const partitionCost = { ...cost };
-	for (const partition of spend) {
+	for (const partition of sdkUsage.spend.entries) {
 		const priced = calculateCost(model, { ...getCursorSdkUsageCounts(partition), cost: partitionCost });
 		cost.input += priced.input;
 		cost.output += priced.output;

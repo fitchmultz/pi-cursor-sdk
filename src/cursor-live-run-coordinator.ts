@@ -4,9 +4,7 @@ import type { SDKAgent } from "@cursor/sdk";
 import {
 	consumeCursorLiveToolResults,
 	createCursorLiveRunAccountingState,
-	recordCursorLiveSdkModelCallCompleted,
-	recordCursorLiveSdkTurnEnded,
-	takeCursorLiveSdkTurnUsage,
+	CursorLiveSdkUsageLedger,
 	type CursorLiveSdkUsage,
 	type CursorLiveSdkUsageDelivery,
 	takeCursorLiveTurnInputTokens,
@@ -181,6 +179,7 @@ type CursorLiveRunIdleExpiry =
 	| { kind: "armed"; timer: ReturnType<typeof setTimeout> };
 
 interface CursorLiveRunPrivateState {
+	readonly sdkUsage: CursorLiveSdkUsageLedger;
 	waiters: Set<ProgressWaiter>;
 	pendingCallUnsubscribers?: Array<() => void>;
 	lease: { kind: "free" } | HeldCursorLiveRunLease;
@@ -225,7 +224,7 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 	function getPrivateState(run: CursorLiveRun): CursorLiveRunPrivateState {
 		let state = privateStates.get(run);
 		if (!state) {
-			state = { waiters: new Set(), lease: { kind: "free" }, idle: { kind: "none" } };
+			state = { sdkUsage: new CursorLiveSdkUsageLedger(), waiters: new Set(), lease: { kind: "free" }, idle: { kind: "none" } };
 			privateStates.set(run, state);
 		}
 		return state;
@@ -430,17 +429,17 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 
 		recordSdkTurnEnded(run, usage): void {
 			if (run.resources.kind !== "open") return;
-			run.accounting = recordCursorLiveSdkTurnEnded(run.accounting, usage);
+			getPrivateState(run).sdkUsage.recordTurnEnded(usage);
 			notifyProgress(run);
 		},
 
 		recordSdkModelCallCompleted(run, modelCallId, usage): void {
 			if (run.resources.kind !== "open") return;
-			recordCursorLiveSdkModelCallCompleted(run.accounting, modelCallId, usage);
+			getPrivateState(run).sdkUsage.recordModelCallCompleted(modelCallId, usage);
 		},
 
 		hasUntakenSdkTurnObservation(run): boolean {
-			return run.accounting.sdkTurnUsage.kind === "available";
+			return getPrivateState(run).sdkUsage.hasUntakenTurn;
 		},
 
 		queueEvent(run, event): void {
@@ -494,9 +493,7 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 		},
 
 		takeSdkTurnUsage(run, delivery): CursorLiveSdkUsage {
-			const taken = takeCursorLiveSdkTurnUsage(run.accounting, delivery);
-			run.accounting = taken.state;
-			return taken.usage;
+			return getPrivateState(run).sdkUsage.takeUsage(delivery);
 		},
 
 		getPendingFromContext(context, getReplayId, scopeKey): CursorLiveRun | undefined {

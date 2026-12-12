@@ -15,7 +15,7 @@
 - Require Pi 1.9.0 or later. When aliases are enabled, `--list-models` lists canonical Cursor models before aliases, and `/model` search favors them on close matches (PEA-243).
 - Remove the remaining Windows-specific runtime workarounds. Windows support is best-effort, without a CI lane (PEA-243).
 
-- Upgrade to Cursor SDK 1.5.6. Local runs honor Cursor's commit and PR attribution settings, and Pi continues to report SDK connection stalls as retryable network errors.
+- Upgrade to Cursor SDK 1.5.6. Local runs honor Cursor's commit and PR attribution settings. If the connection stalls after dispatch, Pi reports an interrupted run instead of automatically sending the request again.
 <!-- npm-release:carried:end -->
 
 - Supersedes unpublished 0.5.56 from 6e2c5d714abd23360f1ec6aa9afca0e1984cb345. Includes all changes since v0.5.54; the original release records remain unchanged.

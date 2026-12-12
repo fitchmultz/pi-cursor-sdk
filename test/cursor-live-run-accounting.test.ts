@@ -4,9 +4,7 @@ import { estimateCursorPromptMessageTokens } from "../src/context.js";
 import {
 	consumeCursorLiveToolResults,
 	createCursorLiveRunAccountingState,
-	recordCursorLiveSdkModelCallCompleted,
-	recordCursorLiveSdkTurnEnded,
-	takeCursorLiveSdkTurnUsage,
+	CursorLiveSdkUsageLedger,
 	takeCursorLiveTurnInputTokens,
 } from "../src/cursor-live-run-accounting.js";
 import { applyCursorUsage } from "../src/cursor-usage-accounting.js";
@@ -74,106 +72,118 @@ describe("cursor live-run accounting", () => {
 		expect(secondTurn.sessionInputTokens).toBe(0);
 	});
 
-	it("takes the latest ended SDK turn usage once", () => {
-		const state = recordCursorLiveSdkTurnEnded(
-			recordCursorLiveSdkTurnEnded(createCursorLiveRunAccountingState(100), earlierTurn),
-			laterTurn,
-		);
-
-		const first = takeCursorLiveSdkTurnUsage(state);
-		const second = takeCursorLiveSdkTurnUsage(first.state);
-
-		expect(first.usage.turn).toEqual(laterTurn);
-		expect(second.usage.turn).toBeUndefined();
+	it("takes the latest ended SDK turn usage once and transfers every uncharged partition", () => {
+		const ledger = new CursorLiveSdkUsageLedger();
+		ledger.recordTurnEnded(earlierTurn);
+		ledger.recordTurnEnded(laterTurn);
+		const first = ledger.takeUsage();
+		expect(ledger.takeUsage().turn).toBeUndefined();
+		expect(first).toEqual({ turn: laterTurn, spend: { kind: "charge", entries: [earlierTurn, laterTurn] } });
 	});
 
 	it("keeps attributing later SDK usage after a turn ends without usage", () => {
-		const unreported = takeCursorLiveSdkTurnUsage(recordCursorLiveSdkTurnEnded(createCursorLiveRunAccountingState(100)));
-		const next = takeCursorLiveSdkTurnUsage(recordCursorLiveSdkTurnEnded(unreported.state, laterTurn));
+		const ledger = new CursorLiveSdkUsageLedger();
+		ledger.recordTurnEnded();
+		expect(ledger.takeUsage().turn).toBeUndefined();
+		ledger.recordTurnEnded(laterTurn);
+		expect(ledger.takeUsage().turn).toEqual(laterTurn);
+	});
 
-		expect(unreported.usage.turn).toBeUndefined();
-		expect(next.usage.turn).toEqual(laterTurn);
+	it("does not subtract a prior turn's unaggregated call from the next aggregate", () => {
+		const ledger = new CursorLiveSdkUsageLedger();
+		ledger.recordModelCallCompleted("prior", callA);
+		ledger.recordTurnEnded();
+		ledger.recordModelCallCompleted("current", callB);
+		expect(ledger.takeUsage({ modelCallIds: ["prior"] }).spend).toEqual({ kind: "charge", entries: [callA] });
+		ledger.recordTurnEnded(aggregate);
+		expect(ledger.takeUsage({ modelCallIds: ["current"] }).spend).toEqual({ kind: "charge", entries: [callB, callA] });
 	});
 
 	it("only attributes usage to the tool turn with the matching model call", () => {
-		const state = createCursorLiveRunAccountingState(100);
-		recordCursorLiveSdkModelCallCompleted(state, "step-2", laterTurn);
-		recordCursorLiveSdkModelCallCompleted(state, "step-1", earlierTurn);
-
-		const first = takeCursorLiveSdkTurnUsage(state, { modelCallIds: ["step-1"] });
-		expect(first.usage.turn).toEqual(earlierTurn);
-		const second = takeCursorLiveSdkTurnUsage(first.state, { modelCallIds: ["step-2"] });
-		expect(second.usage.turn).toEqual(laterTurn);
-		expect(takeCursorLiveSdkTurnUsage(second.state, { modelCallIds: ["step-2"] }).usage.turn).toBeUndefined();
+		const ledger = new CursorLiveSdkUsageLedger();
+		ledger.recordModelCallCompleted("step-2", laterTurn);
+		ledger.recordModelCallCompleted("step-1", earlierTurn);
+		expect(ledger.takeUsage({ modelCallIds: ["step-1"] }).turn).toEqual(earlierTurn);
+		expect(ledger.takeUsage({ modelCallIds: ["step-2"] }).turn).toEqual(laterTurn);
+		expect(ledger.takeUsage({ modelCallIds: ["step-2"] }).turn).toBeUndefined();
 	});
 
-	it("discards a step 1 completion that arrives after its tool turn timed out", () => {
-		const first = takeCursorLiveSdkTurnUsage(createCursorLiveRunAccountingState(100), { modelCallIds: ["step-1"] });
-		expect(first.usage.turn).toBeUndefined();
+	it("discards a completion after its tool turn timed out without suppressing the same ID on another run", () => {
+		const ledger = new CursorLiveSdkUsageLedger();
+		const other = new CursorLiveSdkUsageLedger();
+		const delivery = { modelCallIds: ["step-1"] };
+		expect(ledger.takeUsage(delivery).turn).toBeUndefined();
+		ledger.recordModelCallCompleted("step-1", earlierTurn);
+		other.recordModelCallCompleted("step-1", laterTurn);
+		expect(ledger.takeUsage(delivery)).toEqual({ turn: undefined, spend: { kind: "charge", entries: [] } });
+		expect(other.takeUsage(delivery).turn).toEqual(laterTurn);
+	});
 
-		recordCursorLiveSdkModelCallCompleted(first.state, "step-1", earlierTurn);
-		expect(first.state.sdkModelCallUsage.get("step-1")).toBeUndefined();
-		const second = takeCursorLiveSdkTurnUsage(first.state, { modelCallIds: ["step-2"] });
-		expect(second.usage.turn).toBeUndefined();
+	it("estimates missing spend only on final delivery and never estimates a reported zero", () => {
+		const ledger = new CursorLiveSdkUsageLedger();
+		expect(ledger.takeUsage().spend).toEqual({ kind: "charge", entries: [] });
+		expect(ledger.takeUsage({ estimateMissingSpend: true }).spend).toEqual({ kind: "estimate" });
+		ledger.recordTurnEnded({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 });
+		expect(ledger.takeUsage({ estimateMissingSpend: true }).spend).toEqual({ kind: "charge", entries: [] });
 	});
 
 	it("prices a late aggregate once, leaving the earlier estimated occupancy uncharged", () => {
 		const model = { ...makeModel(), cost: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 } };
 		const context = makeContext();
-		const first = takeCursorLiveSdkTurnUsage(createCursorLiveRunAccountingState(100), { modelCallIds: ["a"] });
+		const ledger = new CursorLiveSdkUsageLedger();
+		const first = ledger.takeUsage({ modelCallIds: ["a"] });
 		const toolTurn = makeAssistantMessage();
-		applyCursorUsage(toolTurn, model, context, 100, { runtime: "local", ...first.usage });
+		applyCursorUsage(toolTurn, model, context, 100, { runtime: "local", ...first });
 		expect(toolTurn.usage.input).toBeGreaterThanOrEqual(100);
 		expect(toolTurn.usage.cost.total).toBe(0);
 
-		recordCursorLiveSdkModelCallCompleted(first.state, "a", callA);
-		const ended = recordCursorLiveSdkTurnEnded(first.state, callA);
-		const second = takeCursorLiveSdkTurnUsage(ended, { estimateMissingSpend: true });
-		expect(second.usage).toEqual({ turn: undefined, spend: [callA] });
+		ledger.recordModelCallCompleted("a", callA);
+		ledger.recordTurnEnded(callA);
+		const second = ledger.takeUsage({ estimateMissingSpend: true });
+		expect(second).toEqual({ turn: undefined, spend: { kind: "charge", entries: [callA] } });
 		const stopTurn = makeAssistantMessage();
-		applyCursorUsage(stopTurn, model, context, 0, { runtime: "local", ...second.usage });
+		applyCursorUsage(stopTurn, model, context, 0, { runtime: "local", ...second });
 		expect(toolTurn.usage.cost.total + stopTurn.usage.cost.total).toBeCloseTo(19 / 1_000_000, 12);
 	});
 
 	it("separates aggregate spend from the covered model call's occupancy", () => {
-		const state = createCursorLiveRunAccountingState(100);
-		recordCursorLiveSdkModelCallCompleted(state, "step-1", callA);
-		const taken = takeCursorLiveSdkTurnUsage(recordCursorLiveSdkTurnEnded(state, aggregate), { modelCallIds: ["step-1"] });
-		expect(taken.usage).toEqual({ turn: callA, spend: [callA, callB] });
-		expect(takeCursorLiveSdkTurnUsage(taken.state, { modelCallIds: ["step-1"] }).usage.turn).toBeUndefined();
+		const ledger = new CursorLiveSdkUsageLedger();
+		ledger.recordModelCallCompleted("step-1", callA);
+		ledger.recordTurnEnded(aggregate);
+		const delivery = { modelCallIds: ["step-1"] };
+		expect(ledger.takeUsage(delivery)).toEqual({ turn: callA, spend: { kind: "charge", entries: [callA, callB] } });
+		expect(ledger.takeUsage(delivery).turn).toBeUndefined();
 	});
 
 	it.each([false, true])("does not count aggregate and constituent calls twice across drains (aggregate first: %s)", (aggregateFirst) => {
-		let state = createCursorLiveRunAccountingState(100);
-		recordCursorLiveSdkModelCallCompleted(state, "a", callA);
-		recordCursorLiveSdkModelCallCompleted(state, "b", callB);
-		if (aggregateFirst) state = recordCursorLiveSdkTurnEnded(state, aggregate);
+		const ledger = new CursorLiveSdkUsageLedger();
+		ledger.recordModelCallCompleted("a", callA);
+		ledger.recordModelCallCompleted("b", callB);
+		if (aggregateFirst) ledger.recordTurnEnded(aggregate);
 
-		const first = takeCursorLiveSdkTurnUsage(state, { modelCallIds: ["a"] });
-		state = aggregateFirst ? first.state : recordCursorLiveSdkTurnEnded(first.state, aggregate);
-		const second = takeCursorLiveSdkTurnUsage(state, { modelCallIds: ["b"] });
-		expect(first.usage).toEqual({ turn: callA, spend: aggregateFirst ? [callA, callB] : [callA] });
-		expect(second.usage).toEqual({ turn: callB, spend: aggregateFirst ? [] : [callB] });
+		const first = ledger.takeUsage({ modelCallIds: ["a"] });
+		if (!aggregateFirst) ledger.recordTurnEnded(aggregate);
+		const second = ledger.takeUsage({ modelCallIds: ["b"], estimateMissingSpend: true });
+		expect(first).toEqual({ turn: callA, spend: { kind: "charge", entries: aggregateFirst ? [callA, callB] : [callA] } });
+		expect(second).toEqual({ turn: callB, spend: { kind: "charge", entries: aggregateFirst ? [] : [callB] } });
 	});
 
 	it("attributes every distinct model call in a batch and keeps the latest occupancy", () => {
-		const state = createCursorLiveRunAccountingState(100);
-		recordCursorLiveSdkModelCallCompleted(state, "a", callA);
-		recordCursorLiveSdkModelCallCompleted(state, "b", callB);
-		const taken = takeCursorLiveSdkTurnUsage(state, { modelCallIds: ["a", "b", "b"] });
-		expect(taken.usage).toEqual({ turn: callB, spend: [callA, callB] });
-		const ended = recordCursorLiveSdkTurnEnded(taken.state, aggregate);
-		expect(takeCursorLiveSdkTurnUsage(ended, { estimateMissingSpend: true }).usage).toEqual({ turn: undefined, spend: [] });
+		const ledger = new CursorLiveSdkUsageLedger();
+		ledger.recordModelCallCompleted("a", callA);
+		ledger.recordModelCallCompleted("b", callB);
+		const taken = ledger.takeUsage({ modelCallIds: ["a", "b", "b"] });
+		expect(taken).toEqual({ turn: callB, spend: { kind: "charge", entries: [callA, callB] } });
+		ledger.recordTurnEnded(aggregate);
+		expect(ledger.takeUsage({ estimateMissingSpend: true })).toEqual({ turn: undefined, spend: { kind: "charge", entries: [] } });
 	});
 
 	it("does not treat late aggregates as occupancy after emitting a split turn", () => {
-		let state = takeCursorLiveSdkTurnUsage(createCursorLiveRunAccountingState(100)).state;
-
+		const ledger = new CursorLiveSdkUsageLedger();
+		ledger.takeUsage();
 		for (const lateTurns of [[earlierTurn], [undefined, laterTurn], [laterTurn, earlierTurn]]) {
-			for (const usage of lateTurns) state = recordCursorLiveSdkTurnEnded(state, usage);
-			const taken = takeCursorLiveSdkTurnUsage(state);
-			expect(taken.usage.turn).toBeUndefined();
-			state = taken.state;
+			for (const usage of lateTurns) ledger.recordTurnEnded(usage);
+			expect(ledger.takeUsage().turn).toBeUndefined();
 		}
 	});
 });

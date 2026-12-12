@@ -21,7 +21,7 @@ function command(cwd, args) {
 	assert.equal(result.status, 0, result.stderr);
 	return result.stdout.trim();
 }
-for (const kind of ["corrects", "second-gap", "progresses", "complete", "grouped", "group-compaction", "refuses", "incomplete", "incomplete-after-correction", "limited", "wrong-scope", "finding", "error", "aborted"]) {
+for (const kind of ["corrects", "second-gap", "progresses", "complete", "grouped", "group-compaction", "group-compaction-late", "refuses", "incomplete", "incomplete-after-correction", "limited", "wrong-scope", "finding", "error", "aborted"]) {
 	test(`native release-review read feedback: ${kind}`, { skip: !cli && "select a current native host with PI_HOST_CLI" }, (t) => {
 		const root = mkdtempSync(join(tmpdir(), "review-native-"));
 		t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -63,11 +63,11 @@ for (const kind of ["corrects", "second-gap", "progresses", "complete", "grouped
 				writeRawTestEvidence(process.env.PI_CURSOR_TEST_EVIDENCE_DIR, `${kind}-${name}`, value);
 			}
 		}
-		const expectedPass = ["corrects", "second-gap", "progresses", "complete", "grouped", "group-compaction"].includes(kind);
+		const expectedPass = ["corrects", "second-gap", "progresses", "complete", "grouped", "group-compaction", "group-compaction-late"].includes(kind);
 		assert.equal(result.status, expectedPass ? 0 : 1, result.stderr + stderr);
 		const bodies = readFileSync(requests, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line));
-		if (kind === "group-compaction") {
-			assert.equal(bodies.length, 4);
+		if (kind.startsWith("group-compaction")) {
+			assert.equal(bodies.length, kind === "group-compaction" ? 4 : 5);
 			assert.deepEqual(events.filter(event => (event.type === "tool_execution_end" && event.toolName === "read_review_group")
 				|| ["compaction_start", "compaction_end", "agent_settled"].includes(event.type)).map(event => event.type),
 			["tool_execution_end", "compaction_start", "compaction_end", "tool_execution_end", "agent_settled"]);
@@ -76,10 +76,10 @@ for (const kind of ["corrects", "second-gap", "progresses", "complete", "grouped
 		if (kind === "grouped") {
 			const proof = JSON.parse(readFileSync(receipt, "utf8"));
 			assert.equal(proof.readEvidence.groups.length, 2);
-			assert.equal(bodies.length, 6, "each group and synthesis request one tool call and a verdict");
+			assert.equal(bodies.length, 7, "synthesis reopens both original slices before its verdict");
 			const results = bodies.flatMap(body => body.messages ?? body.input)
 				.filter(entry => entry.role === "tool" || entry.type === "function_call_output");
-			assert.equal(results.length, 3);
+			assert.equal(events.filter(event => event.type === "tool_execution_end" && event.toolName === "read_review_slice" && !event.isError).length, 2);
 			assert.match(JSON.stringify(results), /start-of-map/);
 			assert.match(JSON.stringify(results), /end-of-map/);
 			for (const { scopeId } of proof.readEvidence.groups) assert.ok(JSON.stringify(results).includes(scopeId));

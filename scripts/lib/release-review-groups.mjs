@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { isUtf8 } from "node:buffer";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { digest } from "./release-review-hash.mjs";
-import { reviewContextReads } from "./release-review-read-coverage.mjs";
+import { reviewContextReads, verifiedBytes } from "./release-review-read-coverage.mjs";
 
 // The default Z.ai reviewer has a 1M-token window. Even at one token per byte,
 // leave room for the system prompt, contract lookups and the 131k output window.
@@ -40,9 +40,9 @@ function fullHunk(diff, text) {
 export function readReviewGroup(records, read = reader()) {
 	const seen = new Map();
 	let previous;
-	return records.map(({ label, path, start, end, sha256 }) => {
-		const file = read(path), bytes = file.subarray(start, end);
-		assert.ok(bytes.length === end - start && digest(bytes) === sha256, `Review input changed: ${path}`);
+	return records.map(entry => {
+		const { label, path, start, end, sha256 } = entry;
+		const file = read(path), bytes = verifiedBytes(entry, file);
 		const text = bytes.toString("utf8");
 		const header = `\n--- ${label}: ${path} [bytes ${start}..${end} of ${file.length}, end exclusive] ---\n`;
 		let content = text;
@@ -57,19 +57,23 @@ export function readReviewGroup(records, read = reader()) {
 	}).join("");
 }
 
-// --no-renames yields one block per path, in the same order as --name-status.
-// Split on the unprefixed Git marker only. Offsets always cover [0, file size).
-function diffBlocks(read, label, path, count) {
-	const data = read(path), blocks = [];
-	let start = 0;
-	do {
+// Git emits patch records in --name-status order. A T path consumes both
+// deletion and creation blocks; use Git's path identity, not quoted headers.
+function* diffBlocks(read, label, path, entries) {
+	const data = read(path);
+	function nextBlock(start) {
+		assert.ok(start < data.length, `Missing ${label} block: ${path}`);
 		const next = data.indexOf("\ndiff --git ", start);
-		const end = next < 0 ? data.length : next + 1;
-		blocks.push(record(read, label, path, start, end));
+		return next < 0 ? data.length : next + 1;
+	}
+	let start = 0;
+	for (const [name, file, typeChange] of entries) {
+		let end = nextBlock(start);
+		if (typeChange) end = nextBlock(end);
+		yield { name, path: file, block: record(read, label, path, start, end) };
 		start = end;
-	} while (start < data.length);
-	assert.equal(blocks.length, Math.max(1, count), `Unexpected block count: ${path}`);
-	return blocks;
+	}
+	assert.equal(start, data.length, `Unassigned ${label} bytes: ${path}`);
 }
 
 export function planReviewGroups(root, scope, inputPath) {
@@ -79,12 +83,14 @@ export function planReviewGroups(root, scope, inputPath) {
 	const files = scope.sourceFiles.map(({ path, status, before, after }) => {
 		assert.ok(status, `Missing Git status for changed source ${path}`);
 		const tree = status === "D" ? scope.sourceBase : root;
-		return [`${status} source ${path} (${before} → ${after} lines)`, resolve(tree, path)];
+		return [`${status} source ${path} (${before} → ${after} lines)`, resolve(tree, path), status === "T"];
 	});
+	const typeChanges = new Set(scope.artifactTypeChanges);
 	const packages = (scope.artifactFiles ?? []).map(path => {
-		const candidate = resolve(scope.newDir, path);
+		const candidate = resolve(scope.newDir, path), previous = resolve(scope.oldDir, path);
 		return statSync(candidate, { throwIfNoEntry: false })?.isFile()
-			? [`candidate artifact ${path}`, candidate] : [`previous artifact ${path}`, resolve(scope.oldDir, path)];
+			? [`candidate artifact ${path}`, candidate, typeChanges.has(path)]
+			: [`previous artifact ${path}`, previous, typeChanges.has(path)];
 	});
 	const paths = [scope.patch, scope.artifactPatch, ...[...files, ...packages, ...context].map(([, path]) => path)].filter(Boolean);
 	// Keep ordinary small reviews on Pi's built-in read. A single line over its
@@ -129,20 +135,19 @@ export function planReviewGroups(root, scope, inputPath) {
 	}
 	const units = new Map();
 	function pairFiles(entries, patch, label) {
-		const blocks = diffBlocks(read, label, patch, entries.length);
-		if (!entries.length) add(blocks);
-		entries.forEach(([name, path], index) => {
+		if (!entries.length) add([record(read, label, patch)]);
+		for (const { name, path, block } of diffBlocks(read, label, patch, entries)) {
 			if (image(path)) {
-				add([blocks[index]]);
+				add([block]);
 				images.push(path);
 			} else {
 				// Keep matching source and package copies in the same context.
 				const file = record(read, name, path);
 				const unit = units.get(file.sha256) ?? [];
-				unit.push(blocks[index], file);
+				unit.push(block, file);
 				units.set(file.sha256, unit);
 			}
-		});
+		}
 	}
 	pairFiles(files, scope.patch, "source diff");
 	if (scope.mode === "release") pairFiles(packages, scope.artifactPatch, "package diff");
@@ -162,10 +167,20 @@ export function planReviewGroups(root, scope, inputPath) {
 	return groups;
 }
 
-export function synthesisGroup(path) {
+export function synthesisGroup(path, groups, reports) {
+	const originals = [];
+	const handoff = groups.map(({ records, images }, index) => ({
+		report: reports[index].report, images,
+		evidence: records.map(entry => {
+			const id = originals.push(entry);
+			return [id, entry.path, entry.start, entry.end];
+		}),
+	}));
+	writeFileSync(path, JSON.stringify(handoff));
 	const read = reader();
 	const records = [record(read, "independent reviewer reports", path)];
 	const text = readReviewGroup(records, read);
-	assert.ok(Buffer.byteLength(text) <= groupBytes, "Reviewer reports exceed the synthesis window");
-	return { records, images: [], sha256: digest(text), synthesis: true };
+	const budget = groupBytes - Buffer.byteLength(text);
+	assert.ok(budget > 0, "Reviewer reports exceed the synthesis window");
+	return { records, images: [], sha256: digest(text), synthesis: { records: originals, budget } };
 }

@@ -6,6 +6,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const scenario = JSON.parse(readFileSync(process.env.REVIEW_NATIVE_SCENARIO, "utf8"));
+const compactAfter = { "group-compaction": 1, "group-compaction-late": 2 }[scenario.kind];
 let request = 0;
 let scope;
 let inputPath;
@@ -23,7 +24,7 @@ function reads(paths) {
 export default function installOfflineModelTransport(pi) {
 	globalThis.fetch = offlineFetch;
 	pi.on("before_provider_request", (_event, ctx) => { abort = () => ctx.abort(); });
-	if (scenario.kind === "group-compaction") pi.on("session_before_compact", ({ preparation }) => ({
+	if (compactAfter) pi.on("session_before_compact", ({ preparation }) => ({
 		compaction: { summary: "Compacted before the evidence reached the reviewer.", firstKeptEntryId: null, tokensBefore: preparation.tokensBefore },
 	}));
 }
@@ -85,19 +86,35 @@ async function offlineFetch(url, options) {
 	let content = null;
 	let finish = "stop";
 	if (scope.group) {
-		if (request === 1 || (scenario.kind === "group-compaction" && request === 3)) {
-			if (request === 3) assert.match(text, /Release review read coverage:.*read_review_group/);
+		if (request === 1 || request === compactAfter + 2) {
+			if (request > 1) assert.match(text, /Release review read coverage:.*read_review_group/);
 			assert.ok(body.tools.some(tool => (tool.function?.name ?? tool.name) === "read_review_group"));
 			calls = [{ id: `group_${request}`, type: "function", function: { name: "read_review_group", arguments: "{}" } }];
 			finish = "tool_calls";
-		} else if (scenario.kind === "group-compaction" && request === 2) {
+		} else if (request === compactAfter + 1) {
 			assert.match(text, /Compacted before the evidence/);
 			assert.ok(!entries.some(entry => entry.role === "tool" || entry.type === "function_call_output"));
-			content = report(); // Claim completion without ever seeing the result.
+			content = report(); // Claim completion after the group left the context.
 		} else {
-			const result = entries.find(entry => entry.role === "tool" || entry.type === "function_call_output");
-			assert.equal(createHash("sha256").update(extractEntryText(result)).digest("hex"), scope.group.sha256);
-			content = report();
+			const results = entries.filter(entry => entry.role === "tool" || entry.type === "function_call_output").map(extractEntryText);
+			assert.equal(createHash("sha256").update(results[0]).digest("hex"), scope.group.sha256);
+			if (request === compactAfter) {
+				calls = reads([{ path: join(scenario.repo, "catalog.json") }]);
+				finish = "tool_calls";
+			} else if (scope.group.synthesis && request === 2) {
+				// Only use the handoff seen by the model to locate opposite ends of one oversized line.
+				const reports = JSON.parse(results[0].slice(results[0].indexOf("\n", 1) + 1));
+				assert.equal(reports.length, 2);
+				calls = reports.map(({ evidence }, index) => {
+					const [id, , start, end] = evidence.find(([, path]) => path.endsWith("npm-pack.json"));
+					const args = index === 0 ? { id, start, end: start + 12 } : { id, start: end - 11, end };
+					return { id: `slice_${index}`, type: "function", function: { name: "read_review_slice", arguments: JSON.stringify(args) } };
+				});
+				finish = "tool_calls";
+			} else {
+				if (scope.group.synthesis) assert.deepEqual(results.slice(1), ["start-of-map", "end-of-map\n"]);
+				content = report();
+			}
 		}
 	} else if (request === 1 && !["error", "aborted"].includes(scenario.kind)) {
 		const paths = [inputPath, scope.patch, scope.commits];
@@ -143,15 +160,15 @@ async function offlineFetch(url, options) {
 		abort();
 		throw new DOMException("offline transport aborted", "AbortError");
 	}
-	// Trigger Pi's native between-turn threshold check immediately after the first read.
-	const inputTokens = scenario.kind === "group-compaction" && request === 1 ? 990000 : 1;
+	// Trigger native compaction immediately after a group read or a later contract lookup.
+	const inputTokens = request === compactAfter ? 990000 : 1;
 	if (isResponses) {
 		return new Response(formatResponsesSse(body.model, calls, content, inputTokens), { headers: { "Content-Type": "text/event-stream" } });
 	}
 	const delta = { role: "assistant", ...(calls ? { tool_calls: calls.map((call, index) => ({ index, ...call })) } : { content }) };
 	const chunk = { id: `offline-${request}`, object: "chat.completion.chunk", created: 1, model: body.model,
 		choices: [{ index: 0, delta, finish_reason: null }] };
-	if (scenario.kind === "group-compaction") chunk.usage = { prompt_tokens: inputTokens, completion_tokens: 1, total_tokens: inputTokens + 1 };
+	if (compactAfter) chunk.usage = { prompt_tokens: inputTokens, completion_tokens: 1, total_tokens: inputTokens + 1 };
 	return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta: {}, finish_reason: finish }] })}\n\ndata: [DONE]\n\n`,
 		{ headers: { "Content-Type": "text/event-stream" } });
 }

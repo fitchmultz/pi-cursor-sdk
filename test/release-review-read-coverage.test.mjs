@@ -5,7 +5,24 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { createReadTool } from "@earendil-works/pi-coding-agent";
-import { createReviewReadCoverage, verifyReadEvidence } from "../scripts/lib/release-review-read-coverage.mjs";
+import { digest } from "../scripts/lib/release-review-hash.mjs";
+import { createReviewReadCoverage, createSliceReader, verifyReadEvidence } from "../scripts/lib/release-review-read-coverage.mjs";
+
+test("synthesis slices share a byte budget and authenticate even the unrequested part of each record", t => {
+	const root = mkdtempSync(join(tmpdir(), "review-slice-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const path = join(root, "map");
+	writeFileSync(path, "a💡bcd");
+	const records = [{ path, start: 1, end: 7, sha256: digest("💡bc") }];
+	const read = createSliceReader({ records, budget: 5 });
+	assert.throws(() => read({ id: 2, start: 1, end: 5 }), /Invalid review record/);
+	assert.throws(() => read({ id: 1, start: 0, end: 5 }), /Invalid review record/);
+	assert.throws(() => read({ id: 1, start: 1, end: 3 }), /UTF-8/);
+	assert.equal(read({ id: 1, start: 1, end: 5 }), "💡");
+	assert.throws(() => read({ id: 1, start: 5, end: 7 }), /Synthesis byte budget remaining: 1/);
+	writeFileSync(path, "a💡bxd");
+	assert.throws(() => read({ id: 1, start: 5, end: 6 }), /Review input changed/);
+});
 
 // Protect the actual release failure: base-head bytes do not cover an existing
 // target, and complete diffs/grep results cannot fill skipped evidence intervals.

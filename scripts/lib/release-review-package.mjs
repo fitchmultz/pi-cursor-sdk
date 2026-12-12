@@ -40,16 +40,18 @@ export function comparePackages(root, previous, candidate, directory) {
 	run("git", [...args, "--name-status", "-z", "--", oldDir, newDir], { cwd: root, output: paths, allowed: [0, 1] });
 	const entries = readFileSync(paths, "utf8").split("\0").filter(Boolean);
 	assert.equal(entries.length % 2, 0, "Malformed package file-status list");
-	const artifactFiles = [];
+	const artifactFiles = [], artifactTypeChanges = [];
 	for (let i = 1; i < entries.length; i += 2) {
 		const path = entries[i].replaceAll("\\", "/");
 		const oldPrefix = `${oldDir.replaceAll("\\", "/")}/`;
 		const newPrefix = `${newDir.replaceAll("\\", "/")}/`;
 		const prefix = path.startsWith(oldPrefix) ? oldPrefix : newPrefix;
 		assert.ok(path.startsWith(prefix), `Unexpected package diff path: ${path}`);
-		artifactFiles.push(path.slice(prefix.length));
+		const file = path.slice(prefix.length);
+		artifactFiles.push(file);
+		if (entries[i - 1] === "T") artifactTypeChanges.push(file);
 	}
-	return { artifactPatch, artifactDiffSha256: hash(artifactPatch), artifactFiles: [...new Set(artifactFiles)], oldDir, newDir };
+	return { artifactPatch, artifactDiffSha256: hash(artifactPatch), artifactFiles: [...new Set(artifactFiles)], artifactTypeChanges, oldDir, newDir };
 }
 
 export function assertExtractedPackages(root, scope, directory) {

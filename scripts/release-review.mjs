@@ -79,7 +79,7 @@ function requireReviewIsolation() {
 
 function reviewPrompt(scope, inputPath, scopeId, group) {
 	if (group) return `Perform an independent thermo-nuclear review of this exact ${scope.mode} assignment (${scope.base} → ${scope.target}, candidate ${scope.candidateSha256 ?? "not applicable"}). Apply the complete skill and rubric in the system prompt. Read AGENTS.md. Use read_review_group once to open every assigned original; inspect its entire result. ${group.images.length ? `Also use read on these images: ${JSON.stringify(group.images)}.` : ""}
-${group.synthesis ? "Synthesize every independent report into the final review. Assess cross-group behavior and consistency between source, packaged code, documentation, release evidence and verification. Investigate interactions directly using the original paths when needed. Do not repeat completed file reviews." : "Review all assigned files, diff blocks, byte ranges and verification context; expand to affected callers and contracts. Judge completion for this assignment only. Any other groups are independently reviewed and integrated. Summarize changes, boundary interactions and evidence for integration. The tool opens each original separately, even when presenting one copy of identical bytes or an entire file as its exact creation/deletion hunk."}
+${group.synthesis ? `Synthesize every independent report and assess cross-group consistency between source, package, documentation and verification. Each evidence row is [id, path, start, end] with absolute file byte offsets (end exclusive). Use read_review_slice to investigate interactions directly, including oversized lines. Select only relevant bytes within each record; all slice reads share ${group.synthesis.budget} bytes. Report any unresolved material question as a limitation.` : "Review all assigned files, diff blocks, byte ranges and verification context; expand to affected callers and contracts. Judge completion for this assignment only. Any other groups are independently reviewed and integrated. Summarize changes, boundary interactions and evidence for integration. The tool opens each original separately, even when presenting one copy of identical bytes or an entire file as its exact creation/deletion hunk."}
 ${scope.automation ? `Shared versioner: ${scope.automation.versioner}. Consult when relevant.` : ""}
 ${scope.mode === "release" ? "Assess the package as well as the source where assigned, including bundled output. Publication evidence is captured pre-publication; only the previous package is expected on npm. Authenticated checks are separate. Catalog status \"stale\" is informational, handled by daily refreshes." : ""}
 ${verdictInstructions(scopeId)}`;
@@ -163,9 +163,7 @@ async function reviewGroups(host, groups, scopeId, receipt, directory) {
 	for (const worker of workers) if (worker.status === "rejected") throw worker.reason;
 	assert.equal(reports.length, groups.length);
 	const summaries = join(`${receipt}.inputs`, "reports.json");
-	writeJson(summaries, reports.map(({ report }, index) => ({ report,
-		evidence: [...new Set(groups[index].records.map(entry => entry.path)), ...groups[index].images] })));
-	const result = await reviewSession(host, scopeId, receipt, join(directory, "synthesis"), synthesisGroup(summaries));
+	const result = await reviewSession(host, scopeId, receipt, join(directory, "synthesis"), synthesisGroup(summaries, groups, reports));
 	return { ...result, readEvidence: { ...result.readEvidence, sourceFiles: host.scope.sourceFiles.length,
 		artifactFiles: host.scope.artifactFiles?.length ?? 0, groups: reports.map(({ scopeId, readEvidence }) => ({ scopeId, ...readEvidence })) } };
 }
@@ -184,7 +182,7 @@ async function reviewSession({ root, scope, model, system }, scopeId, receipt, d
 	let status;
 	try {
 		const child = spawn("pi", ["--mode", "json", "--no-session", "--no-extensions", "--no-mcp", "--no-skills",
-			"--no-prompt-templates", "--no-approve", "--extension", feedback, "--tools", `read,grep,find,ls${group ? ",read_review_group" : ""}`, "--provider", "zai",
+			"--no-prompt-templates", "--no-approve", "--extension", feedback, "--tools", `read,grep,find,ls${group ? ",read_review_group" : ""}${group?.synthesis ? ",read_review_slice" : ""}`, "--provider", "zai",
 			"--model", model, "--thinking", "max", "--append-system-prompt", system, `@${promptPath}`],
 		{ cwd: root, env, stdio: ["ignore", stdout, stderr] });
 		[status] = await once(child, "close");

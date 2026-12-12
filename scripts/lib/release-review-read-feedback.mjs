@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Type } from "typebox";
 import { readReviewGroup } from "./release-review-groups.mjs";
-import { createReviewReadCoverage } from "./release-review-read-coverage.mjs";
+import { createReviewReadCoverage, createSliceReader } from "./release-review-read-coverage.mjs";
 import { parseReviewResponse, reviewVerdictShape } from "./release-review-report.mjs";
 
 export default function reviewReadFeedback(pi) {
@@ -18,6 +18,18 @@ export default function reviewReadFeedback(pi) {
 			return { content: [{ type: "text", text: readReviewGroup(scope.group.records) }], details: {} };
 		},
 	});
+	if (scope.group?.synthesis) {
+		const readSlice = createSliceReader(scope.group.synthesis);
+		pi.registerTool({
+			name: "read_review_slice",
+			label: "Reopen reviewed bytes",
+			description: "Read a hash-verified UTF-8 slice by evidence ID and absolute file byte offsets (start inclusive, end exclusive).",
+			parameters: Type.Object({ id: Type.Integer(), start: Type.Integer(), end: Type.Integer() }),
+			async execute(_id, args) {
+				return { content: [{ type: "text", text: readSlice(args) }], details: {} };
+			},
+		});
+	}
 	const coverage = createReviewReadCoverage(process.cwd(), scope, inputPath);
 	pi.on("tool_execution_start", coverage.observe);
 	pi.on("tool_execution_end", coverage.observe);

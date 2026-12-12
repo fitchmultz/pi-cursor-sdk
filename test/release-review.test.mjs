@@ -52,6 +52,10 @@ if (assignment.group) {
   console.log(JSON.stringify({type:"tool_execution_end",toolCallId:"r",toolName:"read_review_group",isError:false,
     result:{content:[{type:"text",text:kind === "missing-byte" ? text.slice(1) : text}]}}));
   if (kind === "premature-compaction") console.log(JSON.stringify({type:"compaction_start"}));
+  if (kind === "late-compaction") {
+    console.log(JSON.stringify({type:"message_end",message:{role:"assistant",stopReason:"toolUse"}}));
+    console.log(JSON.stringify({type:"compaction_start"}));
+  }
   const finding = (kind === "group-finding" && !group.synthesis) || (kind === "synthesis-finding" && group.synthesis);
   const report = { scopeId, completed: kind !== "group-incomplete", findings: finding ? [{material:true,description:kind}] : [],
     materialLimitations:[], summary:"Reviewed assigned evidence." };
@@ -458,6 +462,30 @@ test("staged review baseline extracts the actual Git archive", (t) => {
 	assert.deepEqual(scope.sourceFiles, [{ path: "candidate.txt", status: "M", before: 1, after: 1 }]);
 });
 
+test("grouped review keeps both Git blocks for a symlink replaced by a regular file", t => {
+	const f = fixture(t);
+	const link = join(f.repo, "a link");
+	symlinkSync("candidate.txt", link);
+	command(f.repo, "git", ["add", "a link"]);
+	command(f.repo, "git", ["commit", "--quiet", "-m", "link"]);
+	rmSync(link);
+	writeFileSync(link, "now regular\n");
+	command(f.repo, "git", ["add", "a link"]);
+	stageChange(f.repo);
+	const context = join(dirname(f.receipt), "context");
+	writeFileSync(context, "x".repeat(60 * 1024));
+	const result = f.run("pre-commit", "--review-context", context);
+	assert.equal(result.status, 0, result.stderr);
+	const { readEvidence, scope } = JSON.parse(readFileSync(f.receipt, "utf8"));
+	assert.deepEqual(scope.sourceFiles.map(file => file.status), ["T", "M"]);
+	const patch = readFileSync(join(dirname(f.receipt), scope.patch));
+	const blocks = readEvidence.group.records.filter(record => record.label === "source diff");
+	assert.deepEqual(blocks.map(({ start, end }) => patch.subarray(start, end).toString().match(/^diff --git .+$/gm)), [
+		["diff --git a/a link b/a link", "diff --git a/a link b/a link"],
+		["diff --git a/candidate.txt b/candidate.txt"],
+	]);
+});
+
 test("only Git deletions use baseline evidence when a file becomes a directory or a link", (t) => {
 	const { repo } = fixture(t);
 	const path = join(repo, "candidate.txt");
@@ -487,11 +515,14 @@ test("package comparison records added, modified, and removed artifact paths", (
 	writeFileSync(join(after, "package", "changed.txt"), "new\n");
 	writeFileSync(join(before, "package", "removed.txt"), "removed\n");
 	writeFileSync(join(after, "package", "added.txt"), "added\n");
+	symlinkSync("changed.txt", join(before, "package", "link"));
+	writeFileSync(join(after, "package", "link"), "regular\n");
 	const oldTar = join(directory, "before.tgz"), newTar = join(directory, "after.tgz");
 	command(directory, "tar", ["-czf", basename(oldTar), "-C", before, "package"]);
 	command(directory, "tar", ["-czf", basename(newTar), "-C", after, "package"]);
 	const diff = comparePackages(directory, oldTar, newTar, evidence);
-	assert.deepEqual(diff.artifactFiles.sort(), ["package/added.txt", "package/changed.txt", "package/removed.txt"]);
+	assert.deepEqual(diff.artifactFiles.sort(), ["package/added.txt", "package/changed.txt", "package/link", "package/removed.txt"]);
+	assert.deepEqual(diff.artifactTypeChanges, ["package/link"]);
 	assert.match(readFileSync(diff.artifactPatch, "utf8"), /deleted file mode/);
 	const scope = { ...diff, previousTarball: oldTar, tarball: newTar };
 	const verified = join(directory, "verified");
@@ -591,6 +622,7 @@ for (const [behavior, failure] of [
 	["groups", undefined],
 	["missing-byte", /inexact read_review_group/],
 	["premature-compaction", /inexact read_review_group/],
+	["late-compaction", /inexact read_review_group/],
 	["group-incomplete", /marked the review incomplete/],
 	["group-finding", /group-finding/],
 	["synthesis-finding", /synthesis-finding/],

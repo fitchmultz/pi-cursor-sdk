@@ -12,7 +12,7 @@
 
 <!-- npm-release:carried:start -->
 - Require Pi 1.9.0 or later. When aliases are enabled, `--list-models` lists canonical Cursor models before aliases, and `/model` search favors them on close matches (PEA-243).
-- Remove the remaining Windows-specific runtime workarounds. Windows is not supported (PEA-243).
+- Remove the remaining Windows-specific runtime workarounds. Windows support is best-effort, without a CI lane (PEA-243).
 <!-- npm-release:carried:end -->
 
 - Supersedes unpublished 0.5.55 from 67db1810623801b2930602be751a7487f61e82e8. Includes all changes since v0.5.54; the original release records remain unchanged.

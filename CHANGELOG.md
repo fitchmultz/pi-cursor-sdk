@@ -4,6 +4,20 @@
 
 ## Unreleased
 
+## 0.5.61 - 2026-12-14
+
+<!-- npm-release:unreleased:start -->
+- On Fitch Pi with flag reset support, restarting no longer repeats a consumed `--cursor-local-force` or brings back an invalid `--cursor-mode` after you correct it (PIF-362).
+<!-- npm-release:unreleased:end -->
+
+- Keep consumed Cursor force and corrected mode overrides cleared across restart (PIF-362) (#589) ([f0a5d7b](https://github.com/fitchmultz/pi-cursor-sdk/commit/f0a5d7b8c2c632c6f18c2169ac18d8541b538614))
+
+### What's Changed
+* Keep consumed Cursor force and corrected mode overrides cleared across restart by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/589
+
+
+**Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.60...v0.5.61
+
 ## 0.5.60 - 2026-12-14
 
 <!-- npm-release:unreleased:start -->

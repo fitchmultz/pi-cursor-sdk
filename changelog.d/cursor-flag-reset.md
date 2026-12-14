@@ -1,1 +1,0 @@
-- On Fitch Pi with flag reset support, restarting no longer repeats a consumed `--cursor-local-force` or brings back an invalid `--cursor-mode` after you correct it (PIF-362).

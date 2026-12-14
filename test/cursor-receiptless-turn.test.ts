@@ -9,7 +9,9 @@ function configFor(runtime: "local" | "cloud"): CursorResolvedSdkConfig {
 	return resolveCursorSdkConfig({
 		env: {},
 		user: {},
-		builtIn: { runtime, cloud: { contextHandoff: "bootstrap" } },
+		// allowLocalState false is what sends cloud preparation through the local-state
+		// inspection this suite asserts on, so pin it rather than inherit a builtin default.
+		builtIn: { runtime, cloud: { contextHandoff: "bootstrap", allowLocalState: false } },
 	});
 }
 

@@ -195,7 +195,14 @@ export function registerCursorProviderBinding(
 				// A side call carries none of the session's occupancy or native source roles.
 				request: Object.freeze({ purpose: "normal" as const }),
 				usageRecorder: captureCursorUsageRecorder(pi, ctx),
-				scope: Object.freeze({ ...sessionScope, scopeKey: `${sessionScope.scopeKey}\0side-call:${sideCallCount}` }),
+				// The unique key isolates pooled agents and live runs. Session settings
+				// must still resolve through the session, or mode and fast fall back to
+				// that fresh record's defaults.
+				scope: Object.freeze({
+					...sessionScope,
+					scopeKey: `${sessionScope.scopeKey}\0side-call:${sideCallCount}`,
+					settingsScopeKey: sessionScope.scopeKey,
+				}),
 				recordCloudLifecycle: captureCursorCloudLifecycleRecorder(pi),
 			};
 		});
@@ -205,7 +212,10 @@ export function registerCursorProviderBinding(
 		try {
 			const headers = options?.headers;
 			const owner = headers && requestOwners.get(headers);
-			if (headers) {
+			// Only a receipt is one-shot. Headers that never carried one belong to a
+			// side call bringing its own, and marking them spent would make that call
+			// look like a replay of itself.
+			if (headers && owner) {
 				requestOwners.delete(headers);
 				consumedRequestHeaders.add(headers);
 			}
@@ -213,8 +223,9 @@ export function registerCursorProviderBinding(
 			if (binding.state === "closed" || (binding.state === "registered" && !owner)) throw inactiveError();
 			if (current.isUnavailable(model.id)) throw unavailableCursorRouterMode(model.id);
 			if (!owner) {
-				// A replay of an already-spent receipt keeps failing closed; only headers that
-				// never carried a receipt mark a side call.
+				// A replayed receipt keeps failing closed. Headers that were never a
+				// receipt cannot be in this set, which is what lets a side call's own
+				// headers through.
 				if (headers && consumedRequestHeaders.has(headers)) throw new Error(RECEIPTLESS_OWNERSHIP_ERROR);
 				serve = sideCallServe();
 			} else {

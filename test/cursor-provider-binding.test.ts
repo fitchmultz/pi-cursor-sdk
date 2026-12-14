@@ -164,10 +164,22 @@ describe("provider header receipts and operation membership", () => {
 		// A unique key per call: the session key would resume its pooled agent mid-turn.
 		expect(ownership!.scope.scopeKey).toContain("\0side-call:");
 		expect(ownership!.request).not.toHaveProperty("occupancyFloor");
+		// Settings and config must still resolve through the session: the unique key is
+		// only for pooled agents and live-run isolation.
+		const sessionScopeKey = ownership!.scope.scopeKey.split("\0side-call:")[0];
+		expect(ownership!.scope.settingsScopeKey).toBe(sessionScopeKey);
+		expect(ownership!.scope.settingsScopeKey).not.toContain("side-call");
 		await collectEvents(b.stream(makeModel(), b.context()));
 		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]?.scope.scopeKey).not.toBe(ownership!.scope.scopeKey);
 	});
 
+	it("serves a receipt-less side call whose headers never carried a receipt", async () => {
+		const b = await binding();
+		// A side call can pass its own headers (session id and friends) without a native receipt.
+		const events = await collectEvents(b.stream(makeModel(), b.context(), { headers: { "x-session-id": "side-call" } }));
+		expect(events.at(-1)?.type).toBe("done");
+		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toHaveProperty("scope");
+	});
 	it("keeps a receipt-less side call fail-closed when another Cursor session is live", async () => {
 		const b = await binding();
 		await binding();

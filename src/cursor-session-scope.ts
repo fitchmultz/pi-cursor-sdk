@@ -21,6 +21,12 @@ type CursorSessionScopeChangeHandler = (previousScopeKey: string) => Promise<voi
 export interface CursorTurnScope {
 	readonly cwd: string;
 	readonly scopeKey: string;
+	/**
+	 * Key whose session settings and config this turn reads. Set only when `scopeKey`
+	 * is a per-call resource key, as for a receipt-less side call: its own key would
+	 * otherwise resolve a fresh default settings record.
+	 */
+	readonly settingsScopeKey?: string;
 	/** Durable identity only; never use it to own live runtime resources. */
 	readonly persistentScopeKey?: string;
 	readonly sessionFile: string | undefined;

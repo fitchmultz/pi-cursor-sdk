@@ -74,7 +74,7 @@ export class CursorProviderTurnRunner {
 			// prepare dispatch below always act on the same config snapshot.
 			const teamId = resolveCursorTeamId();
 			this.resolvedApiKey = resolveCursorApiKey(options?.apiKey);
-			const resolvedConfig = resolveCursorProviderTurnConfig(cwd, scope.projectTrusted, scope.scopeKey);
+			const resolvedConfig = resolveCursorProviderTurnConfig(cwd, scope.projectTrusted, scope.settingsScopeKey ?? scope.scopeKey);
 			this.runtimeTarget = resolvedConfig.runtime.value;
 			const nativeToolsEnabled = resolveCursorNativeToolsEnabled();
 			assertCursorNativeToolsRuntime(this.runtimeTarget, nativeToolsEnabled);

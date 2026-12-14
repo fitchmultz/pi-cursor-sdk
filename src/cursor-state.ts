@@ -629,7 +629,7 @@ export function registerCursorRuntimeControls(pi: CursorRuntimeControlsExtension
 				ctx.ui.notify(`Invalid Cursor mode "${args.trim()}". ${usage}`, "error");
 				return;
 			}
-			const cli = getCursorSessionSettings(cursorSettingsScopeForContext(ctx)).cli;
+			const { cli, resetFlag } = getCursorSessionSettings(cursorSettingsScopeForContext(ctx));
 			const cliCursorModeState = cli.mode;
 			if (cliCursorModeState.kind === "valid") {
 				ctx.ui.notify(`Cursor mode is forced to ${cliCursorModeState.mode} by --cursor-mode`, "info");
@@ -638,7 +638,10 @@ export function registerCursorRuntimeControls(pi: CursorRuntimeControlsExtension
 			const clearedInvalidCliMode = cliCursorModeState.kind === "invalid";
 			try {
 				persistCursorModePreference(pi, mode, cursorSettingsScopeForContext(ctx));
-				if (clearedInvalidCliMode) cli.mode = { kind: "unset" };
+				if (clearedInvalidCliMode) {
+					resetFlag?.("cursor-mode");
+					cli.mode = { kind: "unset" };
+				}
 			} catch (error) {
 				updateCursorStatus(ctx);
 				ctx.ui.notify(`Failed to save Cursor mode preference: ${error instanceof Error ? error.message : String(error)}`, "error");

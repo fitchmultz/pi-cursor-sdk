@@ -14,6 +14,53 @@ import { CLOUD_LIFECYCLE_ENTRY_TYPE, CLOUD_LIFECYCLE_JOURNAL_PREFIX } from "../s
 
 setupNativeCursorHarness();
 
+test("working sessions keep an armed CLI force but not a consumed force or a corrected invalid mode", { timeout: 60000 }, async (t) => {
+  await concurrentFixture(t, async ({ root, create }) => {
+    const probe = join(root, "flag-probe.mjs");
+    await writeFile(probe, `export default function(pi) {
+      pi.registerFlag("fixture-can-reset", { type: "boolean", default: typeof pi.resetFlag === "function" });
+    }`);
+    const { session, manager, cwd } = await create("flag-owner", {
+      flags: { "cursor-local-force": true, "cursor-mode": "review", "cursor-no-fast": true }, beforeExtensions: [probe],
+    });
+    if (!session.extensionRunner.getFlagValues().get("fixture-can-reset") || !session.acquireWorkingSession) {
+      return t.skip("Host has no working-session flag reset");
+    }
+    const capture = async () => {
+      const hold = await session.acquireWorkingSession({ boundary: "settled" });
+      try { hold.assertHeld(); return hold.state; } finally { await hold.release(); }
+    };
+    await session.prompt("/cursor-mode plan");
+    const before = new Map((await capture()).flags);
+    assert.equal(before.get("cursor-mode"), "");
+    assert.equal(before.get("cursor-local-force"), true);
+    await session.prompt("consume the CLI force");
+    assert.equal(session.messages.at(-1).stopReason, "stop");
+    assert.equal(state.sends.at(-1).force, true);
+    const workingSession = await capture();
+    const after = new Map(workingSession.flags);
+    assert.equal(after.get("cursor-local-force"), false);
+    assert.equal(after.get("cursor-no-fast"), true);
+    const { session: restored } = await createAgentSession({ workingSession });
+    try {
+      await restored.bindExtensions({ mode: "rpc" });
+      await restored.prompt("continue after restore");
+      assert.equal(restored.messages.at(-1).stopReason, "stop");
+      assert.equal(state.sends.at(-1).force, undefined);
+      assert.equal(state.sends.at(-1).mode, "plan");
+    } finally {
+      await restored.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+      restored.dispose();
+    }
+    const fresh = await create("new-owner", {
+      cwd, manager: SessionManager.open(manager.getSessionFile()), flags: { "cursor-local-force": true },
+    });
+    await fresh.session.prompt("new explicit request on the same journal");
+    assert.equal(fresh.session.messages.at(-1).stopReason, "stop");
+    assert.equal(state.sends.at(-1).force, true);
+  });
+});
+
 // Capture beneath the process-owned sink by installing before extension
 // initialization. Keep capture installed until all fixture sessions shut down.
 async function captureNativeOutput(run) {

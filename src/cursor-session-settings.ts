@@ -12,6 +12,9 @@ export type CursorCliModeState =
 /** One-shot `--cursor-local-force` of a CLI owner; send initiation consumes it even if the send rejects. */
 export type CursorCliLocalForce = "notRequested" | "armed" | "consumed";
 
+/** Fitch Pi can also clear an owned flag in its working-session snapshot. */
+type ResetCursorFlag = (name: "cursor-local-force" | "cursor-mode") => void;
+
 /** `globalOnly`: the config write succeeded, then the session branch append failed. */
 export type CursorPreferenceSaveOutcome =
 	| { kind: "saved" }
@@ -59,6 +62,7 @@ function createSettings() {
 		http1GlobalOnly: false,
 		projectTrusted: false,
 		manager: undefined as object | undefined,
+		resetFlag: undefined as ResetCursorFlag | undefined,
 		cli: createCliSettings(),
 	};
 }
@@ -96,7 +100,7 @@ export function cursorSettingsScopeForContext(ctx: Partial<Pick<ExtensionContext
 	return manager ? cursorRuntimeSessionScopeKeyForManager(manager) : undefined;
 }
 
-export function registerCursorSessionSettings(pi: Pick<ExtensionAPI, "on">): void {
+export function registerCursorSessionSettings(pi: Pick<ExtensionAPI, "on" | "getFlag"> & { resetFlag?: ResetCursorFlag }): void {
 	let scopeKey: string | undefined;
 	let cli = createCliSettings();
 	pi.on("session_start", (event, ctx) => {
@@ -114,6 +118,11 @@ export function registerCursorSessionSettings(pi: Pick<ExtensionAPI, "on">): voi
 		cliOwners.set(ctx.sessionManager, cli);
 		legacySettings.cli = cli;
 		legacySettings.manager = ctx.sessionManager;
+		legacySettings.resetFlag = pi.resetFlag?.bind(pi);
+		// Embedded hosts may replay their original flags when constructing a replacement binding.
+		if (cli.localForce === "consumed" && pi.getFlag("cursor-local-force") === true) {
+			legacySettings.resetFlag?.("cursor-local-force");
+		}
 		legacySettings.projectTrusted = getCursorSessionProjectTrusted(pi);
 	});
 	pi.on("session_shutdown", (event, ctx) => {
@@ -132,6 +141,7 @@ export function registerCursorSessionSettings(pi: Pick<ExtensionAPI, "on">): voi
 
 export function markCursorCliLocalForceConsumed(scopeKey?: string): void {
 	const state = getCursorSessionSettings(scopeKey);
+	state.resetFlag?.("cursor-local-force");
 	state.cli.localForce = "consumed";
 	if (state.manager) consumedCliForce.managers.add(state.manager);
 }

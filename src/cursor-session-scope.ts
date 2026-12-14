@@ -113,6 +113,27 @@ export function countLiveCursorSessions(): number {
 	return live;
 }
 
+/**
+ * True when `pi` is the only live Cursor session scope in this process.
+ *
+ * Counting live scopes proves a session exists; it does not prove that session is the
+ * caller's. A receipt-less side call may only be served when both are true, or it could
+ * be served from another session's scope and context.
+ */
+export function isOnlyLiveCursorSession(pi: object): boolean {
+	let live = 0;
+	let mine = false;
+	for (const reference of liveScopes) {
+		const candidate = reference.deref();
+		if (!candidate || isCursorExtensionDisposed(candidate)) {
+			liveScopes.delete(reference);
+			continue;
+		}
+		live += 1;
+		if (candidate === pi) mine = true;
+	}
+	return mine && live === 1;
+}
 export function hasLiveCursorSessions(): boolean {
 	return countLiveCursorSessions() > 0;
 }

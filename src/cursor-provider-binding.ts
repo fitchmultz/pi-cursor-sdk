@@ -20,7 +20,7 @@ import { captureCursorUsageRecorder } from "./cursor-usage-ledger.js";
 import { getCursorNativeToolDisplayState } from "./cursor-native-tool-display-state.js";
 import { getRegisteredCursorPiToolBridge } from "./cursor-pi-tool-bridge.js";
 import { createCursorLazyStream } from "./cursor-provider-lazy.js";
-import { countLiveCursorSessions, getCursorSessionScopeSnapshot, isCursorExtensionDisposed } from "./cursor-session-scope.js";
+import { getCursorSessionScopeSnapshot, isCursorExtensionDisposed, isOnlyLiveCursorSession } from "./cursor-session-scope.js";
 import { captureCursorRequestProjection, resolveCursorRequestProvenance, type CursorRequestProvenance } from "./cursor-request-provenance.js";
 import type { CursorSdkOutputNoticeHandler } from "./cursor-sdk-output-filter.js";
 
@@ -184,20 +184,36 @@ export function registerCursorProviderBinding(
 	 * concurrent side calls queue behind each other. Zero or several live sessions stay
 	 * ambiguous and fail closed.
 	 */
+/**
+	 * Serves a call that arrived without a receipt, such as Pi's compaction or another
+	 * extension's side call. It cannot be attributed to a sibling, but when the only live
+	 * Cursor session is this one it can only have come from this session.
+	 *
+	 * The turn is marked receiptless and the provider prepares it as a summary turn: no
+	 * tools, a throwaway store, no pooled agent and no live run. That is what makes it safe
+	 * to serve from a session that is itself waiting on the call — a conversation turn would
+	 * resume the caller's pooled agent, and a pooled agent per call would leak one per call.
+	 *
+	 * The queue key is unique per call so the side call does not queue behind, and deadlock
+	 * on, the turn that invoked it. It is not a settings key: settings still resolve through
+	 * the session, or mode and fast would fall back to a fresh record's defaults.
+	 */
 	const sideCallServe = (): RequestReceipt["serve"] => {
 		if (binding.state !== "active" || binding.closed) throw inactiveError();
 		const ctx = liveContext;
-		if (!ctx || isCursorExtensionDisposed(pi) || countLiveCursorSessions() !== 1) throw new Error(RECEIPTLESS_OWNERSHIP_ERROR);
-		return createCursorLazyStream(() => {
+		if (!ctx || isCursorExtensionDisposed(pi) || !isOnlyLiveCursorSession(pi)) throw new Error(RECEIPTLESS_OWNERSHIP_ERROR);
+		return createCursorLazyStream((_model, _context, options) => {
 			sideCallCount += 1;
 			const sessionScope = getCursorSessionScopeSnapshot(pi);
 			return {
-				// A side call carries none of the session's occupancy or native source roles.
-				request: Object.freeze({ purpose: "normal" as const }),
+				// No occupancy floor and no native source roles: none of that is about this
+				// request. The purpose is not invented either — a compaction or tree signal that
+				// reached this call still says which Pi operation asked.
+				request: Object.freeze({
+					purpose: (options?.signal && operations.get(options.signal)) || "normal",
+					receiptless: true as const,
+				}),
 				usageRecorder: captureCursorUsageRecorder(pi, ctx),
-				// The unique key isolates pooled agents and live runs. Session settings
-				// must still resolve through the session, or mode and fast fall back to
-				// that fresh record's defaults.
 				scope: Object.freeze({
 					...sessionScope,
 					scopeKey: `${sessionScope.scopeKey}\0side-call:${sideCallCount}`,

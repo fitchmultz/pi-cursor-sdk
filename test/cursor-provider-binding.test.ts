@@ -10,7 +10,7 @@ import { createPiHarness, makeAssistantMessage, makeModel, collectEvents, create
 import type { createCursorLazyStream } from "../src/cursor-provider-lazy.js";
 import { registerCursorProviderBinding } from "../src/cursor-provider-binding.js";
 import { registerCursorNativeToolDisplayState } from "../src/cursor-native-tool-display-state.js";
-import { registerCursorSessionScope } from "../src/cursor-session-scope.js";
+import { isOnlyLiveCursorSession, registerCursorSessionScope } from "../src/cursor-session-scope.js";
 import { captureCursorRequestProjection, resolveCursorRequestProvenance } from "../src/cursor-request-provenance.js";
 import { streamCursor } from "../src/cursor-provider.js";
 
@@ -180,12 +180,40 @@ describe("provider header receipts and operation membership", () => {
 		expect(events.at(-1)?.type).toBe("done");
 		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toHaveProperty("scope");
 	});
+	it("keeps the purpose a receipt-less side call was asked to serve", async () => {
+		const b = await binding();
+		const signal = new AbortController().signal;
+		// Pi compacts through a side call too; that is not a normal turn.
+		await b.pi.runSessionBeforeCompact({ signal });
+		await collectEvents(b.stream(makeModel(), b.context(), { signal }));
+		const ownership = vi.mocked(streamCursor).mock.calls.at(-1)?.[3];
+		expect(ownership).toMatchObject({ request: { purpose: "compaction", receiptless: true } });
+		expect(ownership!.request).not.toHaveProperty("occupancyFloor");
+	});
+
+	it("marks a served side call receiptless so it is prepared without tools or a pooled agent", async () => {
+		const b = await binding();
+		await collectEvents(b.stream(makeModel(), b.context()));
+		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toMatchObject({ request: { purpose: "normal", receiptless: true } });
+	});
+
+
 	it("keeps a receipt-less side call fail-closed when another Cursor session is live", async () => {
 		const b = await binding();
 		await binding();
 		const events = await collectEvents(b.stream(makeModel(), b.context()));
 		expect(events.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("no native session request receipt") } });
 		expect(vi.mocked(streamCursor)).not.toHaveBeenCalled();
+	});
+	it("only claims the sole live session when that session is the asking one", async () => {
+		const b = await binding();
+		expect(isOnlyLiveCursorSession(b.pi)).toBe(true);
+		const sibling = await binding();
+		// Two live scopes: neither may claim to be the only one.
+		expect(isOnlyLiveCursorSession(b.pi)).toBe(false);
+		expect(isOnlyLiveCursorSession(sibling.pi)).toBe(false);
+		await sibling.pi.runSessionShutdown({ reason: "quit" });
+		expect(isOnlyLiveCursorSession(b.pi)).toBe(true);
 	});
 	describe("shared ModelRuntime bootstrap registrant", () => {
 		async function sharedRuntime() {

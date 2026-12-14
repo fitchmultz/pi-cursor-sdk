@@ -16,6 +16,12 @@ interface BackgroundInput extends ToolBoundary {
 
 export interface CursorRequestProvenance {
 	readonly purpose: "normal" | "compaction" | "tree";
+	/**
+	 * Set for a call served without a native session receipt (Pi compaction, or another
+	 * extension's side call). It carries no tool surface and no pooled agent, so the turn
+	 * must not be prepared as a conversation turn.
+	 */
+	readonly receiptless?: true;
 	readonly occupancyFloor?: number;
 	/** Canonical native source roles in converted conversation order, only for an equivalent request. */
 	readonly nativeSourceRoles?: readonly string[];

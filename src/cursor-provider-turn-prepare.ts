@@ -495,7 +495,9 @@ export async function prepareCursorProviderTurn(
 	invalidateCursorModelMetadataForCredential(billingFingerprint, prepareParams.teamId);
 	const fastEnabled = resolvedConfig.runtime.value === "cloud" ? undefined : getEffectiveFastForModelId(model.id, params.scope.settingsScopeKey ?? params.scope.scopeKey);
 	const selection = buildCursorModelSelection(model.id, options?.reasoning ?? "off", fastEnabled);
-	if (resolvedConfig.runtime.value === "local" && params.request.purpose !== "normal") {
+	// A receiptless side call has no tool surface and no pooled agent, so it takes the
+	// summary path even though its purpose is "normal".
+	if (resolvedConfig.runtime.value === "local" && (params.request.purpose !== "normal" || params.request.receiptless)) {
 		return prepareCursorSummaryProviderTurn(prepareParams, selection);
 	}
 	const agentMode = getCursorProviderAgentModeOrThrow(params.scope.settingsScopeKey ?? params.scope.scopeKey);

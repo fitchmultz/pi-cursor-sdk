@@ -4,6 +4,20 @@
 
 ## Unreleased
 
+## 0.5.60 - 2026-12-14
+
+<!-- npm-release:unreleased:start -->
+- Local agents now honor an explicit sandbox opt-out in your personal Cursor SDK settings or environment, even when Cursor has a sandbox policy. Remove the opt-out to inherit that policy. Project settings can request sandboxing but cannot disable it (PIF-362).
+<!-- npm-release:unreleased:end -->
+
+- Honor explicit local Cursor sandbox settings without weakening inherited policy (PIF-362) (#588) ([86f1a36](https://github.com/fitchmultz/pi-cursor-sdk/commit/86f1a3675a2a8eff60623c8390394bd6dd3606a8))
+
+### What's Changed
+* Honor explicit Cursor sandbox opt-outs and preserve inherited policy by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/588
+
+
+**Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.59...v0.5.60
+
 ## 0.5.59 - 2026-12-12
 
 <!-- npm-release:unreleased:start -->

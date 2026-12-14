@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { isUtf8 } from "node:buffer";
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -70,7 +71,11 @@ async function captureNativeOutput(run) {
     (typeof encoding === "function" ? encoding : callback)?.();
     return true;
   };
-  process.stdout.write = process.stderr.write = collect;
+  // Node's test worker also writes binary reporter frames here, including prior failures.
+  process.stdout.write = (bytes, encoding, callback) => typeof bytes !== "string" && !isUtf8(bytes)
+    ? stdout.call(process.stdout, bytes, encoding, callback)
+    : collect(bytes, encoding, callback);
+  process.stderr.write = collect;
   try { await run({ collect, retained }); }
   finally { process.stdout.write = stdout; process.stderr.write = stderr; }
 }
@@ -203,8 +208,6 @@ test("registered Cursor provider preserves native bridge, replay, usage, queues,
       await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
       session.dispose();
     }
-    state.heldCwds.clear();
-    state.failedCwds.clear();
     globalThis.fetch = originalFetch;
     for (const key of Object.keys(process.env)) if (!(key in previousEnv)) delete process.env[key];
     Object.assign(process.env, previousEnv);

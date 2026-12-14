@@ -7,15 +7,24 @@ import { join } from "node:path";
 import { mkdir } from "node:fs/promises";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
-export const state = globalThis[Symbol.for("pi-cursor-native-fixture")] ??= {
-  created: [], sends: [], disposed: [], cancelled: [], bridgeResults: [], stores: [],
-  heldCwds: new Set(), failedCwds: new Set(),
-  configured: [], defaultRootCwds: [],
-  usageByCwd: new Map(),
-  cloudMutations: [],
-  outputByCwd: new Map(), waitOutputByCwd: new Map(),
-  resumed: [],
-};
+function createFixtureState() {
+  return {
+    created: [], sends: [], disposed: [], cancelled: [], stores: [], resumed: [],
+    bridgeCatalog: [], bridgeResults: [],
+    heldCwds: new Set(), failedCwds: new Set(),
+    configured: [], defaultRootCwds: [],
+    usageByCwd: new Map(),
+    cloudMutations: [], cloudMutationWait: undefined,
+    outputByCwd: new Map(), waitOutputByCwd: new Map(),
+  };
+}
+
+export const state = globalThis[Symbol.for("pi-cursor-native-fixture")] ??= createFixtureState();
+export function resetNativeCursorState() {
+  // Preserve the object held by every loaded extension graph; replace all per-test observations and controls.
+  Object.assign(state, createFixtureState());
+}
+
 export const Cursor = {
   configure(options) { state.configured.push(options); },
   models: { list: async () => [{

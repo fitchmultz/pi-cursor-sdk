@@ -115,7 +115,7 @@ export interface CursorLiveRunCoordinator {
 	attachSdkRun(run: CursorLiveRun, sdkRun: CursorLiveSdkRun): void;
 	settle(run: CursorLiveRun, outcome: CursorLiveRunSettledOutcome): void;
 	recordSdkTurnEnded(run: CursorLiveRun, usage?: CursorSdkTurnUsage): void;
-	noteSdkModelCall(run: CursorLiveRun, modelCallId: string): void;
+	noteSdkModelCall(run: CursorLiveRun, modelCallId: string, options?: { notify?: boolean }): void;
 	recordSdkModelCallCompleted(run: CursorLiveRun, modelCallId: string, usage?: CursorSdkTurnUsage): void;
 	hasUntakenSdkTurnObservation(run: CursorLiveRun): boolean;
 	hasPendingSiblingNativeTools(run: CursorLiveRun): boolean;
@@ -445,10 +445,10 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 			notifyProgress(run);
 		},
 
-		noteSdkModelCall(run, modelCallId): void {
+		noteSdkModelCall(run, modelCallId, options): void {
 			if (run.resources.kind !== "open") return;
 			getPrivateState(run).sdkUsage.noteModelCall(modelCallId);
-			notifyProgress(run);
+			if (options?.notify) notifyProgress(run);
 		},
 
 		recordSdkModelCallCompleted(run, modelCallId, usage): void {

@@ -29,6 +29,11 @@ import {
 import { captureProviderTestOwnership, streamCursor } from "./helpers/cursor-provider-ownership.js";
 import { streamCursor as streamOwnedCursor } from "../src/cursor-provider.js";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+import type { SDKAgent } from "@cursor/sdk";
+import { cursorLiveRuns, drainCursorLiveRunTurn } from "../src/cursor-provider-live-run-drain.js";
+import type { CursorPiToolBridgeRun } from "../src/cursor-pi-tool-bridge.js";
+import { makeAssistantMessage } from "./helpers/pi-harness.js";
 import { captureCursorUsageRecorder, readCursorUsageView } from "../src/cursor-usage-ledger.js";
 import { __testUtils as cursorProviderTestUtils } from "../src/cursor-provider.js";
 import { __testUtils as sessionAgentTestUtils } from "../src/cursor-session-agent.js";
@@ -1149,5 +1154,156 @@ describe("streamCursor native replay live run", () => {
 		expect(getErrorEvent(events).reason).toBe("aborted");
 		expect(cursorProviderTestUtils.pendingCursorNativeRunCount()).toBe(0);
 		expect(cancelRun).toHaveBeenCalled();
+	});
+
+	it("wakes immediately on delayed model-call-completed usage without 25 ms polling lag and switches to sibling wait when a sibling starts mid-wait", async () => {
+		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		const registeredTools: RegisteredTool[] = [];
+		await registerNativeToolDisplayForTest(registeredTools);
+
+		const fastRun = deferredRunWait();
+		mockCreatedAgent({
+			send: vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+				emitCompletedSdkToolCall(opts.onDelta, {
+					callId: "c-fast",
+					modelCallId: "model-fast-wake",
+					name: "read",
+					args: { path: "fast.md" },
+					value: { content: "# Fast" },
+				});
+				// 7 ms after both 75 ms initial settle windows (150 ms), inside the 125 ms usage wait.
+				setTimeout(() => {
+					opts.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: "model-fast-wake",
+							usage: { inputTokens: 20_000, outputTokens: 50, cacheReadTokens: 19_000, cacheWriteTokens: 0 },
+						},
+					});
+				}, 157);
+				return asMockCursorRun({ id: "run-fast-wake", agentId: "agent-1", status: "running", wait: fastRun.wait });
+			}),
+		});
+
+		try {
+			const startAt = Date.now();
+			const fastDone = getDoneEvent(await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" })));
+			expect(Date.now() - startAt).toBe(157);
+			expect(fastDone.message.usage.cacheRead).toBe(19_000);
+		} finally {
+			fastRun.settle({ id: "run-fast-wake", status: "finished", result: "" });
+			await cursorProviderTestUtils.releaseAllPendingCursorLiveRunsForTests();
+		}
+
+		const bridgeRun: CursorPiToolBridgeRun = {
+			id: "bridge-fast-wake",
+			enabled: true,
+			snapshot: { tools: [], mcpToolNameToPiToolName: new Map(), piToolNameToMcpToolName: new Map() },
+			takeQueuedToolRequests: () => [],
+			resolveToolResults: async () => undefined,
+			resolveToolResultsFromContext: async () => undefined,
+			hasPendingToolCalls: () => true,
+			onPendingToolCallsChanged: () => () => undefined,
+			hasPendingPiToolCallId: (id) => id === "pi-call-wake",
+			isBridgeMcpToolCall: () => true,
+			setOnToolRequest: () => undefined,
+			setDebugRecorder: () => undefined,
+			cancel: () => undefined,
+			dispose: async () => undefined,
+		};
+		const bridgeLiveRun = cursorLiveRuns.start({
+			id: "run-bridge-wake",
+			agent: {} as SDKAgent,
+			bridgeRun,
+			promptInputTokens: 50,
+		});
+		try {
+			cursorLiveRuns.queueEvent(bridgeLiveRun, {
+				type: "bridge-tool",
+				request: {
+					runId: "bridge-fast-wake",
+					bridgeCallId: "bridge-call-1",
+					piToolCallId: "pi-call-wake",
+					piToolName: "read",
+					mcpToolName: "pi__read",
+					args: { path: "README.md" },
+				},
+			});
+			// 7 ms after the 75 ms settle window in drainCursorLiveRunTurn (not a 25 ms boundary).
+			setTimeout(() => {
+				cursorLiveRuns.recordSdkTurnEnded(bridgeLiveRun, {
+					inputTokens: 18_000,
+					outputTokens: 40,
+					cacheReadTokens: 17_000,
+					cacheWriteTokens: 0,
+				});
+			}, 82);
+			const bridgeStartAt = Date.now();
+			const bridgeStream = createAssistantMessageEventStream();
+			const bridgePartial = makeAssistantMessage();
+			const drainResult = await drainCursorLiveRunTurn(bridgeStream, bridgePartial, makeModel(), makeContext(), bridgeLiveRun, 0);
+			expect(drainResult).toBe("toolUse");
+			expect(Date.now() - bridgeStartAt).toBe(82);
+			expect(bridgePartial.usage.cacheRead).toBe(17_000);
+		} finally {
+			await cursorLiveRuns.release(bridgeLiveRun);
+		}
+
+		const siblingRun = deferredRunWait();
+		mockCreatedAgent({
+			send: vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+				emitCompletedSdkToolCall(opts.onDelta, {
+					callId: "c1",
+					modelCallId: "model-midwait-sibling",
+					name: "read",
+					args: { path: "first.md" },
+					value: { content: "# First" },
+				});
+				// Sibling starts inside the 125 ms usage wait, then completes well past 75 + 125 = 200 ms.
+				setTimeout(() => {
+					opts.onDelta({
+						update: {
+							type: "tool-call-started",
+							callId: "c2",
+							modelCallId: "model-midwait-sibling",
+							toolCall: { name: "bash", args: { command: "echo slow" } },
+						},
+					});
+				}, 180);
+				setTimeout(() => {
+					opts.onDelta({
+						update: {
+							type: "tool-call-completed",
+							callId: "c2",
+							modelCallId: "model-midwait-sibling",
+							toolCall: {
+								name: "bash",
+								args: { command: "echo slow" },
+								result: { status: "success", value: { stdout: "slow\n", stderr: "", exitCode: 0 } },
+							},
+						},
+					});
+					opts.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: "model-midwait-sibling",
+							usage: { inputTokens: 30_000, outputTokens: 80, cacheReadTokens: 28_500, cacheWriteTokens: 0 },
+						},
+					});
+				}, 420);
+				return asMockCursorRun({ id: "run-midwait-sibling", agentId: "agent-1", status: "running", wait: siblingRun.wait });
+			}),
+		});
+
+		try {
+			const eventsPromise = collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
+			await vi.advanceTimersByTimeAsync(450);
+			const done = getDoneEvent(await eventsPromise);
+			expect(done.message.content.filter(isToolCallBlock).map((block) => block.name)).toEqual(["read", "bash"]);
+			expect(done.message.usage.cacheRead).toBe(28_500);
+		} finally {
+			siblingRun.settle({ id: "run-midwait-sibling", status: "finished", result: "" });
+			await cursorProviderTestUtils.releaseAllPendingCursorLiveRunsForTests();
+		}
 	});
 });

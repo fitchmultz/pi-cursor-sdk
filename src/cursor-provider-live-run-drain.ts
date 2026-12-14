@@ -142,19 +142,50 @@ async function emitTextDeltas(
 	return emitter.closeText();
 }
 
+const CURSOR_LIVE_USAGE_WAIT_MS = 125;
+
 export async function settleCursorLiveToolBatch(run: CursorLiveRun): Promise<void> {
 	const eventType = cursorLiveRuns.peekEvent(run)?.type;
 	if (eventType !== "tool" && eventType !== "bridge-tool") return;
 	await scheduler.wait(75);
 }
 
+/**
+ * Waits for the next live-run state change up to `remainingMs`. Returns `true` when a change
+ * arrives before the deadline and `false` when the deadline expires; rethrows caller aborts.
+ */
+async function waitForCursorLiveChangeBeforeDeadline(
+	run: CursorLiveRun,
+	version: number,
+	remainingMs: number,
+	signal?: AbortSignal,
+): Promise<boolean> {
+	if (signal?.aborted) throw new CursorLiveRunAbortError();
+	if (run.resources.kind !== "open" || cursorLiveRuns.getChangeVersion(run) !== version) return true;
+	if (remainingMs <= 0) return false;
+	const deadline = AbortSignal.timeout(remainingMs);
+	try {
+		await cursorLiveRuns.waitForChange(run, version, signal ? AbortSignal.any([signal, deadline]) : deadline);
+		return true;
+	} catch (error) {
+		if (signal?.aborted || !deadline.aborted) throw error;
+		return false;
+	}
+}
+
 async function waitForCursorLiveSdkTurnEnded(run: CursorLiveRun, signal?: AbortSignal): Promise<void> {
-	const deadline = Date.now() + 125;
-	while (!cursorLiveRuns.hasUntakenSdkTurnObservation(run) && run.outcome.kind === "running" && run.resources.kind === "open") {
-		const remainingMs = deadline - Date.now();
-		if (remainingMs <= 0) return;
-		await scheduler.wait(Math.min(25, remainingMs));
+	const deadline = Date.now() + CURSOR_LIVE_USAGE_WAIT_MS;
+	while (true) {
 		if (signal?.aborted) throw new CursorLiveRunAbortError();
+		const version = cursorLiveRuns.getChangeVersion(run);
+		if (
+			cursorLiveRuns.hasUntakenSdkTurnObservation(run)
+			|| run.outcome.kind !== "running"
+			|| run.resources.kind !== "open"
+		) {
+			return;
+		}
+		if (!(await waitForCursorLiveChangeBeforeDeadline(run, version, deadline - Date.now(), signal))) return;
 	}
 }
 
@@ -231,13 +262,11 @@ async function coalesceAndAwaitNativeToolBatch(
 			flushEligibleNativeBatchTraces(turn, run, false);
 			return;
 		}
-		usageDeadline ??= Date.now() + 125;
-		const remainingMs = usageDeadline - Date.now();
-		if (remainingMs <= 0) {
+		usageDeadline ??= Date.now() + CURSOR_LIVE_USAGE_WAIT_MS;
+		if (!(await waitForCursorLiveChangeBeforeDeadline(run, version, usageDeadline - Date.now(), signal))) {
 			flushEligibleNativeBatchTraces(turn, run, false);
 			return;
 		}
-		await scheduler.wait(Math.min(25, remainingMs));
 	}
 }
 

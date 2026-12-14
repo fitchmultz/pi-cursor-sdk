@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
-import { after, afterEach } from "node:test";
+import { after, afterEach, beforeEach } from "node:test";
 import { Type } from "typebox";
-import { state, Cursor, storeRootOf } from "../fixtures/native-cursor-sdk.mjs";
+import { state, Cursor, resetNativeCursorState, storeRootOf } from "../fixtures/native-cursor-sdk.mjs";
 import { __testUtils as outputFilterTestUtils } from "../../shared/cursor-sdk-output-filter.mjs";
 import { writeRawTestEvidence } from "./raw-test-evidence.mjs";
 
@@ -22,6 +22,7 @@ const corePackage = JSON.parse(await readFile(corePackagePath, "utf8"));
 export const { Agent: PiAgent } = await import(pathToFileURL(join(dirname(corePackagePath), corePackage.exports["."].import)));
 
 export function setupNativeCursorHarness() {
+  beforeEach(resetNativeCursorState);
   afterEach(() => outputFilterTestUtils.resetProcessOutputFilter());
   // Only external Cursor transport/storage is substituted; Pi's loader,
   // registered provider, scheduler, persisted sessions and loopback MCP are real.
@@ -125,12 +126,6 @@ export async function concurrentFixture(t, run) {
         } finally { session.dispose(); }
       }
     } finally {
-      state.heldCwds.clear();
-      state.failedCwds.clear();
-      state.cloudMutationWait = undefined;
-      state.usageByCwd.clear();
-      state.outputByCwd.clear();
-      state.waitOutputByCwd.clear();
       globalThis.fetch = originalFetch;
       for (const key of Object.keys(process.env)) if (!(key in previousEnv)) delete process.env[key];
       Object.assign(process.env, previousEnv);

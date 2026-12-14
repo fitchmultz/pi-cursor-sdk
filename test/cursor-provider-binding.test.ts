@@ -154,6 +154,27 @@ describe("provider header receipts and operation membership", () => {
 		expect(closed.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("not active") } });
 	});
 
+	it("serves a receipt-less side call from the only live session, isolated from its own turn", async () => {
+		const b = await binding();
+		// No before_provider_headers ran: this is Pi's compaction or another extension's side call.
+		const events = await collectEvents(b.stream(makeModel(), b.context()));
+		expect(events.at(-1)?.type).toBe("done");
+		const ownership = vi.mocked(streamCursor).mock.calls.at(-1)?.[3];
+		expect(ownership).toMatchObject({ request: { purpose: "normal" }, scope: { sessionId: b.manager.getSessionId(), cwd: "/tmp/provenance-owner" } });
+		// A unique key per call: the session key would resume its pooled agent mid-turn.
+		expect(ownership!.scope.scopeKey).toContain("\0side-call:");
+		expect(ownership!.request).not.toHaveProperty("occupancyFloor");
+		await collectEvents(b.stream(makeModel(), b.context()));
+		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]?.scope.scopeKey).not.toBe(ownership!.scope.scopeKey);
+	});
+
+	it("keeps a receipt-less side call fail-closed when another Cursor session is live", async () => {
+		const b = await binding();
+		await binding();
+		const events = await collectEvents(b.stream(makeModel(), b.context()));
+		expect(events.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("no native session request receipt") } });
+		expect(vi.mocked(streamCursor)).not.toHaveBeenCalled();
+	});
 	describe("shared ModelRuntime bootstrap registrant", () => {
 		async function sharedRuntime() {
 			const f = fixture();

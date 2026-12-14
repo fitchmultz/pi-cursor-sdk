@@ -97,14 +97,18 @@ export function isCursorExtensionDisposed(pi: Pick<CursorSessionScopeExtensionAp
 	}
 }
 
-export function hasLiveCursorSessions(): boolean {
-	let live = false;
+export function countLiveCursorSessions(): number {
+	let live = 0;
 	for (const reference of liveScopes) {
 		const pi = reference.deref();
-		if (pi && !isCursorExtensionDisposed(pi)) live = true;
+		if (pi && !isCursorExtensionDisposed(pi)) live += 1;
 		else liveScopes.delete(reference);
 	}
 	return live;
+}
+
+export function hasLiveCursorSessions(): boolean {
+	return countLiveCursorSessions() > 0;
 }
 
 /** Runtime ownership key; persisted identities are captured separately. */

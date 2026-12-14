@@ -103,14 +103,20 @@ export function isCursorExtensionDisposed(pi: Pick<CursorSessionScopeExtensionAp
 	}
 }
 
-export function countLiveCursorSessions(): number {
-	let live = 0;
+/** Drops dead scopes and reports the live ones. Both callers below must agree, so both
+ * read this instead of walking `liveScopes` themselves. */
+function liveCursorSessions(): object[] {
+	const live: object[] = [];
 	for (const reference of liveScopes) {
 		const pi = reference.deref();
-		if (pi && !isCursorExtensionDisposed(pi)) live += 1;
+		if (pi && !isCursorExtensionDisposed(pi)) live.push(pi);
 		else liveScopes.delete(reference);
 	}
 	return live;
+}
+
+export function countLiveCursorSessions(): number {
+	return liveCursorSessions().length;
 }
 
 /**
@@ -121,19 +127,10 @@ export function countLiveCursorSessions(): number {
  * be served from another session's scope and context.
  */
 export function isOnlyLiveCursorSession(pi: object): boolean {
-	let live = 0;
-	let mine = false;
-	for (const reference of liveScopes) {
-		const candidate = reference.deref();
-		if (!candidate || isCursorExtensionDisposed(candidate)) {
-			liveScopes.delete(reference);
-			continue;
-		}
-		live += 1;
-		if (candidate === pi) mine = true;
-	}
-	return mine && live === 1;
+	const live = liveCursorSessions();
+	return live.length === 1 && live[0] === pi;
 }
+
 export function hasLiveCursorSessions(): boolean {
 	return countLiveCursorSessions() > 0;
 }

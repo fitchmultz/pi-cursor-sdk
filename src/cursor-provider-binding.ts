@@ -65,7 +65,11 @@ interface RequestReceipt {
 // ModelRuntime keep the first instance's provider, so receipts must be visible process-wide.
 const requestOwners = processState("pi-cursor-sdk.provider-request-receipts.v1", () => new WeakMap<object, RequestReceipt>());
 // Header objects a stream call already spent. A second call on one of these replays a consumed
-// receipt; it is not a side call, and must keep failing closed.
+// receipt, so it keeps failing closed rather than being treated as a side call.
+//
+// The set holds object identity, so this catches a caller that reuses the receipt's own
+// headers. A caller that builds fresh headers every time is served as a side call, which is
+// intended: only the receipts this binding handed out can be replayed.
 const consumedRequestHeaders = processState("pi-cursor-sdk.provider-consumed-request-headers.v1", () => new WeakSet<object>());
 // Keep the argument order used by other loaded copies of this extension.
 type CatalogWireListener = (issue: CursorModelFallbackIssue | undefined, metadata: readonly CursorModelMetadata[], provenance: CursorModelCatalogProvenance) => void;
@@ -175,15 +179,7 @@ export function registerCursorProviderBinding(
 		});
 		requestOwners.set(event.headers, { binding, pi, serve });
 	});
-	/**
-	 * Serves a call that arrived without a receipt, such as Pi's compaction or another
-	 * extension's side call. It cannot be attributed to a sibling, but with exactly one live
-	 * Cursor session it can only have come from that session, so it runs as a fresh tool-less
-	 * turn in that session's scope. The scope key is unique per call on purpose: reusing the
-	 * session key would resume its pooled agent mid-turn, and one shared key would make
-	 * concurrent side calls queue behind each other. Zero or several live sessions stay
-	 * ambiguous and fail closed.
-	 */
+
 /**
 	 * Serves a call that arrived without a receipt, such as Pi's compaction or another
 	 * extension's side call. It cannot be attributed to a sibling, but when the only live

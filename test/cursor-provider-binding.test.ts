@@ -206,6 +206,21 @@ describe("provider header receipts and operation membership", () => {
 		expect(vi.mocked(streamCursor)).not.toHaveBeenCalled();
 	});
 
+	it("serves a receipt-less side call from the session it names when several are live", async () => {
+		const b = await binding();
+		const sibling = await binding();
+		// Two live Cursor sessions: the sole-live rule cannot pick one, so only a named session can.
+		const named = await collectEvents(b.stream(makeModel(), b.context(), { sessionId: sibling.manager.getSessionId() }));
+		expect(named.at(-1)?.type).toBe("done");
+		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toMatchObject({ scope: { sessionId: sibling.manager.getSessionId() }, request: { receiptless: true } });
+		const namedSelf = await collectEvents(sibling.stream(makeModel(), sibling.context(), { sessionId: b.manager.getSessionId() }));
+		expect(namedSelf.at(-1)?.type).toBe("done");
+		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toMatchObject({ scope: { sessionId: b.manager.getSessionId() }, request: { receiptless: true } });
+		// An unknown session id names nothing attributable, so it keeps failing closed.
+		const unknown = await collectEvents(b.stream(makeModel(), b.context(), { sessionId: "not-a-cursor-session" }));
+		expect(unknown.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("no native session request receipt") } });
+	});
+
 	it("only claims the sole live session when that session is the asking one", async () => {
 		const b = await binding();
 		expect(isOnlyLiveCursorSession(b.pi)).toBe(true);

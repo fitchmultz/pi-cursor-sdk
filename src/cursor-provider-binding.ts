@@ -71,6 +71,30 @@ const requestOwners = processState("pi-cursor-sdk.provider-request-receipts.v1",
 // headers. A caller that builds fresh headers every time is served as a side call, which is
 // intended: only the receipts this binding handed out can be replayed.
 const consumedRequestHeaders = processState("pi-cursor-sdk.provider-consumed-request-headers.v1", () => new WeakSet<object>());
+// A receipt-less side call can name its session (StreamOptions.sessionId). Those serves must be
+// visible process-wide for the same reason receipts are: the naming session may be in another
+// extension graph. Each entry runs that session's own receipt-less turn.
+interface ReceiptlessSessionServe {
+	readonly pi: BindingExtension;
+	readonly serve: () => RequestReceipt["serve"];
+}
+const receiptlessServes = processState("pi-cursor-sdk.receiptless-session-serves.v1", () => new Map<string, ReceiptlessSessionServe>());
+
+function forgetReceiptlessServe(pi: object): void {
+	for (const [sessionId, entry] of receiptlessServes) if (entry.pi === pi) receiptlessServes.delete(sessionId);
+}
+
+/** The receipt-less serve of the session `sessionId` named, pruned once that session is gone. */
+function receiptlessServeFor(sessionId: string): (() => RequestReceipt["serve"]) | undefined {
+	const entry = receiptlessServes.get(sessionId);
+	if (!entry) return undefined;
+	if (isCursorExtensionDisposed(entry.pi)) {
+		receiptlessServes.delete(sessionId);
+		return undefined;
+	}
+	return entry.serve;
+}
+
 // Keep the argument order used by other loaded copies of this extension.
 type CatalogWireListener = (issue: CursorModelFallbackIssue | undefined, metadata: readonly CursorModelMetadata[], provenance: CursorModelCatalogProvenance) => void;
 interface CatalogChannel { published: boolean; issue?: CursorModelFallbackIssue; metadata?: readonly CursorModelMetadata[]; provenance?: CursorModelCatalogProvenance }
@@ -182,8 +206,9 @@ export function registerCursorProviderBinding(
 
 	/**
 	 * Serves a call that arrived without a receipt, such as Pi's compaction or another
-	 * extension's side call. It cannot be attributed to a sibling, but when the only live
-	 * Cursor session is this one it can only have come from this session.
+	 * extension's side call. It is attributable when the caller named this session
+	 * (`StreamOptions.sessionId`) or when this is the only live Cursor session, so it can only
+	 * have come from this session.
 	 *
 	 * The turn is marked receiptless and the provider prepares it as a summary turn: no
 	 * tools, a throwaway store, no pooled agent and no live run. That is what makes it safe
@@ -194,10 +219,13 @@ export function registerCursorProviderBinding(
 	 * on, the turn that invoked it. It is not a settings key: settings still resolve through
 	 * the session, or mode and fast would fall back to a fresh record's defaults.
 	 */
-	const sideCallServe = (): RequestReceipt["serve"] => {
+	const sideCallServe = (attributed = false): RequestReceipt["serve"] => {
 		if (binding.state !== "active" || binding.closed) throw inactiveError();
 		const ctx = liveContext;
-		if (!ctx || isCursorExtensionDisposed(pi) || !isOnlyLiveCursorSession(pi)) throw new Error(RECEIPTLESS_OWNERSHIP_ERROR);
+		if (!ctx || isCursorExtensionDisposed(pi)) throw new Error(RECEIPTLESS_OWNERSHIP_ERROR);
+		// A call that named this session says which one it is; anything else has to be the only
+		// live session to be attributable at all.
+		if (!attributed && !isOnlyLiveCursorSession(pi)) throw new Error(RECEIPTLESS_OWNERSHIP_ERROR);
 		return createCursorLazyStream((_model, _context, options) => {
 			sideCallCount += 1;
 			const sessionScope = getCursorSessionScopeSnapshot(pi);
@@ -239,7 +267,11 @@ export function registerCursorProviderBinding(
 				// receipt cannot be in this set, which is what lets a side call's own
 				// headers through.
 				if (headers && consumedRequestHeaders.has(headers)) throw new Error(RECEIPTLESS_OWNERSHIP_ERROR);
-				serve = sideCallServe();
+				// A side call that named its session is served by that session even when several are
+				// live. Nothing else can pick one, so it keeps the sole-live-session rule.
+				const named = options?.sessionId;
+				const namedServe = named === undefined ? undefined : receiptlessServeFor(named);
+				serve = namedServe ? namedServe() : sideCallServe();
 			} else {
 				// A registrant that never started is a shared-runtime host's bootstrap instance
 				// (e.g. PI WEB). It delegates to the module that issued the receipt.
@@ -286,6 +318,10 @@ export function registerCursorProviderBinding(
 		if (!binding.activate()) return;
 		registry = ctx.modelRegistry;
 		liveContext = ctx;
+		// Re-registered on every start: a session can be replaced under the same extension.
+		forgetReceiptlessServe(pi);
+		const sessionId = ctx.sessionManager.getSessionId();
+		if (sessionId) receiptlessServes.set(sessionId, { pi, serve: () => sideCallServe(true) });
 		unsubscribeServingCatalog();
 		const nextSubscriber: CatalogSubscriber = {
 			stream,
@@ -312,6 +348,7 @@ export function registerCursorProviderBinding(
 		binding.closed = true;
 		registry = undefined;
 		liveContext = undefined;
+		forgetReceiptlessServe(pi);
 		unsubscribeServingCatalog();
 	});
 	return (

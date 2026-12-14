@@ -397,6 +397,7 @@ async function prepareCursorLocalProviderTurn(
 					id: useNativeToolReplay ? nativeReplayId : bridgeRun?.id ?? nativeReplayId,
 					agent,
 					nativeToolsEnabled,
+					sandboxEnabled: localSafety.sandboxEnabled,
 					bridgeRun,
 					sessionBridgeRun,
 					sessionAgentScopeKey,

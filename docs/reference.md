@@ -313,12 +313,18 @@ Cursor SDK `plan` mode can produce plan-oriented output and Cursor todo/plan act
 
 **Hook enforcement is not qualified by settings loading or replay cards.** SDK 1.0.37 source retains Shell `preToolUse` command-rewrite plumbing. The retained SDK 1.0.36 offline probe executed a rewritten command using private lexical bindings and permissive approval; it is not an executed SDK 1.0.37 canary. That is not an end-to-end Pi/rtk or security-policy guarantee. Replay may show the original model arguments before the SDK applies a rewrite. Verify the hook decision and actual executed command together when relying on hooks; the reported native-Agent/Pi discrepancy remains open in [#173](https://github.com/fitchmultz/pi-cursor-sdk/issues/173).
 
-Cursor SDK local safety controls stay off by default. Enable them explicitly for one run:
+Auto-review is off by default. Without a sandbox setting, Pi leaves Cursor’s own policy (including `~/.cursor/sandbox.json`) in effect. To request both for one run:
 
 ```bash
 PI_CURSOR_AUTO_REVIEW=1 PI_CURSOR_SANDBOX=1 pi --model cursor/grok-4.6
 pi --model cursor/grok-4.6 --cursor-auto-review --cursor-sandbox
 ```
+
+`--cursor-sandbox` requests sandboxing first, followed by `PI_CURSOR_SANDBOX`, a trusted project’s opt-in, and your `~/.pi/agent/cursor-sdk.json` setting. A project can request sandboxing but cannot turn it off. Untrusted project settings are ignored.
+
+**Explicit off overrides Cursor’s own sandbox default.** This applies to `PI_CURSOR_SANDBOX=0` (also `false`, `off`, `no`, `none`, or `disabled`) and a personal `local.sandboxOptions.enabled: false`. To keep Cursor’s policy, remove the opt-out. Blank or unrecognized environment values leave the next setting in effect.
+
+Local agents are only reused or resumed with a matching sandbox setting. If it changes while a run is waiting for Pi tool results, use `/cursor-abort` before retrying under the new setting.
 
 For manual stuck-run recovery only, explicitly force-expire the active persisted local SDK run before sending:
 
@@ -509,7 +515,7 @@ With SDK-default storage selected, SDK 1.0.37 retains SDK 1.0.36's workspace-roo
 
 It only deletes superseded local `agent-*` IDs that this extension recorded as cleanup candidates, one exact ID at a time through the Cursor SDK using the candidate's recorded store identity (or, only with default storage selected, the SDK default workspace store for legacy candidates without one), and protects agents still resumable from any session-tree branch. Before SDK deletion it verifies and fsyncs an exact intent in the Pi session JSONL, then verifies and fsyncs the result; a missing or non-durable intent prevents deletion, while a missing or non-durable result leaves the durable intent—and a conservative current-process marker—blocking automatic retry. A candidate with a recorded store identity that is invalid for the current session is durably marked non-retryable and excluded from later cleanup attempts. It does not sweep any SDK store or call lower-level empty delete filters. Removing a pi session file does not automatically remove its persisted store directory. After permanently retiring that session and confirming no pi process is using it, a recorded root may be removed manually only when it is the exact cwd/session-derived current or surviving legacy `pi-sessions/<session-hash>/` directory. Do not remove a stale recorded MD5 path after migration: resolve and verify the actual owning directory first. Never manually remove the SDK default workspace root, which legacy entries may record and other sessions may share.
 
-Only enabled local safety values are passed to `Agent.create({ local })`; false/default values are omitted to preserve the current local-agent behavior. Local force is one-shot/manual-only through CLI/env and is passed only to the next `Agent.send({ local: { force: true } })`. Local resume is enabled by default for local runtime; opt out with `local.resume: false`, `--cursor-no-local-resume`, or `PI_CURSOR_LOCAL_RESUME=0`. Changes take effect on the next turn without recreating a healthy pooled agent.
+Local agents receive auto-review only when enabled. Pi passes explicit sandbox settings (including `false`) to `Agent.create` and `Agent.resume`, and omits the setting to inherit Cursor’s policy. Local force is one-shot/manual-only through CLI/env and is passed only to the next `Agent.send({ local: { force: true } })`. Local resume is enabled by default for local runtime; opt out with `local.resume: false`, `--cursor-no-local-resume`, or `PI_CURSOR_LOCAL_RESUME=0`. Changes to local resume take effect on the next turn without recreating a healthy pooled agent.
 
 ## Images
 

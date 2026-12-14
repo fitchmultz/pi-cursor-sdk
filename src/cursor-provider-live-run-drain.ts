@@ -17,6 +17,7 @@ import {
 	type CursorLiveNativeTool,
 	type CursorLiveRun,
 	type CursorLiveRunOutcome,
+	type CursorLocalRunPolicy,
 } from "./cursor-live-run-coordinator.js";
 import {
 	deleteCursorNativeToolDisplay,
@@ -492,7 +493,7 @@ export async function drainExistingCursorLiveRunBeforeSend(
 	turnDebugRecorder: CursorSdkEventDebugRecorder | undefined,
 	scopeKey: string,
 	occupancyFloor?: number,
-	nativeToolsEnabled = true,
+	{ nativeToolsEnabled = true, sandboxEnabled }: CursorLocalRunPolicy = {},
 ): Promise<CursorLiveRunDrainResult> {
 	turnDebugRecorder?.recordDrainEvent("pre_send_start", {});
 	const run = getPendingCursorLiveRun(context, scopeKey) ?? getActiveCursorLiveRunForCurrentScope(scopeKey);
@@ -507,6 +508,9 @@ export async function drainExistingCursorLiveRunBeforeSend(
 			// resolving a bridge waiter can resume the SDK's old tool surface.
 			if ((run.nativeToolsEnabled !== false) !== nativeToolsEnabled) {
 				throw new Error("Cursor native tool policy changed while a local run is pending; restore the prior policy to finish it or run /cursor-abort before retrying. Already-executed work is not undone.");
+			}
+			if (run.sandboxEnabled !== sandboxEnabled && run.outcome.kind === "running") {
+				throw new Error("Cursor sandbox policy changed while a local run is pending; run /cursor-abort before retrying. Already-executed work is not undone.");
 			}
 			const consumed = cursorLiveRuns.consumeToolResults(run, context, getCursorNativeReplayIdFromToolCallId);
 			await run.bridgeRun?.resolveToolResults(consumed.toolResults);

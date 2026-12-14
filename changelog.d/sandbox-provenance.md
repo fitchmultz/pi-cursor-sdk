@@ -1,0 +1,1 @@
+- Local agents now honor an explicit sandbox opt-out in your personal Cursor SDK settings or environment, even when Cursor has a sandbox policy. Remove the opt-out to inherit that policy. Project settings can request sandboxing but cannot disable it (PIF-362).

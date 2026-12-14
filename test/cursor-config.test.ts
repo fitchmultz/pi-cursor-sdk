@@ -609,6 +609,15 @@ describe("Cursor SDK config resolver", () => {
 		expect(cloud.repo).toMatchObject({ value: "session-repo", source: "session" });
 	});
 
+	it("lets a project request sandboxing but never opt out for the user", () => {
+		const project = { local: { sandboxOptions: { enabled: false } } };
+		const user = { local: { sandbox: true } };
+		expect(resolveCursorSdkConfig({ env: {}, project }).local.sandboxEnabled).toMatchObject({ value: undefined, source: "builtin" });
+		expect(resolveCursorSdkConfig({ env: {}, project, user }).local.sandboxEnabled).toMatchObject({ value: true, source: "user" });
+		expect(resolveCursorSdkConfig({ env: {}, project: user, user: project }).local.sandboxEnabled).toMatchObject({ value: true, source: "project" });
+		expect(resolveCursorSdkConfig({ env: {}, user: project }).local.sandboxEnabled).toMatchObject({ value: false, source: "user" });
+	});
+
 	it("resolves local safety controls by CLI, env, project, user, built-in order", () => {
 		const user = { local: { autoReview: true, sandboxOptions: { enabled: true }, force: true, resume: true } };
 		const project = { local: { autoReview: false, sandbox: false, force: true, resume: false } };
@@ -617,6 +626,7 @@ describe("Cursor SDK config resolver", () => {
 		expect(resolveCursorSdkConfig().local.force).toMatchObject({ value: false, source: "builtin" });
 		expect(resolveCursorSdkConfig().local.resume).toMatchObject({ value: true, source: "builtin" });
 		expect(resolveCursorSdkConfig({ user }).local.sandboxEnabled).toMatchObject({ value: true, source: "user" });
+		expect(resolveCursorSdkConfig({ env: {}, user, project }).local.sandboxEnabled).toMatchObject({ value: true, source: "user" });
 		expect(resolveCursorSdkConfig({ user, project }).local.autoReview).toMatchObject({ value: false, source: "project" });
 		expect(resolveCursorSdkConfig({ user, project }).local.force).toMatchObject({ value: false, source: "builtin" });
 		expect(resolveCursorSdkConfig({ user, project }).local.resume).toMatchObject({ value: false, source: "project" });

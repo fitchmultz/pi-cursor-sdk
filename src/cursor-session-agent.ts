@@ -190,7 +190,7 @@ export function buildCursorLocalAgentOptions(options: {
 		...(options.store ? { store: options.store } : {}),
 		...(options.settingSources ? { settingSources: options.settingSources } : {}),
 		...(options.localSafety?.autoReview === true ? { autoReview: true } : {}),
-		...(options.localSafety?.sandboxEnabled === true ? { sandboxOptions: { enabled: true } } : {}),
+		...(options.localSafety?.sandboxEnabled === undefined ? {} : { sandboxOptions: { enabled: options.localSafety.sandboxEnabled } }),
 	};
 }
 
@@ -236,7 +236,8 @@ function buildSettingSourcesPoolKey(settingSources?: SettingSource[]): string {
 function buildLocalSafetyPoolKey(localSafety?: CursorLocalSafetyOptions): string {
 	return JSON.stringify({
 		autoReview: localSafety?.autoReview === true,
-		sandboxEnabled: localSafety?.sandboxEnabled === true,
+		// Historical false meant no SDK override. Only an explicit opt-out needs a new key.
+		sandboxEnabled: localSafety?.sandboxEnabled === false ? "off" : localSafety?.sandboxEnabled === true,
 	});
 }
 

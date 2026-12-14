@@ -18,7 +18,7 @@ function params(cwd = "/tmp/project") {
 		resumeAgent: vi.fn().mockImplementation(async (id: string) => agent(id)), localResume: true };
 }
 
-describe("MCP-only conversation compatibility", () => {
+describe("local conversation policy compatibility", () => {
 	beforeEach(async () => {
 		installCursorSessionStoreMock();
 		await pool.disposeAllSessionCursorAgents();
@@ -46,10 +46,14 @@ describe("MCP-only conversation compatibility", () => {
 		expect(base.createAgent.mock.calls[2][0]).not.toHaveProperty("tools");
 	});
 
-	it.each([false, true])("persists and resumes policy enabled=%s from real JSONL, refusing the opposite policy", async nativeToolsEnabled => {
+	it.each([
+		{ nativeToolsEnabled: false, sandboxEnabled: undefined },
+		{ nativeToolsEnabled: true, sandboxEnabled: undefined },
+		{ nativeToolsEnabled: true, sandboxEnabled: false },
+	])("resumes matching tools=$nativeToolsEnabled sandbox=$sandboxEnabled from real JSONL, refusing a policy change", async ({ nativeToolsEnabled, sandboxEnabled }) => {
 		const root = mkdtempSync(join(tmpdir(), "cursor-native-policy-"));
 		const base = params(root);
-		const options = { ...base, nativeToolsEnabled };
+		const options = { ...base, nativeToolsEnabled, localSafety: { sandboxEnabled } };
 		try {
 			let manager = SessionManager.create(root, join(root, "sessions"));
 			const pi = createPiHarness();
@@ -74,13 +78,14 @@ describe("MCP-only conversation compatibility", () => {
 			await pi.runSessionStart(context());
 			const samePolicy = await acquireSessionCursorAgent(options);
 			expect(samePolicy.resumed).toBe(true);
+			expect(base.resumeAgent.mock.calls[0][1].local.sandboxOptions?.enabled).toBe(sandboxEnabled);
 			expect(base.resumeAgent.mock.calls[0][1].tools).toEqual(nativeToolsEnabled ? undefined : ["mcp"]);
 			expect(base.createAgent.mock.calls[0][0].tools).toEqual(base.resumeAgent.mock.calls[0][1].tools);
 
 			await pool.disposeAllSessionCursorAgents(); resume.reset();
 			manager = SessionManager.open(file, join(root, "sessions"), root);
 			await pi.runSessionStart(context());
-			const otherPolicy = await acquireSessionCursorAgent({ ...base, nativeToolsEnabled: !nativeToolsEnabled });
+			const otherPolicy = await acquireSessionCursorAgent(sandboxEnabled === false ? base : { ...base, nativeToolsEnabled: !nativeToolsEnabled });
 			expect(otherPolicy.resumed).toBe(false);
 			expect(base.resumeAgent).toHaveBeenCalledOnce();
 			expect(base.createAgent).toHaveBeenCalledTimes(2);

@@ -56,11 +56,15 @@ export type CursorLiveRunResources =
 	| { kind: "releasing"; completion: Promise<void> }
 	| { kind: "released"; result: PromiseSettledResult<void> };
 
-export interface CursorLiveRun {
+/** Effective local policy captured when this SDK run was created. */
+export interface CursorLocalRunPolicy {
+	nativeToolsEnabled?: boolean;
+	sandboxEnabled?: boolean;
+}
+
+export interface CursorLiveRun extends CursorLocalRunPolicy {
 	id: string;
 	agent: SDKAgent;
-	/** Effective ordinary main-loop policy captured when this SDK run was created. */
-	nativeToolsEnabled?: boolean;
 	bridgeRun?: CursorPiToolBridgeRun;
 	sessionBridgeRun?: CursorPiToolBridgeRun;
 	sessionAgentScopeKey: string;
@@ -83,11 +87,9 @@ export interface CursorLiveRun {
 	nativeDisplay?: CursorNativeToolDisplayState;
 }
 
-export interface CursorLiveRunCreateParams {
+export interface CursorLiveRunCreateParams extends CursorLocalRunPolicy {
 	id: string;
 	agent: SDKAgent;
-	/** Effective ordinary main-loop policy captured when this SDK run was created. */
-	nativeToolsEnabled?: boolean;
 	bridgeRun?: CursorPiToolBridgeRun;
 	sessionBridgeRun?: CursorPiToolBridgeRun;
 	sessionAgentScopeKey?: string;
@@ -389,6 +391,7 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 				id: params.id,
 				agent: params.agent,
 				nativeToolsEnabled: params.nativeToolsEnabled !== false,
+				sandboxEnabled: params.sandboxEnabled,
 				bridgeRun: params.bridgeRun,
 				sessionBridgeRun: params.sessionBridgeRun,
 				sessionAgentScopeKey,

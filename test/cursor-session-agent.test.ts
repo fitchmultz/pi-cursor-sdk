@@ -758,27 +758,31 @@ describe("cursor-session-agent", () => {
 		}));
 	});
 
-	it("omits disabled local safety options from Agent.create", async () => {
+	it("keeps an explicit sandbox opt-out separate from the SDK default in both directions", async () => {
 		const createAgent = vi.fn().mockResolvedValue({
 			agentId: "agent-default-safe",
 			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
 		});
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
 
-		await acquireSessionCursorAgent({
+		const params = {
 			apiKey: "test-key",
-			agentMode: "agent",
+			agentMode: "agent" as const,
 			cwd: "/tmp/project",
 			modelSelection: { id: "composer-2.5" },
-			localSafety: { autoReview: false, sandboxEnabled: false },
 			createAgent,
-		});
+		};
+		const inherited = await acquireSessionCursorAgent(params);
+		const off = await acquireSessionCursorAgent({ ...params, localSafety: { autoReview: false, sandboxEnabled: false } });
+		const restored = await acquireSessionCursorAgent(params);
 
-		expect(createAgent).toHaveBeenCalledWith(expect.objectContaining({
-			local: expect.objectContaining({ cwd: "/tmp/project", store: expect.any(Object) }),
-		}));
-		expect(createAgent.mock.calls[0][0].local).not.toHaveProperty("autoReview");
+		expect(off.poolKey).not.toBe(inherited.poolKey);
+		expect(restored.poolKey).toBe(inherited.poolKey);
+		expect(createAgent).toHaveBeenCalledTimes(3);
 		expect(createAgent.mock.calls[0][0].local).not.toHaveProperty("sandboxOptions");
+		expect(createAgent.mock.calls[1][0].local).not.toHaveProperty("autoReview");
+		expect(createAgent.mock.calls[1][0].local.sandboxOptions).toEqual({ enabled: false });
+		expect(createAgent.mock.calls[2][0].local).not.toHaveProperty("sandboxOptions");
 	});
 
 	it("reloads the current ready SDK agent without recreating it", async () => {

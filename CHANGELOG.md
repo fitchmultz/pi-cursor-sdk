@@ -4,6 +4,26 @@
 
 ## Unreleased
 
+## 0.5.62 - 2026-12-14
+
+<!-- npm-release:unreleased:start -->
+<!-- npm-release:unreleased:end -->
+
+<!-- npm-release:carried:start -->
+- On Fitch Pi with flag reset support, restarting no longer repeats a consumed `--cursor-local-force` or brings back an invalid `--cursor-mode` after you correct it (PIF-362).
+<!-- npm-release:carried:end -->
+
+- Supersedes unpublished 0.5.61 from 403b0bfb06fa87cd6708d9ce8c1178fd2c780b6e. Includes all changes since v0.5.60; the original release records remain unchanged.
+
+- Isolate native Cursor fixture state and preserve test failure output (PIF-362) (#590) ([4c122c9](https://github.com/fitchmultz/pi-cursor-sdk/commit/4c122c9482705627ed8c1768b76531ccbc370768))
+
+### What's Changed
+* Keep consumed Cursor force and corrected mode overrides cleared across restart by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/589
+* Isolate native Cursor fixture state and preserve test failure output by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/590
+
+
+**Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.60...v0.5.62
+
 ## 0.5.61 - 2026-12-14
 
 <!-- npm-release:unreleased:start -->

@@ -251,6 +251,20 @@ describe("Cursor runtime state", () => {
 		expect(ctx.ui.notify).not.toHaveBeenCalledWith("Cursor mode is agent. Usage: /cursor-mode agent|plan", "info");
 	});
 
+	it("only clears the invalid host override after saving the corrected branch mode", async () => {
+		const { pi, ctx, commandCtx, commands } = createCursorRuntimeHarness({ modelId: "gpt-5.5@1m", cursorModeFlag: "review" });
+		const resetFlag = vi.fn();
+		Object.assign(pi, { resetFlag });
+		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
+		pi.appendEntry.mockImplementationOnce(() => { throw new Error("journal write failed"); });
+		await commands.get("cursor-mode")!.handler("plan", commandCtx);
+		expect(resetFlag).not.toHaveBeenCalled();
+		expect(() => getCursorProviderAgentModeOrThrow()).toThrow('Invalid --cursor-mode "review"');
+		await commands.get("cursor-mode")!.handler("plan", commandCtx);
+		expect(resetFlag).toHaveBeenCalledExactlyOnceWith("cursor-mode");
+		expect(getCursorProviderAgentModeOrThrow()).toBe("plan");
+	});
+
 	it("allows /cursor-mode to recover an interactive session from invalid --cursor-mode", async () => {
 		const { pi, ctx, commandCtx, commands } = createCursorRuntimeHarness({
 			modelId: "gpt-5.5@1m",

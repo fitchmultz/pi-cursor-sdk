@@ -299,7 +299,7 @@ Change the session mode interactively:
 /cursor-mode
 ```
 
-`/cursor-mode` with no argument reports the current mode and usage. The CLI flag does not persist to the session; slash-command changes are persisted with `pi.appendEntry()`.
+`/cursor-mode` with no argument reports the current mode and usage. The CLI override belongs to the launch, while slash-command changes are saved on the session branch. On Fitch Pi with flag reset support, correcting an invalid `--cursor-mode` with `/cursor-mode agent` or `/cursor-mode plan` also clears the invalid override across reloads and managed restarts. Valid CLI overrides still take precedence.
 
 Maintainers can run `/cursor-tools` in a Cursor model session to print bridge/manifest enablement, effective `PI_CURSOR_SETTING_SOURCES`, and the current registry's bridge exposure eligibility. This is not a live-run connection or invocation check; use the [bridge diagnostics](#cursor-provider-tool-contract) below for per-run observations. See [Cursor dogfood checklist](https://github.com/fitchmultz/pi-cursor-sdk/blob/main/docs/cursor-dogfood-checklist.md).
 
@@ -334,6 +334,8 @@ pi --model cursor/grok-4.6 --cursor-local-force
 ```
 
 This maps to the next actual `agent.send(..., { local: { force: true } })` only. SDK load, agent acquire, prompt preparation, or a pre-send abort does not consume it. The CLI flag stays armed until that send and is not rearmed by `/reload`, tree navigation, or `/new`, `/resume`, and `/fork` replacements to a persisted session file (including `--no-session` followed by `/resume <file>`). Pure in-memory `--no-session` replacements have no session file; use `PI_CURSOR_LOCAL_FORCE=1` for strictly once-per-process enforcement across `--no-session` replacements. Force is not a retry loop and does not cancel another live process's existing run handle; use it only when you know the persisted local run is wedged.
+
+On Fitch Pi with flag reset support, a managed restart preserves `--cursor-local-force` **only if the first send has not started**. Even a rejected send consumes it. Older snapshots that still contain `true` are treated as armed. A fresh launch with an explicit flag is a new request, even on the same session file. `PI_CURSOR_LOCAL_FORCE` is independent and applies once per process, including a new worker after restart.
 
 Branch-scoped local resume reattaches to recorded local SDK agents after a pi restart. It is on by default for local runtime and records agent IDs plus their SDK store identity only in pi session custom entries, never user/project config. Independently of resume, each local agent whose send is initiated is also recorded once per native pi session as a best-effort non-resumable `cursor-sdk-agent-lineage` custom entry at the `Agent.send()` boundary for forensic lineage; cloned/forked sessions record their own lineage under their new pi session ID. Disable resume per run with CLI/env, or persist an opt-out in config:
 

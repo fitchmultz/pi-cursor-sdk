@@ -53,6 +53,25 @@ describe("Cursor local force consumption", () => {
 		expect(mockSend.mock.calls[1]?.[1]).not.toHaveProperty("local");
 	});
 
+	it("resets the owning CLI flag only at send initiation, even if send rejects", async () => {
+		const pi = createPiHarness({ flagValues: { "cursor-local-force": true } });
+		const resetFlag = vi.fn();
+		registerCursorSessionScope(pi);
+		registerCursorRuntimeControls(Object.assign(pi, { resetFlag }));
+		await pi.runSessionStart({ model: makeModel("gpt-5.5@1m") });
+		mockedCreate.mockRejectedValueOnce(new Error("pre-send create failed"));
+		const send = () => collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
+		expect(getErrorEvent(await send()).error.errorMessage).toContain("pre-send create failed");
+		expect(resetFlag).not.toHaveBeenCalled();
+		const mockSend = vi.fn().mockRejectedValueOnce(new Error("send rejected")).mockResolvedValue(finishedRun());
+		mockCreatedAgent({ send: mockSend });
+		expect(getErrorEvent(await send()).error.errorMessage).toContain("send rejected");
+		await send();
+		expect(resetFlag).toHaveBeenCalledExactlyOnceWith("cursor-local-force");
+		expect(resetFlag.mock.invocationCallOrder[0]).toBeLessThan(mockSend.mock.invocationCallOrder[0]!);
+		expect(mockSend.mock.calls.map(call => call[1].local)).toEqual([{ force: true }, undefined]);
+	});
+
 	it("preserves environment local force after pre-send failure", async () => {
 		process.env.PI_CURSOR_LOCAL_FORCE = "1";
 		mockedCreate.mockRejectedValueOnce(new Error("pre-send create failed"));

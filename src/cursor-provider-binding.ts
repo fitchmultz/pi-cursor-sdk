@@ -180,7 +180,7 @@ export function registerCursorProviderBinding(
 		requestOwners.set(event.headers, { binding, pi, serve });
 	});
 
-/**
+	/**
 	 * Serves a call that arrived without a receipt, such as Pi's compaction or another
 	 * extension's side call. It cannot be attributed to a sibling, but when the only live
 	 * Cursor session is this one it can only have come from this session.

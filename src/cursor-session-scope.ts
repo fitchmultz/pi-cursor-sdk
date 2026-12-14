@@ -103,8 +103,7 @@ export function isCursorExtensionDisposed(pi: Pick<CursorSessionScopeExtensionAp
 	}
 }
 
-/** Drops dead scopes and reports the live ones. Both callers below must agree, so both
- * read this instead of walking `liveScopes` themselves. */
+/** Drops dead scopes and returns the live ones. */
 function liveCursorSessions(): object[] {
 	const live: object[] = [];
 	for (const reference of liveScopes) {
@@ -115,24 +114,14 @@ function liveCursorSessions(): object[] {
 	return live;
 }
 
-export function countLiveCursorSessions(): number {
-	return liveCursorSessions().length;
-}
-
-/**
- * True when `pi` is the only live Cursor session scope in this process.
- *
- * Counting live scopes proves a session exists; it does not prove that session is the
- * caller's. A receipt-less side call may only be served when both are true, or it could
- * be served from another session's scope and context.
- */
+/** True when `pi` is the only live Cursor session scope, so a receipt-less call can only be its own. */
 export function isOnlyLiveCursorSession(pi: object): boolean {
 	const live = liveCursorSessions();
 	return live.length === 1 && live[0] === pi;
 }
 
 export function hasLiveCursorSessions(): boolean {
-	return countLiveCursorSessions() > 0;
+	return liveCursorSessions().length > 0;
 }
 
 /** Runtime ownership key; persisted identities are captured separately. */

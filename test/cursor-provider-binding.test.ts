@@ -180,6 +180,7 @@ describe("provider header receipts and operation membership", () => {
 		expect(events.at(-1)?.type).toBe("done");
 		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toHaveProperty("scope");
 	});
+
 	it("keeps the purpose a receipt-less side call was asked to serve", async () => {
 		const b = await binding();
 		const signal = new AbortController().signal;
@@ -197,7 +198,6 @@ describe("provider header receipts and operation membership", () => {
 		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toMatchObject({ request: { purpose: "normal", receiptless: true } });
 	});
 
-
 	it("keeps a receipt-less side call fail-closed when another Cursor session is live", async () => {
 		const b = await binding();
 		await binding();
@@ -205,6 +205,7 @@ describe("provider header receipts and operation membership", () => {
 		expect(events.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("no native session request receipt") } });
 		expect(vi.mocked(streamCursor)).not.toHaveBeenCalled();
 	});
+
 	it("only claims the sole live session when that session is the asking one", async () => {
 		const b = await binding();
 		expect(isOnlyLiveCursorSession(b.pi)).toBe(true);
@@ -215,6 +216,7 @@ describe("provider header receipts and operation membership", () => {
 		await sibling.pi.runSessionShutdown({ reason: "quit" });
 		expect(isOnlyLiveCursorSession(b.pi)).toBe(true);
 	});
+
 	describe("shared ModelRuntime bootstrap registrant", () => {
 		async function sharedRuntime() {
 			const f = fixture();

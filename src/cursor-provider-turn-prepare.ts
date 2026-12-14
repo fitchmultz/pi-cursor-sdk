@@ -495,14 +495,15 @@ export async function prepareCursorProviderTurn(
 	invalidateCursorModelMetadataForCredential(billingFingerprint, prepareParams.teamId);
 	const fastEnabled = resolvedConfig.runtime.value === "cloud" ? undefined : getEffectiveFastForModelId(model.id, params.scope.settingsScopeKey ?? params.scope.scopeKey);
 	const selection = buildCursorModelSelection(model.id, options?.reasoning ?? "off", fastEnabled);
+	// Only a receipt-less call has to be kept away from tools. A receipt-backed compaction
+	// or tree request is an ordinary owned turn, and cloud already served those on the
+	// conversation path, so the guard below must not touch them.
+	if (params.request.receiptless && resolvedConfig.runtime.value !== "local") {
+		throw new Error("Cursor receipt-less side calls are only served on the local runtime; Cursor Cloud has no tool-less turn. Select local runtime or route the call to another provider.");
+	}
 	// A receiptless side call has no tool surface and no pooled agent, so it takes the
 	// summary path even though its purpose is "normal".
-	if (params.request.purpose !== "normal" || params.request.receiptless) {
-		// Only the local runtime has a tool-less summary turn. Serving a receiptless side call
-		// on cloud would hand it the session's tool surface, so it fails closed instead.
-		if (resolvedConfig.runtime.value !== "local") {
-			throw new Error("Cursor receipt-less side calls are only served on the local runtime; Cursor Cloud has no tool-less turn. Select local runtime or route the call to another provider.");
-		}
+	if (resolvedConfig.runtime.value === "local" && (params.request.purpose !== "normal" || params.request.receiptless)) {
 		return prepareCursorSummaryProviderTurn(prepareParams, selection);
 	}
 	const agentMode = getCursorProviderAgentModeOrThrow(params.scope.settingsScopeKey ?? params.scope.scopeKey);

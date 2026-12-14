@@ -461,12 +461,20 @@ export function buildCursorIncrementalPrompt(context: Context, options: CursorPr
 	return { text: parts.join(SECTION_SEPARATOR), images };
 }
 
-/** Native compaction/tree instructions are already a complete summarization request. */
-export function buildCursorSummaryPrompt(context: Context): CursorPrompt {
+/**
+ * Native compaction/tree instructions are already a complete summarization request, so no
+ * images travel with them. A receipt-less side call stands in for a conversation turn
+ * instead, and passes `includeImages` so the latest user screenshot still reaches the model.
+ */
+export function buildCursorSummaryPrompt(
+	context: Context,
+	options: { includeImages?: boolean } = {},
+): CursorPrompt {
 	const { systemPrompt } = resolveCursorPiContext(context);
-	const sections = normalizePiContextMessages(context.messages).map(formatMessage).filter((text): text is string => text !== undefined);
+	const messages = normalizePiContextMessages(context.messages);
+	const sections = messages.map(formatMessage).filter((text): text is string => text !== undefined);
 	if (systemPrompt) sections.unshift(`System instructions from pi:\n${systemPrompt}`);
-	return { text: sections.join(SECTION_SEPARATOR), images: [] };
+	return { text: sections.join(SECTION_SEPARATOR), images: options.includeImages ? extractLatestImages(messages) : [] };
 }
 
 export function buildCursorPrompt(context: Context, options: CursorPromptOptions = {}): CursorPrompt {

@@ -56,7 +56,8 @@ export async function prepareCursorSummaryProviderTurn(
 			}),
 		}));
 		throwIfAborted();
-		const prompt = buildCursorSummaryPrompt(params.context);
+		// A receipt-less call is a conversation turn in disguise, so it keeps the user's images.
+		const prompt = buildCursorSummaryPrompt(params.context, { includeImages: params.request.receiptless === true });
 		const promptInputTokens = estimateCursorPromptTokens(prompt, getCursorPromptOptions(params.model));
 		const nativeReplayId = createCursorNativeReplayId();
 		const textDeltas: string[] = [];
@@ -75,7 +76,7 @@ export async function prepareCursorSummaryProviderTurn(
 		return {
 			runtimeTarget: "local", execution: "summary", agent, cwd,
 			store: sessionStore.store, storeIdentity: sessionStore.identity,
-			payload: { text: prompt.text },
+			payload: { text: prompt.text, images: prompt.images.length > 0 ? prompt.images : undefined },
 			meta: {
 				sendPlan: { mode: "bootstrap", resetAgent: false, reason: "initial" },
 				prompt, bootstrap: true, promptInputTokens,

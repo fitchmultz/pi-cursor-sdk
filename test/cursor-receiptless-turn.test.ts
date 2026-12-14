@@ -46,6 +46,34 @@ describe("receiptless side calls never reach a tool-bearing turn", () => {
 		).rejects.toThrow(/only served on the local runtime/);
 	});
 
+	it("does not treat a receipt-backed cloud compaction as a receipt-less side call", async () => {
+		const { prepareCursorProviderTurn } = await import("../src/cursor-provider-turn-prepare.js");
+		const model = makeModel();
+		const context = makeContext();
+		// purpose compaction WITH a receipt, on cloud. The receipt-less guard must not fire;
+		// whatever cloud readiness says afterwards is not this change's business.
+		const error = await prepareCursorProviderTurn({
+			nativeToolsEnabled: true,
+			params: {
+				...captureProviderTestOwnership(model, context),
+				model,
+				context,
+				stream: { push: vi.fn() } as never,
+				partial: { content: [] } as never,
+				sdkEventDebugRef: {},
+				request: { purpose: "compaction" },
+			},
+			cwd: process.cwd(),
+			resolvedApiKey: "key",
+			sdkEventDebug: undefined,
+			throwIfAborted: vi.fn(),
+			resolvedConfig: configFor("cloud"),
+		}).then(
+			() => { throw new Error("expected cloud readiness to reject this offline fixture"); },
+			(error: unknown) => error,
+		);
+		expect((error as Error).message).not.toMatch(/only served on the local runtime/);
+	});
 	it("skips the live-run drain, which belongs to conversation turns", async () => {
 		vi.resetModules();
 		const drain = vi.fn(async () => "continueSend" as const);

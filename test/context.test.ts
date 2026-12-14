@@ -718,3 +718,28 @@ describe("cursor session prompt assembly", () => {
 		expect(planCursorSessionSend(sendState, turn2RebuiltContext).mode).toBe("incremental");
 	});
 });
+
+describe("buildCursorSummaryPrompt images", () => {
+	const context: Context = {
+		messages: [
+			{
+				role: "user",
+				content: [
+					{ type: "text", text: "what is wrong here?" },
+					{ type: "image", data: "shotbase64", mimeType: "image/png" },
+				],
+				timestamp: 1,
+			} satisfies UserMessage,
+		],
+	};
+
+	it("omits images for a compaction or tree summary, which is a summarization request", () => {
+		expect(buildCursorSummaryPrompt(context).images).toHaveLength(0);
+	});
+
+	it("keeps the latest user image when a receipt-less side call stands in for a conversation turn", () => {
+		const prompt = buildCursorSummaryPrompt(context, { includeImages: true });
+		expect(prompt.images).toHaveLength(1);
+		expect(prompt.images[0]).toMatchObject({ data: "shotbase64", mimeType: "image/png" });
+	});
+});

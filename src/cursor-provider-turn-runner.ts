@@ -87,7 +87,9 @@ export class CursorProviderTurnRunner {
 			sdkEventDebugRef.current = this.sdkEventDebug;
 			this.sdkEventDebug?.recordContextSnapshot(context);
 			let backgroundFollowUp: CursorBackgroundFollowUp | undefined;
-			if (resolvedConfig.runtime.value === "local" && this.params.request.purpose === "normal") {
+			// A receiptless side call is prepared as a summary turn, so it never joins or drains
+			// a live conversation run — not even one under its own per-call scope key.
+			if (resolvedConfig.runtime.value === "local" && this.params.request.purpose === "normal" && !this.params.request.receiptless) {
 				continuingRun = cursorLiveRuns.getActiveForScope(scope.scopeKey) !== undefined;
 				const drained = await drainExistingCursorLiveRunBeforeSend(
 					stream, partial, model, context, options?.signal, this.sdkEventDebug, scope.scopeKey, this.params.request.occupancyFloor,

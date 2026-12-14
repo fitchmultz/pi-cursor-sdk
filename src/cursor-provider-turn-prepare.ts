@@ -497,7 +497,12 @@ export async function prepareCursorProviderTurn(
 	const selection = buildCursorModelSelection(model.id, options?.reasoning ?? "off", fastEnabled);
 	// A receiptless side call has no tool surface and no pooled agent, so it takes the
 	// summary path even though its purpose is "normal".
-	if (resolvedConfig.runtime.value === "local" && (params.request.purpose !== "normal" || params.request.receiptless)) {
+	if (params.request.purpose !== "normal" || params.request.receiptless) {
+		// Only the local runtime has a tool-less summary turn. Serving a receiptless side call
+		// on cloud would hand it the session's tool surface, so it fails closed instead.
+		if (resolvedConfig.runtime.value !== "local") {
+			throw new Error("Cursor receipt-less side calls are only served on the local runtime; Cursor Cloud has no tool-less turn. Select local runtime or route the call to another provider.");
+		}
 		return prepareCursorSummaryProviderTurn(prepareParams, selection);
 	}
 	const agentMode = getCursorProviderAgentModeOrThrow(params.scope.settingsScopeKey ?? params.scope.scopeKey);

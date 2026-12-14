@@ -48,7 +48,10 @@ export async function prepareCursorSummaryProviderTurn(
 			model: selection,
 			mode: "agent",
 			tools: [],
-			local: buildCursorLocalAgentOptions({ cwd, store: sessionStore!.store, settingSources: [] }),
+			local: buildCursorLocalAgentOptions({
+				cwd, store: sessionStore!.store, settingSources: [],
+				localSafety: { sandboxEnabled: resolvedConfig.local.sandboxEnabled.value },
+			}),
 		}));
 		throwIfAborted();
 		const prompt = buildCursorSummaryPrompt(params.context);

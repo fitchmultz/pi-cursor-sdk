@@ -44,7 +44,7 @@ async function setCursorModeForProviderTest(mode: "agent" | "plan", existing?: R
 describe("streamCursor prompt and model config", () => {
 	beforeEach(resetCursorProviderTestState);
 
-	it("leaves local safety controls off by default", async () => {
+	it("leaves local safety controls to the SDK by default", async () => {
 		mockCreatedAgent({
 			send: vi.fn().mockResolvedValue({
 				id: "run-1",
@@ -116,6 +116,15 @@ describe("streamCursor prompt and model config", () => {
 		expect(pathAtCreate).toBeTruthy();
 		expect(isAbsolute(pathAtCreate!)).toBe(true);
 		expect(pathAtCreate!.replaceAll("\\", "/")).toContain(`@cursor/sdk-${process.platform}-${process.arch}`);
+	});
+
+	it("passes an explicit environment opt-out to the local SDK", async () => {
+		process.env.PI_CURSOR_SANDBOX = " off ";
+		mockCreatedAgent({ send: vi.fn().mockResolvedValue({
+			id: "run-off", status: "finished", wait: async () => ({ status: "finished", result: "done" }), supports: () => false,
+		}) });
+		await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
+		expect(getCreatedAgentOptions().local?.sandboxOptions).toEqual({ enabled: false });
 	});
 
 	it("passes enabled local safety controls from env into Agent.create", async () => {

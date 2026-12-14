@@ -291,6 +291,7 @@ describe("streamCursor bridge MCP", () => {
 	it("emits bridge MCP requests as real pi tool calls and resumes the same Cursor run after tool results in plan mode", async () => {
 		const model = { ...makeModel("composer-2"), cost: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0.5 } };
 		await setCursorModeForBridgeTest("plan");
+		process.env.PI_CURSOR_SANDBOX = "off";
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
 		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
 		const registeredTools: RegisteredTool[] = [];
@@ -404,6 +405,11 @@ describe("streamCursor bridge MCP", () => {
 				bashToolResultMessage,
 			];
 
+			// Returning to the inherited policy must not feed results to a run created with sandboxing off.
+			delete process.env.PI_CURSOR_SANDBOX;
+			const changed = await collectEvents(streamCursor(model, replayContext, { apiKey: "test-key" }));
+			expect(getErrorEvent(changed).error.errorMessage).toMatch(/sandbox policy changed.*\/cursor-abort/i);
+			process.env.PI_CURSOR_SANDBOX = "off";
 			const replayEventsPromise = collectEvents(streamCursor(model, replayContext, { apiKey: "test-key" }));
 			await expect(readCallPromise).resolves.toMatchObject({ content: [{ type: "text", text: "file contents" }] });
 			await expect(bashCallPromise).resolves.toMatchObject({ content: [{ type: "text", text: "/repo" }] });

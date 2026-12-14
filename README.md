@@ -66,7 +66,7 @@ Cursor controls file tools, shell commands, edits, and configured MCP servers. T
 
 A policy mismatch preserves the pending local run: restore its prior policy to finish, or use `/cursor-abort` to explicitly release this session's pending local run before retrying. The command also stops an active owning Cursor Pi turn. Pi's normal abort only signals an active Pi turn; after the mismatch error has settled, it does not reach the old Cursor waiter. Neither recovery path undoes already-executed work.
 
-Local runs leave Cursor auto-review and sandboxing off by default. Read the [safety controls and hook limits](https://github.com/fitchmultz/pi-cursor-sdk/blob/main/docs/reference.md#cursor-local-agent-config-and-safety-controls) before you depend on those controls or Cursor hooks.
+By default, local runs leave auto-review off and inherit Cursor’s sandbox policy. An explicit personal or environment opt-out overrides that policy. Read the [safety controls and hook limits](https://github.com/fitchmultz/pi-cursor-sdk/blob/main/docs/reference.md#cursor-local-agent-config-and-safety-controls) before you depend on those controls or Cursor hooks.
 
 ```bash
 # Verify the installed version supports the native-tool opt-out and /cursor-abort.

@@ -124,7 +124,7 @@ export interface CursorResolvedSdkConfig {
 	};
 	local: {
 		autoReview: CursorResolvedSetting<boolean>;
-		sandboxEnabled: CursorResolvedSetting<boolean>;
+		sandboxEnabled: CursorResolvedSetting<boolean | undefined>;
 		force: CursorResolvedSetting<boolean>;
 		resume: CursorResolvedSetting<boolean>;
 		useHttp1ForAgent: CursorResolvedSetting<boolean>;
@@ -815,9 +815,10 @@ export function resolveCursorSdkConfig(options: ResolveCursorSdkConfigOptions = 
 			sandboxEnabled: resolveOrdinaryField(LOCAL_ORDER, {
 				cli: cli?.local?.sandboxOptions?.enabled ?? cli?.local?.sandbox,
 				environment: env.local?.sandboxOptions?.enabled ?? env.local?.sandbox,
-				project: project?.local?.sandboxOptions?.enabled ?? project?.local?.sandbox,
+				// Even a trusted project may only opt in, never cancel the user's Pi or SDK policy.
+				project: (project?.local?.sandboxOptions?.enabled ?? project?.local?.sandbox) === true ? true : undefined,
 				user: user?.local?.sandboxOptions?.enabled ?? user?.local?.sandbox,
-				builtin: false,
+				builtin: undefined,
 			}),
 			force: resolveOrdinaryField(LOCAL_FORCE_ORDER, {
 				cli: cli?.local?.force,

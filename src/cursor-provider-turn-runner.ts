@@ -83,7 +83,10 @@ export class CursorProviderTurnRunner {
 			this.sdkEventDebug?.recordContextSnapshot(context);
 			if (resolvedConfig.runtime.value === "local" && this.params.request.purpose === "normal") {
 				continuingRun = cursorLiveRuns.getActiveForScope(scope.scopeKey) !== undefined;
-				const drained = await drainExistingCursorLiveRunBeforeSend(stream, partial, model, context, options?.signal, this.sdkEventDebug, scope.scopeKey, this.params.request.occupancyFloor, nativeToolsEnabled);
+				const drained = await drainExistingCursorLiveRunBeforeSend(
+					stream, partial, model, context, options?.signal, this.sdkEventDebug, scope.scopeKey, this.params.request.occupancyFloor,
+					{ nativeToolsEnabled, sandboxEnabled: resolvedConfig.local.sandboxEnabled.value },
+				);
 				// A toolUse or terminal drain already ended this provider turn.
 				if (drained !== "continueSend") return;
 				continuingRun = false;

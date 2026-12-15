@@ -337,6 +337,8 @@ This maps to the next actual `agent.send(..., { local: { force: true } })` only.
 
 On Fitch Pi with flag reset support, a managed restart preserves `--cursor-local-force` **only if the first send has not started**. Even a rejected send consumes it. Older snapshots that still contain `true` are treated as armed. A fresh launch with an explicit flag is a new request, even on the same session file. `PI_CURSOR_LOCAL_FORCE` is independent and applies once per process, including a new worker after restart.
 
+### Resume and storage
+
 Branch-scoped local resume reattaches to recorded local SDK agents after a pi restart. It is on by default for local runtime and records agent IDs plus their SDK store identity only in pi session custom entries, never user/project config. Independently of resume, each local agent whose send is initiated is also recorded once per native pi session as a best-effort non-resumable `cursor-sdk-agent-lineage` custom entry at the `Agent.send()` boundary for forensic lineage; cloned/forked sessions record their own lineage under their new pi session ID. Disable resume per run with CLI/env, or persist an opt-out in config:
 
 ```bash

@@ -43,7 +43,11 @@ CURSOR_API_KEY="your-key" npm run refresh:cursor-snapshots -- --write \
 
 ### Review and release qualification (`scripts/release-review.mjs`)
 
-Follow the [release review gate](../AGENTS.md#release-review-gate-maintainer) and [shared npm release procedure](https://github.com/fitchmultz/.github#automatic-npm-releases) (including [recovery](https://github.com/fitchmultz/.github/blob/main/docs/npm-releases.md#recovery) and [superseding failed unpublished versions](https://github.com/fitchmultz/.github/blob/main/docs/npm-releases.md#replace-a-failed-unpublished-version-with-fixed-source) via `npm-version.yml` `supersede-version` + `supersede-source`).
+Before every commit, push or release, run the independent maintainability review on the exact diff with `scripts/release-review.mjs` (`pre-commit`, `pre-push` or `release`). Fix all material findings and repeat until none remain.
+
+For PR review fixes, continue the existing worker with `agent_runs(continue)` if one exists. Otherwise fix the issue in the parent session; delegate a first worker only for large independent changes. Delegated children cannot spawn children.
+
+Follow the [shared npm release procedure](https://github.com/fitchmultz/.github#automatic-npm-releases) (including [recovery](https://github.com/fitchmultz/.github/blob/main/docs/npm-releases.md#recovery-and-superseding-a-failed-version) and [superseding failed unpublished versions](https://github.com/fitchmultz/.github/blob/main/docs/npm-releases.md#recovery-and-superseding-a-failed-version) via `npm-version.yml` `supersede-version` + `supersede-source`).
 
 `scripts/release-review.mjs` runs read-only Pi reviews in an isolated `HOME` using `ZAI_API_KEY` and `PI_RELEASE_REVIEW_SKILL` (default model `glm-5.3-flash`, overridable via `PI_RELEASE_REVIEW_MODEL`; optional `--review-context PATH`), enforcing full changed-file read coverage (`scripts/lib/release-review-read-coverage.mjs`):
 

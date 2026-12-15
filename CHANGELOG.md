@@ -4,6 +4,19 @@
 
 ## Unreleased
 
+## 0.5.63 - 2026-12-15
+
+<!-- npm-release:unreleased:start -->
+<!-- npm-release:unreleased:end -->
+
+- docs: explain local and cloud Cursor workflows and map provider internals (#591) ([e07a566](https://github.com/fitchmultz/pi-cursor-sdk/commit/e07a566b3646b0d96f48a98677e9fedef99c5fbb))
+
+### What's Changed
+* docs: clarify local and Cloud Cursor README and map architecture in AGENTS.md by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/591
+
+
+**Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.62...v0.5.63
+
 ## 0.5.62 - 2026-12-14
 
 <!-- npm-release:unreleased:start -->

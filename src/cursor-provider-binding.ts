@@ -78,21 +78,39 @@ interface ReceiptlessSessionServe {
 	readonly pi: BindingExtension;
 	readonly serve: () => RequestReceipt["serve"];
 }
-const receiptlessServes = processState("pi-cursor-sdk.receiptless-session-serves.v1", () => new Map<string, ReceiptlessSessionServe>());
+// Two runtimes can open the same persisted session, so an id maps to every binding that
+// claims it and a named call is served only while exactly one of them is live.
+const receiptlessServes = processState("pi-cursor-sdk.receiptless-session-serves.v2", () => new Map<string, ReceiptlessSessionServe[]>());
 
 function forgetReceiptlessServe(pi: object): void {
-	for (const [sessionId, entry] of receiptlessServes) if (entry.pi === pi) receiptlessServes.delete(sessionId);
+	for (const [sessionId, entries] of receiptlessServes) {
+		const kept = entries.filter((entry) => entry.pi !== pi);
+		if (kept.length > 0) receiptlessServes.set(sessionId, kept);
+		else receiptlessServes.delete(sessionId);
+	}
 }
 
-/** The receipt-less serve of the session `sessionId` named, pruned once that session is gone. */
+function registerReceiptlessServe(sessionId: string, entry: ReceiptlessSessionServe): void {
+	// A re-registered session replaces its own entry, never a sibling's claim on the same id.
+	const entries = (receiptlessServes.get(sessionId) ?? []).filter((existing) => existing.pi !== entry.pi);
+	receiptlessServes.set(sessionId, [...entries, entry]);
+}
+
+/**
+ * The receipt-less serve claiming `sessionId`. Two live bindings for one id are ambiguous, so
+ * they resolve to nothing and the call falls back to the sole-live-session rule, which fails
+ * closed rather than spending another runtime's settings and usage ledger.
+ */
 function receiptlessServeFor(sessionId: string): (() => RequestReceipt["serve"]) | undefined {
-	const entry = receiptlessServes.get(sessionId);
-	if (!entry) return undefined;
-	if (isCursorExtensionDisposed(entry.pi)) {
+	const entries = receiptlessServes.get(sessionId);
+	if (!entries) return undefined;
+	const live = entries.filter((entry) => !isCursorExtensionDisposed(entry.pi));
+	if (live.length === 0) {
 		receiptlessServes.delete(sessionId);
 		return undefined;
 	}
-	return entry.serve;
+	const [only] = live;
+	return live.length === 1 && only ? only.serve : undefined;
 }
 
 // Keep the argument order used by other loaded copies of this extension.
@@ -321,7 +339,7 @@ export function registerCursorProviderBinding(
 		// Re-registered on every start: a session can be replaced under the same extension.
 		forgetReceiptlessServe(pi);
 		const sessionId = ctx.sessionManager.getSessionId();
-		if (sessionId) receiptlessServes.set(sessionId, { pi, serve: () => sideCallServe(true) });
+		if (sessionId) registerReceiptlessServe(sessionId, { pi, serve: () => sideCallServe(true) });
 		unsubscribeServingCatalog();
 		const nextSubscriber: CatalogSubscriber = {
 			stream,

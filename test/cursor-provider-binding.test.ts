@@ -97,10 +97,10 @@ describe("canonical native request provenance", () => {
 });
 
 describe("provider header receipts and operation membership", () => {
-	async function binding() {
+	async function binding(sessionId?: string) {
 		const f = fixture(); const pi = createPiHarness(); registerCursorSessionScope(pi); registerCursorNativeToolDisplayState(pi); const register = registerCursorProviderBinding(pi); register([], () => {});
 		onTestFinished(async () => { await pi.runSessionShutdown({ reason: "quit" }); });
-		const ctx = createExtensionTestContext({ cwd: "/tmp/provenance-owner", sessionManager: { getBranch: () => f.manager.getBranch(), buildSessionProjection: () => f.manager.buildSessionProjection(), getSessionId: () => f.manager.getSessionId(), getSessionFile: () => undefined } });
+		const ctx = createExtensionTestContext({ cwd: "/tmp/provenance-owner", sessionManager: { getBranch: () => f.manager.getBranch(), buildSessionProjection: () => f.manager.buildSessionProjection(), getSessionId: () => sessionId ?? f.manager.getSessionId(), getSessionFile: () => undefined } });
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 		const stream = pi._registered[0]!.config.streamSimple! as ReturnType<typeof createCursorLazyStream>;
 		async function send(signal?: AbortSignal, model = makeModel(), context = f.context()) {
@@ -219,6 +219,20 @@ describe("provider header receipts and operation membership", () => {
 		// An unknown session id names nothing attributable, so it keeps failing closed.
 		const unknown = await collectEvents(b.stream(makeModel(), b.context(), { sessionId: "not-a-cursor-session" }));
 		expect(unknown.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("no native session request receipt") } });
+	});
+
+	it("keeps a named call fail-closed while two bindings claim the same session", async () => {
+		const first = await binding("shared-session");
+		const second = await binding("shared-session");
+		// Two runtimes on one persisted session: picking either would spend the other's ledger.
+		const ambiguous = await collectEvents(first.stream(makeModel(), first.context(), { sessionId: "shared-session" }));
+		expect(ambiguous.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("no native session request receipt") } });
+		expect(vi.mocked(streamCursor)).not.toHaveBeenCalled();
+		// The survivor becomes addressable again once the other runtime is gone.
+		await second.pi.runSessionShutdown({ reason: "quit" });
+		const named = await collectEvents(first.stream(makeModel(), first.context(), { sessionId: "shared-session" }));
+		expect(named.at(-1)?.type).toBe("done");
+		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toMatchObject({ scope: { sessionId: "shared-session" }, request: { receiptless: true } });
 	});
 
 	it("only claims the sole live session when that session is the asking one", async () => {

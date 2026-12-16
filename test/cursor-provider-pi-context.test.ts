@@ -215,6 +215,12 @@ describe("installed Pi provider context boundary", () => {
 		expect(text).toContain("KEEP_RULE");
 	});
 
+	it("preserves standalone custom rules without Pi docs", () => {
+		const systemPrompt = "<rules>\nNever deploy without approval.\n</rules>";
+		const { text } = buildCursorPrompt({ systemPrompt, messages: [user] });
+		expect(text).toContain(systemPrompt);
+	});
+
 	it("strips Pi rules while preserving model guidance before docs", () => {
 		const suffix = "\n\n<model_guidance>\nKeep this guidance.\n</model_guidance>\n\n<docs>\nPi documentation lives here.\n</docs>";
 		const systemPrompt = `<rules>\n- PI_ONLY_RULE_SENTINEL\n</rules>${suffix}`;

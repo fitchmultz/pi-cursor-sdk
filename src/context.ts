@@ -145,7 +145,7 @@ function sanitizeSystemPromptForCursor(systemPrompt: string): string {
 		"Pi tool catalog omitted: Cursor can call only Cursor SDK tools exposed in this run.",
 	);
 	sanitized = sanitized.replace(
-		/<rules>\n[\s\S]*?\n<\/rules>/,
+		/<rules>\n[\s\S]*?\n<\/rules>(?=\n\n(?:<model_guidance>\n[\s\S]*?\n<\/model_guidance>\n\n)?<docs>\nPi documentation )/,
 		"<rules>\n- Be concise in your responses.\n- Show file paths clearly when working with files.\n</rules>",
 	);
 	// Keep the Agent Skills catalog. Cursor-specific skill activation wording is normalized

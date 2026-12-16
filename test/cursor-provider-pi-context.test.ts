@@ -215,6 +215,14 @@ describe("installed Pi provider context boundary", () => {
 		expect(text).toContain("KEEP_RULE");
 	});
 
+	it("strips Pi rules while preserving model guidance before docs", () => {
+		const suffix = "\n\n<model_guidance>\nKeep this guidance.\n</model_guidance>\n\n<docs>\nPi documentation lives here.\n</docs>";
+		const systemPrompt = `<rules>\n- PI_ONLY_RULE_SENTINEL\n</rules>${suffix}`;
+		const { text } = buildCursorPrompt({ systemPrompt, messages: [user] });
+		expect(text).not.toContain("PI_ONLY_RULE_SENTINEL");
+		expect(text).toContain(`</rules>${suffix}`);
+	});
+
 	it("rewrites the host skill catalog once locally and removes it for cloud", () => {
 		const skills = [{ name: "fixture", description: "fixture", filePath: "/fixture/SKILL.md", baseDir: "/fixture", source: "test", sourceInfo: { source: "test", path: "/fixture/SKILL.md", scope: "temporary" as const, origin: "top-level" as const }, disableModelInvocation: false }];
 		const options = { cwd: "/fixture", skills };

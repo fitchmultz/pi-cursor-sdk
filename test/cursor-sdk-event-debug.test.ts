@@ -821,19 +821,24 @@ console.log(JSON.stringify(await runDebugProviderEvents(parseDebugProviderEvents
 	};
 
 	it("caps an oversized shutdown timeout at Node's maximum instead of expiring after 1 ms", async () => {
-		vi.useFakeTimers();
+		const timeout = vi.spyOn(AbortSignal, "timeout");
 		try {
 			const child = new ChildProcess();
-			const finished = vi.fn();
-			const waiting = waitForDebugPiExit(child, 2 ** 31).then(finished);
-			await vi.advanceTimersByTimeAsync(2 ** 31 - 2);
-			expect(finished).not.toHaveBeenCalled();
-			await vi.advanceTimersByTimeAsync(1);
+			const waiting = waitForDebugPiExit(child, 2 ** 31);
+			expect(timeout).toHaveBeenCalledWith(2 ** 31 - 1);
+			child.emit("exit", 0, null);
 			await waiting;
 			expect(child.listenerCount("exit")).toBe(0);
 		} finally {
-			vi.useRealTimers();
+			timeout.mockRestore();
 		}
+	});
+
+	it("stops waiting without rejecting when pi's shutdown deadline expires", async () => {
+		const child = new ChildProcess();
+		await waitForDebugPiExit(child, 1);
+		expect(child.listenerCount("exit")).toBe(0);
+		expect(child.listenerCount("error")).toBe(0);
 	});
 
 	it("returns the capture after pi's own shutdown and terminates a descendant still holding pi's output", async () => {

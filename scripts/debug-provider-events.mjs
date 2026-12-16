@@ -4,8 +4,9 @@
  */
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
 	apiKeySecretsFromProcess,
@@ -24,13 +25,6 @@ import { scrubSensitiveText } from "../shared/cursor-sensitive-text.mjs";
 import { createScriptFail } from "./lib/cursor-script-fail.mjs";
 import { ensureBuilt } from "./lib/ensure-built.mjs";
 import { serializeCursorSettingSources } from "../shared/cursor-setting-sources.mjs";
-
-function isMainModule() {
-	if (!process.argv[1]) return false;
-	const current = fileURLToPath(import.meta.url);
-	const invoked = resolve(process.argv[1]);
-	return current === invoked;
-}
 
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -195,16 +189,13 @@ export function backfillPiSessionSnapshot(captureSummary, artifactDir, sessionDi
 
 export async function waitForDebugPiExit(child, timeoutMs) {
 	if (child.exitCode !== null || child.signalCode !== null) return;
-	await new Promise((resolve) => {
-		const finish = () => {
-			clearTimeout(timer);
-			child.off("exit", finish);
-			resolve();
-		};
-		// Node converts delays above 2^31 - 1 ms to 1 ms.
-		const timer = setTimeout(finish, Math.min(timeoutMs, 2 ** 31 - 1));
-		child.once("exit", finish);
-	});
+	// Node converts delays above 2^31 - 1 ms to 1 ms.
+	const signal = AbortSignal.timeout(Math.min(Math.max(1, Math.trunc(timeoutMs)), 2 ** 31 - 1));
+	try {
+		await once(child, "exit", { signal });
+	} catch (error) {
+		if (!signal.aborted) throw error;
+	}
 }
 
 export async function runDebugProviderEvents(args, envInput = process.env) {
@@ -332,7 +323,7 @@ async function main(argv = process.argv.slice(2), env = process.env) {
 	console.log(JSON.stringify(await runDebugProviderEvents(args, env)));
 }
 
-if (isMainModule()) {
+if (import.meta.main) {
 	main().catch((error) => {
 		fail(error instanceof Error ? error.message : String(error), apiKeySecretsFromProcess());
 	});

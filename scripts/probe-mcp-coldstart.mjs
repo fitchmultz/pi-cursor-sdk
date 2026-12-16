@@ -6,7 +6,6 @@
 import { spawn } from "node:child_process";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
-import { resolve } from "node:path";
 import {
 	installCursorMcpToolTimeoutOverride,
 	restoreCursorMcpToolTimeoutOverride,
@@ -18,11 +17,6 @@ import { installCursorSdkOutputFilter, suppressCursorSdkOutput } from "./lib/cur
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 
-function isMainModule() {
-	if (!process.argv[1]) return false;
-	const invoked = resolve(process.argv[1]);
-	return SCRIPT_PATH === invoked;
-}
 const SCENARIOS = [
 	{ label: "with-all-settings", settingSources: ["all"] },
 	{ label: "with-all-settings+connect-override", settingSources: ["all"], installConnectOverride: true },
@@ -225,7 +219,7 @@ async function main(argv = process.argv.slice(2), env = process.env) {
 	}
 }
 
-if (isMainModule()) {
+if (import.meta.main) {
 	main().catch((error) => {
 		const message = error instanceof Error ? error.message : String(error);
 		fail(message, apiKeySecretsFromProcess());

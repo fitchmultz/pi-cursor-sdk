@@ -1,6 +1,6 @@
 // Install the external SDK transport mock before the static provider dependency graph evaluates.
 import "./helpers/cursor-provider-harness.js";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -103,7 +103,11 @@ describe("streamCursor cloud request validation", () => {
 	it.skipIf(process.platform === "win32")("aborts an in-flight cloud preflight Git probe without creating an agent", async () => {
 		const root = mkdtempSync(join(tmpdir(), "pi-cursor-cloud-abort-"));
 		const marker = join(root, "git-started");
-		writeFileSync(join(root, "git"), '#!/bin/sh\nprintf "%s\\n" "$$" > git-started\nexec /bin/sleep 15\n', { mode: 0o755 });
+		writeFileSync(
+			join(root, "git"),
+			'#!/bin/sh\nprintf "%s\\n" "$$" > git-started.tmp && mv git-started.tmp git-started\nexec /bin/sleep 15\n',
+			{ mode: 0o755 },
+		);
 		cursorSessionScopeTestUtils.set(root, join(root, "session.jsonl"), "test-session", true);
 		vi.stubEnv("PATH", `${root}${delimiter}${process.env.PATH ?? ""}`);
 		process.env.PI_CURSOR_RUNTIME = "cloud";
@@ -114,9 +118,11 @@ describe("streamCursor cloud request validation", () => {
 			signal: controller.signal,
 		}));
 		try {
-			await vi.waitFor(() => expect(existsSync(marker)).toBe(true));
-			const gitPid = Number(readFileSync(marker, "utf8"));
-			expect(gitPid).toBeGreaterThan(0);
+			const gitPid = await vi.waitFor(() => {
+				const pid = Number(readFileSync(marker, "utf8").trim());
+				expect(pid).toBeGreaterThan(0);
+				return pid;
+			});
 			process.kill(gitPid, 0);
 
 			controller.abort();

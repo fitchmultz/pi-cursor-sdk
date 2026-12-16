@@ -44,7 +44,6 @@ export function readCursorBilledSnapshot(value: unknown): AgentUsage | undefined
 
 /** Fetch is only observation; the origin journal owns recognition. No run-ID guesses or private fallback. */
 export async function fetchCursorSdkAgentUsage(agent: Pick<SDKAgent, "getUsage">): Promise<CursorBillingObservation> {
-	if (typeof agent.getUsage !== "function") return { status: "unavailable", reason: "unsupported" };
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
 		const timeout = new Promise<CursorBillingObservation>(resolve => {

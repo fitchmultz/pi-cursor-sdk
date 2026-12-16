@@ -1,11 +1,11 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { discoverModels, replaceCursorModelMetadata, type CursorModelMetadata } from "./model-discovery.js";
+import { discoverModels, replaceCursorModelMetadata, type CursorModelCatalogProvenance, type CursorModelMetadata } from "./model-discovery.js";
 import { registerCursorRuntimeControls } from "./cursor-state.js";
 import { registerCursorNativeToolDisplay } from "./cursor-native-tool-display-registration.js";
 import { registerCursorPiToolBridge } from "./cursor-pi-tool-bridge.js";
 import { registerCursorQuestionTool } from "./cursor-question-tool.js";
 import { registerCursorSkillTool } from "./cursor-skill-tool.js";
-import { registerCursorProviderBinding, type CursorServedCatalogProvenance } from "./cursor-provider-binding.js";
+import { registerCursorProviderBinding } from "./cursor-provider-binding.js";
 import { getCursorSessionScopeSnapshot, registerCursorSessionScope } from "./cursor-session-scope.js";
 import { registerCursorSessionAgentLifecycle } from "./cursor-session-agent-lifecycle.js";
 import { registerCursorSessionAgentLineage } from "./cursor-session-agent-lineage.js";
@@ -61,7 +61,7 @@ export default async function (pi: CursorExtensionApi) {
 			else process.stderr.write(`${message}\n`);
 		},
 	});
-	let catalog: CursorServedCatalogProvenance | undefined;
+	let catalog: CursorModelCatalogProvenance | undefined;
 	const registerCursorProvider = registerCursorProviderBinding(pi);
 	const setFallbackWarning = registerCursorFallbackIssueWarning(pi);
 	registerCursorSessionAgentLineage(pi);
@@ -100,9 +100,6 @@ export default async function (pi: CursorExtensionApi) {
 				ctx.ui.notify("Cursor model catalog refresh failed; the previous catalog was retained.", "warning");
 			} else if (catalog?.issue) {
 				ctx.ui.notify(`Cursor model catalog refresh did not use a live catalog: ${catalog.issue.message}`, "warning");
-			} else if (catalog?.source === "unknown") {
-				// Retrying cannot help: the serving provider's extension copy predates catalog provenance.
-				ctx.ui.notify("Cursor model catalog freshness is unknown because the host's Cursor extension does not report it. Update and reload pi-cursor-sdk in the host, then reload this session.", "warning");
 			} else if (catalog?.source !== "live") {
 				// Another refresh can supersede this one and leave the matching cache published.
 				ctx.ui.notify("Cursor model catalog refresh did not confirm a live catalog. Run /cursor-refresh-models to retry.", "warning");

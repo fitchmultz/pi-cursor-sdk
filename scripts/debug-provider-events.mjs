@@ -193,6 +193,20 @@ export function backfillPiSessionSnapshot(captureSummary, artifactDir, sessionDi
 	}
 }
 
+export async function waitForDebugPiExit(child, timeoutMs) {
+	if (child.exitCode !== null || child.signalCode !== null) return;
+	await new Promise((resolve) => {
+		const finish = () => {
+			clearTimeout(timer);
+			child.off("exit", finish);
+			resolve();
+		};
+		// Node converts delays above 2^31 - 1 ms to 1 ms.
+		const timer = setTimeout(finish, Math.min(timeoutMs, 2 ** 31 - 1));
+		child.once("exit", finish);
+	});
+}
+
 export async function runDebugProviderEvents(args, envInput = process.env) {
 	if (args.promptFile) {
 		args.prompt = readFileSync(args.promptFile, "utf8");
@@ -271,16 +285,7 @@ export async function runDebugProviderEvents(args, envInput = process.env) {
 		child.stdin.end();
 		// Pi's RPC shutdown disposes the session before exiting, so it gets the run's timeout. The
 		// verified tree shutdown then reaps descendants that still hold its stdout or stderr.
-		if (child.exitCode === null && child.signalCode === null) {
-			await new Promise((resolve) => {
-				// Node fires delays above 2^31 - 1 ms after 1 ms; larger timeouts still mean wait.
-				const timer = setTimeout(resolve, Math.min(timeoutMs, 2 ** 31 - 1));
-				child.once("exit", () => {
-					clearTimeout(timer);
-					resolve();
-				});
-			});
-		}
+		await waitForDebugPiExit(child, timeoutMs);
 		await terminateChild(child);
 		closed = true;
 		const exitCode = child.exitCode ?? 1;

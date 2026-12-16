@@ -1,17 +1,13 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { run } from "./helpers/smoke-command.js";
 import { parseArgs as parsePiArgs } from "../node_modules/@earendil-works/pi-coding-agent/dist/cli/args.js";
 import { buildInitialMessage } from "../node_modules/@earendil-works/pi-coding-agent/dist/cli/initial-message.js";
 import { CURSOR_REPLAY_SOURCE_TOOL_NAMES } from "../src/cursor-replay-source-names.js";
 import { getScenario, renderPrompt, SCENARIOS } from "../scripts/platform-smoke/scenarios.mjs";
-
-function run(command: string, args: string[], env = process.env, cwd = process.cwd()) {
-	return spawnSync(command, args, { cwd, encoding: "utf8", env });
-}
 
 describe("smoke tooling behavior", () => {
 	it("rejects local-resume evidence from any non-packed extension path", () => {

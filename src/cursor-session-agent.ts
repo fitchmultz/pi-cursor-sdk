@@ -677,14 +677,13 @@ export async function acquireSessionCursorAgent(input: SessionCursorAgentCreateP
 	}
 }
 
-export type RefreshSessionCursorAgentConfigResult = "reloaded" | "no-agent" | "busy" | "unsupported";
+export type RefreshSessionCursorAgentConfigResult = "reloaded" | "no-agent" | "busy";
 
 export async function refreshSessionCursorAgentConfig(scopeKey: string = getCursorSessionScopeKey()): Promise<RefreshSessionCursorAgentConfigResult> {
 	const state = getSessionCursorAgentPoolState(scopeKey);
 	if (state.status === "empty" || state.status === "creating") return "no-agent";
 	if (state.status === "busy") return "busy";
 	const { agent } = state.instance;
-	if (typeof agent.reload !== "function") return "unsupported";
 	await agent.reload();
 	return "reloaded";
 }

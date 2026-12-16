@@ -85,24 +85,6 @@ describe("streamCursor incomplete tools", () => {
 		expect(collectTextDeltas(events)).toBe("done");
 	});
 
-	// Legacy alias/ID combinations are compatibility inputs, not public SDK captures.
-	it.each(["bash", "run_terminal_cmd"])("replays a legacy %s alias without a stale shell missing-completion trace", async name => {
-		const send = vi.fn(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({ update: { type: "tool-call-started", callId: "shell-start", toolCall: { name: "shell", args: { command: "echo completed" } } } });
-			opts.onDelta({ update: { type: "tool-call-completed", callId: "different-completion-id", toolCall: {
-				name, args: { command: "echo completed" }, result: { status: "success", value: { stdout: "completed", exitCode: 0 } },
-			} } });
-			return asMockCursorRun({ id: "run-alias", agentId: "agent-1", status: "finished", wait: vi.fn().mockResolvedValue({ id: "run-alias", status: "finished", result: "done" }) });
-		});
-		mockCreatedAgent({ send, [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
-		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
-		const trace = collectThinkingDeltas(events);
-		expect(trace).toContain("completed");
-		expect(trace).not.toContain("did not complete");
-		expect(collectTextDeltas(events)).toBe("done");
-		expect(getTextEndEvent(events).content).toBe("done");
-	});
-
 	it("retains a different unmatched shell after another shell completes and assistant text succeeds", async () => {
 		const send = vi.fn(async (_msg: unknown, opts: SendOptions = {}) => {
 			await opts.onDelta?.({ update: { type: "tool-call-started", callId: "unmatched-shell", modelCallId: "model-unmatched", toolCall: { type: "shell", args: { command: "sleep 10" } } } });

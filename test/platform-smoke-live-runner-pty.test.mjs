@@ -49,7 +49,11 @@ after(() => {
 function runLiveSuite(mode) {
 	const outDir = join(root, mode);
 	const startedAt = Date.now();
-	const child = spawn(process.execPath, [runner, "--suite", "cursor-http1-live", "--target", "macos", "--prep-dir", prepDir, "--out-dir", outDir, "--wait-ms", "8000"], {
+	// Compress only the shutdown grace periods. The PTY, process, signals and exit observations are real.
+	const invocation = mode === "evidence-ignore-exit"
+		? ["--input-type=module", "-e", "const { main } = await import(process.argv[1]); await main({ quit: 100, interrupt: 100 }); process.exit(process.exitCode ?? 0);", runner]
+		: [runner];
+	const child = spawn(process.execPath, [...invocation, "--suite", "cursor-http1-live", "--target", "macos", "--prep-dir", prepDir, "--out-dir", outDir, "--wait-ms", "8000"], {
 		cwd: repo,
 		env: { ...env, FAKE_PI_MODE: mode, FAKE_PI_PIDFILE: pidFile(mode) },
 		stdio: ["ignore", "ignore", "pipe"],

@@ -49,17 +49,17 @@ describe("captured session-agent storage compatibility", () => {
 		expect(a.storeIdentity.stateRoot).not.toBe(b.storeIdentity.stateRoot);
 	});
 
-	it.each(["same", "other", "v1"] as const)("admits only recorded current custom storage on restart (%s)", async (kind) => {
+	it.each(["same", "other"] as const)("admits only recorded current custom storage on restart (%s)", async (kind) => {
 		const options = { ...params(), localResume: true, storeRoot: join(root, "B") };
 		const original = await acquireSessionCursorAgent(options);
 		void original.commitSend(makeContext(), true);
 		await agents.resetSessionCursorAgent(scopeKey);
 		resume.set({ scopeKey, sessionFile: scopeKey, cwd: root, branchPathHash: resume.EMPTY_BRANCH_HASH, compactionGeneration: 0,
 			activeHandle: {
-				version: kind === "v1" ? 1 : 2, runtime: "local", agentId: "agent-recorded", scopeKey, sessionFile: scopeKey, cwd: root,
+				version: 2, runtime: "local", agentId: "agent-recorded", scopeKey, sessionFile: scopeKey, cwd: root,
 				poolKey: original.poolKey, branchPathHash: resume.EMPTY_BRANCH_HASH, compactionGeneration: 0,
 				sendState: { bootstrapped: true, contextFingerprint: "saved", incrementalSendCount: 2 }, createdAt: "2026-10-05T00:00:00Z",
-				...(kind === "v1" ? {} : { storeIdentity: kind === "same" ? original.storeIdentity : { version: 1 as const, stateRoot: join(root, "A", "other") } }),
+				storeIdentity: kind === "same" ? original.storeIdentity : { version: 1, stateRoot: join(root, "A", "other") },
 			},
 		});
 		const next = await acquireSessionCursorAgent(options);

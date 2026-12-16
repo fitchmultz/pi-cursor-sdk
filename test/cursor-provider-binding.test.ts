@@ -7,7 +7,7 @@ import { createAssistantMessageEventStream, InMemoryCredentialStore, type Contex
 import type { CursorModelCatalogProvenance } from "../src/model-discovery.js";
 import { createPiHarness, makeAssistantMessage, makeModel, collectEvents, createExtensionTestContext } from "./helpers/pi-harness.js";
 import type { createCursorLazyStream } from "../src/cursor-provider-lazy.js";
-import { registerCursorProviderBinding, type CursorServedCatalogProvenance } from "../src/cursor-provider-binding.js";
+import { registerCursorProviderBinding } from "../src/cursor-provider-binding.js";
 import { registerCursorNativeToolDisplayState } from "../src/cursor-native-tool-display-state.js";
 import { registerCursorSessionScope } from "../src/cursor-session-scope.js";
 import { captureCursorRequestProjection, resolveCursorRequestProvenance } from "../src/cursor-request-provenance.js";
@@ -198,7 +198,7 @@ describe("provider header receipts and operation membership", () => {
 				const provider = bootstrap._registered[0]!.provider!;
 				const refresh = () => provider.refreshModels!({ allowNetwork: true, force: true, signal: new AbortController().signal, publish: async (publication) => { publication.update?.(); return true; } });
 				await refresh();
-				const session = createPiHarness(); const seen: CursorServedCatalogProvenance[] = [];
+				const session = createPiHarness(); const seen: CursorModelCatalogProvenance[] = [];
 				onTestFinished(async () => { await session.runSessionShutdown({ reason: "quit" }); });
 				const sessionMods = await load();
 				sessionMods.binding.registerCursorProviderBinding(session)([], (provenance, metadata) => {
@@ -215,7 +215,7 @@ describe("provider header receipts and operation membership", () => {
 				next = { source: "bundled", issue: { reason: "cache-only", message: "after shutdown" } };
 				await refresh();
 				expect(seen).toHaveLength(2);
-				const disposedSession = createPiHarness(); const disposedSeen: CursorServedCatalogProvenance[] = [];
+				const disposedSession = createPiHarness(); const disposedSeen: CursorModelCatalogProvenance[] = [];
 				onTestFinished(async () => { await disposedSession.runSessionShutdown({ reason: "quit" }); });
 				let disposeProbe = false;
 				Object.assign(disposedSession, { getSessionName: () => { if (disposeProbe) throw new Error("This extension ctx is stale after session replacement or reload."); return "disposed"; } });
@@ -248,7 +248,7 @@ describe("provider header receipts and operation membership", () => {
 				const slot: { provider?: NonNullable<ReturnType<typeof createPiHarness>["_registered"][number]["provider"]> } = {};
 				const refreshCurrent = () => slot.provider?.refreshModels?.({ allowNetwork: true, force: true, signal: new AbortController().signal, publish: async (publication: { update?: () => void }) => { publication.update?.(); return true; } });
 				const modelRegistry = { getProvider: () => slot.provider && { ...slot.provider, streamSimple: () => undefined }, getRegisteredNativeProvider: () => slot.provider, refresh: async () => ({ aborted: false, errors: new Map() }) } as unknown as ExtensionContext["modelRegistry"];
-				const started = createPiHarness(); const seen: CursorServedCatalogProvenance[] = [];
+				const started = createPiHarness(); const seen: CursorModelCatalogProvenance[] = [];
 				onTestFinished(async () => { await started.runSessionShutdown({ reason: "quit" }); });
 				(await load()).registerCursorProviderBinding(started)([], (provenance) => { seen.push(provenance); });
 				slot.provider = started._registered[0]!.provider;
@@ -281,7 +281,7 @@ describe("provider header receipts and operation membership", () => {
 			try {
 				vi.resetModules();
 				const { registerCursorProviderBinding: register } = await import("../src/cursor-provider-binding.js");
-				const bootstrap = createPiHarness(); const seen: CursorServedCatalogProvenance[] = [];
+				const bootstrap = createPiHarness(); const seen: CursorModelCatalogProvenance[] = [];
 				register(bootstrap)([], (provenance) => { seen.push(provenance); });
 				const provider = bootstrap._registered[0]!.provider!;
 				const publish = async (publication: { update?: () => void }) => { publication.update?.(); return true; };

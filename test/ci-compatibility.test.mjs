@@ -98,30 +98,30 @@ for (const scenario of [undefined, "build", "verify", "native", "forwarded"]) {
   });
 }
 
-test("qualification gives build, verify and native contracts independent commands", (t) => {
+test("qualification gives build, check:runtime and native contracts independent commands", (t) => {
   const spawn = t.mock.method(childProcess, "spawnSync", () => ({ status: 0 }));
   syncBuiltinESMExports();
   try {
     qualifySelectedHost((command, args) => runCompatibilityCommand(command, args, {}));
     const calls = spawn.mock.calls.map(call => call.arguments);
-    assert.equal(calls[1][2].timeout, 360_000, "aggregate verify needs its own finite budget");
+    assert.equal(calls[1][2].timeout, 360_000, "aggregate check:runtime needs its own finite budget");
     assert.deepEqual(calls.map(([, , options]) => options.timeout), [180_000, 360_000, 180_000]);
     assert.deepEqual(calls.map(([command, args]) => [command, args]), [
-      ["npm", ["run", "build"]], ["npm", ["run", "verify"]],
+      ["npm", ["run", "build"]], ["npm", ["run", "check:runtime"]],
       [process.execPath, ["--test", ...NATIVE_COMPATIBILITY_TEST_FILES]],
     ]);
 
     for (const [command, args] of [
-      ["npm", ["verify"]],
-      ["npm", ["run", "verify:other"]],
-      ["npm", ["run", "verify", "--silent"]],
+      ["npm", ["check:runtime"]],
+      ["npm", ["run", "check:runtime:other"]],
+      ["npm", ["run", "check:runtime", "--silent"]],
     ]) {
       runCompatibilityCommand(command, args, {});
       assert.equal(spawn.mock.calls.at(-1).arguments[2].timeout, 180_000,
         `${command} ${args.join(" ")} must use the ordinary budget`);
     }
     for (const timeout of [0, 600_000]) {
-      runCompatibilityCommand("npm", ["run", "verify"], { timeout });
+      runCompatibilityCommand("npm", ["run", "check:runtime"], { timeout });
       assert.equal(spawn.mock.calls.at(-1).arguments[2].timeout, timeout,
         "explicit caller budgets must take precedence");
     }

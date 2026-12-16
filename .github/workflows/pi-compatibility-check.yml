@@ -3,6 +3,13 @@ name: Pi compatibility check
 on:
   workflow_call:
     inputs:
+      automation-ref:
+        type: string
+        default: ''
+      fork-artifact:
+        description: Fork host prepared in this release run
+        type: string
+        default: ''
       official-version:
         description: Official stable version resolved for this run; blank resolves latest
         type: string
@@ -18,15 +25,20 @@ jobs:
       contents: read
     uses: fitchmultz/.github/.github/workflows/resolve-hosts.yml@main
     with:
+      automation-ref: ${{ inputs.automation-ref }}
       official-version: ${{ inputs.official-version }}
       fork-ref: ${{ inputs.fork-ref }}
 
-  compatibility:
+  linux:
+    outputs:
+      tested-sha: ${{ steps.source.outputs.sha }}
+      tested-tree: ${{ steps.source.outputs.tree }}
     needs: resolve
     if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
+      actions: read
       contents: read
     env:
       PI_OFFLINE: '1'
@@ -50,9 +62,16 @@ jobs:
           ref: ${{ needs.resolve.outputs.automation-ref }}
           path: automation
           persist-credentials: false
+      - id: source
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        if: inputs.fork-artifact != ''
+        with:
+          name: ${{ inputs.fork-artifact }}
+          path: ${{ runner.temp }}/fork-package
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Verify release review contracts
-        run: node --test test/release-review*.test.mjs
       - name: Qualify both frozen latest host graphs and installed forms
         env:
           # The shared host helpers read official installer assets through the GitHub API.
@@ -60,6 +79,7 @@ jobs:
           OFFICIAL_VERSION: ${{ needs.resolve.outputs.official-version }}
           FORK_REF: ${{ needs.resolve.outputs.fork-ref }}
           PI_COMPAT_EVIDENCE_DIR: ${{ runner.temp }}/cursor-hosts
+          PI_COMPAT_FORK_PACKAGE: ${{ inputs.fork-artifact != '' && format('{0}/fork-package', runner.temp) || '' }}
         run: node scripts/ci-compatibility.mjs --automation automation --official-version "$OFFICIAL_VERSION" --fork-ref "$FORK_REF"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -102,9 +122,7 @@ jobs:
           ref: ${{ needs.resolve.outputs.automation-ref }}
           path: automation
           persist-credentials: false
-      - run: npm ci --no-audit --no-fund
-      - name: Verify native release review contracts
-        run: node --test test/release-review.test.mjs test/release-review-npm.test.mjs test/release-review-github.test.mjs
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Select the frozen latest official graph
         shell: bash
         env:
@@ -125,10 +143,8 @@ jobs:
       - run: node -e "require('node-pty')"
       - name: Check the platform live-suite runner through a real node-pty PTY
         run: node --test test/platform-smoke-live-runner-pty.test.mjs
-      - run: npm run check:platform-smoke
-      - run: npm test -- --testTimeout=15000
-      - run: npm run typecheck
-      - run: npm pack --dry-run
+      - run: npm test -- --project platform --project native-runtime --testTimeout=15000
+      - run: npm pack --dry-run --ignore-scripts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -137,3 +153,42 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 3
+
+  compatibility:
+    needs: [resolve, linux, native-platforms]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Require both host and platform checks
+        env:
+          RESOLVE: ${{ needs.resolve.result }}
+          LINUX: ${{ needs.linux.result }}
+          MACOS: ${{ needs.native-platforms.result }}
+        run: test "$RESOLVE" = success && test "$LINUX" = success && test "$MACOS" = success
+      - name: Record the qualified pull request tree and frozen hosts
+        if: github.event_name == 'pull_request'
+        env:
+          TESTED_SHA: ${{ needs.linux.outputs.tested-sha }}
+          TESTED_TREE: ${{ needs.linux.outputs.tested-tree }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          OFFICIAL_VERSION: ${{ needs.resolve.outputs.official-version }}
+          FORK_REF: ${{ needs.resolve.outputs.fork-ref }}
+          AUTOMATION_REF: ${{ needs.resolve.outputs.automation-ref }}
+          LANES: '[{"os":"ubuntu-26.04","host":"official","node":"24.22.3"},{"os":"ubuntu-26.04","host":"fork","node":"24.22.3"},{"os":"macos-latest","host":"official","node":"24.22.3"}]'
+        run: |
+          jq -n '{
+            testedSha: env.TESTED_SHA, testedTree: env.TESTED_TREE,
+            prHead: env.PR_HEAD, prBase: env.PR_BASE,
+            officialVersion: env.OFFICIAL_VERSION, forkRef: env.FORK_REF,
+            automationRef: env.AUTOMATION_REF, lanes: (env.LANES | fromjson), extra: {}
+          }' > qualification-receipt.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'pull_request'
+        with:
+          name: qualification-receipt
+          path: qualification-receipt.json
+          if-no-files-found: error
+          retention-days: 7

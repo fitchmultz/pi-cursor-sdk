@@ -162,6 +162,7 @@ try {
       console.log(`Selected official Pi ${selected.version} for native platform checks (host kept at ${root}).`);
     } else {
       qualifySelectedHost(run);
+      run("npm", ["run", "check:static"]);
       // Retain latest-SDK emit, but pack the reviewed locked runtime bundle.
       run("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"]);
       Object.assign(env, { PI_COMPAT_EXPECTED_PACKAGE_DIR: official.packageDir,
@@ -178,15 +179,19 @@ try {
       run("npm", ["install", "--omit=dev", "--no-audit", "--no-fund"], gitExtension);
       probe(`official-${official.version}`, official.packageDir, npmExtension);
       probe("official-git", official.packageDir, gitExtension);
-      const fork = join(root, "fork");
-      run("git", ["init", "--quiet", fork]);
-      run("git", ["-C", fork, "remote", "add", "origin", "https://github.com/fitchmultz/pi.git"]);
-      run("git", ["-C", fork, "fetch", "--depth", "1", "origin", forkRef]);
-      run("git", ["-C", fork, "checkout", "--detach", "--quiet", "FETCH_HEAD"]);
-      const forkSha = buildFork(fork);
-      const forkPackages = join(root, "fork-package");
-      run(process.execPath, [join(automation, "scripts/pack-fork.mjs"), fork, forkPackages, forkSha], fork);
+      const preparedFork = process.env.PI_COMPAT_FORK_PACKAGE;
+      const forkPackages = preparedFork || join(root, "fork-package");
+      if (!preparedFork) {
+        const fork = join(root, "fork");
+        run("git", ["init", "--quiet", fork]);
+        run("git", ["-C", fork, "remote", "add", "origin", "https://github.com/fitchmultz/pi.git"]);
+        run("git", ["-C", fork, "fetch", "--depth", "1", "origin", forkRef]);
+        run("git", ["-C", fork, "checkout", "--detach", "--quiet", "FETCH_HEAD"]);
+        const forkSha = buildFork(fork);
+        run(process.execPath, [join(automation, "scripts/pack-fork.mjs"), fork, forkPackages, forkSha], fork);
+      }
       const forkHost = await prepareHost(join(root, "fork-host"), "fork", forkPackages, env);
+      if (forkRef !== "main") assert.equal(forkHost.provenance.ref, forkRef, "Unexpected fork artifact");
       const forkSelected = selectDevelopmentHost(source, forkHost, env);
       writeJson(join(evidence, "fork.json"), { provenance: forkHost.provenance, ...forkSelected });
       Object.assign(env, { PI_COMPAT_HOST: "fork", PI_COMPAT_EXPECTED_VERSION: forkSelected.version,

@@ -125,9 +125,5 @@ export function getToolFingerprint(value: unknown): string {
 }
 
 export function getStartedToolCallFingerprint(toolCall: unknown): string {
-	const name = getToolName(toolCall);
-	// Accept legacy shell aliases; this does not establish that the SDK emits alias-changing pairs.
-	// Keep exact argument matching; assistant text alone is not completion proof.
-	const toolName = normalizeCursorToolName(name) === "shell" ? "shell" : name;
-	return getToolFingerprint({ toolName, args: getToolArgs(toolCall) });
+	return getToolFingerprint({ toolName: getToolName(toolCall), args: getToolArgs(toolCall) });
 }

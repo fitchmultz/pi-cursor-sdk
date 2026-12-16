@@ -1,32 +1,21 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, inject, describe, expect, it } from "vitest";
 import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
 import {
-	createTrustIsolatedPackedFixture,
 	createTrustIsolatedRunRoot,
 	inspectNativeTrust,
 	makeRunPi,
-	PROJECT_TRUST_FIXTURE_SETUP_TIMEOUT_MS,
 } from "./helpers/project-trust-contract-fixture.js";
 
-// Shard 2/4 of the former test/cursor-project-trust-contract.test.ts (split for
-// vitest file-level fork parallelism; all 24 scenarios/assertions across the
-// four shards are retained; this shard drives isolated child processes only).
-
 describe("non-interactive project trust CLI/provider contract", () => {
-	let fixtureRoot: string;
-	let probeExtensionPath: string;
+	const { fixtureRoot, probeExtensionPath } = inject("trustFixture");
 	let runRoot: string;
 	let projectDir: string;
 	let agentDir: string;
 	let homeDir: string;
 	let markerPath: string;
 	let runPi: ReturnType<typeof makeRunPi>;
-
-	beforeAll(() => {
-		({ fixtureRoot, probeExtensionPath } = createTrustIsolatedPackedFixture());
-	}, PROJECT_TRUST_FIXTURE_SETUP_TIMEOUT_MS);
 
 	beforeEach(() => {
 		({ runRoot, projectDir, agentDir, homeDir, markerPath } = createTrustIsolatedRunRoot(fixtureRoot));
@@ -39,10 +28,6 @@ describe("non-interactive project trust CLI/provider contract", () => {
 	afterEach(() => {
 		rmSync(runRoot, { recursive: true, force: true });
 	});
-
-	afterAll(() => {
-		if (fixtureRoot) rmSync(fixtureRoot, { recursive: true, force: true });
-	}, PROJECT_TRUST_FIXTURE_SETUP_TIMEOUT_MS);
 
 	it.each([
 		["print", false],

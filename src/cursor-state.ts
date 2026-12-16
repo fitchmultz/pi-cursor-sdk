@@ -596,7 +596,6 @@ export function registerCursorRuntimeControls(pi: CursorRuntimeControlsExtension
 					reloaded: "Cursor SDK agent config refreshed.",
 					"no-agent": "No Cursor SDK agent exists yet; config will load on the next Cursor run.",
 					busy: "Cursor SDK agent is still finalizing a run; retry /cursor-refresh-config after it finishes.",
-					unsupported: "Current Cursor SDK agent does not support config reload.",
 				};
 				ctx.ui.notify(messages[result], result === "reloaded" ? "info" : "warning");
 			} catch (error) {

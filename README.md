@@ -47,6 +47,8 @@ Use `/cursor-cloud list` to see remote agents recorded on this session branch. T
 
 Apple Silicon macOS and Linux are actively tested. Android (Termux) supports model discovery, Cloud and local agents without native shell sandboxing. Windows support is best-effort and not tested in CI. Please [report problems](https://github.com/fitchmultz/pi-cursor-sdk/issues) or open a PR.
 
+For troubleshooting, set `PI_CURSOR_SDK_EVENT_DEBUG=1` to capture SDK events. Debug artifacts can contain secrets. Remove secrets before you share them.
+
 ## More docs
 
 - [Models, configuration and troubleshooting](https://github.com/fitchmultz/pi-cursor-sdk/blob/main/docs/reference.md)

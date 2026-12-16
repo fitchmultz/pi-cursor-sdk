@@ -8,7 +8,6 @@ import type { CursorSessionStoreIdentity } from "./cursor-session-store.js";
 
 export const CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE = "cursor-sdk-agent-resume";
 
-const LEGACY_RESUME_ENTRY_VERSION = 1;
 const RESUME_ENTRY_VERSION = 2;
 const MAX_LOCAL_AGENT_ID_LENGTH = 256;
 const EMPTY_BRANCH_HASH = hashParts(["cursor-sdk-agent-resume-branch", "v1"]);
@@ -32,7 +31,7 @@ export interface CursorSessionAgentCleanupCandidate {
 }
 
 export interface CursorSessionAgentResumeEntryData {
-	version: 1 | 2;
+	version: typeof RESUME_ENTRY_VERSION;
 	runtime: "local";
 	agentId: string;
 	scopeKey: string;
@@ -45,8 +44,7 @@ export interface CursorSessionAgentResumeEntryData {
 	compactionGeneration: number;
 	sendState: SessionCursorAgentSendState;
 	createdAt: string;
-	storeIdentity?: CursorSessionStoreIdentity;
-	cleanupCandidateAgentIds?: string[];
+	storeIdentity: CursorSessionStoreIdentity;
 	cleanupCandidates?: CursorSessionAgentCleanupCandidate[];
 }
 
@@ -169,10 +167,7 @@ function parseCleanupCandidates(value: unknown): CursorSessionAgentCleanupCandid
 export function parseCursorSessionAgentResumeEntryData(value: unknown): CursorSessionAgentResumeEntryData | undefined {
 	const record = asRecord(value);
 	if (!record) return undefined;
-	if (
-		(record.version !== LEGACY_RESUME_ENTRY_VERSION && record.version !== RESUME_ENTRY_VERSION) ||
-		record.runtime !== "local"
-	) return undefined;
+	if (record.version !== RESUME_ENTRY_VERSION || record.runtime !== "local") return undefined;
 	if (
 		!isCursorLocalAgentId(record.agentId) ||
 		typeof record.scopeKey !== "string" ||
@@ -188,10 +183,7 @@ export function parseCursorSessionAgentResumeEntryData(value: unknown): CursorSe
 	if (record.sessionId !== undefined && typeof record.sessionId !== "string") return undefined;
 	if (record.repoRoot !== undefined && typeof record.repoRoot !== "string") return undefined;
 	const storeIdentity = parseStoreIdentity(record.storeIdentity);
-	if (record.version === RESUME_ENTRY_VERSION && !storeIdentity) return undefined;
-	const cleanupCandidateAgentIds = Array.isArray(record.cleanupCandidateAgentIds)
-		? record.cleanupCandidateAgentIds.filter(isCursorLocalAgentId)
-		: undefined;
+	if (!storeIdentity) return undefined;
 	const cleanupCandidates = parseCleanupCandidates(record.cleanupCandidates);
 	return {
 		version: record.version,
@@ -207,8 +199,7 @@ export function parseCursorSessionAgentResumeEntryData(value: unknown): CursorSe
 		compactionGeneration: record.compactionGeneration,
 		sendState,
 		createdAt: record.createdAt,
-		...(storeIdentity ? { storeIdentity } : {}),
-		...(cleanupCandidateAgentIds?.length ? { cleanupCandidateAgentIds: [...new Set(cleanupCandidateAgentIds)] } : {}),
+		storeIdentity,
 		...(cleanupCandidates ? { cleanupCandidates } : {}),
 	};
 }
@@ -392,7 +383,7 @@ function flushPendingCursorSessionAgentResumeHandle(branch: readonly SessionEntr
 	const cleanupCandidates = state.sessionFile && previousHandle && previousHandle.agentId !== pending.agentId
 		? [{
 				agentId: previousHandle.agentId,
-				...(previousHandle.storeIdentity ? { storeIdentity: { ...previousHandle.storeIdentity } } : {}),
+				storeIdentity: { ...previousHandle.storeIdentity },
 			}]
 		: undefined;
 	const data: CursorSessionAgentResumeEntryData = {

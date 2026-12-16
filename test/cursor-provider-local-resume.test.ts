@@ -45,7 +45,8 @@ describe("streamCursor local resume", () => {
 			branchPathHash: resumeTestUtils.EMPTY_BRANCH_HASH,
 			compactionGeneration: 0,
 			activeHandle: {
-				version: 1,
+				version: 2,
+				storeIdentity: { version: 1, stateRoot: "/tmp/cursor-sdk-state/workspace" },
 				runtime: "local",
 				agentId,
 				scopeKey,

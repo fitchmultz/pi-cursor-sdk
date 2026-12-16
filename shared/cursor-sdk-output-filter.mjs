@@ -12,7 +12,6 @@ const state = processState(
 		suppression: new AsyncLocalStorage(), noticeOwner: new AsyncLocalStorage(),
 		installs: 0, originals: undefined, sinks: undefined, processCleanup: undefined,
 	}),
-	{ mirrorProcess: true },
 );
 const cursorSdkOutputSuppression = state.suppression;
 const noticeOwner = state.noticeOwner;

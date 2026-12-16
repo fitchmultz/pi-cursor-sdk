@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
@@ -17,7 +17,7 @@ import {
 	resolveCursorSdkEventDebugEnabled,
 	__testUtils as sdkEventDebugTestUtils,
 } from "../src/cursor-sdk-event-debug.js";
-import { backfillPiSessionSnapshot, parseDebugProviderEventsArgs } from "../scripts/debug-provider-events.mjs";
+import { backfillPiSessionSnapshot, parseDebugProviderEventsArgs, waitForDebugPiExit } from "../scripts/debug-provider-events.mjs";
 import { DEFAULT_CHILD_SHUTDOWN_GRACE_MS } from "../scripts/lib/cursor-child-process.mjs";
 import {
 	resolveCursorSettingSources,
@@ -283,7 +283,6 @@ describe("cursor sdk event debug sink", () => {
 			releaseLateStreamEvent = resolve;
 		});
 		sink.attachRunStream({
-			id: "run-owned-stream",
 			stream: async function* () {
 				yield { type: "assistant", text: "early" };
 				await lateStreamEventReleased;
@@ -821,21 +820,27 @@ console.log(JSON.stringify(await runDebugProviderEvents(parseDebugProviderEvents
 		};
 	};
 
+	it("caps an oversized shutdown timeout at Node's maximum instead of expiring after 1 ms", async () => {
+		vi.useFakeTimers();
+		try {
+			const child = new ChildProcess();
+			const finished = vi.fn();
+			const waiting = waitForDebugPiExit(child, 2 ** 31).then(finished);
+			await vi.advanceTimersByTimeAsync(2 ** 31 - 2);
+			expect(finished).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1);
+			await waiting;
+			expect(child.listenerCount("exit")).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("returns the capture after pi's own shutdown and terminates a descendant still holding pi's output", async () => {
 		const run = startDebugProviderEventsRun();
 		try {
 			expect(await run.exitCodeWithin(15_000)).toBe(0);
 			expect(JSON.parse(run.stdout())).toMatchObject({ artifactDir: run.out, counts: { errors: 0 }, waitResultRecorded: true });
-			expect(run.piAndDescendantPids().map(isRunning)).toEqual([false, false]);
-		} finally {
-			await run.cleanup();
-		}
-	}, 40_000);
-
-	it("waits for pi's own shutdown when PI_PROVIDER_EVENT_DEBUG_TIMEOUT_MS exceeds Node's timer limit", async () => {
-		const run = startDebugProviderEventsRun({ PI_PROVIDER_EVENT_DEBUG_TIMEOUT_MS: String(2 ** 31) });
-		try {
-			expect(await run.exitCodeWithin(15_000)).toBe(0);
 			expect(run.piAndDescendantPids().map(isRunning)).toEqual([false, false]);
 		} finally {
 			await run.cleanup();

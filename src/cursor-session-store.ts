@@ -229,8 +229,7 @@ export async function resolveCursorSessionStoreIdentity(options: {
 	}
 	const legacyRoot = legacyWorkspaceRoot(cwd, identities.defaultStore.stateRoot);
 	const legacyDefault = legacyRoot ? { version: 1 as const, stateRoot: legacyRoot } : undefined;
-	// Version-1 handles predate recorded identities and used the default workspace
-	// store. If both roots survive, that old store still owns their data.
+	// A v2 cleanup candidate without an identity still belongs to the original workspace store.
 	const recorded = options.recordedIdentity ?? legacyDefault ?? identities.defaultStore;
 	const base = dirname(identities.defaultStore.stateRoot);
 	const current = [identities.defaultStore, identities.sessionStore];
@@ -326,7 +325,7 @@ export async function openCursorSessionStoreForScope(options: {
 	scopeKey: string;
 	persistent: boolean;
 	storeRoot?: string;
-	resume?: { identity?: CursorSessionStoreIdentity; agentId: string };
+	resume?: { identity: CursorSessionStoreIdentity; agentId: string };
 }): Promise<CursorSessionStoreSelection> {
 	if (!options.persistent) {
 		const removalRoot = join(tmpdir(), `pi-cursor-sdk-${randomUUID()}`);

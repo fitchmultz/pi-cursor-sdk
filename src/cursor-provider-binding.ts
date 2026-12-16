@@ -43,7 +43,7 @@ class ProviderBinding implements SharedProviderBinding {
 	get closed(): boolean { return this.#state === "closed"; }
 	set closed(closed: true) { if (closed) this.#state = "closed"; }
 }
-type CatalogListener = (provenance: CursorServedCatalogProvenance, metadata?: readonly CursorModelMetadata[]) => void;
+type CatalogListener = (provenance: CursorModelCatalogProvenance, metadata?: readonly CursorModelMetadata[]) => void;
 interface RequestReceipt {
 	binding: SharedProviderBinding;
 	pi: BindingExtension;
@@ -52,10 +52,8 @@ interface RequestReceipt {
 // Pi evaluates each extension instance with its own module graph. Hosts that share one
 // ModelRuntime keep the first instance's provider, so receipts must be visible process-wide.
 const requestOwners = processState("pi-cursor-sdk.provider-request-receipts.v1", () => new WeakMap<object, RequestReceipt>());
-export type CursorServedCatalogProvenance = CursorModelCatalogProvenance | { source: "unknown"; issue?: CursorModelFallbackIssue };
-// Released copies read and write the v1 `published`/`issue`/`metadata` fields and listener arguments.
-// `provenance` is additive; a copy that predates it sends only the issue, so the source it served is unknown.
-type CatalogWireListener = (issue?: CursorModelFallbackIssue, metadata?: readonly CursorModelMetadata[], provenance?: CursorModelCatalogProvenance) => void;
+// Keep the argument order used by other loaded copies of this extension.
+type CatalogWireListener = (issue: CursorModelFallbackIssue | undefined, metadata: readonly CursorModelMetadata[], provenance: CursorModelCatalogProvenance) => void;
 interface CatalogChannel { published: boolean; issue?: CursorModelFallbackIssue; metadata?: readonly CursorModelMetadata[]; provenance?: CursorModelCatalogProvenance }
 interface CatalogSubscriber {
 	stream: object;
@@ -185,7 +183,7 @@ export function registerCursorProviderBinding(
 			stream,
 			binding,
 			pi,
-			listener: (issue, metadata, provenance) => onCatalog?.(provenance ?? { source: "unknown", issue }, metadata),
+			listener: (_issue, metadata, provenance) => onCatalog?.(provenance, metadata),
 			servingStream: () => registry?.getRegisteredNativeProvider("cursor")?.streamSimple,
 		};
 		subscriber = { strongAnchor: nextSubscriber, reference: new WeakRef(nextSubscriber) };
@@ -193,7 +191,7 @@ export function registerCursorProviderBinding(
 		const serving = nextSubscriber.servingStream();
 		if (serving && serving !== stream) {
 			const servingCatalog = catalogChannelFor(serving);
-			if (servingCatalog.published) nextSubscriber.listener(servingCatalog.issue, servingCatalog.metadata, servingCatalog.provenance);
+			if (servingCatalog.provenance && servingCatalog.metadata) nextSubscriber.listener(servingCatalog.issue, servingCatalog.metadata, servingCatalog.provenance);
 		}
 		// The genuine extension context supplies composed config auth; startup
 		// selection already has the known baseline, without reading a default store.

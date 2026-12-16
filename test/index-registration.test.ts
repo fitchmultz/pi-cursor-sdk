@@ -633,27 +633,16 @@ describe("extension registration and discovery", () => {
 	it.each([
 		{ result: { aborted: true, errors: new Map() }, message: "Cursor model catalog refresh was cancelled." },
 		{ result: { aborted: false, errors: new Map([["cursor", new Error("synthetic failure")]]) }, message: "Cursor model catalog refresh failed; the previous catalog was retained." },
-		// The serving registration's published catalog carries only the v1 channel fields, as a copy that
-		// predates provenance writes them; no refresh can make its freshness known.
-		{ result: { aborted: false, errors: new Map() }, servedWithoutProvenance: true, message: "Cursor model catalog freshness is unknown because the host's Cursor extension does not report it. Update and reload pi-cursor-sdk in the host, then reload this session." },
-	])("reports native refresh outcome truthfully: $message", async ({ result, servedWithoutProvenance, message }) => {
+	])("reports native refresh outcome truthfully: $message", async ({ result, message }) => {
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi();
 		await extensionFactory(pi);
 		const notify = vi.fn();
 		const refresh = vi.fn().mockResolvedValue(result);
 		const signal = new AbortController().signal;
-		let modelRegistry: object = { refresh };
-		if (servedWithoutProvenance) {
-			const servingStream = {};
-			const channels = (globalThis as unknown as Record<symbol, WeakMap<object, object>>)[Symbol.for("pi-cursor-sdk.provider-catalog-channels.v1")];
-			channels.set(servingStream, { published: true, metadata: [] });
-			modelRegistry = { refresh, getRegisteredNativeProvider: () => ({ streamSimple: servingStream }) };
-			await pi.runSessionStart({ modelRegistry: modelRegistry as never });
-		}
 		await pi.runCommand("cursor-refresh-models", "", createExtensionCommandContext({
 			hasUI: true,
-			modelRegistry: modelRegistry as never,
+			modelRegistry: { refresh } as never,
 			signal,
 			ui: { notify },
 		}));

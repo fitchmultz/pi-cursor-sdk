@@ -73,14 +73,13 @@ function recordCleanupCandidate(manager: SessionManager, root: string, withIdent
 	const scopeKey = cursorSessionScopeKeyForManager(manager);
 	const branchHash = resumeTests.hashBranchStep(resumeTests.EMPTY_BRANCH_HASH, manager.getBranch()[0]!);
 	manager.appendCustomEntry(CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE, {
-		version: withIdentity ? 2 : 1, runtime: "local", agentId: "agent-active",
+		version: 2, runtime: "local", agentId: "agent-active",
 		scopeKey, sessionFile: manager.getSessionFile()!, sessionId: manager.getSessionId(), cwd,
 		poolKey: "unchanged-pool", branchPathHash: branchHash, compactionGeneration: 0,
 		sendState: { bootstrapped: true, contextFingerprint: "saved", incrementalSendCount: 2 },
 		createdAt: new Date().toISOString(),
-		...(withIdentity ? { storeIdentity: identity(root),
-			cleanupCandidates: [{ agentId, storeIdentity: identity(root) }, { agentId: "agent-active", storeIdentity: identity(root) }],
-		} : { cleanupCandidateAgentIds: [agentId, "agent-active"] }),
+		storeIdentity: identity(root),
+		cleanupCandidates: [agentId, "agent-active"].map(id => ({ agentId: id, storeIdentity: withIdentity ? identity(root) : undefined })),
 	});
 }
 
@@ -189,7 +188,7 @@ describe("custom storage admission and durable cleanup with installed SQLite", (
 		});
 	}
 
-	it.each(["other-root", "default", "md5", "workspace", "wrong-scope", "malformed", "v1"] as const)(
+	it.each(["other-root", "default", "md5", "workspace", "wrong-scope", "malformed"] as const)(
 		"rejects %s resume addresses before opening them, preserving colliding histories", async (kind) => {
 			const rootA = join(home, "custom-A");
 			const rootB = join(home, "custom-B");
@@ -210,7 +209,7 @@ describe("custom storage admission and durable cleanup with installed SQLite", (
 			const opened = vi.fn((options: { workspaceRef: string; stateRoot: string }) => SqliteLocalAgentStore.open(options));
 			storeTests.setSdkOperations({ getDefaultStateRoot: getter, openSqliteStore: opened });
 			const selected = await openCursorSessionStoreForScope({ cwd, scopeKey: "session-a", persistent: true, storeRoot: rootB,
-				resume: { ...(kind === "v1" ? {} : { identity: identity(recorded) }), agentId },
+				resume: { identity: identity(recorded), agentId },
 			});
 			try {
 				expect(selected.resumeAttemptAllowed).toBe(false);
@@ -229,7 +228,7 @@ describe("custom storage admission and durable cleanup with installed SQLite", (
 		},
 	);
 
-	it.each(["current", "concurrent-current", "other-root", "v1", "repair-current-link"] as const)(
+	it.each(["current", "concurrent-current", "other-root", "identityless", "repair-current-link"] as const)(
 		"durably cleans only the current session identity (%s) while protecting both native branches", async (kind) => {
 			const manager = SessionManager.create(cwd, join(home, "pi-sessions"));
 			manager.appendMessage({ role: "user", content: "saved branch", timestamp: 1 });
@@ -245,21 +244,18 @@ describe("custom storage admission and durable cleanup with installed SQLite", (
 			await b.sessionStore.dispose();
 			await seed(old);
 			for (const id of [agentId, "agent-active", "agent-sibling"]) await seed(current, id);
-			recordCleanupCandidate(manager, kind === "other-root" ? old : current, kind !== "v1");
+			recordCleanupCandidate(manager, kind === "other-root" ? old : current, kind !== "identityless");
 			const active = manager.getEntries().at(-1)!;
 			assert(active.type === "custom");
 			const data = active.data as Record<string, unknown>;
 			manager.branch(branchPoint);
 			manager.appendCustomEntry(CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE, { ...data, agentId: "agent-sibling" });
 			manager.branch(active.id);
-			if (kind === "v1") {
-				const { storeIdentity: _identity, cleanupCandidates: _candidates, ...legacy } = data;
-				manager.appendCustomEntry(CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE, { ...legacy, version: 1, cleanupCandidateAgentIds: [agentId, "agent-active", "agent-sibling"] });
-			} else {
-				manager.appendCustomEntry(CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE, { ...data,
-					cleanupCandidates: [agentId, "agent-active", "agent-sibling"].map(id => ({ agentId: id, storeIdentity: identity(kind === "other-root" ? old : current) })),
-				});
-			}
+			manager.appendCustomEntry(CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE, { ...data,
+				cleanupCandidates: [agentId, "agent-active", "agent-sibling"].map(id => ({
+					agentId: id, storeIdentity: kind === "identityless" ? undefined : identity(kind === "other-root" ? old : current),
+				})),
+			});
 			const retainedA = kind === "concurrent-current" ? await customSelection(rootA, scopeKey, old) : undefined;
 			const oldHashes = fileHashes(old);
 			try {
@@ -281,7 +277,7 @@ describe("custom storage admission and durable cleanup with installed SQLite", (
 				const result = reopened.getEntries().at(-1)!;
 				expect(result).toMatchObject({ data: { phase: "result", protectedAgentIds: ["agent-active", "agent-sibling"] } });
 				expect(reopened.getEntries().slice(-2)[0]).toMatchObject({ data: { phase: "intent", candidateAgentIds: [agentId] } });
-				if (kind === "other-root" || kind === "v1") {
+				if (kind === "other-root" || kind === "identityless") {
 					expect(result).toMatchObject({ data: { deletedAgentIds: [], failedAgentIds: [{ agentId, retryable: false }] } });
 					expect(remove).not.toHaveBeenCalled();
 					reopened = await cleanup("--dry-run", rootA);

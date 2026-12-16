@@ -73,9 +73,8 @@ describe("Cursor model-selection identities", () => {
 
 	it("keeps retained bundled keys canonical while omitting catalog removals", () => {
 		const bundled = new Map(Object.entries(BUNDLED_CONTEXT_WINDOWS));
-		const retained = new Map(bundled);
-		expect(retained.delete("gemini-3.6-flash")).toBe(true);
-		expect(retained.delete("gemini-3.7-flash")).toBe(true);
+		const selectable = new Set(getCursorModelSelectionIdentities(FALLBACK_MODEL_ITEMS).map(({ contextWindowKey }) => contextWindowKey));
+		const retained = new Map([...bundled].filter(([id]) => id === "default" || selectable.has(id)));
 		expect(normalizeCursorContextWindowEntries(FALLBACK_MODEL_ITEMS, bundled, "bundled snapshot")).toEqual(retained);
 	});
 });

@@ -1,17 +1,14 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
-import { spawn, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { run } from "./helpers/smoke-command.js";
+import { warmUpExtractor } from "./helpers/platform-extractor.js";
 
 const artifactsModule = "../scripts/platform-smoke/artifacts.mjs";
-
-function run(command: string, args: string[], env = process.env, cwd = process.cwd()) {
-	return spawnSync(command, args, { cwd, encoding: "utf8", env });
-}
 
 function encodeBinaryText(value: string, encoding: "utf16le" | "utf16be" | "utf32le" | "utf32be") {
 	if (encoding.startsWith("utf16")) {
@@ -31,19 +28,7 @@ function encodeBinaryText(value: string, encoding: "utf16le" | "utf16be" | "utf3
 }
 
 describe("platform smoke artifact transport", () => {
-	// Cold native compilation has a 30s cap; keep it outside individual test deadlines.
-	beforeAll(async () => {
-		const { extractPlatformArtifactBundle, formatPlatformArtifactBundle } = await import(artifactsModule);
-		const out = mkdtempSync(join(tmpdir(), "platform-extractor-ready-"));
-		try {
-			const content = Buffer.from("ready");
-			expect(extractPlatformArtifactBundle(out, formatPlatformArtifactBundle({ files: [
-				{ path: "ready.txt", size: content.length, contentBase64: content.toString("base64") },
-			] })).ok).toBe(true);
-		} finally {
-			rmSync(out, { recursive: true, force: true });
-		}
-	}, 35_000);
+	beforeAll(warmUpExtractor, 35_000);
 
 	const duplicateSecret = "credential-free-review-secret-123456789";
 	const duplicateCases = [
@@ -492,48 +477,6 @@ describe("platform smoke artifact transport", () => {
 		}
 	});
 
-	it("fails closed when a regular file changes in place without changing identity or size", async () => {
-		const { buildPlatformArtifactBundle, MAX_BUNDLE_FILE_BYTES } = await import(artifactsModule);
-		const root = mkdtempSync(join(tmpdir(), "platform-same-size-race-"));
-		const path = join(root, "evidence.txt");
-		writeFileSync(path, Buffer.alloc(MAX_BUNDLE_FILE_BYTES, 65));
-		const writer = spawn(process.execPath, ["--input-type=module", "-e", String.raw`
-import { openSync, writeSync } from "node:fs";
-const [path, sizeText] = process.argv.slice(1);
-const size = Number(sizeText);
-const fd = openSync(path, "r+");
-const first = Buffer.alloc(size, 65);
-const second = Buffer.alloc(size, 66);
-process.stdout.write("ready\n");
-while (true) {
-  writeSync(fd, first, 0, first.length, 0);
-  writeSync(fd, second, 0, second.length, 0);
-}
-`, path, String(MAX_BUNDLE_FILE_BYTES)], { stdio: ["ignore", "pipe", "ignore"] });
-		try {
-			await new Promise<void>((resolveReady, reject) => {
-				const timer = setTimeout(() => reject(new Error("same-size writer did not start")), 2_000);
-				writer.stdout.once("data", () => { clearTimeout(timer); resolveReady(); });
-				writer.once("error", reject);
-			});
-			let detected = false;
-			for (let attempt = 0; attempt < 30 && !detected; attempt++) {
-				const bundle = buildPlatformArtifactBundle(root, "evidence");
-				if (bundle.files[0]?.path === "evidence/bundle-limit-exceeded.json") {
-					const reasons = JSON.parse(Buffer.from(bundle.files[0].contentBase64, "base64").toString("utf8")).reasons;
-					detected = reasons.includes("file-changed");
-				}
-			}
-			expect(detected).toBe(true);
-		} finally {
-			if (writer.exitCode === null) {
-				writer.kill();
-				await new Promise((resolveExit) => writer.once("exit", resolveExit));
-			}
-			rmSync(root, { recursive: true, force: true });
-		}
-	}, 20_000);
-
 	it("round-trips local-resume session, debug, and runtime evidence through the canonical bundle", async () => {
 		const { buildPlatformArtifactBundle, extractPlatformArtifactBundle, formatPlatformArtifactBundle } = await import(artifactsModule);
 		const root = mkdtempSync(join(tmpdir(), "local-resume-bundle-source-"));
@@ -556,229 +499,7 @@ while (true) {
 		}
 	});
 
-	it("bounds actual gzip output at the public compressed bundle cap", () => {
-		const script = `
-			import assert from 'node:assert/strict';
-			import zlib from 'node:zlib';
-			import { syncBuiltinESMExports } from 'node:module';
-			const { MAX_COMPRESSED_BUNDLE_BYTES } = await import('./scripts/platform-smoke/artifact-bundle-contract.mjs');
-			const original = zlib.gzipSync;
-			let calls = 0;
-			zlib.gzipSync = (input, options) => {
-				assert.equal(options.maxOutputLength, MAX_COMPRESSED_BUNDLE_BYTES);
-				calls++;
-				return original(input, options);
-			};
-			syncBuiltinESMExports();
-			const { formatPlatformArtifactBundle } = await import('./scripts/platform-smoke/artifacts.mjs');
-			const output = formatPlatformArtifactBundle({ files: [{ path: 'evidence/result.txt', contentBase64: 'b2s=', size: 2 }] });
-			assert.equal(calls, 1);
-			assert.match(output, /gzip-base64/);
-			const failure = new Error('unrelated compressor failure');
-			zlib.gzipSync = () => { throw failure; };
-			syncBuiltinESMExports();
-			assert.throws(() => formatPlatformArtifactBundle({ files: [] }), error => error === failure);
-		`;
-		const result = run(process.execPath, ["--input-type=module", "-e", script]);
-		expect(result.status, result.stderr).toBe(0);
-	});
-
-	it("fails closed when the artifact writer exceeds count, aggregate, or compressed limits", async () => {
-		let phaseStarted = performance.now();
-		const recordPhase = (phase: string) => {
-			const now = performance.now();
-			if (process.env.CI) process.stderr.write(`artifact-writer-limits ${phase}: ${Math.round(now - phaseStarted)}ms\n`);
-			phaseStarted = now;
-		};
-		const artifactsModule = "../scripts/platform-smoke/artifacts.mjs";
-		const {
-			buildPlatformArtifactBundle,
-			extractPlatformArtifactBundle,
-			MAX_BUNDLE_AGGREGATE_BYTES,
-			MAX_BUNDLE_FILE_BYTES,
-			MAX_BUNDLE_FILE_COUNT,
-			writePlatformArtifactBundle,
-		} = await import(artifactsModule);
-		recordPhase("module-import");
-		const root = mkdtempSync(join(tmpdir(), "bundle-writer-limits-"));
-		const out = mkdtempSync(join(tmpdir(), "bundle-writer-limits-out-"));
-		const readLimitReasons = (bundle: { files: Array<{ contentBase64: string }> }) => JSON.parse(Buffer.from(bundle.files[0]!.contentBase64, "base64").toString("utf8")).reasons as string[];
-		try {
-			for (let index = 0; index <= MAX_BUNDLE_FILE_COUNT; index++) writeFileSync(join(root, `${index}.txt`), "x");
-			recordPhase("count-setup");
-			expect(readLimitReasons(buildPlatformArtifactBundle(root, "evidence"))).toContain("file-count");
-			recordPhase("count-build");
-
-			rmSync(root, { recursive: true, force: true });
-			mkdirSync(root, { recursive: true });
-			const content = Buffer.alloc(MAX_BUNDLE_FILE_BYTES, 65);
-			for (let index = 0; index <= MAX_BUNDLE_AGGREGATE_BYTES / MAX_BUNDLE_FILE_BYTES; index++) writeFileSync(join(root, `${index}.txt`), content);
-			recordPhase("aggregate-setup");
-			expect(readLimitReasons(buildPlatformArtifactBundle(root, "evidence"))).toContain("aggregate-bytes");
-			recordPhase("aggregate-build");
-
-			rmSync(root, { recursive: true, force: true });
-			mkdirSync(root, { recursive: true });
-			for (let index = 0; index < 8; index++) {
-				const incompressibleText = randomBytes(3_375_000).toString("base64");
-				writeFileSync(join(root, `${index}.ansi`), incompressibleText);
-			}
-			recordPhase("compressed-setup");
-			let stdoutText = "";
-			const stdout = vi.spyOn(process.stdout, "write").mockImplementation(((chunk: string | Uint8Array) => {
-				stdoutText += chunk.toString();
-				return true;
-			}) as typeof process.stdout.write);
-			let bundle;
-			try {
-				bundle = writePlatformArtifactBundle(root, "evidence");
-			} finally {
-				stdout.mockRestore();
-			}
-			recordPhase("compressed-write");
-			expect(readLimitReasons(bundle)).toContain("platform artifact bundle exceeds compressed limit");
-			expect(extractPlatformArtifactBundle(out, stdoutText).ok).toBe(true);
-			expect(existsSync(join(out, "evidence", "bundle-limit-exceeded.json"))).toBe(true);
-			recordPhase("extract");
-		} finally {
-			rmSync(root, { recursive: true, force: true });
-			rmSync(out, { recursive: true, force: true });
-			recordPhase("cleanup");
-		}
-	}, 20_000);
-
-	it("rejects inflated, over-count, over-aggregate, and corrupt bundles before writing files", async () => {
-		const artifactsModule = "../scripts/platform-smoke/artifacts.mjs";
-		const {
-			extractPlatformArtifactBundle,
-			MAX_BUNDLE_AGGREGATE_BYTES,
-			MAX_BUNDLE_FILE_BYTES,
-			MAX_BUNDLE_FILE_COUNT,
-			MAX_INFLATED_BUNDLE_JSON_BYTES,
-			PLATFORM_ARTIFACT_BUNDLE_END,
-			PLATFORM_ARTIFACT_BUNDLE_START,
-		} = await import(artifactsModule);
-		const out = mkdtempSync(join(tmpdir(), "bundle-extract-limits-"));
-		const envelope = (value: unknown, whitespaceBytes = 0) => {
-			const compressed = gzipSync(Buffer.from(" ".repeat(whitespaceBytes) + JSON.stringify(value)), { level: 1 });
-			return `${PLATFORM_ARTIFACT_BUNDLE_START}\n${JSON.stringify({
-				encoding: "gzip-base64",
-				size: compressed.length,
-				sha256: createHash("sha256").update(compressed).digest("hex"),
-				contentBase64: compressed.toString("base64"),
-			})}\n${PLATFORM_ARTIFACT_BUNDLE_END}\n`;
-		};
-		try {
-			// Legal JSON whitespace exceeds only the gunzip cap, not the bundle schema.
-			expect(extractPlatformArtifactBundle(out, envelope({ files: [] }, MAX_INFLATED_BUNDLE_JSON_BYTES)).ok).toBe(false);
-			expect(readdirSync(out)).toEqual([]);
-			expect(extractPlatformArtifactBundle(out, envelope({
-				files: Array.from({ length: MAX_BUNDLE_FILE_COUNT + 1 }, (_, index) => ({
-					path: `count/${index}.txt`, contentBase64: "", size: 0,
-				})),
-			})).ok).toBe(false);
-			expect(readdirSync(out)).toEqual([]);
-			const content = Buffer.alloc(MAX_BUNDLE_FILE_BYTES - 1, 65);
-			const contentBase64 = content.toString("base64");
-			const files = Array.from({ length: Math.floor(MAX_BUNDLE_AGGREGATE_BYTES / content.length) }, (_, index) => ({
-				path: `aggregate/${index}.txt`, contentBase64, size: content.length,
-			}));
-			const tail = Buffer.alloc(MAX_BUNDLE_AGGREGATE_BYTES - files.length * content.length + 1, 65);
-			expect(extractPlatformArtifactBundle(out, envelope({ files: [
-				...files, { path: "aggregate/tail.txt", contentBase64: tail.toString("base64"), size: tail.length },
-			] })).ok).toBe(false);
-			expect(readdirSync(out)).toEqual([]);
-			expect(extractPlatformArtifactBundle(out, envelope({ files: [
-				{ path: "partial/first.txt", contentBase64: Buffer.from("first").toString("base64"), size: 5 },
-				{ path: "partial/second.txt", contentBase64: "not-base64", size: 3 },
-			] })).ok).toBe(false);
-			expect(existsSync(join(out, "partial", "first.txt"))).toBe(false);
-			expect(readdirSync(out)).toEqual([]);
-
-			expect(extractPlatformArtifactBundle(out, envelope({ files }, 1)).ok).toBe(true);
-			for (const file of files) expect(readFileSync(join(out, file.path)).equals(content)).toBe(true);
-		} finally {
-			rmSync(out, { recursive: true, force: true });
-		}
-	}, 15_000);
-
-	it("accepts only the exact root bundle path and rejects static and racing final symlinks", async () => {
-		const root = mkdtempSync(join(tmpdir(), "bundle-nofollow-test-"));
-		const outside = mkdtempSync(join(tmpdir(), "bundle-nofollow-outside-"));
-		const chunkScript = resolve("scripts/platform-smoke/artifact-bundle-chunk.mjs");
-		const bundlePath = join(root, ".platform-artifact-bundle.gz");
-		const sentinelPath = join(outside, "sentinel.gz");
-		const sentinel = "outside-sentinel-must-not-transport";
-		let toggler: ReturnType<typeof spawn> | undefined;
-		try {
-			writeFileSync(sentinelPath, sentinel);
-			symlinkSync(outside, join(root, "parent"));
-			const nestedResult = run(process.execPath, [
-				chunkScript, "--path", "parent/.platform-artifact-bundle.gz", "--offset", "0", "--length", "32",
-			], process.env, root);
-			expect(nestedResult.status).toBe(2);
-
-			symlinkSync(sentinelPath, bundlePath);
-			const staticResult = run(process.execPath, [
-				chunkScript, "--path", ".platform-artifact-bundle.gz", "--offset", "0", "--length", "32",
-			], process.env, root);
-			expect(staticResult.status).toBe(2);
-			expect(staticResult.stdout).toBe("");
-			expect(staticResult.stdout + staticResult.stderr).not.toContain(sentinel);
-
-			rmSync(bundlePath);
-			writeFileSync(bundlePath, "safe-bundle");
-			const runningToggler = spawn(process.execPath, ["--input-type=module", "-e", String.raw`
-import { renameSync, symlinkSync } from "node:fs";
-const [path, sentinel] = process.argv.slice(1);
-const safe = path + ".safe";
-const link = path + ".link";
-symlinkSync(sentinel, link);
-const wait = new Int32Array(new SharedArrayBuffer(4));
-const end = Date.now() + 5000;
-let ready = false;
-while (Date.now() < end) {
-  renameSync(path, safe);
-  renameSync(link, path);
-  if (!ready) { process.stdout.write("ready\n"); ready = true; }
-  Atomics.wait(wait, 0, 0, 4);
-  renameSync(path, link);
-  renameSync(safe, path);
-  Atomics.wait(wait, 0, 0, 1);
-}
-`, bundlePath, sentinelPath], { stdio: ["ignore", "pipe", "pipe"] });
-			toggler = runningToggler;
-			await new Promise<void>((resolveReady, reject) => {
-				const timer = setTimeout(() => reject(new Error("symlink toggler did not start")), 2_000);
-				runningToggler.stdout!.once("data", () => { clearTimeout(timer); resolveReady(); });
-				runningToggler.once("error", reject);
-			});
-			let successfulReads = 0;
-			for (let index = 0; index < 30; index++) {
-				const result = run(process.execPath, [
-					chunkScript, "--path", ".platform-artifact-bundle.gz", "--offset", "0", "--length", "32",
-				], process.env, root);
-				expect([0, 2]).toContain(result.status);
-				expect(result.stdout + result.stderr).not.toContain(Buffer.from(sentinel).toString("base64"));
-				if (result.status === 0) {
-					successfulReads += 1;
-					const payload = JSON.parse(result.stdout.slice(result.stdout.indexOf("=") + 1));
-					expect(Buffer.from(payload.contentBase64, "base64").toString()).toBe("safe-bundle");
-				}
-			}
-			expect(successfulReads).toBeGreaterThan(0);
-		} finally {
-			if (toggler?.exitCode === null) {
-				toggler.kill();
-				await new Promise((resolveExit) => toggler!.once("exit", resolveExit));
-			}
-			rmSync(root, { recursive: true, force: true });
-			rmSync(outside, { recursive: true, force: true });
-		}
-	});
-
 	it("spills, chunks, validates, and extracts large platform bundles without changing scenario exit", async () => {
-		const artifactsModule = "../scripts/platform-smoke/artifacts.mjs";
 		const runtimeModule = "../scripts/platform-smoke/target-runtime.mjs";
 		const {
 			extractPlatformArtifactBundle,

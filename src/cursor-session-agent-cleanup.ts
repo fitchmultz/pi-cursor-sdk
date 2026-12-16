@@ -124,7 +124,8 @@ function parseCleanupEntryData(value: unknown): CursorSessionAgentCleanupEntryDa
 	const candidateAgentIds = Array.isArray(record.candidateAgentIds) ? record.candidateAgentIds.filter((id): id is string => typeof id === "string") : [];
 	const protectedAgentIds = Array.isArray(record.protectedAgentIds) ? record.protectedAgentIds.filter((id): id is string => typeof id === "string") : undefined;
 	const deletedAgentIds = Array.isArray(record.deletedAgentIds) ? record.deletedAgentIds.filter((id): id is string => typeof id === "string") : undefined;
-	const failedAgentIds = Array.isArray(record.failedAgentIds)
+	// Only a recorded result can change retry eligibility. Deletions are always final.
+	const failedAgentIds = record.phase === "result" && Array.isArray(record.failedAgentIds)
 		? record.failedAgentIds.flatMap((item): CursorSessionAgentCleanupFailure[] => {
 			const failure = asRecord(item);
 			return isCursorLocalAgentId(failure?.agentId) && typeof failure.error === "string"
@@ -160,8 +161,6 @@ function readRecordedCleanupAgentOutcomes(entries: readonly SessionEntry[]): Map
 			continue;
 		}
 		for (const agentId of data.deletedAgentIds ?? []) record(agentId, "deleted");
-		// Unphased legacy delete entries contribute only their deletions.
-		if (data.phase !== "result") continue;
 		for (const failure of data.failedAgentIds ?? []) record(failure.agentId, failure.retryable === false ? "rejected" : "eligible");
 	}
 	// Nondurable results keep agents pending despite earlier durable retryable failures.
@@ -188,11 +187,7 @@ function readCursorSessionAgentCleanupPlanDetails(
 	const candidates = new Map<string, CursorSessionAgentCleanupCandidate>();
 	for (const resume of readResumeEntries(entries)) {
 		if (!matchesResumeScope(resume, scope)) continue;
-		const recordedCandidates: CursorSessionAgentCleanupCandidate[] = [
-			...(resume.cleanupCandidateAgentIds ?? []).map((agentId) => ({ agentId })),
-			...(resume.cleanupCandidates ?? []),
-		];
-		for (const candidate of recordedCandidates) {
+		for (const candidate of resume.cleanupCandidates ?? []) {
 			if (!isCursorLocalAgentId(candidate.agentId) || outcomeOf(candidate.agentId) !== "eligible") continue;
 			const existing = candidates.get(candidate.agentId);
 			if (!existing?.storeIdentity || candidate.storeIdentity) candidates.set(candidate.agentId, candidate);

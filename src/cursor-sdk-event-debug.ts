@@ -2,7 +2,7 @@ import { hash } from "node:crypto";
 import { copyFileSync, existsSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AssistantMessageEventStream } from "@earendil-works/pi-ai";
-import type { AgentModeOption, InteractionUpdate } from "@cursor/sdk";
+import type { AgentModeOption, InteractionUpdate, Run } from "@cursor/sdk";
 import type { CursorPiToolBridgeDiagnosticEvent } from "./cursor-pi-tool-bridge-diagnostics.js";
 import { serializeCursorPiToolBridgeDiagnostic } from "./cursor-pi-tool-bridge-diagnostics.js";
 import type { CursorPiBridgeToolRequest } from "./cursor-pi-tool-bridge-types.js";
@@ -84,18 +84,6 @@ export interface CursorSdkEventDebugRunMeta {
 	requestId?: string;
 	agentId: string;
 	status: string;
-}
-
-interface CursorSdkRunLike {
-	id: string;
-	requestId?: string;
-	agentId?: string;
-	status?: string;
-	stream?: () => AsyncIterable<unknown>;
-	wait?: () => Promise<unknown>;
-	supports?: (operation: never) => boolean;
-	unsupportedReason?: (operation: never) => string | undefined;
-	conversation?: () => Promise<unknown>;
 }
 
 function eventType(value: unknown): string {
@@ -410,15 +398,10 @@ export class CursorSdkEventDebugSink {
 		this.appendJsonl(ARTIFACTS.errors, "error", payload, undefined, label);
 	}
 
-	attachRunStream(run: unknown): void {
-		const sdkRun = run as CursorSdkRunLike;
-		if (typeof sdkRun.stream !== "function") {
-			this.recordProviderEvent("run_stream_unavailable", { runId: sdkRun.id, requestId: sdkRun.requestId });
-			return;
-		}
+	attachRunStream(sdkRun: { stream(): AsyncIterable<unknown> }): void {
 		this.streamCapturePromise = (async () => {
 			try {
-				for await (const event of sdkRun.stream!()) {
+				for await (const event of sdkRun.stream()) {
 					this.recordStreamEvent(event);
 				}
 			} catch (error) {
@@ -428,15 +411,11 @@ export class CursorSdkEventDebugSink {
 		})();
 	}
 
-	async captureRunArtifacts(run: unknown): Promise<void> {
-		const sdkRun = run as CursorSdkRunLike & {
-			supports?: (operation: string) => boolean;
-			unsupportedReason?: (operation: string) => string | undefined;
-		};
+	async captureRunArtifacts(sdkRun: Pick<Run, "supports" | "unsupportedReason" | "conversation">): Promise<void> {
 		if (this.streamCapturePromise) {
 			await this.streamCapturePromise.catch(() => undefined);
 		}
-		if (typeof sdkRun.conversation === "function" && sdkRun.supports?.("conversation")) {
+		if (sdkRun.supports("conversation")) {
 			try {
 				const conversation = await sdkRun.conversation();
 				this.writeJsonArtifact(ARTIFACTS.conversation, conversation);
@@ -447,7 +426,7 @@ export class CursorSdkEventDebugSink {
 		} else {
 			this.writeJsonArtifact(ARTIFACTS.conversation, {
 				skipped: true,
-				reason: sdkRun.unsupportedReason?.("conversation") ?? "conversation unsupported",
+				reason: sdkRun.unsupportedReason("conversation") ?? "conversation unsupported",
 			});
 		}
 	}

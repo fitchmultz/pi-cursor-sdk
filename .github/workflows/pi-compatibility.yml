@@ -5,6 +5,13 @@ on:
   workflow_dispatch:
   workflow_call:
     inputs:
+      automation-ref:
+        type: string
+        default: ''
+      fork-artifact:
+        description: Fork host prepared in this release run
+        type: string
+        default: ''
       official-version:
         description: Official stable version resolved for this run; blank resolves latest
         type: string
@@ -15,6 +22,7 @@ on:
         default: ''
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -25,5 +33,7 @@ jobs:
   compatibility:
     uses: ./.github/workflows/pi-compatibility-check.yml
     with:
+      automation-ref: ${{ inputs.automation-ref }}
+      fork-artifact: ${{ inputs.fork-artifact }}
       official-version: ${{ inputs.official-version }}
       fork-ref: ${{ inputs.fork-ref }}

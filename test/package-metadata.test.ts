@@ -95,7 +95,9 @@ describe("package metadata cutover baselines", () => {
 					if (invocation.uses?.startsWith("fitchmultz/.github/")) {
 						sharedCalls += 1;
 						expect(invocation.uses.split("@")[1], `${file}: shared workflow should track @main`).toBe("main");
-						expect(invocation.with?.["automation-ref"], `${file}: shared workflow must not hardcode automation-ref`).toBeUndefined();
+						if (invocation.with?.["automation-ref"] !== undefined) {
+							expect(invocation.with["automation-ref"], file).toMatch(/^\$\{\{\s*(needs\.plan\.outputs|inputs)\.automation-ref\s*\}\}$/);
+						}
 					}
 					if (invocation.with?.repository === "fitchmultz/.github") {
 						automationCheckouts += 1;

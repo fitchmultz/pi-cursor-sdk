@@ -272,69 +272,6 @@ describe("cursor-session-agent local resume", () => {
 		expect(next.agent.agentId).toBe(resumedAgain ? agentId : `${agentId}-new`);
 	});
 
-	it("resumes a legacy default-store agent before force-creating its session-store replacement", async () => {
-		const storeMock = installCursorSessionStoreMock();
-		const scopeKey = "/tmp/sessions/test.jsonl";
-		const context = makeContext([{ role: "user", content: "Replacement", timestamp: 1 }]);
-		const createAgent = vi.fn().mockResolvedValue({ agentId: "agent-new", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
-		const resumeAgent = vi.fn().mockResolvedValue({ agentId: "agent-recorded", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
-		cursorSessionScopeTestUtils.set("/tmp/project", scopeKey);
-		const params = {
-			apiKey: "test-key",
-			agentMode: "agent" as const,
-			cwd: "/tmp/project",
-			modelSelection: { id: "composer-2.5" },
-			localResume: true,
-			createAgent,
-			resumeAgent,
-		};
-		resumeTestUtils.set({
-			scopeKey,
-			sessionFile: scopeKey,
-			cwd: "/tmp/project",
-			branchPathHash: resumeTestUtils.EMPTY_BRANCH_HASH,
-			compactionGeneration: 0,
-			activeHandle: {
-				version: 1,
-				runtime: "local",
-				agentId: "agent-recorded",
-				scopeKey,
-				sessionFile: scopeKey,
-				cwd: "/tmp/project",
-				poolKey: historicalPoolKey(scopeKey),
-				branchPathHash: resumeTestUtils.EMPTY_BRANCH_HASH,
-				compactionGeneration: 0,
-				sendState: { bootstrapped: true, contextFingerprint: "old", incrementalSendCount: 5 },
-				createdAt: "2026-07-07T00:00:00.000Z",
-			},
-		});
-
-		const legacyLease = await acquireSessionCursorAgent(params);
-		expect(legacyLease.resumed).toBe(true);
-		expect(legacyLease.storeIdentity).toEqual({ version: 1, stateRoot: "/tmp/cursor-sdk-state/workspace" });
-		expect(resumeAgent.mock.calls[0][1]?.local?.store).toEqual(sessionStoreBackedBy(storeMock.stores[0]));
-
-		sessionAgentTestUtils.invalidateSessionAgent(scopeKey);
-		const lease = await acquireSessionCursorAgent({ ...params, forceCreate: true });
-		lease.commitSend(context, true)?.publish();
-
-		expect(createAgent).toHaveBeenCalledTimes(1);
-		expect(createAgent.mock.calls[0][0].local?.store).toEqual(sessionStoreBackedBy(storeMock.stores[1]));
-		expect(storeMock.openedOptions).toEqual([
-			{ workspaceRef: "/tmp/project", stateRoot: toNamespacedPath("/tmp/cursor-sdk-state/workspace") },
-			{
-				workspaceRef: "/tmp/project",
-				stateRoot: toNamespacedPath(buildCursorSessionStateRoot("/tmp/cursor-sdk-state/workspace", scopeKey)),
-			},
-		]);
-		expect(lease.resumed).toBe(false);
-		expect(lease.sendState).toMatchObject({ bootstrapped: true, incrementalSendCount: 0 });
-		expect(resumeTestUtils.stateFor(lease.scopeKey)?.pendingPublication).toMatchObject({
-			agentId: "agent-new",
-			poolKey: lease.poolKey,
-		});
-	});
-
 	it("does not resume recorded agents unless local resume is enabled", async () => {
 		const scopeKey = "/tmp/sessions/test.jsonl";
 		const createAgent = vi.fn().mockResolvedValue({ agentId: "agent-new", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
@@ -355,7 +292,8 @@ describe("cursor-session-agent local resume", () => {
 			branchPathHash: resumeTestUtils.EMPTY_BRANCH_HASH,
 			compactionGeneration: 0,
 			activeHandle: {
-				version: 1,
+				version: 2,
+				storeIdentity: { version: 1, stateRoot: "/tmp/cursor-sdk-state/workspace" },
 				runtime: "local",
 				agentId: "agent-recorded",
 				scopeKey,
@@ -378,10 +316,10 @@ describe("cursor-session-agent local resume", () => {
 	});
 
 	it.each(["store open", "Agent.resume"] as const)(
-		"falls back from a legacy default store to the per-session store when %s fails",
+		"falls back from a recorded workspace store to the per-session store when %s fails",
 		async (failure) => {
 			const storeMock = installCursorSessionStoreMock();
-			if (failure === "store open") storeMock.openSqliteStore.mockRejectedValueOnce(new Error("legacy index.db is locked"));
+			if (failure === "store open") storeMock.openSqliteStore.mockRejectedValueOnce(new Error("workspace index.db is locked"));
 			const scopeKey = "/tmp/sessions/test.jsonl";
 			const createAgent = vi.fn().mockResolvedValue({ agentId: "agent-new", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
 			const resumeAgent = vi.fn().mockRejectedValue(new Error("Agent agent-recorded not found"));
@@ -404,7 +342,8 @@ describe("cursor-session-agent local resume", () => {
 				branchPathHash: resumeTestUtils.EMPTY_BRANCH_HASH,
 				compactionGeneration: 0,
 				activeHandle: {
-					version: 1,
+					version: 2,
+					storeIdentity: { version: 1, stateRoot: "/tmp/cursor-sdk-state/workspace" },
 					runtime: "local",
 					agentId: "agent-recorded",
 					scopeKey,
@@ -444,7 +383,7 @@ describe("cursor-session-agent local resume", () => {
 		},
 	);
 
-	it("never opens a legacy shared store with fileless removal ownership", async () => {
+	it("never opens a shared workspace store with fileless removal ownership", async () => {
 		const storeMock = installCursorSessionStoreMock();
 		const sessionId = "ephemeral";
 		const scopeKey = `${cursorSessionScopeTestUtils.EPHEMERAL_SESSION_SCOPE_PREFIX}${sessionId}`;
@@ -467,7 +406,8 @@ describe("cursor-session-agent local resume", () => {
 			branchPathHash: resumeTestUtils.EMPTY_BRANCH_HASH,
 			compactionGeneration: 0,
 			activeHandle: {
-				version: 1,
+				version: 2,
+				storeIdentity: { version: 1, stateRoot: "/tmp/cursor-sdk-state/workspace" },
 				runtime: "local",
 				agentId: "agent-recorded",
 				scopeKey,

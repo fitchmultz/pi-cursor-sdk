@@ -6,8 +6,7 @@ import { pathToFileURL } from "node:url";
 import { expect } from "vitest";
 import { attachJsonlLineReader } from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/rpc/jsonl.js";
 
-// Share only the packed extension within each shard; every CLI run gets a
-// fresh project, HOME and agent directory.
+// Only the packed probe is shared. Each CLI run has its own project, HOME and agent directory.
 
 const packageRoot = process.cwd();
 const piPackageRoot = resolve("node_modules/@earendil-works/pi-coding-agent");

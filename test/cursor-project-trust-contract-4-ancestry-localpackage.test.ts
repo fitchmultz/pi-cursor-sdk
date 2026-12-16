@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, inject, describe, expect, it, vi } from "vitest";
 import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
 import {
 	collectEvents,
@@ -13,34 +13,21 @@ import {
 	resetCursorProviderTestState,
 } from "./helpers/cursor-provider-harness.js";
 import {
-	createTrustIsolatedPackedFixture,
 	createTrustIsolatedRunRoot,
 	inspectNativeTrust,
 	makeRunPi,
-	PROJECT_TRUST_FIXTURE_SETUP_TIMEOUT_MS,
 } from "./helpers/project-trust-contract-fixture.js";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 import { __testUtils as cursorSessionScopeTestUtils } from "../src/cursor-session-scope.js";
 
-// Shard 4/4 of the former test/cursor-project-trust-contract.test.ts (split for
-// vitest file-level fork parallelism; all 24 scenarios/assertions across the
-// four shards are preserved verbatim; in-file concurrency is unsafe because
-// resetCursorProviderTestState mutates provider globals).
-
 describe("non-interactive project trust CLI/provider contract", () => {
-	let fixtureRoot: string;
-	let packedPackageRoot: string;
-	let probeExtensionPath: string;
+	const { fixtureRoot, packedPackageRoot, probeExtensionPath } = inject("trustFixture");
 	let runRoot: string;
 	let projectDir: string;
 	let agentDir: string;
 	let homeDir: string;
 	let markerPath: string;
 	let runPi: ReturnType<typeof makeRunPi>;
-
-	beforeAll(() => {
-		({ fixtureRoot, packedPackageRoot, probeExtensionPath } = createTrustIsolatedPackedFixture());
-	}, PROJECT_TRUST_FIXTURE_SETUP_TIMEOUT_MS);
 
 	beforeEach(async () => {
 		await resetCursorProviderTestState();
@@ -54,10 +41,6 @@ describe("non-interactive project trust CLI/provider contract", () => {
 	afterEach(() => {
 		rmSync(runRoot, { recursive: true, force: true });
 	});
-
-	afterAll(() => {
-		if (fixtureRoot) rmSync(fixtureRoot, { recursive: true, force: true });
-	}, PROJECT_TRUST_FIXTURE_SETUP_TIMEOUT_MS);
 
 	it.each([
 		["print", false],

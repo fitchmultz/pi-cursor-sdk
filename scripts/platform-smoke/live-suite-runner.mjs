@@ -258,7 +258,7 @@ async function waitForSessionJsonl(sessionDir, finalMarker, startedAt, events) {
 	return files;
 }
 
-async function runPtyPi({ artifactDir, ptyCommand, env, cwd, sessionDir, finalMarker, waitMs, abortMode, scenario }) {
+async function runPtyPi({ artifactDir, ptyCommand, env, cwd, sessionDir, finalMarker, waitMs, abortMode, scenario, exitGraceMs }) {
 	let pty;
 	try {
 		pty = await import("node-pty");
@@ -327,23 +327,16 @@ async function runPtyPi({ artifactDir, ptyCommand, env, cwd, sessionDir, finalMa
 		await delay(500);
 	}
 
-	if (!exitEvent) {
-		child.write("/quit\r");
-		events.push({ type: "quit_command_sent", elapsedMs: Date.now() - startedAt });
-		const exitWaitStarted = Date.now();
-		while (!exitEvent && Date.now() - exitWaitStarted < 10_000) await delay(500);
-	}
-	if (!exitEvent) {
-		child.write("\x04");
-		events.push({ type: "eof_sent", elapsedMs: Date.now() - startedAt });
-		const exitWaitStarted = Date.now();
-		while (!exitEvent && Date.now() - exitWaitStarted < 5_000) await delay(500);
-	}
-	if (!exitEvent) {
-		child.write("\x03");
-		events.push({ type: "interrupt_exit_sent", elapsedMs: Date.now() - startedAt });
-		const exitWaitStarted = Date.now();
-		while (!exitEvent && Date.now() - exitWaitStarted < 5_000) await delay(500);
+	for (const [input, type, graceMs] of [
+		["/quit\r", "quit_command_sent", exitGraceMs.quit],
+		["\x04", "eof_sent", exitGraceMs.interrupt],
+		["\x03", "interrupt_exit_sent", exitGraceMs.interrupt],
+	]) {
+		if (exitEvent) break;
+		child.write(input);
+		events.push({ type, elapsedMs: Date.now() - startedAt });
+		const deadline = Date.now() + graceMs;
+		while (!exitEvent && Date.now() < deadline) await delay(Math.min(500, deadline - Date.now()));
 	}
 	if (!exitEvent) {
 		try { child.kill(); } catch {}
@@ -476,7 +469,7 @@ function assertNoAbortLeftover(logDir) {
 	requireOk(result, "leftover process check");
 }
 
-async function main() {
+export async function main(exitGraceMs = { quit: 10_000, interrupt: 5_000 }) {
 	const args = parseArgs(process.argv.slice(2));
 	if (args.help) {
 		usage();
@@ -577,6 +570,7 @@ async function main() {
 			sessionDir,
 			finalMarker: scenario.finalMarker,
 			waitMs: args.waitMs,
+			exitGraceMs,
 			abortMode,
 			scenario,
 		});
@@ -609,7 +603,7 @@ async function main() {
 	if (!ok) process.exitCode = 1;
 }
 
-main()
+if (import.meta.main) main()
 	.then(() => {
 		process.exit(process.exitCode ?? 0);
 	})

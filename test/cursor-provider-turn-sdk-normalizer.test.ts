@@ -4,8 +4,7 @@ import { CursorShellOutputTracker } from "../src/cursor-provider-turn-shell-outp
 import { CursorToolCompletionLedger } from "../src/cursor-provider-turn-tool-ledger.js";
 
 describe("resolveCursorToolCompletion", () => {
-	// Compatibility inputs, not captured or public SDK 1.0.35 callback payloads.
-	it.each(["delta", "step"] as const)("reconciles a legacy shell alias in a %s completion with a different ID", source => {
+	it.each(["delta", "step"] as const)("reconciles a unique shell in a %s completion with a different ID", source => {
 		const ledger = new CursorToolCompletionLedger();
 		const shellOutput = new CursorShellOutputTracker();
 		ledger.registerStartedToolCall("started-shell", { name: "shell", args: { command: "echo done" } });
@@ -14,7 +13,7 @@ describe("resolveCursorToolCompletion", () => {
 		const clear = vi.fn();
 		const resolution = resolveCursorToolCompletion({
 			source, callId: "completed-shell", toolCall: {
-				name: "bash", args: { command: "echo done" }, result: { status: "success", value: {} },
+				name: "shell", args: { command: "echo done" }, result: { status: "success", value: {} },
 			}, ledger, shellOutput, onClearStartedCallId: clear,
 		});
 		expect(resolution).toMatchObject({ action: "handle", matchedStartedCallId: "started-shell", toolCall: { result: { value: { stdout: "done" } } } });

@@ -64,7 +64,8 @@ describe("cursor-session-agent-resume", () => {
 
 	it("rejects non-local and malformed agent IDs in persisted resume records", () => {
 		const valid = {
-			version: 1,
+			version: 2,
+			storeIdentity: { version: 1, stateRoot: "/tmp/cursor-sdk-state/workspace" },
 			runtime: "local",
 			agentId: "agent-local-1",
 			scopeKey: "/tmp/session.jsonl",
@@ -77,16 +78,8 @@ describe("cursor-session-agent-resume", () => {
 		};
 
 		expect(parseCursorSessionAgentResumeEntryData(valid)?.agentId).toBe("agent-local-1");
-		const current = {
-			...valid,
-			version: 2,
-			storeIdentity: { version: 1, stateRoot: "/tmp/session-store" },
-		};
-		expect(parseCursorSessionAgentResumeEntryData(current)).toMatchObject({
-			version: 2,
-			storeIdentity: { version: 1, stateRoot: "/tmp/session-store" },
-		});
-		expect(parseCursorSessionAgentResumeEntryData({ ...current, storeIdentity: undefined })).toBeUndefined();
+		expect(parseCursorSessionAgentResumeEntryData({ ...valid, version: 1 })).toBeUndefined();
+		expect(parseCursorSessionAgentResumeEntryData({ ...valid, storeIdentity: undefined })).toBeUndefined();
 		expect(parseCursorSessionAgentResumeEntryData({ ...valid, agentId: `agent-${"a".repeat(250)}` })?.agentId).toHaveLength(256);
 		for (const agentId of [
 			"bc-cloud-1",
@@ -104,8 +97,8 @@ describe("cursor-session-agent-resume", () => {
 		}
 		expect(parseCursorSessionAgentResumeEntryData({
 			...valid,
-			cleanupCandidateAgentIds: ["agent-old", "bc-cloud-1", "agent-*", "agent-with_under"],
-		})?.cleanupCandidateAgentIds).toEqual(["agent-old", "agent-with_under"]);
+			cleanupCandidates: ["agent-old", "bc-cloud-1", "agent-*", "agent-with_under"].map(agentId => ({ agentId })),
+		})?.cleanupCandidates).toEqual([{ agentId: "agent-old" }, { agentId: "agent-with_under" }]);
 	});
 
 	it("restores only resume handles recorded on the active pi branch prefix", async () => {
@@ -115,7 +108,8 @@ describe("cursor-session-agent-resume", () => {
 		const first = messageEntry("u1", null);
 		const branchHash = resumeTestUtils.hashBranchStep(resumeTestUtils.EMPTY_BRANCH_HASH, first);
 		const handle: CursorSessionAgentResumeEntryData = {
-			version: 1,
+			version: 2,
+			storeIdentity: { version: 1, stateRoot: "/tmp/cursor-sdk-state/workspace" },
 			runtime: "local",
 			agentId: "agent-1",
 			scopeKey: "/tmp/session.jsonl",
@@ -188,7 +182,8 @@ describe("cursor-session-agent-resume", () => {
 			const branch = manager.getBranch();
 			const branchPathHash = branch.reduce(resumeTestUtils.hashBranchStep, resumeTestUtils.EMPTY_BRANCH_HASH);
 			manager.appendCustomEntry(CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE, {
-				version: 1,
+				version: 2,
+				storeIdentity: { version: 1, stateRoot: "/tmp/cursor-sdk-state/workspace" },
 				runtime: "local",
 				agentId: "agent-before-crash",
 				scopeKey: manager.getSessionFile()!,
@@ -285,7 +280,8 @@ describe("cursor-session-agent-resume", () => {
 		const first = messageEntry("u1", null);
 		const branchHash = resumeTestUtils.hashBranchStep(resumeTestUtils.EMPTY_BRANCH_HASH, first);
 		const handle: CursorSessionAgentResumeEntryData = {
-			version: 1,
+			version: 2,
+			storeIdentity: { version: 1, stateRoot: "/tmp/cursor-sdk-state/workspace" },
 			runtime: "local",
 			agentId: "agent-1",
 			scopeKey: "/tmp/session.jsonl",
@@ -311,7 +307,7 @@ describe("cursor-session-agent-resume", () => {
 		expect(getMatchingCursorSessionAgentResumeHandle("pool-1", runtimeScopeKey(pi))).toBeUndefined();
 	});
 
-	it("uses append order to supersede a legacy handle with its versioned successor", async () => {
+	it("uses append order to supersede an earlier handle with its successor", async () => {
 		const pi = createPiHarness();
 		registerCursorSessionScope(pi);
 		registerCursorSessionAgentResume(pi);
@@ -322,7 +318,8 @@ describe("cursor-session-agent-resume", () => {
 			assistant,
 		);
 		const oldHandle: CursorSessionAgentResumeEntryData = {
-			version: 1,
+			version: 2,
+			storeIdentity: { version: 1, stateRoot: "/tmp/cursor-sdk-state/workspace" },
 			runtime: "local",
 			agentId: "agent-1",
 			scopeKey: "/tmp/session.jsonl",
@@ -341,11 +338,9 @@ describe("cursor-session-agent-resume", () => {
 		const futureHash = resumeTestUtils.hashBranchStep(resumeTestUtils.hashBranchStep(baseHash, futureUser), futureAssistant);
 		const newerHandle: CursorSessionAgentResumeEntryData = {
 			...oldHandle,
-			version: 2,
 			branchPathHash: futureHash,
 			sendState: { bootstrapped: true, contextFingerprint: "fp-new", incrementalSendCount: 1 },
 			createdAt: "2026-07-07T00:00:00.000Z",
-			storeIdentity: { version: 1, stateRoot: "/tmp/cursor-sdk-state/workspace" },
 		};
 		const newerResume = resumeEntry("r2", "a2", newerHandle);
 		const treeUser = messageEntry("u3", "r1");
@@ -387,7 +382,8 @@ describe("cursor-session-agent-resume", () => {
 			`r${index}`,
 			index === 0 ? null : `r${index - 1}`,
 			{
-				version: 1,
+				version: 2,
+				storeIdentity: { version: 1, stateRoot: "/tmp/cursor-sdk-state/workspace" },
 				runtime: "local",
 				agentId: "agent-1",
 				scopeKey: "/tmp/session.jsonl",
@@ -428,7 +424,8 @@ describe("cursor-session-agent-resume", () => {
 		const first = messageEntry("u1", null);
 		const branchHash = resumeTestUtils.hashBranchStep(resumeTestUtils.EMPTY_BRANCH_HASH, first);
 		const oldHandle: CursorSessionAgentResumeEntryData = {
-			version: 1,
+			version: 2,
+			storeIdentity: { version: 1, stateRoot: "/tmp/cursor-sdk-state/workspace" },
 			runtime: "local",
 			agentId: "agent-old",
 			scopeKey: "/tmp/session.jsonl",
@@ -467,7 +464,7 @@ describe("cursor-session-agent-resume", () => {
 			version: 2,
 			agentId: "agent-new",
 			storeIdentity: { version: 1, stateRoot: "/tmp/store-new" },
-			cleanupCandidates: [{ agentId: "agent-old" }],
+			cleanupCandidates: [{ agentId: "agent-old", storeIdentity: oldHandle.storeIdentity }],
 		}));
 	});
 
@@ -478,7 +475,8 @@ describe("cursor-session-agent-resume", () => {
 		const first = messageEntry("u1", null);
 		const branchHash = resumeTestUtils.hashBranchStep(resumeTestUtils.EMPTY_BRANCH_HASH, first);
 		const copied: CursorSessionAgentResumeEntryData = {
-			version: 1,
+			version: 2,
+			storeIdentity: { version: 1, stateRoot: "/tmp/cursor-sdk-state/workspace" },
 			runtime: "local",
 			agentId: "agent-1",
 			scopeKey: "/tmp/original.jsonl",
@@ -517,7 +515,8 @@ describe("cursor-session-agent-resume", () => {
 			branchPathHash: resumeTestUtils.EMPTY_BRANCH_HASH,
 			compactionGeneration: 0,
 			activeHandle: {
-				version: 1,
+				version: 2,
+				storeIdentity: { version: 1, stateRoot: "/tmp/cursor-sdk-state/workspace" },
 				runtime: "local",
 				agentId: "agent-1",
 				scopeKey: "/tmp/session.jsonl",
@@ -537,7 +536,8 @@ describe("cursor-session-agent-resume", () => {
 			scopeKey: "/tmp/session.jsonl",
 			runtimeScopeKey: runtimeScopeKey(pi),
 			activeHandle: {
-				version: 1,
+				version: 2,
+				storeIdentity: { version: 1, stateRoot: "/tmp/cursor-sdk-state/workspace" },
 				runtime: "local",
 				agentId: "agent-1",
 				scopeKey: "/tmp/session.jsonl",

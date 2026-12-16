@@ -162,7 +162,7 @@ try {
       console.log(`Selected official Pi ${selected.version} for native platform checks (host kept at ${root}).`);
     } else {
       qualifySelectedHost(run);
-      run("npm", ["run", "check:static"]);
+      run("npm", ["run", "check:static:built"]);
       // Retain latest-SDK emit, but pack the reviewed locked runtime bundle.
       run("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"]);
       Object.assign(env, { PI_COMPAT_EXPECTED_PACKAGE_DIR: official.packageDir,

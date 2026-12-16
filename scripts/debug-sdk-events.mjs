@@ -5,8 +5,7 @@
  */
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import {
 	apiKeySecretsFromProcess,
 	commonProbeFlags,
@@ -18,13 +17,6 @@ import {
 } from "./lib/cursor-cli-args.mjs";
 import { createScriptFail } from "./lib/cursor-script-fail.mjs";
 import { installCursorSdkOutputFilter, suppressCursorSdkOutput } from "./lib/cursor-sdk-output-filter.mjs";
-
-function isMainModule() {
-	if (!process.argv[1]) return false;
-	const current = fileURLToPath(import.meta.url);
-	const invoked = resolve(process.argv[1]);
-	return current === invoked;
-}
 
 const require = createRequire(import.meta.url);
 const packageJson = require("../package.json");
@@ -351,7 +343,7 @@ async function main(argv = process.argv.slice(2), env = process.env) {
 	await captureEvents(args);
 }
 
-if (isMainModule()) {
+if (import.meta.main) {
 	main().catch((error) => {
 		const message = error instanceof Error ? error.message : String(error);
 		fail(message, apiKeySecretsFromProcess());

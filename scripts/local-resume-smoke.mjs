@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
 import {
 	assertNotResumedFrom,
 	assertTurnMetadata,
@@ -627,7 +626,7 @@ function selectedRun() {
 	return SMOKE_RUNNERS[lane?.key ?? "restart"];
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
 	ensureBuilt();
 	const run = selectedRun();
 	run()

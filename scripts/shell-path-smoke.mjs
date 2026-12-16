@@ -10,7 +10,7 @@
 import { spawn } from "node:child_process";
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getShellConfig } from "@earendil-works/pi-coding-agent";
 import {
@@ -23,7 +23,6 @@ import { parseArgv } from "./lib/cursor-cli-args.mjs";
 import { createScriptFail } from "./lib/cursor-script-fail.mjs";
 import { ensureBuilt } from "./lib/ensure-built.mjs";
 
-const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const root = fileURLToPath(new URL("..", import.meta.url));
 const DEFAULT_TIMEOUT_MS = 120_000;
 const PROBE_PREFIX = "pi-cursor-shell-path ";
@@ -45,11 +44,6 @@ export default function (pi: ExtensionAPI) {
 const HOST_BASH_CANDIDATES = ["/bin/bash", "/usr/bin/bash", "/usr/local/bin/bash", "/opt/homebrew/bin/bash"];
 
 const fail = createScriptFail("shell-path-smoke");
-
-function isMainModule() {
-	if (!process.argv[1]) return false;
-	return SCRIPT_PATH === resolve(process.argv[1]);
-}
 
 function printHelp() {
 	console.log(`Verify that pi-cursor-sdk applies Pi's shellPath as Cursor's SHELL.
@@ -304,7 +298,7 @@ async function main(argv = process.argv.slice(2)) {
 	console.log("OK: explicit and unset shellPath matched the extension, and the control was untouched.");
 }
 
-if (isMainModule()) {
+if (import.meta.main) {
 	main().catch((error) => {
 		fail(error instanceof Error ? error.message : String(error));
 	});

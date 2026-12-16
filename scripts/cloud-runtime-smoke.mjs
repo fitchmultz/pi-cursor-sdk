@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { terminateChild } from "./lib/cursor-child-process.mjs";
 import { ensureBuilt } from "./lib/ensure-built.mjs";
 import { buildCursorSmokeEnv } from "./lib/cursor-smoke-env.mjs";
@@ -617,7 +617,7 @@ async function main() {
 	console.log(contextMatrix ? "cloud-context-smoke-ok" : "cloud-smoke-ok");
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
 	ensureBuilt();
 	main().catch((error) => {
 		reportFailure(error);

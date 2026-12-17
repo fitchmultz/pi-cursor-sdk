@@ -5,7 +5,7 @@
 ## Unreleased
 
 - Local sends count messages with one transcript read instead of repeatedly loading the entire conversation (#387).
-
+- Restore the configured MCP tool timeout (one hour by default) for Cursor SDK 1.5+ calls that stopped after two minutes. Thanks to @komapa (#587).
 ## 0.5.63 - 2026-12-15
 
 <!-- npm-release:unreleased:start -->

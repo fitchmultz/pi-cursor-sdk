@@ -1,4 +1,5 @@
 const CURSOR_SDK_MCP_DEFAULT_TIMEOUT_MS = 60_000;
+const CURSOR_SDK_MCP_TOOL_IDLE_TIMEOUT_MS = 120_000;
 const DEFAULT_CURSOR_MCP_TOOL_TIMEOUT_MS = 3_600_000;
 const DEFAULT_CURSOR_MCP_CONNECT_TIMEOUT_MS = 10_000;
 const MIN_CURSOR_MCP_CONNECT_TIMEOUT_MS = 1_000;
@@ -97,13 +98,19 @@ function isCursorSdkMcpConnectTimeoutStack(stack: string | undefined): boolean {
 }
 
 function isCursorSdkDefaultMcpTimeout(delay: SetTimeoutDelay): boolean {
-	return typeof delay === "number" && delay === CURSOR_SDK_MCP_DEFAULT_TIMEOUT_MS;
+	return delay === CURSOR_SDK_MCP_DEFAULT_TIMEOUT_MS || delay === CURSOR_SDK_MCP_TOOL_IDLE_TIMEOUT_MS;
+}
+
+function isCursorSdkMcpResetTimeoutStack(stack: string | undefined): boolean {
+	return !!stack && /^\s*at (?:[\w$]+\.)?_resetTimeout\s*\(.*(?:node_modules[/\\]@cursor[/\\]sdk|@cursor\/sdk\/dist)/m.test(stack);
 }
 
 function createCursorMcpTimeoutOverride(
 	delegate: GlobalSetTimeout,
 	delays: CursorMcpTimeoutDelays,
 ): InstalledCursorMcpTimeoutOverride {
+	// Progress reuses the callback but passes the SDK's original idle delay.
+	const toolTimeouts = new WeakMap<Function, number>();
 	const installation: InstalledCursorMcpTimeoutOverride = {
 		delegate,
 		delays,
@@ -114,11 +121,14 @@ function createCursorMcpTimeoutOverride(
 		): ReturnType<GlobalSetTimeout> {
 			let nextDelay = delay;
 			// Once restored, a wrapper that another owner still calls forwards unchanged.
-			if (installedOverride === installation && isCursorSdkDefaultMcpTimeout(delay)) {
+			if (installedOverride === installation && isCursorSdkDefaultMcpTimeout(delay) && typeof handler === "function") {
 				const stack = new Error().stack;
 				if (isCursorSdkMcpToolTimeoutStack(stack)) {
 					nextDelay = installation.delays.timeoutMs;
-				} else if (isCursorSdkMcpConnectTimeoutStack(stack)) {
+					toolTimeouts.set(handler, nextDelay);
+				} else if (isCursorSdkMcpResetTimeoutStack(stack)) {
+					nextDelay = toolTimeouts.get(handler) ?? delay;
+				} else if (delay === CURSOR_SDK_MCP_DEFAULT_TIMEOUT_MS && isCursorSdkMcpConnectTimeoutStack(stack)) {
 					nextDelay = installation.delays.connectTimeoutMs;
 				}
 			}

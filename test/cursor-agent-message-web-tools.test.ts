@@ -14,15 +14,15 @@ afterEach(() => {
 });
 
 describe("countCursorAgentMessages", () => {
-	it("counts local Cursor messages beyond the old 4096-message fallback cap", async () => {
-		const messageCount = 5000;
+	it.each([0, 1, 5000])("counts %i local messages with one unbounded snapshot", async (messageCount) => {
+		const messages = Array<AgentMessage>(messageCount).fill(fakeAgentMessage);
 		const list = vi.spyOn(Agent.messages, "list").mockImplementation(async (_agentId, options) => {
 			const offset = options?.offset ?? 0;
-			return offset < messageCount ? [fakeAgentMessage] : [];
+			return messages.slice(offset, options?.limit === undefined ? undefined : offset + options.limit);
 		});
 
 		await expect(countCursorAgentMessages("agent-1", "/repo")).resolves.toBe(messageCount);
-		expect(list).toHaveBeenCalledWith("agent-1", { runtime: "local", cwd: "/repo", limit: 1, offset: 4096 });
+		expect(list.mock.calls).toStrictEqual([["agent-1", { runtime: "local", cwd: "/repo" }]]);
 	});
 });
 

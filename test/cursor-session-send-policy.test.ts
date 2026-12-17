@@ -69,4 +69,49 @@ describe("cursor-session-send-policy", () => {
 		expect(incrementalPrompt.text).not.toContain("Cursor SDK tool boundary:");
 		expect(incrementalPrompt.text.endsWith(getCursorToolTailGuardText())).toBe(true);
 	});
+
+	it("reserves image tokens before budgeting background follow-up prompts", () => {
+		const context: Context = {
+			messages: [
+				{ role: "user", content: "Old history: " + "a".repeat(600), timestamp: 1 },
+				{ role: "assistant", content: [{ type: "text", text: "Old answer." }], api: "cursor-sdk", provider: "cursor", model: "auto", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: "stop", timestamp: 2 },
+				{ role: "user", content: "Middle history: " + "b".repeat(600), timestamp: 3 },
+				{ role: "assistant", content: [{ type: "text", text: "Middle answer." }], api: "cursor-sdk", provider: "cursor", model: "auto", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: "stop", timestamp: 4 },
+			],
+		};
+		const imageFollowUp = {
+			messages: [{
+				role: "user" as const,
+				content: [
+					{ type: "text" as const, text: "Notice with image" },
+					{ type: "image" as const, data: "iVBORw0KGgo=", mimeType: "image/png" },
+				],
+				timestamp: 5,
+			}],
+			persistedIndexes: new Set<number>(),
+			seen: new Set<string>(),
+		};
+		const textOnlyFollowUp = {
+			messages: [{ role: "user" as const, content: "Notice with image\n[attached image]", timestamp: 5 }],
+			persistedIndexes: new Set<number>(),
+			seen: new Set<string>(),
+		};
+		const options = { maxInputTokens: 700, imageTokenEstimate: 400 };
+		const withImage = buildCursorSessionSendPrompt(context, options, {
+			mode: "bootstrap",
+			resetAgent: false,
+			reason: "initial",
+		}, imageFollowUp);
+		const withoutImage = buildCursorSessionSendPrompt(context, options, {
+			mode: "bootstrap",
+			resetAgent: false,
+			reason: "initial",
+		}, textOnlyFollowUp);
+
+		expect(withImage.images).toEqual([{ data: "iVBORw0KGgo=", mimeType: "image/png" }]);
+		expect(withImage.text.length).toBeLessThan(withoutImage.text.length);
+		expect(withImage.text).toContain("Notice with image");
+		expect(withImage.text).not.toContain("Old history:");
+		expect(withoutImage.text).toContain("Old history:");
+	});
 });

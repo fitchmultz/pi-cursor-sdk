@@ -48,9 +48,17 @@ export function buildCursorSessionSendPrompt(
 	const messages = plan.mode === "bootstrap" ? getCursorConversationMessages(context) : [];
 	const roles = messages.map((message, index) => options.nativeSourceRoles?.[index] ?? message.role);
 	const keep = (_: unknown, index: number) => !followUp.persistedIndexes.has(index);
+	const imageTokenReserve = background.images.length * (options.imageTokenEstimate ?? 0);
+	const maxInputTokens = options.maxInputTokens === undefined
+		? undefined
+		: Math.max(1, options.maxInputTokens - imageTokenReserve);
 	const prompt = build({
 		...resolveCursorPiContext(context),
 		messages: [...messages.filter(keep), { role: "user", content: background.text, timestamp: followUp.messages[0].timestamp }],
-	}, { ...options, nativeSourceRoles: [...roles.filter(keep), "custom"] });
+	}, {
+		...options,
+		...(maxInputTokens === undefined ? {} : { maxInputTokens }),
+		nativeSourceRoles: [...roles.filter(keep), "custom"],
+	});
 	return { text: prompt.text, images: background.images };
 }

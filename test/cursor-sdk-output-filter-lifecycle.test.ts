@@ -8,6 +8,40 @@ import { prepareInstalledBootstrapEmitters } from "./helpers/cursor-sdk-bootstra
 import { collectOutput } from "./helpers/process-output.js";
 
 describe("Cursor SDK process output filter lifetime", () => {
+	it("intercepts the installed SDK logger and creation warnings on Bun", ({ skip }) => {
+		const filter = new URL("../shared/cursor-sdk-output-filter.mjs", import.meta.url).href;
+		const helper = new URL("./helpers/cursor-sdk-installed-modules.ts", import.meta.url).href;
+		const result = spawnSync("bun", ["--eval", `
+			import { installCursorSdkProcessOutputFilter, suppressCursorSdkOutput, __testUtils } from ${JSON.stringify(filter)};
+			import { installedCursorModules } from ${JSON.stringify(helper)};
+			installCursorSdkProcessOutputFilter();
+			const load = await installedCursorModules();
+			const core = Object.values(load("../context/dist/core.js"));
+			const loggers = Object.values(load("../context/dist/logger.js"));
+			const context = core.find(f => typeof f === "function" && f.length === 0)().withName("loadRules");
+			const logger = loggers.find(f => typeof f === "function" && f.length === 1 && typeof f("probe")?.info === "function")("cursor-rules");
+			function emit() {
+				logger.info(context, "CursorPluginsAgentSkillsService load completed");
+				logger.info(context, "AgentSkillsCursorRulesService load completed");
+			}
+			emit();
+			suppressCursorSdkOutput(() => console.warn("creation only"));
+			console.warn("visible warning");
+			__testUtils.resetProcessOutputFilter();
+			console.log("restored");
+			emit();
+		`], { encoding: "utf8", timeout: 25_000 });
+		if ((result.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") skip("Bun is not on PATH");
+		expect(result.error).toBeUndefined();
+		expect(result.status, result.stderr).toBe(0);
+		expect(result.stderr).toBe("visible warning\n");
+		expect(result.stdout.trimEnd().split("\n")).toEqual([
+			"restored",
+			expect.stringContaining("CursorPluginsAgentSkillsService load completed"),
+			expect.stringContaining("AgentSkillsCursorRulesService load completed"),
+		]);
+	}, 30_000);
+
 	it("shares one sink and async ownership across reevaluation, temporary leases and reload gaps", async () => {
 		const bindSdk = await prepareInstalledBootstrapEmitters();
 		const output = collectOutput();

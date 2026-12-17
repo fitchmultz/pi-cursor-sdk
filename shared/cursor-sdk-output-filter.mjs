@@ -10,7 +10,7 @@ const state = processState(
 	"pi-cursor-sdk:output-filter:v1",
 	() => ({
 		suppression: new AsyncLocalStorage(), noticeOwner: new AsyncLocalStorage(),
-		installs: 0, originals: undefined, sinks: undefined, processCleanup: undefined,
+		installs: 0, patches: undefined, sinks: undefined, processCleanup: undefined,
 	}),
 );
 const cursorSdkOutputSuppression = state.suppression;
@@ -118,6 +118,18 @@ function possibleDiagnostic(text) {
 	return CURSOR_SDK_STARTUP_NOISE_PATTERNS.some(prefix => prefix.startsWith(message) || message === prefix || message.startsWith(`${prefix} `));
 }
 
+function shouldSuppress(kind, owner, suppressed) {
+	if (!kind) return suppressed;
+	if (kind === "noise") return true;
+	if (!owner) return false;
+	// Report outside both scopes: a reporter may echo the original warning.
+	// A failed native notice must not turn a capability warning into silence.
+	try {
+		return cursorSdkOutputSuppression.run(false, () =>
+			noticeOwner.run(undefined, owner, kind, CURSOR_SDK_CAPABILITY_NOTICES[kind])) !== false;
+	} catch { return false; }
+}
+
 // A sink is empty between frames, buffers one candidate frame, or delegates
 // transparently after restoration. A candidate keeps its original bytes, the
 // notice owner and creation mute from its start, and its own StringDecoder,
@@ -130,14 +142,7 @@ function createFilteredProcessWrite(write, stream) {
 	function finish(frame, output) {
 		const original = Buffer.concat(frame.chunks);
 		const kind = isUtf8(original) ? classify(frame.text + frame.decoder.end()) : undefined;
-		let handled = kind === "noise";
-		if (kind && kind !== "noise" && frame.owner) {
-			// A failed native notice must not turn a capability warning into silence.
-			try {
-				handled = cursorSdkOutputSuppression.run(false, () => frame.owner(kind, CURSOR_SDK_CAPABILITY_NOTICES[kind])) !== false;
-			} catch { handled = false; }
-		}
-		if (!handled && (kind || !frame.suppressed)) output.push(original);
+		if (!shouldSuppress(kind, frame.owner, frame.suppressed)) output.push(original);
 	}
 	const filteredWrite = (chunk, encodingOrCallback, callback) => {
 		if (parser.kind === "transparent") return write.call(stream, chunk, encodingOrCallback, callback);
@@ -184,6 +189,20 @@ function createFilteredProcessWrite(write, stream) {
 	}
 	return {
 		write: filteredWrite,
+		wrapConsole(original) {
+			return function (...args) {
+				settle(EMPTY);
+				if (parser.kind !== "transparent") {
+					// The SDK prints one formatted string. Count the console newline
+					// against the frame limit; classify accepts a trailing newline too.
+					const message = args[0];
+					const kind = args.length === 1 && typeof message === "string" && Buffer.byteLength(message) < MAX_CANDIDATE_BYTES
+						? classify(message) : undefined;
+					if (shouldSuppress(kind, noticeOwner.getStore(), isCursorSdkOutputSuppressed())) return;
+				}
+				return Reflect.apply(original, this, args);
+			};
+		},
 		flush: () => settle(EMPTY),
 		restore: () => settle(TRANSPARENT),
 	};
@@ -191,10 +210,22 @@ function createFilteredProcessWrite(write, stream) {
 
 export function installCursorSdkOutputFilter() {
 	if (state.installs === 0) {
-		state.originals = { stdoutWrite: process.stdout.write, stderrWrite: process.stderr.write };
-		state.sinks = [createFilteredProcessWrite(state.originals.stdoutWrite, process.stdout), createFilteredProcessWrite(state.originals.stderrWrite, process.stderr)];
-		process.stdout.write = state.sinks[0].write;
-		process.stderr.write = state.sinks[1].write;
+		state.patches = [];
+		function patch(target, key, replacement) {
+			const original = target[key];
+			target[key] = replacement;
+			state.patches.push(() => { if (target[key] === replacement) target[key] = original; });
+		}
+		function installSink(stream, methods) {
+			const sink = createFilteredProcessWrite(stream.write, stream);
+			patch(stream, "write", sink.write);
+			// Bun's native console bypasses process writes; Node's already uses them.
+			if (typeof process.versions?.bun === "string") {
+				for (const method of methods) patch(console, method, sink.wrapConsole(console[method]));
+			}
+			return sink;
+		}
+		state.sinks = [installSink(process.stdout, ["log", "info"]), installSink(process.stderr, ["warn", "error"])];
 	}
 	state.installs += 1;
 	let restored = false;
@@ -203,12 +234,11 @@ export function installCursorSdkOutputFilter() {
 		restored = true;
 		state.installs -= 1;
 		if (state.installs > 0) return;
-		// A later owner may wrap our write method. Keep its wrapper installed;
+		// A later owner may wrap our methods. Keep its wrappers installed;
 		// retained filter methods become transparent delegates on restoration.
-		if (process.stdout.write === state.sinks[0].write) process.stdout.write = state.originals.stdoutWrite;
-		if (process.stderr.write === state.sinks[1].write) process.stderr.write = state.originals.stderrWrite;
+		for (const unpatch of state.patches) unpatch();
 		const finishing = state.sinks;
-		state.sinks = state.originals = undefined;
+		state.sinks = state.patches = undefined;
 		for (const sink of finishing) sink.restore();
 	};
 }

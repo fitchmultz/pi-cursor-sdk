@@ -44,7 +44,9 @@
 
 ### Multi-session embedding
 
-Each `ExtensionAPI` registers an isolated provider closure bound by one-shot `before_provider_headers` receipts (`src/cursor-provider-binding.ts`). Independent `ModelRuntime` instances run concurrently with isolated pools, bridges, replay state, and journals. Bare `ctx.modelRegistry.complete(...)` / `streamSimple(...)` calls lack native receipts and fail closed. On hosts with an unstarted shared bootstrap registration (such as web hosts), requests delegate into the active receipt-owning session's module; started shared registrations reject foreign-session receipts. Process-global SDK HTTP/1.1 overrides clear on shutdown only when no started live session remains across module copies.
+Each `ExtensionAPI` registers an isolated provider closure bound by one-shot `before_provider_headers` receipts (`src/cursor-provider-binding.ts`). Independent `ModelRuntime` instances run concurrently with isolated pools, bridges, replay state, and journals. An unstarted shared bootstrap registration delegates native requests to the active receipt owner's module. Started shared registrations reject foreign-session receipts. Process-global SDK HTTP/1.1 overrides clear on shutdown only when no started live session remains across module copies.
+
+Receipt-less `ctx.modelRegistry.complete(...)` and `streamSimple(...)` calls run as isolated, tool-less local summaries in the owning session's module. A nonblank `sessionId` must identify exactly one live registration, even through a shared bootstrap. Unknown, shut-down or ambiguous IDs never fall back to another session. Without an ID, only the sole live session's own registration can serve the call; an unstarted bootstrap reports `binding is not active`. Reused receipts and receipt-less Cloud calls are rejected.
 
 ## Discovered Model Examples
 

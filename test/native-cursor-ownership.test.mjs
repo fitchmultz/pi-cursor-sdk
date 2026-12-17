@@ -3,7 +3,7 @@ import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promis
 import { join, toNamespacedPath } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
-import { concurrentFixture, createAgentSessionRuntime, retainNativeEvidence, SessionManager, setupNativeCursorHarness, state, storeRootOf } from "./helpers/native-cursor-harness.mjs";
+import { assertIsolatedSummarySend, concurrentFixture, createAgentSessionRuntime, retainNativeEvidence, SessionManager, setupNativeCursorHarness, state, storeRootOf } from "./helpers/native-cursor-harness.mjs";
 
 setupNativeCursorHarness();
 
@@ -448,13 +448,10 @@ test("MCP-only ordinary turns reach the real Pi tool_call block boundary without
     assert.ok(result?.message.isError);
     assert.match(JSON.stringify(result.message.content), /NATIVE_MCP_POLICY_DENIED/);
     // Summary agents are intentionally independent of the ordinary MCP-only policy.
+    const beforeAgents = state.created.length;
     const compacted = await fixture.session.compact();
     assert.match(compacted.summary, /OFFLINE_CURSOR_DONE/);
-    const summaryAgent = state.created.findLast(agent => agent.options.local?.cwd === fixture.cwd);
-    assert.deepEqual(summaryAgent.options.tools, []);
-    assert.deepEqual(summaryAgent.options.local.settingSources, []);
-    assert.equal(summaryAgent.options.mcpServers, undefined);
-    assert.ok(state.disposed.includes(summaryAgent.agentId));
+    assertIsolatedSummarySend(fixture.cwd, beforeAgents);
     await fixture.session.prompt("ordinary after MCP-only compaction");
     const ordinary = state.created.findLast(agent => agent.options.local?.cwd === fixture.cwd);
     assert.deepEqual(ordinary.options.tools, ["mcp"]);
@@ -764,7 +761,7 @@ test("catalog refresh awaiting auth cannot replace a sibling's native registrati
   });
 });
 
-test("native request headers retain identity and other handlers' mutations; missing or reused receipts fail closed", { timeout: 60000 }, async (t) => {
+test("native headers retain identity and mutations; only attributable side calls bypass receipts", { timeout: 60000 }, async (t) => {
   await concurrentFixture(t, async ({ root, create }) => {
     const key = Symbol.for("cursor-native-header-probe");
     const observed = globalThis[key] = [];
@@ -800,13 +797,21 @@ test("native request headers retain identity and other handlers' mutations; miss
         assert.equal(value["x-fixture-before"], "preserved");
         assert.equal(value["x-fixture-after"], "preserved");
       }
+      const context = { messages: [{ role: "user", content: "side call", timestamp: Date.now() }] };
+      const sideCall = options => config.streamSimple(a.session.model, context, { apiKey: "offline-fixture-only", ...options }).result();
       const beforeSends = state.sends.length;
-      for (const options of [{}, { headers: {} }, { headers: headers[0] }]) {
-        const result = await config.streamSimple(a.session.model, { messages: [] }, { apiKey: "offline-fixture-only", ...options }).result();
+      for (const options of [{ headers: headers[0] }, { headers: headers[0], sessionId: a.manager.getSessionId() }, { sessionId: "unknown" }]) {
+        const result = await sideCall(options);
         assert.match(result.errorMessage, /no native session request receipt/);
         assert.match(result.errorMessage, /owning AgentSession's stream path or an independent child AgentSession/);
       }
       assert.equal(state.sends.length, beforeSends);
+      for (const options of [{}, { headers: {} }]) {
+        const beforeAgents = state.created.length;
+        const result = await sideCall(options);
+        assert.equal(result.stopReason, "stop", result.errorMessage);
+        assertIsolatedSummarySend(a.cwd, beforeAgents);
+      }
     } finally { delete globalThis[key]; }
   });
 });

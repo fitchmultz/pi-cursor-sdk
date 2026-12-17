@@ -21,6 +21,12 @@ type CursorSessionScopeChangeHandler = (previousScopeKey: string) => Promise<voi
 export interface CursorTurnScope {
 	readonly cwd: string;
 	readonly scopeKey: string;
+	/**
+	 * Key whose session settings and config this turn reads. Set only when `scopeKey`
+	 * is a per-call resource key, as for a receipt-less side call: its own key would
+	 * otherwise resolve a fresh default settings record.
+	 */
+	readonly settingsScopeKey?: string;
 	/** Durable identity only; never use it to own live runtime resources. */
 	readonly persistentScopeKey?: string;
 	readonly sessionFile: string | undefined;
@@ -97,14 +103,25 @@ export function isCursorExtensionDisposed(pi: Pick<CursorSessionScopeExtensionAp
 	}
 }
 
-export function hasLiveCursorSessions(): boolean {
-	let live = false;
+/** Drops dead scopes and returns the live ones. */
+export function liveCursorSessions(): object[] {
+	const live: object[] = [];
 	for (const reference of liveScopes) {
 		const pi = reference.deref();
-		if (pi && !isCursorExtensionDisposed(pi)) live = true;
+		if (pi && !isCursorExtensionDisposed(pi)) live.push(pi);
 		else liveScopes.delete(reference);
 	}
 	return live;
+}
+
+/** True when `pi` is the only live Cursor session scope, so a receipt-less call can only be its own. */
+export function isOnlyLiveCursorSession(pi: object): boolean {
+	const live = liveCursorSessions();
+	return live.length === 1 && live[0] === pi;
+}
+
+export function hasLiveCursorSessions(): boolean {
+	return liveCursorSessions().length > 0;
 }
 
 /** Runtime ownership key; persisted identities are captured separately. */

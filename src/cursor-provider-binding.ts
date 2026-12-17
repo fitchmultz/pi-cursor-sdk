@@ -20,11 +20,13 @@ import { captureCursorUsageRecorder } from "./cursor-usage-ledger.js";
 import { getCursorNativeToolDisplayState } from "./cursor-native-tool-display-state.js";
 import { getRegisteredCursorPiToolBridge } from "./cursor-pi-tool-bridge.js";
 import { createCursorLazyStream } from "./cursor-provider-lazy.js";
-import { getCursorSessionScopeSnapshot, isCursorExtensionDisposed } from "./cursor-session-scope.js";
+import { getCursorSessionScopeSnapshot, isCursorExtensionDisposed, isOnlyLiveCursorSession, liveCursorSessions } from "./cursor-session-scope.js";
 import { captureCursorRequestProjection, resolveCursorRequestProvenance, type CursorRequestProvenance } from "./cursor-request-provenance.js";
 import type { CursorSdkOutputNoticeHandler } from "./cursor-sdk-output-filter.js";
 
 export const CURSOR_PROVIDER_OWNERSHIP_ERROR = "Cursor provider ownership is unavailable: this request does not belong to the active Cursor registration. Reload this session's extensions to restore its Cursor registration; use independent ModelRuntime instances for sibling sessions.";
+/** A call that arrived without a native session receipt: neither this session's stream nor a sibling's. */
+const RECEIPTLESS_OWNERSHIP_ERROR = "Cursor provider ownership is unavailable: this call has no native session request receipt. For a local side call, use fresh headers and a sessionId that identifies one live session. Otherwise use the owning AgentSession's stream path or an independent child AgentSession.";
 type BindingExtension = Pick<ExtensionAPI, "on" | "registerProvider" | "appendEntry" | "getSessionName">;
 type ProviderBindingState = "registered" | "active" | "closed";
 interface SharedProviderBinding {
@@ -62,6 +64,34 @@ interface RequestReceipt {
 // Pi evaluates each extension instance with its own module graph. Hosts that share one
 // ModelRuntime keep the first instance's provider, so receipts must be visible process-wide.
 const requestOwners = processState("pi-cursor-sdk.provider-request-receipts.v1", () => new WeakMap<object, RequestReceipt>());
+// Header objects a stream call already spent. A second call on one of these replays a consumed
+// receipt, so it keeps failing closed rather than being treated as a side call.
+//
+// The set holds object identity, so this catches a caller that reuses the receipt's own
+// headers. A caller that builds fresh headers every time is served as a side call, which is
+// intended: only the receipts this binding handed out can be replayed.
+const consumedRequestHeaders = processState("pi-cursor-sdk.provider-consumed-request-headers.v1", () => new WeakSet<object>());
+interface ReceiptlessSessionServe {
+	readonly sessionId: string;
+	readonly serve: () => RequestReceipt["serve"];
+}
+// Share routes across extension graphs without keeping a session's closure alive when
+// AgentSession.dispose() skips session_shutdown. The weak live scopes own enumeration.
+const receiptlessServes = processState("pi-cursor-sdk.receiptless-session-serves.v3", () => new WeakMap<object, ReceiptlessSessionServe>());
+
+/** A named call must have exactly one live owner, even when only one session is open. */
+function receiptlessServeFor(sessionId: string): RequestReceipt["serve"] {
+	let owner: ReceiptlessSessionServe | undefined;
+	for (const pi of liveCursorSessions()) {
+		const entry = receiptlessServes.get(pi);
+		if (entry?.sessionId !== sessionId) continue;
+		if (owner) throw new Error(RECEIPTLESS_OWNERSHIP_ERROR);
+		owner = entry;
+	}
+	if (!owner) throw new Error(RECEIPTLESS_OWNERSHIP_ERROR);
+	return owner.serve();
+}
+
 // Keep the argument order used by other loaded copies of this extension.
 type CatalogWireListener = (issue: CursorModelFallbackIssue | undefined, metadata: readonly CursorModelMetadata[], provenance: CursorModelCatalogProvenance) => void;
 interface CatalogChannel { published: boolean; issue?: CursorModelFallbackIssue; metadata?: readonly CursorModelMetadata[]; provenance?: CursorModelCatalogProvenance }
@@ -128,6 +158,10 @@ export function registerCursorProviderBinding(
 	const binding = new ProviderBinding();
 	let current: ReturnType<typeof providerCatalog>;
 	let registry: ExtensionContext["modelRegistry"] | undefined;
+	// The session's own context, re-captured on every start. A receipt-less side call has none
+	// of its own, so it borrows this one for scope and usage accounting.
+	let liveContext: ExtensionContext | undefined;
+	let sideCallCount = 0;
 	const operations = new WeakMap<AbortSignal, CursorRequestProvenance["purpose"]>();
 	const inactiveError = () => new Error("Cursor provider binding is not active. Bind this session's extensions, or reload the session after shutdown.");
 	pi.on("session_before_compact", (event) => { operations.set(event.signal, "compaction"); });
@@ -166,21 +200,78 @@ export function registerCursorProviderBinding(
 		});
 		requestOwners.set(event.headers, { binding, pi, serve });
 	});
+
+	/**
+	 * Serves a call that arrived without a receipt, such as Pi's compaction or another
+	 * extension's side call. Only unnamed calls can use the sole live Cursor session.
+	 *
+	 * The turn is marked receiptless and the provider prepares it as a summary turn: no
+	 * tools, a throwaway store, no pooled agent and no live run. That is what makes it safe
+	 * to serve from a session that is itself waiting on the call — a conversation turn would
+	 * resume the caller's pooled agent, and a pooled agent per call would leak one per call.
+	 *
+	 * The queue key is unique per call so the side call does not queue behind, and deadlock
+	 * on, the turn that invoked it. It is not a settings key: settings still resolve through
+	 * the session, or runtime and fast would fall back to a fresh record's defaults.
+	 */
+	const sideCallServe = (attributed = false): RequestReceipt["serve"] => {
+		if (binding.state !== "active" || binding.closed) throw inactiveError();
+		const ctx = liveContext;
+		if (!ctx || isCursorExtensionDisposed(pi)) throw new Error(RECEIPTLESS_OWNERSHIP_ERROR);
+		// A call that named this session says which one it is; anything else has to be the only
+		// live session to be attributable at all.
+		if (!attributed && !isOnlyLiveCursorSession(pi)) throw new Error(RECEIPTLESS_OWNERSHIP_ERROR);
+		return createCursorLazyStream((_model, _context, options) => {
+			sideCallCount += 1;
+			const sessionScope = getCursorSessionScopeSnapshot(pi);
+			return {
+				// No occupancy floor and no native source roles: none of that is about this
+				// request. The purpose is not invented either — a compaction or tree signal that
+				// reached this call still says which Pi operation asked.
+				request: Object.freeze({
+					purpose: (options?.signal && operations.get(options.signal)) || "normal",
+					receiptless: true as const,
+				}),
+				usageRecorder: captureCursorUsageRecorder(pi, ctx),
+				scope: Object.freeze({
+					...sessionScope,
+					scopeKey: `${sessionScope.scopeKey}\0side-call:${sideCallCount}`,
+					settingsScopeKey: sessionScope.scopeKey,
+				}),
+				recordCloudLifecycle: captureCursorCloudLifecycleRecorder(pi),
+			};
+		});
+	};
 	const stream = (model: Model<Api>, context: Context, options?: SimpleStreamOptions) => {
 		let serve: RequestReceipt["serve"] | undefined;
 		try {
 			const headers = options?.headers;
 			const owner = headers && requestOwners.get(headers);
-			if (headers) requestOwners.delete(headers);
+			// Only a receipt is one-shot. Headers that never carried one belong to a
+			// side call bringing its own, and marking them spent would make that call
+			// look like a replay of itself.
+			if (headers && owner) {
+				requestOwners.delete(headers);
+				consumedRequestHeaders.add(headers);
+			}
 			if (owner && isCursorExtensionDisposed(owner.pi)) closeBinding(owner.binding);
-			if (binding.state === "closed" || (binding.state === "registered" && !owner)) throw inactiveError();
+			if (binding.state === "closed" || (binding.state === "registered" && !owner && !options?.sessionId?.trim())) throw inactiveError();
 			if (current.isUnavailable(model.id)) throw unavailableCursorRouterMode(model.id);
-			if (!owner) throw new Error("Cursor provider ownership is unavailable: this call has no native session request receipt. Bare modelRegistry.streamSimple calls are unsupported for Cursor; use the owning AgentSession's stream path or an independent child AgentSession.");
-			// A registrant that never started is a shared-runtime host's bootstrap instance
-			// (e.g. PI WEB). It delegates to the module that issued the receipt.
-			if (owner.binding !== binding && binding.state === "active") throw new Error(CURSOR_PROVIDER_OWNERSHIP_ERROR);
-			if (!owner.binding.active || owner.binding.closed) throw inactiveError();
-			serve = owner.serve;
+			if (!owner) {
+				// A replayed receipt keeps failing closed. Headers that were never a
+				// receipt cannot be in this set, which is what lets a side call's own
+				// headers through.
+				if (headers && consumedRequestHeaders.has(headers)) throw new Error(RECEIPTLESS_OWNERSHIP_ERROR);
+				// A bootstrap provider can delegate by id. Unnamed calls require its own active session.
+				const sessionId = options?.sessionId;
+				serve = sessionId?.trim() ? receiptlessServeFor(sessionId) : sideCallServe();
+			} else {
+				// A registrant that never started is a shared-runtime host's bootstrap instance
+				// (e.g. PI WEB). It delegates to the module that issued the receipt.
+				if (owner.binding !== binding && binding.state === "active") throw new Error(CURSOR_PROVIDER_OWNERSHIP_ERROR);
+				if (!owner.binding.active || owner.binding.closed) throw inactiveError();
+				serve = owner.serve;
+			}
 		} catch (error) {
 			return createCursorLazyStream(() => { throw error; })(model, context, options);
 		}
@@ -219,6 +310,9 @@ export function registerCursorProviderBinding(
 	pi.on("session_start", async (_event, ctx) => {
 		if (!binding.activate()) return;
 		registry = ctx.modelRegistry;
+		liveContext = ctx;
+		// Re-registered on every start: a session can be replaced under the same extension.
+		receiptlessServes.set(pi, { sessionId: ctx.sessionManager.getSessionId(), serve: () => sideCallServe(true) });
 		unsubscribeServingCatalog();
 		const nextSubscriber: CatalogSubscriber = {
 			stream,
@@ -244,6 +338,8 @@ export function registerCursorProviderBinding(
 	pi.on("session_shutdown", () => {
 		binding.closed = true;
 		registry = undefined;
+		liveContext = undefined;
+		receiptlessServes.delete(pi);
 		unsubscribeServingCatalog();
 	});
 	return (

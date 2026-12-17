@@ -250,9 +250,10 @@ test("actual extension loader composes native Cursor auth and rejects a late ins
     assert.deepEqual((await runtime.getAvailable("cursor")).map(m => m.id), ["cached-catalog"]);
     assert.equal(catalogCalls, 0);
     await session.setModel(runtime.getModel("cursor", "cached-catalog"));
-    const bare = await runtime.streamSimple(runtime.getModel("cursor", "cached-catalog"), { messages: [] }).result();
-    assert.equal(bare.stopReason, "error");
-    assert.match(bare.errorMessage, /no native session request receipt/);
+    // This catalog-only fixture uses the installed SDK. An unknown owner must fail before any send.
+    const unowned = await runtime.streamSimple(session.model, { messages: [] }, { sessionId: "unknown" }).result();
+    assert.equal(unowned.stopReason, "error");
+    assert.match(unowned.errorMessage, /no native session request receipt/);
     assert.equal(catalogCalls, 0);
     writeFileSync(modelsPath, JSON.stringify({ providers: { cursor: { apiKey: "synthetic-config" } } }));
     await runtime.refresh({ providers: ["cursor"], allowNetwork: false });

@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelListItem } from "@cursor/sdk";
+import { fingerprintApiKey } from "../src/model-list-cache.js";
 import {
 	buildCursorModelSelection,
 	discoverModels,
 	getCursorModelMetadata,
-	invalidateCursorModelMetadataForTeamChange,
+	invalidateCursorModelMetadataForCredential,
 	type CursorModelCatalogProvenance,
 	type CursorModelFallbackIssue,
 } from "../src/model-discovery.js";
@@ -55,7 +56,7 @@ describe("discoverModels model-list cache", () => {
 		await discoverModels({ apiKey, teamId: 1 });
 		expect(mockedList.mock.calls).toStrictEqual([[{ apiKey, teamId: 1 }]]);
 		expect(getCursorModelMetadata(id)).toBeDefined();
-		invalidateCursorModelMetadataForTeamChange(2);
+		invalidateCursorModelMetadataForCredential(fingerprintApiKey(apiKey, 2), 2);
 		expect(getCursorModelMetadata(id)).toBeUndefined();
 		await discoverModels({ apiKey, teamId: 1, allowNetwork: false });
 		expect(getCursorModelMetadata(id)).toBeDefined();
@@ -117,7 +118,8 @@ describe("discoverModels model-list cache", () => {
 		expect(mockedList).toHaveBeenCalledTimes(1);
 		expect(second.map((model) => model.id)).toEqual(first.map((model) => model.id));
 		// Neither carries a fallback issue; only the response is live.
-		expect(catalogs).toEqual([{ source: "live" }, { source: "cache" }]);
+		const keyFingerprint = fingerprintApiKey("cache-key");
+		expect(catalogs).toEqual([{ source: "live", keyFingerprint }, { source: "cache", keyFingerprint }]);
 	});
 
 	it("does not read the cache when disabled via env", async () => {

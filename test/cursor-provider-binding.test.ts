@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { SessionManager, convertToLlm, createAgentSession, DefaultResourceLoader, ModelRuntime, SettingsManager, type AgentSession, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createAssistantMessageEventStream, InMemoryCredentialStore, type Context } from "@earendil-works/pi-ai";
 import type { CursorModelCatalogProvenance } from "../src/model-discovery.js";
+import { fingerprintApiKey } from "../src/model-list-cache.js";
 import { createPiHarness, makeAssistantMessage, makeModel, collectEvents, createExtensionTestContext } from "./helpers/pi-harness.js";
 import type { createCursorLazyStream } from "../src/cursor-provider-lazy.js";
 import { registerCursorProviderBinding } from "../src/cursor-provider-binding.js";
@@ -17,6 +18,7 @@ vi.mock("../src/cursor-provider.js", () => ({ streamCursor: vi.fn(() => {
 	const stream = createAssistantMessageEventStream(); queueMicrotask(() => { const message = makeAssistantMessage(); stream.push({ type: "done", reason: "stop", message }); stream.end(message); }); return stream;
 }) }));
 beforeEach(() => vi.mocked(streamCursor).mockClear());
+const liveCatalog = { source: "live", keyFingerprint: fingerprintApiKey("live-key") } as const;
 
 function fixture() {
 	const manager = SessionManager.inMemory("/tmp/provenance-owner");
@@ -184,7 +186,7 @@ describe("provider header receipts and operation membership", () => {
 				const actual = await vi.importActual<typeof import("../src/model-discovery.js")>("../src/model-discovery.js");
 				return { ...actual, discoverModels: vi.fn(async (options: { publish?: (definitions: [], provenance: CursorModelCatalogProvenance, update: () => void) => Promise<unknown> }) => {
 					await options.publish?.([], next, () => {
-						actual.replaceCursorModelMetadata(next.issue ? [] : [fastMetadata]);
+						actual.replaceCursorModelMetadata(next.issue ? [] : [fastMetadata], next);
 					});
 					return [];
 				}) };
@@ -203,14 +205,16 @@ describe("provider header receipts and operation membership", () => {
 				const sessionMods = await load();
 				sessionMods.binding.registerCursorProviderBinding(session)([], (provenance, metadata) => {
 					seen.push(provenance);
-					if (metadata) sessionMods.discovery.replaceCursorModelMetadata(metadata);
+					if (metadata) sessionMods.discovery.replaceCursorModelMetadata(metadata, provenance);
 				});
-				next = { source: "live" };
+				next = liveCatalog;
 				const wrapped = { ...provider, streamSimple: () => { throw new Error("composed stream"); } };
 				const modelRegistry = { getProvider: () => wrapped, getRegisteredNativeProvider: () => provider, refresh } as unknown as ExtensionContext["modelRegistry"];
 				await session.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, createExtensionTestContext({ modelRegistry }));
-				expect(seen).toEqual([missingKey, { source: "live" }]);
+				expect(seen).toEqual([missingKey, liveCatalog]);
 				expect(sessionMods.discovery.getCursorModelMetadata("live-fast-model")?.supportsFast).toBe(true);
+				sessionMods.discovery.invalidateCursorModelMetadataForCredential(fingerprintApiKey("other-key"));
+				expect(sessionMods.discovery.getCursorModelMetadata("live-fast-model")).toBeUndefined();
 				await session.runSessionShutdown({ reason: "quit" });
 				next = { source: "bundled", issue: { reason: "cache-only", message: "after shutdown" } };
 				await refresh();
@@ -220,7 +224,7 @@ describe("provider header receipts and operation membership", () => {
 				let disposeProbe = false;
 				Object.assign(disposedSession, { getSessionName: () => { if (disposeProbe) throw new Error("This extension ctx is stale after session replacement or reload."); return "disposed"; } });
 				(await load()).binding.registerCursorProviderBinding(disposedSession)([], (provenance) => { disposedSeen.push(provenance); });
-				next = { source: "live" };
+				next = liveCatalog;
 				await disposedSession.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, createExtensionTestContext({ modelRegistry }));
 				const beforeDispose = disposedSeen.length;
 				disposeProbe = true;
@@ -258,9 +262,9 @@ describe("provider header receipts and operation membership", () => {
 				const replacement = createPiHarness();
 				(await load()).registerCursorProviderBinding(replacement)([], () => {});
 				slot.provider = replacement._registered[0]!.provider;
-				next = { source: "live" };
+				next = liveCatalog;
 				await refreshCurrent();
-				expect(seen).toEqual([ownStartup, { source: "live" }]);
+				expect(seen).toEqual([ownStartup, liveCatalog]);
 			} finally {
 				vi.doUnmock("../src/model-discovery.js");
 				vi.resetModules();
@@ -270,8 +274,9 @@ describe("provider header receipts and operation membership", () => {
 		it.each(["live", "cache"] as const)("keeps a published %s catalog when an unstarted provider is refreshed offline without a key", async (source) => {
 			const previousKey = process.env.CURSOR_API_KEY;
 			delete process.env.CURSOR_API_KEY;
+			const { keyFingerprint } = liveCatalog;
 			const discover = vi.fn(async (options: { allowNetwork?: boolean; publish?: (definitions: [], provenance: CursorModelCatalogProvenance, update: () => void) => Promise<unknown> }) => {
-				await options.publish?.([], options.allowNetwork === false ? { source: "bundled", issue: { reason: "missing-api-key", message: "no key" } } : { source }, () => {});
+				await options.publish?.([], options.allowNetwork === false ? { source: "bundled", issue: { reason: "missing-api-key", message: "no key" } } : { source, keyFingerprint }, () => {});
 				return [];
 			});
 			vi.doMock("../src/model-discovery.js", async () => {
@@ -290,7 +295,7 @@ describe("provider header receipts and operation membership", () => {
 				await provider.refreshModels!({ allowNetwork: false, signal: new AbortController().signal, publish });
 				expect(discover).toHaveBeenCalledTimes(1);
 				// The kept catalog is republished, not fetched again.
-				expect(seen).toEqual([{ source }, { source: "cache" }]);
+				expect(seen).toEqual([{ source, keyFingerprint }, { source: "cache", keyFingerprint }]);
 				vi.stubEnv("PI_CURSOR_TEAM_ID", "42");
 				await provider.refreshModels!({ allowNetwork: false, signal: new AbortController().signal, publish });
 				expect(discover).toHaveBeenCalledTimes(2);

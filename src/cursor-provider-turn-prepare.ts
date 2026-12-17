@@ -30,7 +30,7 @@ import {
 import { resolveEffectiveCursorConfig } from "./cursor-runtime-state.js";
 import type { CursorResolvedSdkConfig } from "./cursor-config.js";
 import { buildCursorCustomSubagentDefinitions } from "./cursor-custom-subagent-definitions.js";
-import { buildCursorModelSelection, invalidateCursorModelMetadataForTeamChange } from "./model-discovery.js";
+import { buildCursorModelSelection, invalidateCursorModelMetadataForCredential } from "./model-discovery.js";
 import { getEffectiveCursorSettingSources } from "./cursor-setting-sources.js";
 import {
 	formatCursorCloudPreflightError,
@@ -75,6 +75,7 @@ export interface PrepareCursorProviderTurnParams {
 }
 
 interface PrepareCursorProviderTurnContext extends PrepareCursorProviderTurnParams {
+	billingFingerprint: string;
 	agentMode: AgentModeOption;
 	selection: ModelSelection;
 	fastEnabled: boolean | undefined;
@@ -402,7 +403,7 @@ async function prepareCursorLocalProviderTurn(
 					nativeToolsEnabled,
 					sandboxEnabled: localSafety.sandboxEnabled,
 					teamId: prepareParams.teamId,
-					billingFingerprint: fingerprintApiKey(resolvedApiKey, prepareParams.teamId),
+					billingFingerprint: prepareParams.billingFingerprint,
 					bridgeRun,
 					sessionBridgeRun,
 					sessionAgentScopeKey,
@@ -486,7 +487,8 @@ export async function prepareCursorProviderTurn(
 	const { model, options } = params;
 	assertCursorNativeToolsRuntime(resolvedConfig.runtime.value, prepareParams.nativeToolsEnabled);
 
-	invalidateCursorModelMetadataForTeamChange(prepareParams.teamId);
+	const billingFingerprint = fingerprintApiKey(prepareParams.resolvedApiKey, prepareParams.teamId);
+	invalidateCursorModelMetadataForCredential(billingFingerprint, prepareParams.teamId);
 	const fastEnabled = resolvedConfig.runtime.value === "cloud" ? undefined : getEffectiveFastForModelId(model.id, params.scope.scopeKey);
 	const selection = buildCursorModelSelection(model.id, options?.reasoning ?? "off", fastEnabled);
 	if (resolvedConfig.runtime.value === "local" && params.request.purpose !== "normal") {
@@ -495,7 +497,7 @@ export async function prepareCursorProviderTurn(
 	const agentMode = getCursorProviderAgentModeOrThrow(params.scope.scopeKey);
 	const agents = buildCursorCustomSubagentDefinitions(resolvedConfig.subagents.value);
 	const customSubagentNames = agents ? Object.keys(agents) : undefined;
-	const context: PrepareCursorProviderTurnContext = { ...prepareParams, agentMode, selection, fastEnabled, agents, customSubagentNames };
+	const context: PrepareCursorProviderTurnContext = { ...prepareParams, billingFingerprint, agentMode, selection, fastEnabled, agents, customSubagentNames };
 
 	return resolvedConfig.runtime.value === "cloud"
 		? prepareCursorCloudProviderTurn(context)

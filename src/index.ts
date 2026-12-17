@@ -115,7 +115,7 @@ export default async function (pi: CursorExtensionApi) {
 	registerCursorProvider(models, (provenance, metadata) => {
 		catalog = provenance;
 		setFallbackWarning(provenance.issue);
-		if (metadata) replaceCursorModelMetadata(metadata, provenance.teamId);
+		if (metadata) replaceCursorModelMetadata(metadata, provenance);
 	}, initialMetadata);
 	// Register last so session_shutdown cleanup remains protected until other Cursor handlers finish.
 	registerCursorSdkSessionProcessErrorGuard(pi);

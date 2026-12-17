@@ -276,10 +276,11 @@ export function registerCursorProviderBinding(
 				// The bootstrap never receives session_start, so a cache-only refresh cannot see composed
 				// models.json auth. Keep a published live or cached catalog without a fallback issue instead
 				// of publishing a missing key; republishing it is not a new live response.
+				const previous = ownCatalog.provenance;
 				if (!team.teamError && !registry && context.allowNetwork === false && !apiKey &&
-					ownCatalog.published && ownCatalog.issue === undefined && ownCatalog.provenance?.teamId === team.teamId) {
+					ownCatalog.published && previous && previous.issue === undefined && previous.teamId === team.teamId) {
 					const metadata = ownCatalog.metadata ?? snapshotCursorModelMetadata();
-					await context.publish({ update: () => { emitCatalog({ source: "cache", ...team }, metadata); } });
+					await context.publish({ update: () => { emitCatalog({ ...previous, source: "cache" }, metadata); } });
 					return;
 				}
 				// Remember new Router IDs across restarts, even after the live and

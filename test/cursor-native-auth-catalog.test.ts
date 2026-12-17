@@ -8,7 +8,7 @@ import { createExtensionRegistrationPi } from "./helpers/pi-harness.js";
 import extension from "../src/index.js";
 import { __testUtils as outputFilterTestUtils } from "../src/cursor-sdk-output-filter.js";
 import * as sdkRuntime from "../src/cursor-sdk-runtime.js";
-import { buildCursorModelSelection, getCursorModelMetadata } from "../src/model-discovery.js";
+import { buildCursorModelSelection, getCursorModelMetadata, invalidateCursorModelMetadataForCredential } from "../src/model-discovery.js";
 import { fingerprintApiKey, saveModelListCache } from "../src/model-list-cache.js";
 
 // Only external Cursor catalog data is substituted. Auth, composition,
@@ -119,7 +119,10 @@ it("scopes startup, cache-only and live catalogs to the personal team with the s
 		list.mockResolvedValueOnce([item("second-team")]);
 		await registry.refresh({ providers: ["cursor"], allowNetwork: true, force: true });
 		expect(list.mock.calls).toStrictEqual([[{ apiKey, teamId: 42 }]]);
+		invalidateCursorModelMetadataForCredential(fingerprintApiKey(apiKey, 42), 42);
 		expect(getCursorModelMetadata("second-team")).toBeDefined();
+		invalidateCursorModelMetadataForCredential(fingerprintApiKey("another-key", 42), 42);
+		expect(getCursorModelMetadata("second-team")).toBeUndefined();
 	} finally { await pi.runSessionShutdown(); }
 });
 

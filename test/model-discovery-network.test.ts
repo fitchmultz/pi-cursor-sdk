@@ -27,7 +27,10 @@ it.each([false, true])("does not promise an automatic discovery retry (cached=%s
 		const models = await discoverModels({ apiKey, forceRefresh: true, onCatalog: (catalog) => catalogs.push(catalog) });
 		expect(models.length).toBeGreaterThan(0);
 		expect(urls.filter((url) => url.endsWith("/v1/models"))).toHaveLength(1);
-		expect(catalogs).toEqual([{ source: cached ? "cache" : "bundled", issue: expect.objectContaining({ reason: cached ? "cached-after-error" : "discovery-failed" }) }]);
+		expect(catalogs).toEqual([{
+			...(cached ? { source: "cache", keyFingerprint: fingerprintApiKey(apiKey) } : { source: "bundled" }),
+			issue: expect.objectContaining({ reason: cached ? "cached-after-error" : "discovery-failed" }),
+		}]);
 		const issue = catalogs[0].issue;
 		expect(issue?.errorMessage).toContain("Network error");
 		expect(issue?.message).not.toMatch(/automatically|auto-retry/i);

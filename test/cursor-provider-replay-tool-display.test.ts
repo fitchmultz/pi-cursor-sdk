@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { installCursorProviderVirtualTime } from "./helpers/cursor-provider-virtual-time.js";
 import {
+	asMockSdkAgent,
+	makeAssistantMessage,
 	resetCursorProviderTestState,
 	mockedMessagesList,
 	makeModel,
@@ -19,6 +22,10 @@ import {
 	createExtensionTestContext,
 } from "./helpers/cursor-provider-harness.js";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
+import { cursorLiveRuns } from "../src/cursor-provider-live-run-drain.js";
+import { CursorSdkTurnCoordinator } from "../src/cursor-provider-turn-coordinator.js";
+import * as transcriptUtils from "../src/cursor-transcript-utils.js";
+import * as transcriptSpecs from "../src/cursor-transcript-tool-specs.js";
 import { __testUtils as cursorProviderTestUtils } from "../src/cursor-provider.js";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,6 +38,84 @@ function displayPathForExpect(path: string): string {
 describe("streamCursor native replay tool display", () => {
 	beforeEach(resetCursorProviderTestState);
 	installCursorProviderVirtualTime();
+
+	it.each([
+		{ disposition: "transcript_trace", debug: false },
+		{ disposition: "queue_replay", debug: false },
+		{ disposition: "inactive_trace", debug: false },
+		{ disposition: "queue_replay", debug: true },
+		{ disposition: "inactive_trace", debug: true },
+	])("reads one local preview per completion and none for duplicate steps ($disposition, debug=$debug)", async ({ disposition, debug }) => {
+		const cwd = mkdtempSync(join(tmpdir(), "cursor-read-"));
+		const path = join(cwd, "notes.txt");
+		const preview = vi.spyOn(transcriptUtils, "readFilePreview");
+		const transcript = vi.spyOn(transcriptSpecs, "formatCursorToolTranscriptFromSpec");
+		const recordDisplayDecision = vi.fn();
+		const liveRun = cursorLiveRuns.start({ id: "preview", agent: asMockSdkAgent({ send: vi.fn() }), promptInputTokens: 0 });
+		try {
+			const turn = new CursorSdkTurnCoordinator({
+				stream: createAssistantMessageEventStream(), partial: makeAssistantMessage(""), cwd, liveRun,
+				nativeReplayId: liveRun.id, textDeltas: [], useNativeToolReplay: disposition !== "transcript_trace",
+				registeredToolNames: new Set(["read"]), activeToolNames: new Set(disposition === "inactive_trace" ? [] : ["read"]),
+				debugRecorder: debug ? {
+					recordDisplayDecision, recordLiveRunEvent: vi.fn(), recordBridgeDiagnostic: vi.fn(), recordBridgeRaw: vi.fn(),
+					recordCoordinatorEvent: vi.fn(), recordDrainEvent: vi.fn(), recordFinalPartial: vi.fn(), finalize: vi.fn(),
+				} : undefined,
+			});
+			const toolCall = {
+				type: "read", args: { path },
+				result: { status: "success", value: { content: "", totalLines: 25, fileSize: 200 } },
+			} as const;
+			const complete = (callId: string) => turn.handleDelta({ type: "tool-call-completed", callId, toolCall, modelCallId: "m1" });
+			writeFileSync(path, Array.from({ length: 25 }, (_, i) => `line ${i + 1}`).join("\n"));
+			complete("a");
+			expect(preview).toHaveBeenCalledTimes(1);
+			expect(transcript).toHaveBeenCalledTimes(debug || disposition === "transcript_trace" ? 1 : 0);
+			const first = liveRun.pendingEvents[0];
+			const transcriptEnd = "line 11\n... (13 more lines truncated)";
+			if (disposition === "queue_replay") {
+				expect(first).toMatchObject({
+					type: "tool",
+					tool: {
+						id: "preview-tool-1", modelCall: { id: "m1" },
+						result: { content: [{ text: expect.stringContaining("line 19\n\n[5 more lines in file. Use offset=21 to continue.]") }] },
+					},
+				});
+			} else {
+				const expected = disposition === "inactive_trace" ? "Cursor read: " : transcriptEnd;
+				expect(first).toMatchObject({ type: "thinking-delta", text: expect.stringContaining(expected) });
+			}
+			if (debug) expect(recordDisplayDecision).toHaveBeenCalledWith(expect.objectContaining({
+				disposition, transcript: expect.stringContaining(transcriptEnd),
+			}));
+
+			const count = liveRun.pendingEvents.length;
+			writeFileSync(path, "updated notes");
+			turn.handleStep({ type: "toolCall", id: "a", message: toolCall });
+			expect(preview).toHaveBeenCalledTimes(1);
+			expect(liveRun.pendingEvents).toHaveLength(count);
+			complete("b");
+			expect(preview).toHaveBeenCalledTimes(2);
+			const second = liveRun.pendingEvents[count];
+			const text = second.type === "tool" ? second.tool.result.content[0].text : second.type === "thinking-delta" ? second.text : undefined;
+			expect(text).toContain("updated notes");
+
+			if (debug) {
+				const shell = { type: "toolCall", id: "shell", message: { name: "shell", args: { command: "pwd" } } };
+				turn.handleStep(shell);
+				turn.handleStep(shell);
+				expect(recordDisplayDecision).toHaveBeenLastCalledWith(expect.objectContaining({
+					action: "skip-duplicate", reason: "identity-already-completed", toolName: "bash",
+				}));
+			}
+		} finally {
+			preview.mockRestore();
+			transcript.mockRestore();
+			rmSync(cwd, { recursive: true, force: true });
+			cursorLiveRuns.settle(liveRun, { kind: "finished", finalText: "" });
+			await cursorLiveRuns.release(liveRun);
+		}
+	});
 
 	it("replays Cursor grep activity through native grep display", async () => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";

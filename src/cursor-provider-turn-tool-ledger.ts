@@ -9,8 +9,7 @@ export interface ToolCompletionDedupeInput {
 	fingerprint: string;
 }
 
-export type ToolCompletionDedupeReason =
-	| "identity-already-completed"
+export type ToolCompletionFingerprintReason =
 	| "fallback-fingerprint-already-completed"
 	| "fingerprint-already-completed";
 
@@ -95,10 +94,11 @@ export class CursorToolCompletionLedger {
 		this.completedToolIdentities.add(identity);
 	}
 
-	shouldSkipDuplicateCompletion(input: ToolCompletionDedupeInput): ToolCompletionDedupeReason | undefined {
-		if (input.identity && this.completedToolIdentities.has(input.identity)) {
-			return "identity-already-completed";
-		}
+	hasCompletedIdentity(identity: string): boolean {
+		return this.completedToolIdentities.has(identity);
+	}
+
+	duplicateFingerprintReason(input: Omit<ToolCompletionDedupeInput, "identity">): ToolCompletionFingerprintReason | undefined {
 		if (input.source === "started") {
 			if (this.completedFallbackToolFingerprints.has(input.fingerprint)) {
 				return "fallback-fingerprint-already-completed";

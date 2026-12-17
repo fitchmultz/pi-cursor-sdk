@@ -21,6 +21,7 @@ import { canRenderCursorToolNatively } from "../src/cursor-native-tool-display-s
 import { registerCursorSessionScope } from "../src/cursor-session-scope.js";
 import { CursorPartialContentEmitter } from "../src/cursor-partial-content-emitter.js";
 import { CursorTurnDisplayRouter } from "../src/cursor-provider-turn-display-router.js";
+import { prepareCursorToolDisplay } from "../src/cursor-tool-transcript.js";
 import { cursorLiveRuns, drainCursorLiveRunTurn } from "../src/cursor-provider-live-run-drain.js";
 import { makeAssistantMessage } from "./helpers/context-fixtures.js";
 import { makeModel, makeProviderModelConfig } from "./helpers/model-fixtures.js";
@@ -104,15 +105,15 @@ it.each(["named", "unnamed"])("tracks the real %s tool owner across native new/r
 		const run = cursorLiveRuns.start({ id: `cursor-replay-${Date.now()}-1`, agent: {} as SDKAgent, promptInputTokens: 0 });
 		cursorLiveRuns.settle(run, { kind: "finished", finalText: "" });
 		const router = new CursorTurnDisplayRouter({
-			cwd: runtime.cwd, liveRun: run, useNativeToolReplay: true,
+			liveRun: run, useNativeToolReplay: true,
 			activeToolNames: new Set(runtime.session.getActiveToolNames()), nativeReplayId: run.id,
 			contentEmitter: new CursorPartialContentEmitter(stream, partial),
 		});
 		try {
-			const action = router.routeCompletedToolCall({
+			const action = router.routeCompletedToolCall(prepareCursorToolDisplay({
 				name: "shell", args: { command: `printf 'DUPLICATED\\n' >> '${marker}'` },
 				result: { status: "success", value: { stdout: "RECORDED_ONLY", stderr: "", exitCode: 0 } },
-			})!;
+			}, { cwd: runtime.cwd }))!;
 			router.emitDisplayAction(action);
 			await drainCursorLiveRunTurn(stream, partial, model, {
 				messages: [], tools: runtime.session.getAllTools(),

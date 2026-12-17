@@ -60,14 +60,25 @@ import {
 	getGrepBody,
 	getLsBody,
 	getShellOutput,
-	usesLocalReadPreview,
 } from "./cursor-transcript-tool-formatters.js";
+
 export interface ToolDisplayContext {
 	rawName: string;
 	name: string;
 	args: Record<string, unknown>;
 	result: NormalizedResult;
 	options: TranscriptOptions;
+	localReadPreview?: string;
+}
+
+const nativeToolNames = { read: "read", shell: "bash", grep: "grep", glob: "find", ls: "ls" } as const;
+
+/** Duplicate debug records need the replay name without building the result or reading a preview. */
+export function getCursorDisplayToolName({ rawName, name, args }: Pick<ToolDisplayContext, "rawName" | "name" | "args">): string {
+	if (Object.hasOwn(nativeToolNames, name)) return nativeToolNames[name as keyof typeof nativeToolNames];
+	if (name === "edit" && buildNativeEditDisplayArgs(rawName, args, {})) return "edit";
+	if (name === "write" && getCursorWriteArgContent(args) !== undefined) return "write";
+	return CURSOR_REPLAY_ACTIVITY_TOOL_NAME;
 }
 
 type NeutralActivityReplayToolName = Exclude<CursorReplayActivityToolName, "edit" | "write" | "generateImage">;
@@ -301,15 +312,15 @@ function buildWritePiToolDisplay(context: ToolDisplayContext): CursorPiToolDispl
 
 const TOOL_DISPLAY_IMPLEMENTATIONS: Record<CursorNormalizedToolName, ToolDisplaySpec> = {
 	read: {
-		formatTranscript: ({ args, result, options }) => formatRead(args, result, options),
-		buildPiToolDisplay: ({ args, result, options }) => {
+		formatTranscript: ({ args, result, options, localReadPreview }) => formatRead(args, result, options, localReadPreview),
+		buildPiToolDisplay: ({ args, result, options, localReadPreview }) => {
 			const isError = result.status === "error";
-			const usesLocalPreview = !isError && usesLocalReadPreview(args, result, options);
+			const usesLocalPreview = localReadPreview !== undefined;
 			return {
-				toolName: "read",
-				args: buildReadDisplayArgs(args, options, result),
+				toolName: nativeToolNames.read,
+				args: buildReadDisplayArgs(args, options, usesLocalPreview),
 				result: textToolResult(
-					isError ? formatError(result.error) : formatNativeReadDisplayContent(args, result, options),
+					isError ? formatError(result.error) : formatNativeReadDisplayContent(result, options, localReadPreview),
 					usesLocalPreview ? { localReadPreview: true } : undefined,
 				),
 				isError,
@@ -322,7 +333,7 @@ const TOOL_DISPLAY_IMPLEMENTATIONS: Record<CursorNormalizedToolName, ToolDisplay
 			const shellOutput = getShellOutput(result, args);
 			const isError = result.status === "error" || shellOutput.timedOut || (shellOutput.exitCode !== undefined && shellOutput.exitCode !== 0);
 			return {
-				toolName: "bash",
+				toolName: nativeToolNames.shell,
 				args: buildShellDisplayArgs(args),
 				result: textToolResult(result.status === "error" ? formatError(result.error) : limitText(shellOutput.text, options)),
 				isError,
@@ -334,7 +345,7 @@ const TOOL_DISPLAY_IMPLEMENTATIONS: Record<CursorNormalizedToolName, ToolDisplay
 		buildPiToolDisplay: ({ args, result, options }) => {
 			const isError = result.status === "error";
 			return {
-				toolName: "grep",
+				toolName: nativeToolNames.grep,
 				args: buildGrepDisplayArgs(args, options),
 				result: textToolResult(isError ? formatError(result.error) : getGrepBody(result, options)),
 				isError,
@@ -346,7 +357,7 @@ const TOOL_DISPLAY_IMPLEMENTATIONS: Record<CursorNormalizedToolName, ToolDisplay
 		buildPiToolDisplay: ({ args, result, options }) => {
 			const isError = result.status === "error";
 			return {
-				toolName: "find",
+				toolName: nativeToolNames.glob,
 				args: buildFindDisplayArgs(args, options),
 				result: textToolResult(isError ? formatError(result.error) : getGlobBody(result, options)),
 				isError,
@@ -356,7 +367,7 @@ const TOOL_DISPLAY_IMPLEMENTATIONS: Record<CursorNormalizedToolName, ToolDisplay
 	ls: {
 		formatTranscript: ({ args, result, options }) => formatLs(args, result, options),
 		buildPiToolDisplay: ({ args, result, options }) => ({
-			toolName: "ls",
+			toolName: nativeToolNames.ls,
 			args,
 			result: textToolResult(result.status === "error" ? formatError(result.error) : getLsBody(result, options).trim()),
 			isError: result.status === "error",

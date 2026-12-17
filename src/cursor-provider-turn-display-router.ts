@@ -10,11 +10,7 @@ import {
 	type IncompleteCursorToolDiscardReason,
 } from "./cursor-incomplete-tool-visibility.js";
 import { scrubPiToolDisplay, scrubSensitiveText } from "./cursor-sensitive-text.js";
-import {
-	buildCursorPiToolDisplay,
-	formatCursorToolTranscript,
-	getCursorCreatePlanText,
-} from "./cursor-tool-transcript.js";
+import { getCursorCreatePlanText, type prepareCursorToolDisplay } from "./cursor-tool-transcript.js";
 import { getToolName } from "./cursor-transcript-utils.js";
 import type { CursorPartialContentEmitter } from "./cursor-partial-content-emitter.js";
 import type { CursorToolDisplaySource } from "./cursor-provider-turn-tool-ledger.js";
@@ -24,7 +20,6 @@ function formatCursorToolName(toolCall: unknown): string {
 }
 
 export interface CursorTurnDisplayRouterOptions {
-	cwd: string;
 	resolvedApiKey?: string;
 	liveRun?: CursorLiveRun;
 	useNativeToolReplay: boolean;
@@ -40,7 +35,6 @@ export type CursorTurnDisplayAction =
 	| { kind: "emit_trace"; traceText: string; disposition: NativeReplayDisposition };
 
 export class CursorTurnDisplayRouter {
-	private readonly cwd: string;
 	private readonly resolvedApiKey?: string;
 	private readonly liveRun?: CursorLiveRun;
 	private readonly useNativeToolReplay: boolean;
@@ -54,7 +48,6 @@ export class CursorTurnDisplayRouter {
 	planTextCandidate: string | undefined;
 
 	constructor(options: CursorTurnDisplayRouterOptions) {
-		this.cwd = options.cwd;
 		this.resolvedApiKey = options.resolvedApiKey;
 		this.liveRun = options.liveRun;
 		this.useNativeToolReplay = options.useNativeToolReplay;
@@ -66,14 +59,12 @@ export class CursorTurnDisplayRouter {
 	}
 
 	routeCompletedToolCall(
-		toolCall: unknown,
+		{ toolCall, display, formatTranscript }: ReturnType<typeof prepareCursorToolDisplay>,
 		options: { identity?: string; source?: CursorToolDisplaySource } = {},
 	): CursorTurnDisplayAction | undefined {
 		const planText = getCursorCreatePlanText(toolCall);
 		if (planText) this.planTextCandidate = scrubSensitiveText(planText, this.resolvedApiKey);
 
-		const transcript = scrubSensitiveText(formatCursorToolTranscript(toolCall, { cwd: this.cwd }), this.resolvedApiKey);
-		const display = buildCursorPiToolDisplay(toolCall, { cwd: this.cwd });
 		const disposition = resolveNativeReplayDisposition({
 			toolName: display.toolName,
 			useNativeToolReplay: this.useNativeToolReplay,
@@ -81,6 +72,9 @@ export class CursorTurnDisplayRouter {
 			registeredToolNames: this.registeredToolNames,
 			hasLiveRun: this.liveRun !== undefined,
 		});
+		const transcript = disposition === "transcript_trace" || this.debugRecorder
+			? scrubSensitiveText(formatTranscript(), this.resolvedApiKey)
+			: undefined;
 
 		if (disposition === "queue_replay" && this.liveRun) {
 			this.nativeToolReplayStarted = true;

@@ -1,12 +1,14 @@
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as transcriptUtils from "../src/cursor-transcript-utils.js";
 import { CURSOR_REPLAY_ACTIVITY_TOOL_NAME } from "../src/cursor-tool-presentation-registry.js";
 import {
 	buildCursorPiToolDisplay,
 	formatCursorToolTranscript,
 	getCursorCreatePlanText,
+	prepareCursorToolDisplay,
 } from "../src/cursor-tool-transcript.js";
 
 
@@ -69,6 +71,59 @@ describe("formatCursorToolTranscript read and shell", () => {
 			expect(display.result.content[0].text).toContain("# Local title");
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	it.each([
+		{ text: "", local: true },
+		{ text: "unavailable\0binary", local: false },
+	])("distinguishes empty files from unavailable previews without retrying (local=$local)", ({ text, local }) => {
+		const cwd = mkdtempSync(join(tmpdir(), "cursor-tool-transcript-"));
+		const preview = vi.spyOn(transcriptUtils, "readFilePreview");
+		try {
+			writeFileSync(join(cwd, "notes.txt"), text);
+			const { display, formatTranscript } = prepareCursorToolDisplay({
+				name: "read_file", args: { path: "notes.txt" }, result: { status: "success", value: {} },
+			}, { cwd });
+			expect(display.args.localReadPreview).toBe(local ? true : undefined);
+			expect(display.result.details).toEqual(local ? { localReadPreview: true } : undefined);
+			expect(display.result.content[0].text).toBe("{}");
+			expect(formatTranscript()).toBe("read notes.txt\n\n{}\n");
+			expect(preview).toHaveBeenCalledTimes(1);
+		} finally {
+			preview.mockRestore();
+			rmSync(cwd, { recursive: true, force: true });
+		}
+	});
+
+	it("bounds both views of a long preview even when the SDK reports one line", () => {
+		const cwd = mkdtempSync(join(tmpdir(), "cursor-tool-transcript-"));
+		try {
+			writeFileSync(join(cwd, "long.txt"), "x".repeat(5000));
+			const { display, formatTranscript } = prepareCursorToolDisplay({
+				name: "read", args: { path: "long.txt" }, result: { status: "success", value: { totalLines: 1 } },
+			}, { cwd });
+			const native = display.result.content[0].text;
+			expect(native).toMatch(/^[\s\S]{4000}\n\.\.\. \(\d+ more chars truncated\)$/);
+			expect(formatTranscript()).toBe(`read long.txt\n\n${native}\n`);
+		} finally {
+			rmSync(cwd, { recursive: true, force: true });
+		}
+	});
+
+	it("never attempts a local preview for SDK content or errors", () => {
+		const preview = vi.spyOn(transcriptUtils, "readFilePreview");
+		try {
+			for (const result of [{ status: "success", value: { content: "SDK text" } }, { status: "error", error: "failed" }]) {
+				const { display, formatTranscript } = prepareCursorToolDisplay({ name: "read", args: { path: "README.md" }, result });
+				const expected = result.status === "success" ? "SDK text" : "failed";
+				expect(display.result.content[0].text).toContain(expected);
+				expect(formatTranscript()).toContain(expected);
+				expect(display.args.localReadPreview).toBeUndefined();
+			}
+			expect(preview).not.toHaveBeenCalled();
+		} finally {
+			preview.mockRestore();
 		}
 	});
 

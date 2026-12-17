@@ -1,12 +1,31 @@
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { installCursorSdkOutputFilter, withCursorSdkOutputNoticeHandler, suppressCursorSdkOutput } from "../src/cursor-sdk-output-filter.js";
 import { installCursorSdkOutputFilter as installScriptFilter } from "../scripts/lib/cursor-sdk-output-filter.mjs";
 import { prepareInstalledBootstrapEmitters } from "./helpers/cursor-sdk-bootstrap.js";
 import { writeRawTestEvidence } from "./helpers/raw-test-evidence.mjs";
 import { collectOutput } from "./helpers/process-output.js";
+
+// Bun's native console bypasses process writes. Keep its arguments separate
+// from captured stream bytes so formatting and ordering are observable.
+function installBypassConsole() {
+	const { stdout, stderr, restore: restoreOutput } = collectOutput();
+	const { log, info, warn, error } = console;
+	const native = { log: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+	Object.assign(console, native);
+	vi.stubGlobal("process", Object.create(process, { versions: { value: { ...process.versions, bun: "test" } } }));
+	const restore = installCursorSdkOutputFilter();
+	function cleanup() {
+		try { restore(); } finally {
+			Object.assign(console, { log, info, warn, error });
+			vi.unstubAllGlobals();
+			restoreOutput();
+		}
+	}
+	return { stdout, stderr, native, restore, cleanup };
+}
 
 // Dependency execution owns signature drift/confinement; sink replay owns byte
 // framing/restoration, not the timing of real Agent/backend emissions.
@@ -145,6 +164,13 @@ describe("Cursor SDK presentation boundary", () => {
 			withCursorSdkOutputNoticeHandler(() => { owners.push("second"); }, () => process.stderr.write(warning.slice(20)));
 			expect(owners).toEqual(["first"]);
 			expect(output.stderr).toEqual([]);
+			let echoes = 0;
+			withCursorSdkOutputNoticeHandler(() => {
+				if (++echoes === 1) console.warn(warning.trimEnd());
+			}, () => suppressCursorSdkOutput(() => process.stderr.write(warning)));
+			expect(echoes).toBe(1);
+			expect(Buffer.concat(output.stderr)).toEqual(Buffer.from(warning));
+			output.stderr.length = 0;
 			suppressCursorSdkOutput(() => process.stdout.write("18:05:"));
 			process.stdout.write("57.959 INFO  started muted\n");
 			process.stdout.write("18:05:");
@@ -161,6 +187,87 @@ describe("Cursor SDK presentation boundary", () => {
 			restore();
 			expect(Buffer.concat(output.stdout)).toEqual(Buffer.from("18:05:"));
 		} finally { restore(); output.restore(); }
+	});
+
+	it("filters bypassing console frames and leaves native formatting and stream order intact", () => {
+		const { stdout, stderr, native, cleanup } = installBypassConsole();
+		try {
+			const noise = "18:05:57.959 INFO  CursorPluginsAgentSkillsService load completed ctx=loadRules";
+			for (const method of ["log", "info", "warn", "error"] as const) {
+				console[method](noise);
+				suppressCursorSdkOutput(() => {
+					console[method]("creation only");
+					console[method]("creation %o", { hidden: true });
+				});
+				expect(native[method]).not.toHaveBeenCalled();
+			}
+			process.stdout.write("18:05:");
+			console.log(noise + "\n");
+			expect(native.log).not.toHaveBeenCalled();
+			expect(Buffer.concat(stdout).toString()).toBe("18:05:");
+			stdout.length = 0;
+			process.stdout.write("18:05:");
+			process.stderr.write("[hooks] ");
+			const detail = { message: "visible" };
+			native.info.mockImplementation(() => stdout.push(Buffer.from("info")));
+			native.error.mockImplementation(() => stderr.push(Buffer.from("error")));
+			console.info("%o", detail);
+			expect(Buffer.concat(stdout).toString()).toBe("18:05:info");
+			expect(stderr).toEqual([]);
+			console.error(noise, detail);
+			expect(Buffer.concat(stderr).toString()).toBe("[hooks] error");
+			expect(native.info.mock.calls).toEqual([["%o", detail]]);
+			expect(native.error.mock.calls).toEqual([[noise, detail]]);
+			console.log(`${noise} failed`);
+			console.warn(detail);
+			expect(native.log.mock.calls).toEqual([[`${noise} failed`]]);
+			expect(native.warn.mock.calls[0]![0]).toBe(detail);
+		} finally { cleanup(); }
+	});
+
+	it("reports bypassing console warnings once and keeps echoes and failed notices visible during creation", () => {
+		const { native, cleanup } = installBypassConsole();
+		try {
+			const warning = "[local-plugins-bootstrap] loadUserLocalPlugin outside rejected: symlink target /outside is outside /root {}";
+			const notices: string[] = [];
+			suppressCursorSdkOutput(() => {
+				withCursorSdkOutputNoticeHandler((kind, message) => {
+					notices.push(kind);
+					if (notices.length === 1) {
+						console.warn(warning);
+						console.info(message);
+					}
+				}, () => console.error(warning));
+				withCursorSdkOutputNoticeHandler(() => false, () => console.warn(warning));
+				withCursorSdkOutputNoticeHandler(() => { throw new Error("reporting failed"); }, () => console.warn(warning));
+			});
+			expect(notices).toEqual(["outsidePlugin"]);
+			expect(native.info).toHaveBeenCalledWith(expect.stringContaining("Cursor skipped a local plugin"));
+			expect(native.error).not.toHaveBeenCalled();
+			expect(native.warn.mock.calls).toEqual([[warning], [warning], [warning]]);
+		} finally { cleanup(); }
+	});
+
+	it("shares console leases and transparently releases retained wrappers without replacing later owners", () => {
+		const { native, restore, cleanup } = installBypassConsole();
+		const retained = console.log;
+		const release = installScriptFilter();
+		try {
+			restore();
+			expect(console.log).toBe(retained);
+			const later = (...args: unknown[]) => retained(...args);
+			console.log = later;
+			const frame = '[hooks] Unknown Claude Code event "Future", skipping';
+			console.log(frame);
+			expect(native.log).not.toHaveBeenCalled();
+			release();
+			expect(console.log).toBe(later);
+			expect(console.info).toBe(native.info);
+			expect(console.warn).toBe(native.warn);
+			expect(console.error).toBe(native.error);
+			suppressCursorSdkOutput(() => console.log(frame));
+			expect(native.log.mock.calls).toEqual([[frame]]);
+		} finally { release(); cleanup(); }
 	});
 
 	it("preserves synthetic failures/quoted controls, prompt bytes, invalid UTF-8, encodings and tails", () => {
@@ -231,6 +338,7 @@ describe("Cursor SDK presentation boundary", () => {
 		const first = installCursorSdkOutputFilter(), filtered = process.stdout.write;
 		const retainedWarn = console.warn.bind(console), second = installScriptFilter();
 		try {
+			expect(console.warn).toBe(consoleWarn); // Node already routes console through process writes.
 			first();
 			expect(process.stdout.write).toBe(filtered);
 			const oversized = "[local-plugins-bootstrap] loadUserLocalPlugin " + "x".repeat(32_768);

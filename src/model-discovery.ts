@@ -6,8 +6,14 @@ import type {
 } from "@cursor/sdk";
 import type { ProviderModelConfig as PiProviderModelConfig } from "@earendil-works/pi-coding-agent";
 import type { ModelThinkingLevel, ThinkingLevelMap } from "@earendil-works/pi-ai";
-import { getCursorModelSelectionIdentities } from "../shared/cursor-model-selection-identities.mjs";
+import {
+	CURSOR_ROUTER_MODEL_ID,
+	getCursorModelSelectionIdentities,
+	isCursorRouterVariantId,
+	type CursorModelSelectionIdentity,
+} from "../shared/cursor-model-selection-identities.mjs";
 import { loadContextWindowCache } from "./context-window-cache.js";
+import { FALLBACK_MODEL_ITEMS } from "./cursor-fallback-models.generated.js";
 import { loadCursorSdk } from "./cursor-sdk-runtime.js";
 import { normalizeCursorApiKey } from "./cursor-api-key.js";
 import { sanitizeCursorProviderError } from "./cursor-provider-errors.js";
@@ -176,27 +182,19 @@ function getDefaultParams(item: ModelListItem): ModelParameterValue[] {
 	return cloneParams(defaultVariant?.params ?? []);
 }
 
-function replaceParam(
-	params: ModelParameterValue[],
-	id: string,
-	value: string,
-): ModelParameterValue[] {
-	let replaced = false;
-	const next = params.map((param) => {
-		if (param.id !== id) return { ...param };
-		replaced = true;
-		return { id, value };
-	});
-	if (!replaced) next.push({ id, value });
-	return next;
-}
-
 function getParamValue(params: ModelParameterValue[], id: string): string | undefined {
 	return params.find((param) => param.id === id)?.value;
 }
 
-function getModelName(item: ModelListItem, context?: string, alias?: string, fastOverride?: boolean): string {
+function getDisplayName(item: ModelListItem, optimizeFor?: string): string {
 	const displayName = item.displayName || item.id;
+	if (!optimizeFor) return displayName;
+	const variant = item.variants?.find(({ params }) => getParamValue(params, "optimize_for") === optimizeFor);
+	const mode = getParameter(item, "optimize_for")?.values.find(({ value }) => value === optimizeFor);
+	return variant?.displayName || `${displayName} ${mode?.displayName || optimizeFor}`;
+}
+
+function getModelName({ displayName, context, fastOverride }: CursorModelMetadata, alias?: string): string {
 	const qualifiers: string[] = [];
 	if (alias) qualifiers.push(alias);
 	if (fastOverride === true) qualifiers.push("fast");
@@ -224,26 +222,25 @@ function getContextWindow(
 }
 
 function toMetadata(
-	item: ModelListItem,
-	piModelId: string,
-	selectionModelId: string,
-	defaultParams: ModelParameterValue[],
-	context: string | undefined,
+	{ model: item, piModelId, selectionModelId, optimizeFor, context, fastOverride, contextWindowKey, baseContextWindowKey }: CursorModelSelectionIdentity,
 	contextWindowCache: Map<string, number>,
-	contextWindowKeys: readonly string[],
-	fastOverride?: boolean,
 ): CursorModelMetadata {
+	const defaultParams = getDefaultParams(item);
+	const catalogDefaultContext = getParamValue(defaultParams, "context");
+	if (optimizeFor) setParam(defaultParams, "optimize_for", optimizeFor);
+	if (context) setParam(defaultParams, "context", context);
+	if (fastOverride !== undefined) setParam(defaultParams, "fast", String(fastOverride));
 	const thinkingLevelMap = getThinkingLevelMap(item);
 	const fastValue = getParamValue(defaultParams, "fast")?.toLowerCase();
 	return {
 		piModelId,
 		baseModelId: item.id,
 		selectionModelId,
-		displayName: item.displayName || item.id,
-		defaultParams: cloneParams(defaultParams),
-		catalogDefaultContext: getParamValue(getDefaultParams(item), "context"),
+		displayName: getDisplayName(item, optimizeFor),
+		defaultParams,
+		catalogDefaultContext,
 		...(context ? { context } : {}),
-		contextWindow: getContextWindow(contextWindowCache, contextWindowKeys, context, item.id),
+		contextWindow: getContextWindow(contextWindowCache, [piModelId, contextWindowKey, baseContextWindowKey], context, item.id),
 		supportsFast: getParameter(item, "fast") !== undefined,
 		defaultFast: fastValue === "true",
 		...(fastOverride !== undefined ? { fastOverride } : {}),
@@ -276,23 +273,11 @@ function toModelConfig(metadata: CursorModelMetadata, name: string): ProviderMod
 function registerModelItems(items: ModelListItem[], metadataMap = metadataByPiModelId): ProviderModelConfig[] {
 	metadataMap.clear();
 	const contextWindowCache = loadContextWindowCache();
-	return getCursorModelSelectionIdentities(items).map(({ model: item, selectionModelId, context, fastOverride, piModelId, contextWindowKey, baseContextWindowKey }) => {
-		const defaultParams = getDefaultParams(item);
-		const contextParams = context ? replaceParam(defaultParams, "context", context) : defaultParams;
-		const params = fastOverride === undefined ? contextParams : replaceParam(contextParams, "fast", fastOverride ? "true" : "false");
-		const metadata = toMetadata(
-			item,
-			piModelId,
-			selectionModelId,
-			params,
-			context,
-			contextWindowCache,
-			[piModelId, contextWindowKey, baseContextWindowKey],
-			fastOverride,
-		);
-		metadataMap.set(piModelId, metadata);
-		const alias = selectionModelId === item.id ? undefined : selectionModelId;
-		const model = toModelConfig(metadata, getModelName(item, context, alias, fastOverride));
+	return getCursorModelSelectionIdentities(items).map((identity) => {
+		const metadata = toMetadata(identity, contextWindowCache);
+		metadataMap.set(metadata.piModelId, metadata);
+		const alias = metadata.selectionModelId === metadata.baseModelId ? undefined : metadata.selectionModelId;
+		const model = toModelConfig(metadata, getModelName(metadata, alias));
 		// Pi sorts lower ranks first; canonical rows default to rank 0.
 		return alias === undefined ? model : { ...model, rank: 1 };
 	});
@@ -300,6 +285,12 @@ function registerModelItems(items: ModelListItem[], metadataMap = metadataByPiMo
 
 export function getCursorModelMetadata(modelId: string): CursorModelMetadata | undefined {
 	return metadataByPiModelId.get(modelId);
+}
+
+/** For exact lookup only. Never install bundled parameters over the serving catalog. */
+export function getBundledCursorRouterModels(): ProviderModelConfig[] {
+	const router = FALLBACK_MODEL_ITEMS.filter(({ id }) => id === CURSOR_ROUTER_MODEL_ID);
+	return registerModelItems(router, new Map()).filter(({ id }) => isCursorRouterVariantId(id));
 }
 
 /** Plain snapshot so another extension copy can install the serving catalog's capabilities. */
@@ -363,12 +354,17 @@ function applyThinkingLevel(
 	}
 }
 
+export function unavailableCursorRouterMode(modelId: string): Error {
+	return new Error(`Cursor Router mode cursor/${modelId} is unavailable in the current catalog. Run /cursor-refresh-models or choose an available model with /model.`);
+}
+
 export function buildCursorModelSelection(
 	modelId: string,
 	thinkingLevel: ModelThinkingLevel,
 	fastEnabled?: boolean,
 ): ModelSelection {
 	const metadata = getCursorModelMetadata(modelId);
+	if (!metadata && isCursorRouterVariantId(modelId)) throw unavailableCursorRouterMode(modelId);
 	if (!metadata) return { id: modelId };
 
 	const params = cloneParams(metadata.defaultParams);
@@ -389,7 +385,6 @@ export function buildCursorModelSelection(
 }
 
 async function useFallbackModels(options: DiscoverModelsOptions, issue: CursorModelFallbackIssue): Promise<ProviderModelConfig[]> {
-	const { FALLBACK_MODEL_ITEMS } = await import("./cursor-fallback-models.generated.js");
 	return publishModelItems(FALLBACK_MODEL_ITEMS, options, { source: "bundled", issue });
 }
 

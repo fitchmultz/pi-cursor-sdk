@@ -4,7 +4,7 @@
 
 ## Source of Truth
 
-- `Cursor.models.list()` (`@cursor/sdk`) is the authority for model IDs, parameters (`fast`, `context`, `reasoning`, `effort`, `reasoning_effort`, `thinking`), and unambiguous aliases (`src/model-discovery.ts`, `shared/cursor-model-selection-identities.mjs`). Shared generic aliases across distinct base models are skipped.
+- `Cursor.models.list()` (`@cursor/sdk`) is the authority for model IDs, parameters (`optimize_for`, `fast`, `context`, `reasoning`, `effort`, `reasoning_effort`, `thinking`), and unambiguous aliases (`src/model-discovery.ts`, `shared/cursor-model-selection-identities.mjs`). Shared generic aliases across distinct base models are skipped.
 - Startup and auth mutations stay cache-only (`live` -> `cache` -> `bundled` provenance); `/cursor-refresh-models` triggers live publication. Note: official Pi has a known file-backed startup refresh race (#337; fixed in `fitchmultz/pi#190`) that can briefly leave bundled fallback models active until refreshed.
 - `PI_CURSOR_HIDE_MODELS_WHEN_LOGGED_OUT=1` hides unauthenticated picker/`--list-models` rows without blocking explicit CLI `--model` selection or `/login`.
 
@@ -12,8 +12,10 @@
 
 `npm run check:cursor-snapshots` verifies `src/cursor-fallback-models.generated.ts` against the live Cursor catalog (`0` current, `2` stale, `1` error); `npm run refresh:cursor-snapshots -- --write` updates it (and `.github/workflows/refresh-cursor-catalog.yml` opens `chore/refresh-cursor-catalog` PRs on `main`). Checkpoint-derived default/non-Max context windows live in `src/bundled-context-windows.ts`.
 
-## Model Registration, Thinking, Context, and Fast
+## Model Registration, Router, Thinking, Context, and Fast
 
+- **Cursor Router (`auto-smart`):** the bare ID follows the catalog default. Each advertised `optimize_for` value adds a selectable `cursor/auto-smart@<value>` row, including the current default. The suffix uses the SDK value, not the label: Auto Balance is `@balanced`. Pi sends the base SDK ID and the chosen parameter. Router modes inherit the base context window unless a mode-specific measurement exists.
+- **Unavailable Router modes:** Pi substitutes a different model when a saved default misses exact lookup. Keep known Router IDs in `getModels()` for exact lookup, filter missing modes out of `getAvailable()` even when aliases are enabled, and reject them before dispatch. Only the active catalog supplies selection parameters.
 - **Context variants (`@<context>`):** models exposing `context` register explicit `cursor/<id>@<context>` rows (plus the default base row when applicable) so `contextWindow`, compaction, and overflow recovery stay exact without overloading Pi's `:<thinking>` suffix.
 - **Thinking / effort:** `reasoning`, `effort`, `reasoning_effort`, and boolean `thinking` map onto Pi's native thinking levels (`Shift+Tab`, `--thinking`, or final `:<level>` suffix). Models without a controllable SDK parameter show `thinking=no` in `--list-models` while still rendering emitted thinking deltas.
 - **Fast state & virtual aliases:** `fast` is extension session/user state (`/cursor-fast`, `--cursor-fast`, `--cursor-no-fast`), plus selection-only `:fast` / `:slow` virtual model aliases so subagents can override fast/slow per launch without mutating shared session state.

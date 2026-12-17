@@ -22,6 +22,7 @@ import { createRenderContext, createRenderOptions, createRenderTheme } from "./h
 
 vi.mock("../src/model-discovery.js", () => ({
 	discoverModels: vi.fn(),
+	getBundledCursorRouterModels: () => [],
 	getCursorModelMetadata: vi.fn(),
 }));
 

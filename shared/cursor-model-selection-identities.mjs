@@ -2,6 +2,12 @@ function getParameter(model, id) {
 	return (model.parameters ?? []).find((parameter) => parameter.id === id);
 }
 
+export const CURSOR_ROUTER_MODEL_ID = "auto-smart";
+
+export function isCursorRouterVariantId(id) {
+	return id.startsWith(`${CURSOR_ROUTER_MODEL_ID}@`);
+}
+
 function getDefaultParam(model, id) {
 	const variant = (model.variants ?? []).find((candidate) => candidate.isDefault) ?? model.variants?.[0];
 	return variant?.params?.find((param) => param.id === id)?.value.toLowerCase();
@@ -21,18 +27,25 @@ function getAmbiguousAliases(models) {
 	return new Set([...ownersByAlias].filter(([, owners]) => owners.size > 1).map(([alias]) => alias));
 }
 
-function getSelectableIds(model, reservedIds, ambiguousAliases) {
+function* getSelections(model, reservedIds, ambiguousAliases) {
 	const ids = [model.id];
 	for (const rawAlias of model.aliases ?? []) {
 		const alias = rawAlias.trim();
 		if (!alias || alias === model.id || ids.includes(alias) || reservedIds.has(alias) || ambiguousAliases.has(alias)) continue;
 		ids.push(alias);
 	}
-	return ids;
+	const modes = model.id === CURSOR_ROUTER_MODEL_ID ? getParameter(model, "optimize_for")?.values ?? [] : [];
+	for (const selectionModelId of ids) {
+		// The qualified Router namespace belongs to Pi, never a raw SDK id or alias.
+		if (isCursorRouterVariantId(selectionModelId)) continue;
+		yield { selectionModelId };
+		for (const { value } of modes) yield { selectionModelId, optimizeFor: value };
+	}
 }
 
-function encodePiModelId(modelId, context, fastOverride) {
-	const contextQualified = context ? `${modelId}@${context}` : modelId;
+function encodePiModelId(modelId, optimizeFor, context, fastOverride) {
+	const routed = optimizeFor ? `${modelId}@${optimizeFor}` : modelId;
+	const contextQualified = context ? `${routed}@${context}` : routed;
 	if (fastOverride === true) return `${contextQualified}:fast`;
 	if (fastOverride === false) return `${contextQualified}:slow`;
 	return contextQualified;
@@ -52,10 +65,10 @@ export function getCursorModelSelectionIdentities(models) {
 		const fastOverrides = hasFast ? [undefined, true, false] : [undefined];
 		const defaultFast = getDefaultParam(model, "fast");
 
-		for (const selectionModelId of getSelectableIds(model, reservedIds, ambiguousAliases)) {
+		for (const { selectionModelId, optimizeFor } of getSelections(model, reservedIds, ambiguousAliases)) {
 			for (const context of contexts) {
 				for (const fastOverride of fastOverrides) {
-					const piModelId = encodePiModelId(selectionModelId, context, fastOverride);
+					const piModelId = encodePiModelId(selectionModelId, optimizeFor, context, fastOverride);
 					if (usedPiModelIds.has(piModelId)) continue;
 					usedPiModelIds.add(piModelId);
 					const defaultEquivalent =
@@ -63,11 +76,12 @@ export function getCursorModelSelectionIdentities(models) {
 					identities.push({
 						model,
 						selectionModelId,
+						...(optimizeFor ? { optimizeFor } : {}),
 						...(context ? { context } : {}),
 						...(fastOverride !== undefined ? { fastOverride } : {}),
 						piModelId,
-						contextWindowKey: defaultEquivalent ? encodePiModelId(selectionModelId, context) : piModelId,
-						baseContextWindowKey: encodePiModelId(model.id, context, defaultEquivalent ? undefined : fastOverride),
+						contextWindowKey: defaultEquivalent ? encodePiModelId(selectionModelId, optimizeFor, context) : piModelId,
+						baseContextWindowKey: encodePiModelId(model.id, optimizeFor, context, defaultEquivalent ? undefined : fastOverride),
 					});
 				}
 			}

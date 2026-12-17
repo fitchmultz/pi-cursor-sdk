@@ -22,6 +22,22 @@ const models = [
 ] satisfies ModelListItem[];
 
 describe("Cursor model-selection identities", () => {
+	it("keeps advertised Router measurements distinct and drops removed modes without treating them as context", () => {
+		const router = [{
+			id: "auto-smart", displayName: "Auto",
+			parameters: [{ id: "optimize_for", values: [{ value: "cost" }] }],
+		}];
+		const ids = getCursorModelSelectionIdentities(router);
+		expect(ids.map(({ piModelId, selectionModelId, optimizeFor, context }) => [piModelId, selectionModelId, optimizeFor, context])).toEqual([
+			["auto-smart", "auto-smart", undefined, undefined],
+			["auto-smart@cost", "auto-smart", "cost", undefined],
+		]);
+		const windows = new Map([["auto-smart", 200_000], ["auto-smart@cost", 150_000], ["auto-smart@removed", 100_000]]);
+		expect(Object.fromEntries(normalizeCursorContextWindowEntries(router, windows))).toEqual({
+			"auto-smart": 200_000, "auto-smart@cost": 150_000,
+		});
+	});
+
 	it("canonicalizes default fast aliases and preserves base context keys", () => {
 		const identities = getCursorModelSelectionIdentities(models);
 		expect(Object.fromEntries(identities.map(({ piModelId, contextWindowKey, baseContextWindowKey }) => [

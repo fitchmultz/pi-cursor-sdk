@@ -434,13 +434,24 @@ describe("provider header receipts and operation membership", () => {
 			}
 		});
 
-		it("hands provider registration to a live shared-runtime sibling on shutdown without touching independent runtimes", async () => {
-			let next: CursorModelCatalogProvenance = { source: "bundled", issue: { reason: "missing-api-key", message: "initial" } };
+		it("hands provider registration and its published catalog to a live shared-runtime sibling on shutdown without touching independent runtimes", async () => {
+			const makeDef = (id: string) => ({
+				id, name: id, reasoning: false, input: ["text"] as ("text" | "image")[],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 128000, maxTokens: 16384,
+			});
+			const makeMeta = (piModelId: string, baseModelId = piModelId, selectionModelId = piModelId) => ({
+				piModelId, baseModelId, selectionModelId, displayName: piModelId, defaultParams: [], contextWindow: 128000,
+				supportsFast: false, defaultFast: false, supportsReasoning: false,
+				parameterIds: { context: false, reasoning: false, effort: false, thinking: false, reasoning_effort: false, fast: false },
+			});
+			let nextDefs = [makeDef("b-model"), makeDef("b-alias")];
+			let nextMeta = [makeMeta("b-model"), makeMeta("b-alias", "b-model", "b-model:fast")];
+			let next: CursorModelCatalogProvenance = liveCatalog;
 			vi.doMock("../src/model-discovery.js", async () => {
 				const actual = await vi.importActual<typeof import("../src/model-discovery.js")>("../src/model-discovery.js");
-				return { ...actual, discoverModels: vi.fn(async (options: { publish?: (definitions: [], provenance: CursorModelCatalogProvenance, update: () => void) => Promise<unknown> }) => {
-					await options.publish?.([], next, () => {});
-					return [];
+				return { ...actual, discoverModels: vi.fn(async (options: { publish?: (definitions: typeof nextDefs, provenance: CursorModelCatalogProvenance, update: () => void, metadata?: typeof nextMeta) => Promise<unknown> }) => {
+					await options.publish?.(nextDefs, next, () => {}, nextMeta);
+					return nextDefs;
 				}) };
 			});
 			try {
@@ -462,30 +473,43 @@ describe("provider header receipts and operation membership", () => {
 				const survivor = createPiHarness(); const survivorSeen: CursorModelCatalogProvenance[] = [];
 				wireRegistration(survivor, sharedSlot);
 				onTestFinished(async () => { await survivor.runSessionShutdown({ reason: "quit" }); });
-				(await load()).registerCursorProviderBinding(survivor)([], (provenance) => { survivorSeen.push(provenance); });
+				(await load()).registerCursorProviderBinding(survivor)([makeDef("a-model")], (provenance) => { survivorSeen.push(provenance); }, [makeMeta("a-model")]);
 				const survivorProvider = sharedSlot.provider!;
 				await survivor.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, createExtensionTestContext({ modelRegistry: makeRegistry(sharedSlot) }));
 
 				const independent = createPiHarness();
 				wireRegistration(independent, independentSlot);
 				onTestFinished(async () => { await independent.runSessionShutdown({ reason: "quit" }); });
-				(await load()).registerCursorProviderBinding(independent)([], () => {});
+				(await load()).registerCursorProviderBinding(independent)([makeDef("independent-model")], () => {});
 				const independentRegistrations = independent._registered.length;
 				await independent.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, createExtensionTestContext({ modelRegistry: makeRegistry(independentSlot) }));
 
 				const closing = createPiHarness();
 				wireRegistration(closing, sharedSlot);
-				(await load()).registerCursorProviderBinding(closing)([], () => {});
+				(await load()).registerCursorProviderBinding(closing)([makeDef("b-initial")], () => {});
 				await closing.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, createExtensionTestContext({ modelRegistry: makeRegistry(sharedSlot) }));
 				expect(sharedSlot.provider).not.toBe(survivorProvider);
+				await sharedSlot.provider!.refreshModels!({ allowNetwork: true, force: true, signal: new AbortController().signal, publish: async (publication: { update?: () => void }) => { publication.update?.(); return true; } });
+				expect(sharedSlot.provider!.getModels().map(m => m.id)).toContain("b-model");
 
+				// Immediately after B shuts down (before any new refresh), A takes over
+				// with B's last published models and alias filter intact.
 				await closing.runSessionShutdown({ reason: "quit" });
 				expect(sharedSlot.provider).toBe(survivorProvider);
 				expect(independent._registered).toHaveLength(independentRegistrations);
+				const handedOffRows = sharedSlot.provider!.getModels();
+				expect(handedOffRows.map(m => m.id)).toContain("b-model");
+				expect(handedOffRows.map(m => m.id)).toContain("b-alias");
+				expect(handedOffRows.map(m => m.id)).not.toContain("a-model");
+				expect(sharedSlot.provider!.filterModels!(handedOffRows, undefined as never).map(m => m.id)).toContain("b-model");
+				expect(sharedSlot.provider!.filterModels!(handedOffRows, undefined as never).map(m => m.id)).not.toContain("b-alias");
 
-				next = liveCatalog;
+				nextDefs = [makeDef("after-handoff")];
+				nextMeta = [makeMeta("after-handoff")];
+				next = { source: "cache", keyFingerprint: liveCatalog.keyFingerprint };
 				await sharedSlot.provider!.refreshModels!({ allowNetwork: true, force: true, signal: new AbortController().signal, publish: async (publication: { update?: () => void }) => { publication.update?.(); return true; } });
-				expect(survivorSeen.at(-1)).toEqual(liveCatalog);
+				expect(sharedSlot.provider!.getModels().map(m => m.id)).toContain("after-handoff");
+				expect(survivorSeen.at(-1)).toEqual(next);
 			} finally {
 				vi.doUnmock("../src/model-discovery.js");
 				vi.resetModules();

@@ -94,13 +94,18 @@ function receiptlessServeFor(sessionId: string): RequestReceipt["serve"] {
 // Keep the argument order used by other loaded copies of this extension.
 type CatalogWireListener = (issue: CursorModelFallbackIssue | undefined, metadata: readonly CursorModelMetadata[], provenance: CursorModelCatalogProvenance) => void;
 interface CatalogChannel { published: boolean; issue?: CursorModelFallbackIssue; metadata?: readonly CursorModelMetadata[]; provenance?: CursorModelCatalogProvenance }
+interface CatalogHandoff {
+	catalog: ReturnType<typeof providerCatalog>;
+	aliasModelIds: ReadonlySet<string>;
+	channel: CatalogChannel;
+}
 interface CatalogSubscriber {
 	stream: object;
 	binding: SharedProviderBinding;
 	pi: BindingExtension;
 	listener: CatalogWireListener;
 	servingStream(): object | undefined;
-	reregister?: () => void;
+	reregister?: (handoff?: CatalogHandoff) => void;
 }
 // Sessions served by another instance's provider learn its catalog provenance here.
 // The channel is keyed by the raw native stream. Subscribers resolve that stream through
@@ -157,6 +162,7 @@ export function registerCursorProviderBinding(
 ) {
 	const binding = new ProviderBinding();
 	let current: ReturnType<typeof providerCatalog>;
+	let aliasModelIds: ReadonlySet<string> = new Set();
 	let registry: ExtensionContext["modelRegistry"] | undefined;
 	// The session's own context, re-captured on every start. A receipt-less side call has none
 	// of its own, so it borrows this one for scope and usage accounting.
@@ -323,8 +329,18 @@ export function registerCursorProviderBinding(
 			pi,
 			listener: (_issue, metadata, provenance) => onCatalog?.(provenance, metadata),
 			servingStream: () => registry?.getRegisteredNativeProvider("cursor")?.streamSimple,
-			reregister: () => {
+			reregister: (handoff) => {
 				if (binding.state !== "active" || isCursorExtensionDisposed(pi) || !registeredProvider) return;
+				if (handoff) {
+					current = handoff.catalog;
+					aliasModelIds = new Set(handoff.aliasModelIds);
+					if (handoff.channel.published) {
+						ownCatalog.published = true;
+						ownCatalog.issue = handoff.channel.issue;
+						ownCatalog.metadata = handoff.channel.metadata;
+						ownCatalog.provenance = handoff.channel.provenance;
+					}
+				}
 				pi.registerProvider(registeredProvider);
 			},
 		};
@@ -348,8 +364,11 @@ export function registerCursorProviderBinding(
 		liveContext = undefined;
 		receiptlessServes.delete(pi);
 		unsubscribeServingCatalog();
-		// Hand the shared runtime's registration to a surviving live sibling so
-		// catalog refreshes and auth changes keep working without a reload.
+		// Hand the shared runtime's registration (and its last published catalog) to
+		// a surviving live sibling so models, refreshes and auth keep working without reload.
+		const handoff: CatalogHandoff | undefined = current && ownCatalog.published
+			? { catalog: current, aliasModelIds: new Set(aliasModelIds), channel: { ...ownCatalog } }
+			: undefined;
 		for (const reference of [...catalogSubscribers].reverse()) {
 			const candidate = reference.deref();
 			if (!candidate) {
@@ -363,7 +382,7 @@ export function registerCursorProviderBinding(
 			}
 			if (candidate.stream === stream || candidate.servingStream() !== stream) continue;
 			try {
-				candidate.reregister?.();
+				candidate.reregister?.(handoff);
 			} catch {
 				continue;
 			}
@@ -378,7 +397,7 @@ export function registerCursorProviderBinding(
 		if (binding.state === "closed") return;
 		onCatalog = catalogListener;
 		current = providerCatalog(models, toNative(getBundledCursorRouterModels()));
-		let aliasModelIds = collectAliasModelIds(initialMetadata);
+		aliasModelIds = collectAliasModelIds(initialMetadata);
 		const provider: Provider<"cursor-sdk"> = {
 			id: "cursor", name: "Cursor", baseUrl: "https://cursor.com",
 			auth: { apiKey: cursorApiKeyAuth() },

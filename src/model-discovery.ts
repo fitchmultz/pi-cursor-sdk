@@ -12,8 +12,8 @@ import {
 	isCursorRouterVariantId,
 	type CursorModelSelectionIdentity,
 } from "../shared/cursor-model-selection-identities.mjs";
+import { BUNDLED_CONTEXT_WINDOWS } from "./bundled-context-windows.js";
 import { loadContextWindowCache } from "./context-window-cache.js";
-import { FALLBACK_MODEL_ITEMS } from "./cursor-fallback-models.generated.js";
 import { loadCursorSdk } from "./cursor-sdk-runtime.js";
 import { normalizeCursorApiKey } from "./cursor-api-key.js";
 import { sanitizeCursorProviderError } from "./cursor-provider-errors.js";
@@ -257,7 +257,10 @@ function toMetadata(
 	};
 }
 
-function toModelConfig(metadata: CursorModelMetadata, name: string): ProviderModelConfig {
+function toModelConfig(
+	metadata: Pick<CursorModelMetadata, "piModelId" | "supportsReasoning" | "thinkingLevelMap" | "contextWindow">,
+	name: string,
+): ProviderModelConfig {
 	return {
 		id: metadata.piModelId,
 		name,
@@ -287,10 +290,16 @@ export function getCursorModelMetadata(modelId: string): CursorModelMetadata | u
 	return metadataByPiModelId.get(modelId);
 }
 
+// Snapshot-tested against the generated catalog so warm startup need not load it.
+const BUNDLED_ROUTER_MODES = { cost: "Auto Cost", balanced: "Auto Balance", intelligence: "Auto Intelligence" };
+
 /** For exact lookup only. Never install bundled parameters over the serving catalog. */
 export function getBundledCursorRouterModels(): ProviderModelConfig[] {
-	const router = FALLBACK_MODEL_ITEMS.filter(({ id }) => id === CURSOR_ROUTER_MODEL_ID);
-	return registerModelItems(router, new Map()).filter(({ id }) => isCursorRouterVariantId(id));
+	return Object.entries(BUNDLED_ROUTER_MODES).map(([value, name]) => toModelConfig({
+		piModelId: `${CURSOR_ROUTER_MODEL_ID}@${value}`,
+		supportsReasoning: false,
+		contextWindow: BUNDLED_CONTEXT_WINDOWS[CURSOR_ROUTER_MODEL_ID],
+	}, name));
 }
 
 /** Plain snapshot so another extension copy can install the serving catalog's capabilities. */
@@ -385,6 +394,7 @@ export function buildCursorModelSelection(
 }
 
 async function useFallbackModels(options: DiscoverModelsOptions, issue: CursorModelFallbackIssue): Promise<ProviderModelConfig[]> {
+	const { FALLBACK_MODEL_ITEMS } = await import("./cursor-fallback-models.generated.js");
 	return publishModelItems(FALLBACK_MODEL_ITEMS, options, { source: "bundled", issue });
 }
 

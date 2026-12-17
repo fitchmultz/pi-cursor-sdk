@@ -1,6 +1,7 @@
 import type { Context, ToolResultMessage } from "@earendil-works/pi-ai";
 import { getCursorConversationMessages } from "./cursor-pi-context.js";
-import type { SDKAgent } from "@cursor/sdk";
+import type { Run, SDKAgent } from "@cursor/sdk";
+import { CursorLiveRunSteering } from "./cursor-live-run-steering.js";
 import {
 	consumeCursorLiveToolResults,
 	createCursorLiveRunAccountingState,
@@ -38,9 +39,7 @@ export type CursorLiveQueuedEvent =
 	| { type: "tool"; tool: CursorLiveNativeTool }
 	| { type: "bridge-tool"; request: CursorPiBridgeToolRequest };
 
-export interface CursorLiveSdkRun {
-	cancel(): Promise<void>;
-}
+export type CursorLiveSdkRun = Pick<Run, "cancel" | "steer">;
 
 /** Terminal facts replay needs from `CursorRunOutcome`; a thrown `wait()` has no RunResult to keep. */
 export type CursorLiveRunSettledOutcome =
@@ -71,6 +70,7 @@ export interface CursorLiveRun extends CursorLocalRunPolicy {
 	sessionBridgeRun?: CursorPiToolBridgeRun;
 	sessionAgentScopeKey: string;
 	sdkRun?: CursorLiveSdkRun;
+	steering: CursorLiveRunSteering;
 	accounting: CursorLiveRunAccountingState;
 	onAbandon?: () => Promise<void>;
 	pendingEvents: CursorLiveQueuedEvent[];
@@ -93,6 +93,7 @@ export interface CursorLiveRun extends CursorLocalRunPolicy {
 export interface CursorLiveRunCreateParams extends CursorLocalRunPolicy {
 	id: string;
 	agent: SDKAgent;
+	seenBackground?: ReadonlySet<string>;
 	bridgeRun?: CursorPiToolBridgeRun;
 	sessionBridgeRun?: CursorPiToolBridgeRun;
 	sessionAgentScopeKey?: string;
@@ -332,6 +333,7 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 	function beginRelease(run: CursorLiveRun): Promise<void> {
 		const completion = Promise.withResolvers<void>();
 		run.resources = { kind: "releasing", completion: completion.promise };
+		run.steering.release();
 		void releaseResources(run, run.outcome).then(
 			() => {
 				run.resources = { kind: "released", result: { status: "fulfilled", value: undefined } };
@@ -409,6 +411,7 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 				sessionAgentScopeKey,
 				nativeDisplay: params.nativeDisplay,
 				accounting: createCursorLiveRunAccountingState(params.promptInputTokens),
+				steering: new CursorLiveRunSteering(params.seenBackground),
 				pendingEvents: [],
 				issuedBridgeToolCallIds: new Set(),
 				textDeltas: params.textDeltas ?? [],

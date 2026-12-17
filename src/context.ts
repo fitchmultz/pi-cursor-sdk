@@ -1,6 +1,6 @@
 import { hash } from "node:crypto";
 import { getCursorConversationMessages, resolveCursorPiContext } from "./cursor-pi-context.js";
-import type { Context, Message, ToolCall } from "@earendil-works/pi-ai";
+import type { Context, Message, ToolCall, UserMessage } from "@earendil-works/pi-ai";
 import { convertToLlm } from "@earendil-works/pi-coding-agent";
 import type { AgentModeOption, SDKImage } from "@cursor/sdk";
 import { CURSOR_PI_BRIDGE_PREFERENCE_TEXT } from "./cursor-bridge-contract.js";
@@ -9,6 +9,24 @@ import { getCursorReplayPromptLabel } from "./cursor-tool-presentation-registry.
 export interface CursorPrompt {
 	text: string;
 	images: SDKImage[];
+}
+
+/** Only history comparison sees these canonical hashes. Prompts use the actual transformed content. */
+export interface CursorHistoryContext extends Context {
+	readonly canonicalCustomHashes?: Readonly<Record<number, string>>;
+}
+
+export function buildCursorBackgroundPrompt(messages: readonly UserMessage[]): CursorPrompt {
+	const images: SDKImage[] = [];
+	const text = messages.map(({ content }) => {
+		if (typeof content === "string") return content;
+		return content.map((block) => {
+			if (block.type === "text") return block.text;
+			images.push({ data: block.data, mimeType: block.mimeType });
+			return "[attached image]";
+		}).join("\n");
+	}).join(SECTION_SEPARATOR);
+	return { text, images };
 }
 
 export interface CursorPromptOptions {
@@ -281,7 +299,7 @@ function hashCursorContextValue(value: string): string {
 	return hash("sha256", value, "hex").slice(0, 16);
 }
 
-function serializeMessageForFingerprint(message: Message, index: number): string {
+export function serializeMessageForFingerprint(message: Message, index: number): string {
 	switch (message.role) {
 		case "user": {
 			const text =
@@ -355,11 +373,12 @@ function parseCursorContextFingerprint(fingerprint: string): CursorContextFinger
 	}
 }
 
-export function computeCursorContextFingerprint(context: Context): string {
+export function computeCursorContextFingerprint(context: CursorHistoryContext): string {
 	const conversationMessages = getCursorConversationMessages(context);
 	const payload: CursorContextFingerprintPayload = {
 		systemHash: hashCursorContextValue(JSON.stringify(resolveCursorPiContext(context))),
-		messageHashes: conversationMessages.map((message, index) => serializeRawPiMessageForFingerprint(message, index)),
+		messageHashes: conversationMessages.map((message, index) =>
+			context.canonicalCustomHashes?.[index] ?? serializeRawPiMessageForFingerprint(message, index)),
 	};
 	return JSON.stringify(payload);
 }
@@ -370,8 +389,9 @@ export function computeCursorContextFingerprint(context: Context): string {
  */
 export function shouldBootstrapCursorContext(
 	sendState: { bootstrapped: boolean; contextFingerprint: string },
-	context: Context,
+	context: CursorHistoryContext,
 	nativeSourceRoles?: readonly string[],
+	pendingBackground?: ReadonlySet<number>,
 ): boolean {
 	if (!sendState.bootstrapped) return true;
 	const previous = parseCursorContextFingerprint(sendState.contextFingerprint);
@@ -391,6 +411,11 @@ export function shouldBootstrapCursorContext(
 		if (current.messageHashes[index] !== previous.messageHashes[index]) return true;
 	}
 	const appended = normalizePiContextMessages(conversationMessages.slice(previous.messageHashes.length));
+	if (pendingBackground) {
+		// A deferred notice can precede further replay batches. Its dedicated follow-up
+		// carries those messages even though they are no longer the final user input.
+		return appended.some((message, index) => message.role === "user" && !pendingBackground.has(previous.messageHashes.length + index));
+	}
 	if (nativeSourceRoles) {
 		const messages = normalizePiContextMessages(context.messages);
 		const offset = messages.length - appended.length;

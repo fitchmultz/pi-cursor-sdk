@@ -137,6 +137,8 @@ export function registerCursorProviderBinding(
 		// Pi's SDK supplies this session-owned callback for ordinary and auxiliary
 		// streams. ModelRuntime forwards the same real headers object to the provider.
 		const scope = getCursorSessionScopeSnapshot(pi);
+		// Snapshot the native tool boundary here, before comparing it to the
+		// hook-transformed messages dispatched through this exact receipt.
 		const projection = captureCursorRequestProjection(ctx.sessionManager);
 		const usageRecorder = captureCursorUsageRecorder(pi, ctx);
 		const reportSdkNotice: CursorSdkOutputNoticeHandler = (kind, message) => {

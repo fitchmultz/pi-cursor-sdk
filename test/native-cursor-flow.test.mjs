@@ -600,6 +600,100 @@ for (const cleanup of ["answer", "abort", "shutdown", "deadline"]) {
   });
 }
 
+for (const scenario of ["overlay", "custom", "native", "revert", "missing", "image", "queued", "settled"]) {
+  test(`background input after a tool result stays on the pooled agent: ${scenario}`, { timeout: 10000 }, async (t) => {
+    await concurrentFixture(t, async ({ root, create }) => {
+      process.env.PI_CURSOR_LOCAL_RESUME = "1";
+      const overlay = scenario === "overlay";
+      const native = scenario === "native" || scenario === "settled";
+      // The loopback client can finish before bridge delivery flushes. Keep
+      // live scenarios running until injection; the settled case must not wait.
+      const canSteer = !["missing", "image", "settled"].includes(scenario);
+      if (canSteer) state.waitForSteer = Promise.withResolvers();
+      const followUp = ["revert", "missing", "image", "settled"].includes(scenario);
+      if (scenario === "revert") state.steerOutcome = "revert_to_followup";
+      if (scenario === "missing") state.steerOutcome = undefined;
+      if (scenario === "queued") state.steerOutcome = { outcome: "queued" };
+      const probe = join(root, "notifications.mjs");
+      await writeFile(probe, `export default function(pi) {
+        pi.on("tool_result", event => {
+          if (${overlay} || event.toolName !== "${native ? "read" : "fixture_bridge"}") return;
+          pi.sendMessage({ customType: "subagent-notify", content: "child finished", display: true }, { deliverAs: "steer" });
+        });
+        pi.on("context_with_system", ({ messages }) => {
+          const last = messages.at(-1);
+          if (${overlay} && last.role === "toolResult") {
+            return { messages: [...messages, { role: "user", content: "lens observation", timestamp: Date.now() }] };
+          }
+          if (last.customType !== "subagent-notify") return;
+          const content = [{ type: "text", text: "<notice>" + last.content + "</notice>" }];
+          if (${scenario === "image"}) content.push({ type: "image", data: "AQID", mimeType: "image/png" });
+          return { messages: [...messages.slice(0, -1), { ...last, content }] };
+        });
+      }`);
+      const { session, manager } = await create("background", { afterExtensions: [probe] });
+      await session.prompt(native ? "REPLAY_FIXTURE" : "BRIDGE_FIXTURE REPLAY_FIXTURE");
+      assert.equal(session.messages.at(-1).stopReason, "stop", session.messages.at(-1).errorMessage);
+      const first = state.sends[0];
+      const notice = overlay ? "lens observation" : "<notice>child finished</notice>";
+      assert.deepEqual(state.steers, canSteer ? [{ id: first.runId, text: notice }] : []);
+      assert.deepEqual(state.cancelled, []);
+      assert.deepEqual(state.disposed, []);
+      assert.equal(state.bridgeResults.length, native ? 0 : 1);
+      assert.equal(session.messages.filter(m => m.role === "toolResult" && m.toolName === "read").length, 1);
+      assert.equal(state.sends.length, followUp ? 2 : 1);
+      if (followUp) {
+        assert.equal(session.messages.at(-1).content.filter(block => block.type === "text").map(block => block.text).join(""),
+          "OFFLINE_CURSOR_DONE_1\n\nOFFLINE_CURSOR_DONE_2");
+        const { text, images } = state.sends[1].message;
+        assert.ok(text.includes(notice));
+        assert.doesNotMatch(text, /REPLAY_FIXTURE|Historical tool/);
+        if (scenario === "image") assert.deepEqual(images, [{ data: "AQID", mimeType: "image/png" }]);
+      }
+      const branch = SessionManager.open(manager.getSessionFile()).getBranch();
+      const handle = branch.findLast(e => e.type === "custom" && e.customType === "cursor-sdk-agent-resume");
+      assert.equal(handle?.data.agentId, first.agentId);
+      assert.equal(branch.filter(e => e.type === "custom_message" && e.customType === "subagent-notify").length, overlay ? 0 : 1);
+      assert.doesNotMatch(JSON.stringify(branch), /lens observation/);
+      await session.prompt("ordinary next request");
+      assert.equal(session.messages.at(-1).stopReason, "stop", session.messages.at(-1).errorMessage);
+      assert.equal(state.created.length, 1);
+      assert.ok(state.sends.every(send => send.agentId === first.agentId));
+      assert.match(state.sends.at(-1).message.text, /User: ordinary next request/);
+      assert.doesNotMatch(state.sends.at(-1).message.text, /Cursor SDK tool boundary|child finished|lens observation|REPLAY_FIXTURE/);
+    });
+  });
+}
+
+test("a second tool batch with the same request-local notice does not steer the live run twice", { timeout: 10000 }, async (t) => {
+  await concurrentFixture(t, async ({ root, create }) => {
+    const probe = join(root, "repeat-notice.mjs");
+    await writeFile(probe, `export default function(pi) {
+      pi.on("context_with_system", ({ messages }) => {
+        const result = messages.at(-1);
+        if (result.role !== "toolResult") return;
+        pi.appendEntry("notice-injected-after", result.toolName);
+        return { messages: [...messages, { role: "user", content: "same observation", timestamp: Date.now() }] };
+      });
+    }`);
+    // The transport emits the native read only after the bridge notice was steered.
+    state.waitForSteer = Promise.withResolvers();
+    const { session, manager } = await create("repeated-overlay", { afterExtensions: [probe] });
+    const batches = [];
+    session.subscribe(event => {
+      if (event.type === "tool_execution_start") batches.push([event.toolName, state.steers.length]);
+    });
+    await session.prompt("BRIDGE_FIXTURE REPLAY_FIXTURE");
+    assert.equal(session.messages.at(-1).stopReason, "stop", session.messages.at(-1).errorMessage);
+    assert.deepEqual(batches, [["fixture_bridge", 0], ["read", 1]]);
+    assert.deepEqual(manager.getBranch().filter(e => e.customType === "notice-injected-after").map(e => e.data),
+      ["fixture_bridge", "read"]);
+    assert.equal(state.sends.length, 1, "no duplicate follow-up after batch two");
+    assert.deepEqual(state.steers, [{ id: state.sends[0].runId, text: "same observation" }]);
+    assert.deepEqual(state.cancelled, []);
+  });
+});
+
 test("real Pi steering after a bridge result cancels the still-running SDK run and sends the new input", { timeout: 60000 }, async (t) => {
   await concurrentFixture(t, async ({ create }) => {
     const entered = Promise.withResolvers(), answer = Promise.withResolvers(), oldRunWait = Promise.withResolvers();

@@ -334,6 +334,65 @@ describe("cursor live run coordinator", () => {
 		expect(push).not.toHaveBeenCalled();
 	});
 
+	it.each(["revert", "abort"])("waits for a late steer acknowledgement after SDK completion: %s", async (action) => {
+		const bridgeRun = makeBridgeRun("bridge", ["call"]);
+		const run = startRun(cursorLiveRuns, { bridgeRun, scopeKey: "late-steer" });
+		const started = Promise.withResolvers<void>();
+		const ack = Promise.withResolvers<"revert_to_followup">();
+		cursorLiveRuns.attachSdkRun(run, {
+			cancel: vi.fn().mockResolvedValue(undefined),
+			steer: () => { started.resolve(); return ack.promise; },
+		});
+		const context = makeContext();
+		const index = context.messages.length;
+		const overlay = { role: "user" as const, content: "late notice", timestamp: 3 };
+		context.messages.push(
+			{ role: "toolResult", toolCallId: "call", toolName: "read", content: [], isError: false, timestamp: 2 }, overlay,
+		);
+		const controller = new AbortController();
+		const stream = createAssistantMessageEventStream();
+		const push = vi.spyOn(stream, "push");
+		const drain = drainExistingCursorLiveRunBeforeSend(
+			stream, makeAssistantMessage(""), makeModel(), context, controller.signal, undefined, run.sessionAgentScopeKey,
+			undefined, {}, { purpose: "normal", background: { index, toolCallId: "call", persistedLength: index + 1 } },
+		);
+		await started.promise;
+		cursorLiveRuns.settle(run, { kind: "finished", finalText: "" });
+		await scheduler.yield();
+		expect(push).not.toHaveBeenCalledWith(expect.objectContaining({ type: "done" }));
+		if (action === "abort") {
+			controller.abort();
+			await expect(drain).rejects.toBeInstanceOf(CursorLiveRunAbortError);
+		} else {
+			ack.resolve("revert_to_followup");
+			await expect(drain).resolves.toMatchObject({ messages: [overlay] });
+		}
+		expect(run.resources.kind).toBe("released");
+	});
+
+	it("does not steer a run released during bridge result delivery", async () => {
+		const bridgeRun = makeBridgeRun("bridge", ["call"]);
+		const run = startRun(cursorLiveRuns, { bridgeRun, scopeKey: "released-during-delivery" });
+		const steer = vi.fn().mockResolvedValue("complete_delivered");
+		cursorLiveRuns.attachSdkRun(run, { cancel: vi.fn().mockResolvedValue(undefined), steer });
+		vi.mocked(bridgeRun.resolveToolResults).mockImplementationOnce(() => cursorLiveRuns.release(run));
+		const context = makeContext();
+		const index = context.messages.length;
+		context.messages.push(
+			{ role: "toolResult", toolCallId: "call", toolName: "read", content: [], isError: false, timestamp: 2 },
+			{ role: "user", content: "overlay", timestamp: 3 },
+		);
+		const result = await drainExistingCursorLiveRunBeforeSend(
+			createAssistantMessageEventStream(), makeAssistantMessage(""), makeModel(), context,
+			undefined, undefined, run.sessionAgentScopeKey, undefined, {}, {
+				purpose: "normal", background: { index, toolCallId: "call", persistedLength: index + 1 },
+			},
+		);
+		expect(result).toBe("continueSend");
+		expect(bridgeRun.resolveToolResults).toHaveBeenCalledWith([context.messages[index]]);
+		expect(steer).not.toHaveBeenCalled();
+	});
+
 	it("defers idle disposal while a run is leased", async () => {
 		vi.useFakeTimers();
 		const { coordinator, abandonSessionAgent } = makeCoordinator({ idleDisposeMs: 5 });

@@ -27,6 +27,7 @@ import type {
 import { applyCursorUsage } from "./cursor-usage-accounting.js";
 import { hasUsableText } from "./cursor-record-utils.js";
 import { emitDisplayOnlyTraceBlock } from "./cursor-display-only-trace.js";
+import { cursorHistoryContext } from "./cursor-request-provenance.js";
 export type CursorTurnTerminalEvent =
 	| {
 			kind: "direct";
@@ -94,7 +95,8 @@ export class CursorRunFinalizer {
 			contextWindowAgentId: liveRun.agent.agentId,
 		})
 			.then(async (finalized) => {
-				applyLiveRunOutcome(finalized.outcome, prepared, runnerParams.context);
+				const synchronized = finalized.outcome.kind === "finished" ? await liveRun.steering.finish() : undefined;
+				applyLiveRunOutcome(finalized.outcome, prepared, synchronized ?? cursorHistoryContext(runnerParams.context, runnerParams.request));
 			})
 			.catch((error: unknown) => {
 				const aborted = error instanceof CursorLiveRunAbortError || runnerParams.options?.signal?.aborted === true;
@@ -176,7 +178,7 @@ export class CursorRunFinalizer {
 				break;
 			case "finished":
 				turnCoordinator.closeTraceBlock();
-				prepared.lifecycle.commitSend(context, prepared.meta.bootstrap)?.publish();
+				prepared.lifecycle.commitSend(cursorHistoryContext(context, this.params.runnerParams.request), prepared.meta.bootstrap)?.publish();
 				turnCoordinator.flushText(hasUsableText(outcome.finalText) ? [outcome.finalText] : []);
 				applyCursorUsage(partial, model, context, prepared.meta.promptInputTokens, {
 					runtime: prepared.runtimeTarget,

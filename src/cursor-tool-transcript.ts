@@ -3,6 +3,7 @@ import { normalizeCursorToolName } from "./cursor-tool-presentation-registry.js"
 import {
 	buildCursorPiToolDisplayFromSpec,
 	formatCursorToolTranscriptFromSpec,
+	getCursorDisplayToolName,
 	type ToolDisplayContext,
 } from "./cursor-transcript-tool-specs.js";
 import {
@@ -10,6 +11,7 @@ import {
 	getToolName,
 	getToolResult,
 	normalizeResult,
+	readFilePreview,
 	type CursorPiToolDisplay,
 	type TranscriptOptions,
 } from "./cursor-transcript-utils.js";
@@ -18,15 +20,34 @@ import { resolveTranscriptToolName } from "./cursor-web-tool-activity.js";
 export type { CursorPiToolDisplay } from "./cursor-transcript-utils.js";
 export type { ToolDisplayContext } from "./cursor-transcript-tool-specs.js";
 
-function buildToolDisplayContext(toolCall: unknown, options: TranscriptOptions = {}): ToolDisplayContext {
+function getToolDisplayInput(toolCall: unknown) {
 	const rawName = getToolName(toolCall);
 	const args = getToolArgs(toolCall);
+	return { rawName, name: resolveTranscriptToolName(rawName, args), args };
+}
+
+export function getCursorPiToolDisplayName(toolCall: unknown): string {
+	return getCursorDisplayToolName(getToolDisplayInput(toolCall));
+}
+
+function buildToolDisplayContext(toolCall: unknown, options: TranscriptOptions): ToolDisplayContext {
+	const input = getToolDisplayInput(toolCall);
+	const result = normalizeResult(getToolResult(toolCall));
+	const path = input.args.path;
+	// Snapshot once, before the native display and transcript apply their separate limits.
+	const localReadPreview = input.name === "read" && result.status !== "error" &&
+		typeof path === "string" && path && !getString(asRecord(result.value), "content")
+		? readFilePreview(path, options)
+		: undefined;
+	return { ...input, result, options, localReadPreview };
+}
+
+export function prepareCursorToolDisplay(toolCall: unknown, options: TranscriptOptions = {}) {
+	const context = buildToolDisplayContext(toolCall, options);
 	return {
-		rawName,
-		name: resolveTranscriptToolName(rawName, args),
-		args,
-		result: normalizeResult(getToolResult(toolCall)),
-		options,
+		toolCall,
+		display: buildCursorPiToolDisplayFromSpec(context),
+		formatTranscript: () => formatCursorToolTranscriptFromSpec(context),
 	};
 }
 

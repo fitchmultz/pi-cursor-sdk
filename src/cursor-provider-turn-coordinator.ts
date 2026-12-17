@@ -15,7 +15,7 @@ import {
 } from "./cursor-incomplete-tool-visibility.js";
 import { getToolName } from "./cursor-transcript-utils.js";
 import { getNormalizedCursorToolName } from "./cursor-tool-visibility.js";
-import { buildCursorPiToolDisplay } from "./cursor-tool-transcript.js";
+import { getCursorPiToolDisplayName, prepareCursorToolDisplay } from "./cursor-tool-transcript.js";
 import { asRecord, getField } from "./cursor-record-utils.js";
 import { CursorTurnDisplayRouter } from "./cursor-provider-turn-display-router.js";
 import {
@@ -90,7 +90,6 @@ export class CursorSdkTurnCoordinator {
 		this.debugRecorder = options.debugRecorder;
 		this.contentEmitter = createTurnCoordinatorContentEmitter(options.stream, options.partial);
 		this.displayRouter = new CursorTurnDisplayRouter({
-			cwd: options.cwd,
 			resolvedApiKey: options.resolvedApiKey,
 			liveRun: options.liveRun,
 			useNativeToolReplay: options.useNativeToolReplay,
@@ -361,32 +360,30 @@ export class CursorSdkTurnCoordinator {
 		toolCall: unknown,
 		options: { identity?: string; source?: "started" | "fallback" | "transcript"; modelCall?: CursorLiveToolModelCall } = {},
 	): void {
-		const display = buildCursorPiToolDisplay(toolCall, { cwd: this.cwd });
+		const { identity, source } = options;
+		if (identity && this.ledger.hasCompletedIdentity(identity)) {
+			if (this.debugRecorder) {
+				this.displayRouter.recordDuplicateSkip(getCursorPiToolDisplayName(toolCall), {
+					identity, source, reason: "identity-already-completed",
+				});
+			}
+			return;
+		}
+		const prepared = prepareCursorToolDisplay(toolCall, { cwd: this.cwd });
+		const { display } = prepared;
 		const fingerprint = getToolFingerprint({
 			toolName: display.toolName,
 			args: display.args,
 			result: display.result,
 		});
-		const duplicateReason = this.ledger.shouldSkipDuplicateCompletion({
-			identity: options.identity,
-			source: options.source,
-			fingerprint,
-		});
+		const duplicateReason = this.ledger.duplicateFingerprintReason({ source, fingerprint });
 		if (duplicateReason) {
-			this.displayRouter.recordDuplicateSkip(display.toolName, {
-				identity: options.identity,
-				source: options.source,
-				reason: duplicateReason,
-			});
+			this.displayRouter.recordDuplicateSkip(display.toolName, { identity, source, reason: duplicateReason });
 			return;
 		}
-		this.ledger.recordCompletedTool({
-			identity: options.identity,
-			source: options.source,
-			fingerprint,
-		});
+		this.ledger.recordCompletedTool({ identity, source, fingerprint });
 
-		const action = this.displayRouter.routeCompletedToolCall(toolCall, options);
+		const action = this.displayRouter.routeCompletedToolCall(prepared, options);
 		if (action) this.displayRouter.emitDisplayAction(action, options.modelCall);
 	}
 }

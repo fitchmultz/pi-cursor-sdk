@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- When Cursor omits read content, Pi reads the local preview once per completion and skips repeat reads for duplicate events with the same ID (#388).
 - Local sends count messages with one transcript read instead of repeatedly loading the entire conversation (#387).
 - Restore the configured MCP tool timeout (one hour by default) for Cursor SDK 1.5+ calls that stopped after two minutes. Thanks to @komapa (#587).
 - Choose Auto Cost, Auto Balance or Auto Intelligence in Pi and save a Cursor Router mode as your default. Bare `cursor/auto-smart` still follows Cursor's default; unavailable modes report an error instead of switching policies (#531).

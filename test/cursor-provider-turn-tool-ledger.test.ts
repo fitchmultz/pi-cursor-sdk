@@ -8,12 +8,21 @@ describe("CursorToolCompletionLedger", () => {
 
 		ledger.recordCompletedTool({ source: "fallback", fingerprint });
 		expect(
-			ledger.shouldSkipDuplicateCompletion({
-				identity: "cursor-tool:call-2",
+			ledger.duplicateFingerprintReason({
 				source: "started",
 				fingerprint,
 			}),
 		).toBe("fallback-fingerprint-already-completed");
+	});
+
+	it("keeps distinct started calls with identical displays but filters ID-less repeats", () => {
+		const ledger = new CursorToolCompletionLedger();
+		const fingerprint = getToolFingerprint({ toolName: "bash", args: { command: "pwd" }, result: {} });
+		ledger.recordCompletedTool({ identity: "a", source: "started", fingerprint });
+		expect(ledger.hasCompletedIdentity("a")).toBe(true);
+		expect(ledger.hasCompletedIdentity("b")).toBe(false);
+		expect(ledger.duplicateFingerprintReason({ source: "started", fingerprint })).toBeUndefined();
+		expect(ledger.duplicateFingerprintReason({ fingerprint })).toBe("fingerprint-already-completed");
 	});
 
 	it("keeps ambiguous identical shell starts unless a completion supplies an exact ID", () => {

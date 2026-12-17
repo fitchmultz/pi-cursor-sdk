@@ -31,44 +31,23 @@ import {
 	DEFAULT_READ_TRANSCRIPT_CHARS,
 	DEFAULT_READ_TRANSCRIPT_LINES,
 	DEFAULT_NATIVE_READ_DISPLAY_LINES,
-	readFilePreview,
 	stringifyUnknown,
 	truncateArg,
 	type NormalizedResult,
 	type TranscriptOptions,
 } from "./cursor-transcript-utils.js";
 
-export function usesLocalReadPreview(args: Record<string, unknown>, result: NormalizedResult, options: TranscriptOptions): boolean {
-	if (result.status === "error") return false;
-	const value = asRecord(result.value);
-	const resultContent = getString(value, "content");
-	if (resultContent && resultContent.length > 0) return false;
-	const rawPath = typeof args.path === "string" ? args.path : undefined;
-	if (!rawPath) return false;
-	const readOptions = {
-		...options,
-		maxChars: options.maxChars ?? DEFAULT_READ_TRANSCRIPT_CHARS,
-		maxLines: options.maxLines ?? DEFAULT_READ_TRANSCRIPT_LINES,
-	};
-	return readFilePreview(rawPath, readOptions) !== undefined;
+function getReadContent(result: NormalizedResult, localPreview: string | undefined): string {
+	if (localPreview) return `${LOCAL_READ_PREVIEW_NOTICE}\n${localPreview}`;
+	return getString(asRecord(result.value), "content") || stringifyUnknown(result.value);
 }
 
-function getReadContent(args: Record<string, unknown>, result: NormalizedResult, options: TranscriptOptions): string {
-	const rawPath = typeof args.path === "string" ? args.path : undefined;
-	const readOptions = {
-		...options,
-		maxChars: options.maxChars ?? DEFAULT_READ_TRANSCRIPT_CHARS,
-		maxLines: options.maxLines ?? DEFAULT_READ_TRANSCRIPT_LINES,
-	};
-	const value = asRecord(result.value);
-	const resultContent = getString(value, "content");
-	if (resultContent && resultContent.length > 0) return resultContent;
-	if (!rawPath) return stringifyUnknown(result.value);
-	const localPreview = readFilePreview(rawPath, readOptions);
-	return localPreview ? `${LOCAL_READ_PREVIEW_NOTICE}\n${localPreview}` : stringifyUnknown(result.value);
-}
-
-export function formatRead(args: Record<string, unknown>, result: NormalizedResult, options: TranscriptOptions): string {
+export function formatRead(
+	args: Record<string, unknown>,
+	result: NormalizedResult,
+	options: TranscriptOptions,
+	localPreview: string | undefined,
+): string {
 	const rawPath = typeof args.path === "string" ? args.path : undefined;
 	const path = rawPath ? formatDisplayPath(rawPath, options.cwd) : "unknown";
 	if (result.status === "error") return joinSections(`read ${path}`, formatError(result.error));
@@ -80,20 +59,16 @@ export function formatRead(args: Record<string, unknown>, result: NormalizedResu
 		maxChars: options.maxChars ?? DEFAULT_READ_TRANSCRIPT_CHARS,
 		maxLines: options.maxLines ?? DEFAULT_READ_TRANSCRIPT_LINES,
 	};
-	return joinSections(`read ${path}`, limitText(getReadContent(args, result, options), readOptions, totalLines));
+	return joinSections(`read ${path}`, limitText(getReadContent(result, localPreview), readOptions, totalLines));
 }
 
 export function buildReadDisplayArgs(
 	args: Record<string, unknown>,
 	options: TranscriptOptions,
-	result?: NormalizedResult,
+	usesLocalPreview: boolean,
 ): Record<string, unknown> {
-	const rawPath = typeof args.path === "string" ? args.path : undefined;
-	const displayArgs = rawPath ? { ...args, path: formatDisplayPath(rawPath, options.cwd) } : args;
-	if (result && usesLocalReadPreview(args, result, options)) {
-		return { ...displayArgs, localReadPreview: true };
-	}
-	return displayArgs;
+	const displayArgs = buildPathDisplayArgs(args, options);
+	return usesLocalPreview ? { ...displayArgs, localReadPreview: true } : displayArgs;
 }
 
 function buildPathDisplayArgs(args: Record<string, unknown>, options: TranscriptOptions): Record<string, unknown> {
@@ -173,7 +148,7 @@ export function buildCursorEditActivityDisplayArgs(args: Record<string, unknown>
 	return rawPath ? { ...args, path: formatDisplayPath(rawPath, options.cwd) } : args;
 }
 
-export function formatNativeReadDisplayContent(args: Record<string, unknown>, result: NormalizedResult, options: TranscriptOptions): string {
+export function formatNativeReadDisplayContent(result: NormalizedResult, options: TranscriptOptions, localPreview: string | undefined): string {
 	const value = asRecord(result.value);
 	const totalLines = getNumber(value, "totalLines");
 	const readOptions = {
@@ -181,14 +156,14 @@ export function formatNativeReadDisplayContent(args: Record<string, unknown>, re
 		maxChars: options.maxChars ?? DEFAULT_READ_TRANSCRIPT_CHARS,
 		maxLines: options.maxLines ?? DEFAULT_NATIVE_READ_DISPLAY_LINES,
 	};
-	const content = getReadContent(args, result, readOptions);
+	const content = getReadContent(result, localPreview);
 	if (totalLines === undefined) return limitText(content, readOptions);
 
-	const maxLines = readOptions.maxLines ?? DEFAULT_NATIVE_READ_DISPLAY_LINES;
+	const { maxLines, maxChars } = readOptions;
 	const lines = content.split("\n");
 	const visible = lines.slice(0, maxLines).join("\n");
+	if (visible.length > maxChars) return limitText(content, readOptions, totalLines);
 	if (totalLines <= maxLines && lines.length <= maxLines) return visible;
-	if (visible.length > (readOptions.maxChars ?? DEFAULT_READ_TRANSCRIPT_CHARS)) return limitText(content, readOptions, totalLines);
 	return `${visible}\n\n[${Math.max(totalLines - maxLines, 0)} more lines in file. Use offset=${maxLines + 1} to continue.]`;
 }
 

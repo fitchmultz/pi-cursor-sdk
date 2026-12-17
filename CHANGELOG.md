@@ -4,7 +4,51 @@
 
 ## Unreleased
 
+## 0.5.66 - 2026-12-17
+
+<!-- npm-release:unreleased:start -->
 - Fix model refresh failures when an older host shares its Cursor provider with a newer session. `/cursor-refresh-models` now explains when the host cannot confirm a live catalog.
+<!-- npm-release:unreleased:end -->
+
+<!-- npm-release:carried:start -->
+- When Cursor omits read content, Pi reads the local preview once per completion and skips repeat reads for duplicate events with the same ID (#388).
+- Keep the local Cursor agent and its context when extensions such as pi-lens or pi-subagents add background messages after tool results. If Cursor can’t accept a notice mid-run, it receives it as a follow-up (#392).
+- Fix “ownership is unavailable” errors when sessions share a `ModelRuntime` in hosts such as Pendant for VS Code. Each live session keeps its own tools, preferences and usage journal, and shutting down the registering session hands Cursor provider registration to a surviving live sibling so model refresh and auth keep working without a reload (#513).
+- Local sends count messages with one transcript read instead of repeatedly loading the entire conversation (#387).
+- Restore the configured MCP tool timeout (one hour by default) for Cursor SDK 1.5+ calls that stopped after two minutes. Thanks to @komapa (#587).
+- Choose Auto Cost, Auto Balance or Auto Intelligence in Pi and save a Cursor Router mode as your default. Bare `cursor/auto-smart` still follows Cursor's default; unavailable modes report an error instead of switching policies (#531).
+- Preserve real Cursor `model-call-completed` cache splits across parallel native tool batches and post-tool `stop` turns, and ignore `system` message position in context fingerprints so pre-system custom messages do not recreate the pooled agent on turn 2.
+- Select the Cursor billing team with `PI_CURSOR_TEAM_ID` or personal `teamId`. Model catalogs, agent reuse and resume respect team changes; usage refresh and Cloud cleanup retain the original team (#449). Older releases cannot resume sends in sessions with team-tagged usage records; stay on a team-aware version or start a new session after downgrading.
+<!-- npm-release:carried:end -->
+
+- Supersedes unpublished 0.5.65 from 31c8f62cc45b5f4dce4545f3f238e92cd2c85dc8. Includes all changes since v0.5.62; the original release records remain unchanged.
+
+- Fix model refresh when a shared Pi host runs an older Cursor extension (#604) ([81f703f](https://github.com/fitchmultz/pi-cursor-sdk/commit/81f703f752801ab1d333ae6040be22b0c2d1d250))
+
+### What's Changed
+* docs: clarify local and Cloud Cursor README and map architecture in AGENTS.md by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/591
+* Fix Cursor prompt sanitization when Pi inserts model guidance by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/592
+* Reuse verified Pi compatibility checks and retire outdated Cursor fallbacks by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/593
+* Use native Node entry and exit handling and refresh workflow pins by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/594
+* chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/573
+* fix: count local messages with one transcript snapshot by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/595
+* fix(tui): filter Cursor SDK console output on Bun by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/597
+* fix: honor MCP tool timeout with Cursor SDK 1.5+ and document setting-source troubleshooting by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/596
+* feat: expose Cursor Router modes as saved Pi model variants by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/598
+* fix: preserve model-call cache splits across parallel tools and stop turns by @wuhaoyujerry in https://github.com/fitchmultz/pi-cursor-sdk/pull/577
+* fix: read each native fallback preview once per completion by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/600
+* feat: select Cursor billing team for SDK runs by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/599
+* fix: keep local Cursor runs alive for background notices after tools by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/601
+* Serve receipt-less side calls from the sole live session by @komapa in https://github.com/fitchmultz/pi-cursor-sdk/pull/587
+* fix: delegate shared Cursor runtime requests to the live receipt owner by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/602
+* Verify long Cursor transcripts and keep replay and session tests focused by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/603
+* Fix model refresh when a shared Pi host runs an older Cursor extension by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/604
+
+### New Contributors
+* @wuhaoyujerry made their first contribution in https://github.com/fitchmultz/pi-cursor-sdk/pull/577
+* @komapa made their first contribution in https://github.com/fitchmultz/pi-cursor-sdk/pull/587
+
+**Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.62...v0.5.66
 
 ## 0.5.65 - 2026-12-17
 

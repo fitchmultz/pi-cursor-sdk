@@ -64,13 +64,9 @@ interface RequestReceipt {
 // Pi evaluates each extension instance with its own module graph. Hosts that share one
 // ModelRuntime can dispatch through a sibling's provider, so receipts must be visible process-wide.
 const requestOwners = processState("pi-cursor-sdk.provider-request-receipts.v1", () => new WeakMap<object, RequestReceipt>());
-// Header objects a stream call already spent. A second call on one of these replays a consumed
-// receipt, so it keeps failing closed rather than being treated as a side call.
-//
-// The set holds object identity, so this catches a caller that reuses the receipt's own
-// headers. A caller that builds fresh headers every time is served as a side call, which is
-// intended: only the receipts this binding handed out can be replayed.
-const consumedRequestHeaders = processState("pi-cursor-sdk.provider-consumed-request-headers.v1", () => new WeakSet<object>());
+// Remember native headers at both ends: an older copy can issue or consume a receipt
+// without marking it. A pending receipt always takes precedence over this replay check.
+const receiptHeaders = processState("pi-cursor-sdk.provider-consumed-request-headers.v1", () => new WeakSet<object>());
 interface ReceiptlessSessionServe {
 	readonly sessionId: string;
 	readonly serve: () => RequestReceipt["serve"];
@@ -84,7 +80,9 @@ function receiptlessServeFor(sessionId: string): RequestReceipt["serve"] {
 	let owner: ReceiptlessSessionServe | undefined;
 	for (const pi of liveCursorSessions()) {
 		const entry = receiptlessServes.get(pi);
-		if (entry?.sessionId !== sessionId) continue;
+		// Older sessions publish liveness but keep their ID private, so they could match too.
+		if (!entry) throw new Error("Cursor cannot verify this side call's owner because a live session has not shared its ID. Update and reload pi-cursor-sdk in older sessions or close them, then retry.");
+		if (entry.sessionId !== sessionId) continue;
 		if (owner) throw new Error(RECEIPTLESS_OWNERSHIP_ERROR);
 		owner = entry;
 	}
@@ -209,6 +207,7 @@ export function registerCursorProviderBinding(
 			};
 		});
 		requestOwners.set(event.headers, { binding, pi, serve });
+		receiptHeaders.add(event.headers);
 	});
 
 	/**
@@ -257,12 +256,9 @@ export function registerCursorProviderBinding(
 		try {
 			const headers = options?.headers;
 			const owner = headers && requestOwners.get(headers);
-			// Only a receipt is one-shot. Headers that never carried one belong to a
-			// side call bringing its own, and marking them spent would make that call
-			// look like a replay of itself.
 			if (headers && owner) {
 				requestOwners.delete(headers);
-				consumedRequestHeaders.add(headers);
+				receiptHeaders.add(headers);
 			}
 			if (owner && isCursorExtensionDisposed(owner.pi)) closeBinding(owner.binding);
 			if (!owner) {
@@ -271,10 +267,7 @@ export function registerCursorProviderBinding(
 			}
 			if (current.isUnavailable(model.id)) throw unavailableCursorRouterMode(model.id);
 			if (!owner) {
-				// A replayed receipt keeps failing closed. Headers that were never a
-				// receipt cannot be in this set, which is what lets a side call's own
-				// headers through.
-				if (headers && consumedRequestHeaders.has(headers)) throw new Error(RECEIPTLESS_OWNERSHIP_ERROR);
+				if (headers && receiptHeaders.has(headers)) throw new Error(RECEIPTLESS_OWNERSHIP_ERROR);
 				// A bootstrap provider can delegate by id. Unnamed calls require its own active session.
 				const sessionId = options?.sessionId;
 				serve = sessionId?.trim() ? receiptlessServeFor(sessionId) : sideCallServe();

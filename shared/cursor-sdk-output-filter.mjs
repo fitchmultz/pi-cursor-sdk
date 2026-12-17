@@ -2,17 +2,14 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { isUtf8 } from "node:buffer";
 import { StringDecoder } from "node:string_decoder";
 import { stripVTControlCharacters } from "node:util";
-import { processState } from "./cursor-process-state.mjs";
 
-// Pi can reevaluate extension dependencies during reload. Share both the sink
-// ownership and async attribution scopes, not just a permanent-install flag.
-const state = processState(
-	"pi-cursor-sdk:output-filter:v1",
-	() => ({
-		suppression: new AsyncLocalStorage(), noticeOwner: new AsyncLocalStorage(),
-		installs: 0, patches: undefined, sinks: undefined, processCleanup: undefined,
-	}),
-);
+// npm 0.5.31 reads this slot directly; 0.5.62 mirrors it on globalThis.
+// Both restore `originals` on the last release, regardless of who installed
+// the sinks. The globalThis-only `patches` layout never shipped to npm.
+const state = process[Symbol.for("pi-cursor-sdk:output-filter:v1")] ??= {
+	suppression: new AsyncLocalStorage(), noticeOwner: new AsyncLocalStorage(),
+	installs: 0, originals: undefined, sinks: undefined, processCleanup: undefined,
+};
 const cursorSdkOutputSuppression = state.suppression;
 const noticeOwner = state.noticeOwner;
 // ponytail: larger frames pass unchanged. Raise this cap for a captured larger
@@ -189,10 +186,24 @@ function createFilteredProcessWrite(write, stream) {
 	}
 	return {
 		write: filteredWrite,
-		wrapConsole(original) {
-			return function (...args) {
-				settle(EMPTY);
-				if (parser.kind !== "transparent") {
+		flush: () => settle(EMPTY),
+		restore: () => settle(TRANSPARENT),
+	};
+}
+
+// Bun bypasses process writes. Attach to the active v1 sinks, even when an
+// older copy created them: every v1 owner calls sink.restore() on last release.
+function installBunConsole() {
+	if (typeof process.versions?.bun !== "string") return;
+	const [stdout, stderr] = state.sinks;
+	for (const [sink, methods] of [[stdout, ["log", "info"]], [stderr, ["warn", "error"]]]) {
+		if (sink.console) continue;
+		const target = sink.console = console;
+		const unpatch = methods.map(method => {
+			const original = target[method];
+			function filtered(...args) {
+				sink.flush();
+				if (sink.console) {
 					// The SDK prints one formatted string. Count the console newline
 					// against the frame limit; classify accepts a trailing newline too.
 					const message = args[0];
@@ -201,32 +212,27 @@ function createFilteredProcessWrite(write, stream) {
 					if (shouldSuppress(kind, noticeOwner.getStore(), isCursorSdkOutputSuppressed())) return;
 				}
 				return Reflect.apply(original, this, args);
-			};
-		},
-		flush: () => settle(EMPTY),
-		restore: () => settle(TRANSPARENT),
-	};
+			}
+			target[method] = filtered;
+			return () => { if (target[method] === filtered) target[method] = original; };
+		});
+		const restore = sink.restore;
+		sink.restore = () => {
+			sink.console = undefined;
+			for (const undo of unpatch) undo();
+			restore();
+		};
+	}
 }
 
 export function installCursorSdkOutputFilter() {
 	if (state.installs === 0) {
-		state.patches = [];
-		function patch(target, key, replacement) {
-			const original = target[key];
-			target[key] = replacement;
-			state.patches.push(() => { if (target[key] === replacement) target[key] = original; });
-		}
-		function installSink(stream, methods) {
-			const sink = createFilteredProcessWrite(stream.write, stream);
-			patch(stream, "write", sink.write);
-			// Bun's native console bypasses process writes; Node's already uses them.
-			if (typeof process.versions?.bun === "string") {
-				for (const method of methods) patch(console, method, sink.wrapConsole(console[method]));
-			}
-			return sink;
-		}
-		state.sinks = [installSink(process.stdout, ["log", "info"]), installSink(process.stderr, ["warn", "error"])];
+		state.originals = { stdoutWrite: process.stdout.write, stderrWrite: process.stderr.write };
+		state.sinks = [createFilteredProcessWrite(state.originals.stdoutWrite, process.stdout), createFilteredProcessWrite(state.originals.stderrWrite, process.stderr)];
+		process.stdout.write = state.sinks[0].write;
+		process.stderr.write = state.sinks[1].write;
 	}
+	installBunConsole();
 	state.installs += 1;
 	let restored = false;
 	return () => {
@@ -236,16 +242,17 @@ export function installCursorSdkOutputFilter() {
 		if (state.installs > 0) return;
 		// A later owner may wrap our methods. Keep its wrappers installed;
 		// retained filter methods become transparent delegates on restoration.
-		for (const unpatch of state.patches) unpatch();
+		if (process.stdout.write === state.sinks[0].write) process.stdout.write = state.originals.stdoutWrite;
+		if (process.stderr.write === state.sinks[1].write) process.stderr.write = state.originals.stderrWrite;
 		const finishing = state.sinks;
-		state.sinks = state.patches = undefined;
+		state.sinks = state.originals = undefined;
 		for (const sink of finishing) sink.restore();
 	};
 }
 
 /** One narrow, process-lifetime lease survives reload, removal and failed reload. */
 export function installCursorSdkProcessOutputFilter() {
-	if (state.processCleanup) return;
+	if (state.processCleanup) return installBunConsole();
 	const restore = installCursorSdkOutputFilter();
 	const flush = () => { for (const sink of state.sinks ?? []) sink.flush(); };
 	const cleanup = () => {

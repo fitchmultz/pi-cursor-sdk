@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { SessionManager, convertToLlm, createAgentSession, DefaultResourceLoader, ModelRuntime, SettingsManager, type AgentSession, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createAssistantMessageEventStream, InMemoryCredentialStore, type Context } from "@earendil-works/pi-ai";
+import { processState } from "../shared/cursor-process-state.mjs";
 import type { CursorModelCatalogProvenance } from "../src/model-discovery.js";
 import { fingerprintApiKey } from "../src/model-list-cache.js";
 import { createPiHarness, makeAssistantMessage, makeModel, collectEvents, createExtensionTestContext } from "./helpers/pi-harness.js";
@@ -142,6 +143,22 @@ describe("provider header receipts and operation membership", () => {
 		expect(ownership).toHaveProperty("request", { purpose: "normal" });
 	});
 
+	it("rejects replay when an older bootstrap consumed the receipt without marking its headers", async () => {
+		const b = await binding();
+		const headers = {};
+		await b.pi.invokeEventWithContext("before_provider_headers", { type: "before_provider_headers", headers }, b.ctx);
+		// 0.5.62 takes the shared receipt and delegates directly to its issuer.
+		const owners = processState("pi-cursor-sdk.provider-request-receipts.v1", () => new WeakMap<object, { serve: ReturnType<typeof createCursorLazyStream> }>());
+		const owner = owners.get(headers)!;
+		owners.delete(headers);
+		const native = await collectEvents(owner.serve(makeModel(), b.context(), { headers }));
+		expect(native.at(-1)?.type).toBe("done");
+
+		const replay = await collectEvents(b.stream(makeModel(), b.context(), { headers, sessionId: b.manager.getSessionId() }));
+		expect(replay.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("no native session request receipt") } });
+		expect(streamCursor).toHaveBeenCalledTimes(1);
+	});
+
 	it.each(["active", "closed"])("delegates a one-shot receipt when the sibling registration is %s", async (state) => {
 		const a = await binding(); const b = await binding();
 		if (state === "closed") await b.pi.runSessionShutdown({ reason: "quit" });
@@ -185,12 +202,14 @@ describe("provider header receipts and operation membership", () => {
 		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]?.scope.scopeKey).not.toBe(ownership!.scope.scopeKey);
 	});
 
-	it("serves a receipt-less side call whose headers never carried a receipt", async () => {
+	it("allows side calls to reuse headers that never carried a receipt", async () => {
 		const b = await binding();
-		// A side call can pass its own headers (session id and friends) without a native receipt.
-		const events = await collectEvents(b.stream(makeModel(), b.context(), { headers: { "x-session-id": "side-call" } }));
-		expect(events.at(-1)?.type).toBe("done");
-		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toHaveProperty("scope");
+		const headers = { "x-session-id": "side-call" };
+		for (const sessionId of [undefined, b.manager.getSessionId()]) {
+			const events = await collectEvents(b.stream(makeModel(), b.context(), { headers, sessionId }));
+			expect(events.at(-1)?.type).toBe("done");
+		}
+		expect(streamCursor).toHaveBeenCalledTimes(2);
 	});
 
 	it("keeps the purpose a receipt-less side call was asked to serve", async () => {
@@ -243,6 +262,23 @@ describe("provider header receipts and operation membership", () => {
 		// An unknown session id names nothing attributable, so it keeps failing closed.
 		const unknown = await collectEvents(b.stream(makeModel(), b.context(), { sessionId: "not-a-cursor-session" }));
 		expect(unknown.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("no native session request receipt") } });
+	});
+
+	it("cannot verify a named side call while an older live scope keeps its session id private", async () => {
+		const b = await binding();
+		const sessionId = b.manager.getSessionId();
+		const sideCall = () => collectEvents(b.stream(makeModel(), b.context(), { sessionId }));
+		// Older copies publish a live scope on start, but no route that identifies its owner.
+		const older = createPiHarness();
+		registerCursorSessionScope(older);
+		onTestFinished(async () => { await older.runSessionShutdown({ reason: "quit" }); });
+		expect((await sideCall()).at(-1)?.type).toBe("done");
+		await older.runSessionStart({ sessionManager: { getSessionId: () => sessionId } });
+		expect((await sideCall()).at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("reload") } });
+		expect(streamCursor).toHaveBeenCalledTimes(1);
+		expect(await b.send()).toMatchObject({ request: { purpose: "normal", occupancyFloor: 100000 } });
+		await older.runSessionShutdown({ reason: "quit" });
+		expect((await sideCall()).at(-1)?.type).toBe("done");
 	});
 
 	it("keeps a named call fail-closed while two bindings claim the same session", async () => {

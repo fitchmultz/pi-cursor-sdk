@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Fix terminal cleanup errors when two extension versions share Pi. Keep side calls from running twice or using the wrong session’s billing settings when an older host handles a request.
+
 ## 0.5.66 - 2026-12-17
 
 <!-- npm-release:unreleased:start -->

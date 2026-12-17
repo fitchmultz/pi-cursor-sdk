@@ -8,6 +8,74 @@ import { prepareInstalledBootstrapEmitters } from "./helpers/cursor-sdk-bootstra
 import { collectOutput } from "./helpers/process-output.js";
 
 describe("Cursor SDK process output filter lifetime", () => {
+	it.each([false, true])("shares published v1 leases and Bun cleanup across versions (mirrored=%s)", (mirrored) => {
+		const moduleUrl = new URL("../shared/cursor-sdk-output-filter.mjs", import.meta.url).href;
+		const result = spawnSync(process.execPath, ["--input-type=module", "--eval", `
+			import assert from "node:assert/strict";
+			import { AsyncLocalStorage } from "node:async_hooks";
+			const key = Symbol.for("pi-cursor-sdk:output-filter:v1");
+			const v1 = process[key] = { suppression: new AsyncLocalStorage(), noticeOwner: new AsyncLocalStorage(), installs: 0 };
+			if (${mirrored}) globalThis[key] = v1;
+			process.versions.bun = "test";
+			const calls = [];
+			const log = console.log = console.warn = message => calls.push(message);
+			const noise = "18:05:57.959 INFO  CursorPluginsAgentSkillsService load completed";
+			const stdoutWrite = process.stdout.write, stderrWrite = process.stderr.write;
+
+			// A published process lease already owns both writes. Its sinks have no console API.
+			v1.installs = 1;
+			v1.originals = { stdoutWrite, stderrWrite };
+			v1.sinks = [process.stdout, process.stderr].map(stream => ({
+				write: stream.write = stream.write.bind(stream),
+				flush() { calls.push("flush"); },
+				restore() { calls.push("restore"); },
+			}));
+			v1.processCleanup = () => {};
+			const filter = await import(${JSON.stringify(moduleUrl)});
+			filter.installCursorSdkProcessOutputFilter();
+			assert.equal(v1.installs, 1);
+			assert.equal(process.stdout.write, v1.sinks[0].write);
+			v1.suppression.run({ active: true }, () => console.warn("muted"));
+			console.log(noise);
+			assert.deepEqual(calls, ["flush", "flush"]);
+			const retained = console.log;
+			const release = filter.installCursorSdkOutputFilter();
+			assert.equal(console.log, retained);
+			assert.equal(v1.installs, 2);
+			v1.noticeOwner.run(kind => calls.push(kind), () =>
+				console.warn("[local-plugins-bootstrap] loadUserLocalPlugin outside rejected: symlink target /outside is outside /root {}"));
+			assert.equal(calls.at(-1), "outsidePlugin");
+			v1.processCleanup = undefined;
+			v1.installs--;
+			release(); // current copy releases last
+			assert.equal(process.stdout.write, stdoutWrite);
+			assert.equal(process.stderr.write, stderrWrite);
+			assert.equal(console.log, log);
+			assert.deepEqual(calls.slice(-2), ["restore", "restore"]);
+
+			// Now the current copy installs first, and the published copy releases last.
+			const releaseCurrent = filter.installCursorSdkOutputFilter();
+			v1.installs++;
+			releaseCurrent();
+			assert.equal(v1.originals.stdoutWrite, stdoutWrite);
+			assert.equal(v1.originals.stderrWrite, stderrWrite);
+			const later = console.log.bind(console);
+			console.log = later;
+			v1.installs--;
+			process.stdout.write = v1.originals.stdoutWrite;
+			process.stderr.write = v1.originals.stderrWrite;
+			const finishing = v1.sinks;
+			v1.sinks = v1.originals = undefined;
+			for (const sink of finishing) sink.restore();
+			assert.equal(console.log, later);
+			assert.equal(console.warn, log);
+			console.log(noise);
+			assert.equal(calls.at(-1), noise);
+		`], { encoding: "utf8", timeout: 10_000 });
+		expect(result.error).toBeUndefined();
+		expect(result.status, result.stderr).toBe(0);
+	});
+
 	it("intercepts the installed SDK logger and creation warnings on Bun", ({ skip }) => {
 		const filter = new URL("../shared/cursor-sdk-output-filter.mjs", import.meta.url).href;
 		const helper = new URL("./helpers/cursor-sdk-installed-modules.ts", import.meta.url).href;

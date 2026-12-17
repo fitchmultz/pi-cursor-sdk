@@ -6,7 +6,7 @@
 
 - When Cursor omits read content, Pi reads the local preview once per completion and skips repeat reads for duplicate events with the same ID (#388).
 - Keep the local Cursor agent and its context when extensions such as pi-lens or pi-subagents add background messages after tool results. If Cursor can’t accept a notice mid-run, it receives it as a follow-up (#392).
-- Fix “ownership is unavailable” errors when sessions share a `ModelRuntime` in hosts such as Pendant for VS Code. Each live session keeps its own tools, preferences and usage journal, even after the session that registered Cursor shuts down (#513).
+- Fix “ownership is unavailable” errors when sessions share a `ModelRuntime` in hosts such as Pendant for VS Code. Each live session keeps its own tools, preferences and usage journal, and shutting down the registering session hands Cursor provider registration to a surviving live sibling so model refresh and auth keep working without a reload (#513).
 - Local sends count messages with one transcript read instead of repeatedly loading the entire conversation (#387).
 - Restore the configured MCP tool timeout (one hour by default) for Cursor SDK 1.5+ calls that stopped after two minutes. Thanks to @komapa (#587).
 - Choose Auto Cost, Auto Balance or Auto Intelligence in Pi and save a Cursor Router mode as your default. Bare `cursor/auto-smart` still follows Cursor's default; unavailable modes report an error instead of switching policies (#531).

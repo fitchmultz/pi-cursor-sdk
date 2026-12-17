@@ -100,6 +100,7 @@ interface CatalogSubscriber {
 	pi: BindingExtension;
 	listener: CatalogWireListener;
 	servingStream(): object | undefined;
+	reregister?: () => void;
 }
 // Sessions served by another instance's provider learn its catalog provenance here.
 // The channel is keyed by the raw native stream. Subscribers resolve that stream through
@@ -280,6 +281,7 @@ export function registerCursorProviderBinding(
 	};
 	const ownCatalog = catalogChannelFor(stream);
 	let onCatalog: CatalogListener | undefined;
+	let registeredProvider: Provider<"cursor-sdk"> | undefined;
 	// strongAnchor is intentionally unread: this session closure keeps the weakly registered subscriber alive.
 	let subscriber: { strongAnchor: CatalogSubscriber; reference: WeakRef<CatalogSubscriber> } | undefined;
 	const unsubscribeServingCatalog = () => {
@@ -321,6 +323,10 @@ export function registerCursorProviderBinding(
 			pi,
 			listener: (_issue, metadata, provenance) => onCatalog?.(provenance, metadata),
 			servingStream: () => registry?.getRegisteredNativeProvider("cursor")?.streamSimple,
+			reregister: () => {
+				if (binding.state !== "active" || isCursorExtensionDisposed(pi) || !registeredProvider) return;
+				pi.registerProvider(registeredProvider);
+			},
 		};
 		subscriber = { strongAnchor: nextSubscriber, reference: new WeakRef(nextSubscriber) };
 		catalogSubscribers.add(subscriber.reference);
@@ -342,6 +348,27 @@ export function registerCursorProviderBinding(
 		liveContext = undefined;
 		receiptlessServes.delete(pi);
 		unsubscribeServingCatalog();
+		// Hand the shared runtime's registration to a surviving live sibling so
+		// catalog refreshes and auth changes keep working without a reload.
+		for (const reference of [...catalogSubscribers].reverse()) {
+			const candidate = reference.deref();
+			if (!candidate) {
+				catalogSubscribers.delete(reference);
+				continue;
+			}
+			if (candidate.binding.closed || isCursorExtensionDisposed(candidate.pi)) {
+				closeBinding(candidate.binding);
+				catalogSubscribers.delete(reference);
+				continue;
+			}
+			if (candidate.stream === stream || candidate.servingStream() !== stream) continue;
+			try {
+				candidate.reregister?.();
+			} catch {
+				continue;
+			}
+			if (candidate.servingStream() === candidate.stream) break;
+		}
 	});
 	return (
 		models: ModelDefinitions,
@@ -411,6 +438,7 @@ export function registerCursorProviderBinding(
 				});
 			},
 		};
+		registeredProvider = provider;
 		pi.registerProvider(provider);
 	};
 }

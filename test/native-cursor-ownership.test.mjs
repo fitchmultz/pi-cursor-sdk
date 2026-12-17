@@ -677,11 +677,13 @@ test("shared runtime keeps each session's tools, preferences and journal through
   await concurrentFixture(t, async ({ create, copyExtension }) => {
     const { readCursorUsageView } = await import("../dist/cursor-usage-ledger.js");
     const a = await create("shared-A", { preferences: [["cursor-fast-state", { modelId: "fixture", fast: true }]] });
+    const aStream = a.session.modelRuntime.getProvider("cursor").streamSimple;
     const b = await create("shared-B", {
       runtime: a.session.modelRuntime, bind: false, extensionPath: await copyExtension("shared-B"),
       preferences: [["cursor-fast-state", { modelId: "fixture", fast: false }]],
     });
     const sharedStream = a.session.modelRuntime.getProvider("cursor").streamSimple;
+    assert.notEqual(sharedStream, aStream);
     const initial = await runOwnedTurn(a, "before B starts", true);
     await b.session.bindExtensions({ mode: "rpc" });
     const bTurn = await runOwnedTurn(b, "BRIDGE_FIXTURE B owns the registration", false);
@@ -690,6 +692,7 @@ test("shared runtime keeps each session's tools, preferences and journal through
       [{ type: "text", text: "shared-B" }], [{ type: "text", text: "shared-A" }],
     ]);
     await b.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+    assert.equal(a.session.modelRuntime.getProvider("cursor").streamSimple, aStream, "shutting down the serving sibling hands registration back to a live sibling on the shared runtime");
     const survivor = await runOwnedTurn(a, "after B shuts down", true);
     assert.equal(survivor.agentId, aTurn.agentId);
     for (const [owner, turns] of [[a, [initial, aTurn, survivor]], [b, [bTurn]]]) {
@@ -700,10 +703,18 @@ test("shared runtime keeps each session's tools, preferences and journal through
     }
     const staleResult = await sharedStream(a.session.model, { messages: [] }, { apiKey: "offline-fixture-only" }).result();
     assert.match(staleResult.errorMessage, /binding is not active/);
+    let refreshedAfterHandoff = false;
+    const liveProvider = a.session.modelRuntime.getRegisteredNativeProvider("cursor");
+    const originalRefresh = liveProvider.refreshModels.bind(liveProvider);
+    liveProvider.refreshModels = async (context) => {
+      refreshedAfterHandoff = true;
+      return originalRefresh(context);
+    };
     await a.session.prompt("/cursor-refresh-models");
-    assert.equal(a.session.modelRuntime.getProvider("cursor").streamSimple, sharedStream, "catalog refresh cannot replace the sibling's native registration");
+    assert.equal(refreshedAfterHandoff, true, "catalog refresh runs on the surviving sibling without a reload");
+    assert.equal(a.session.modelRuntime.getProvider("cursor").streamSimple, aStream);
     await a.session.reload();
-    assert.notEqual(a.session.modelRuntime.getProvider("cursor").streamSimple, sharedStream);
+    assert.notEqual(a.session.modelRuntime.getProvider("cursor").streamSimple, aStream);
     await runOwnedTurn(a, "after A reloads", true);
   });
 });

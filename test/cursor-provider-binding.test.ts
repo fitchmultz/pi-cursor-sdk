@@ -434,6 +434,64 @@ describe("provider header receipts and operation membership", () => {
 			}
 		});
 
+		it("hands provider registration to a live shared-runtime sibling on shutdown without touching independent runtimes", async () => {
+			let next: CursorModelCatalogProvenance = { source: "bundled", issue: { reason: "missing-api-key", message: "initial" } };
+			vi.doMock("../src/model-discovery.js", async () => {
+				const actual = await vi.importActual<typeof import("../src/model-discovery.js")>("../src/model-discovery.js");
+				return { ...actual, discoverModels: vi.fn(async (options: { publish?: (definitions: [], provenance: CursorModelCatalogProvenance, update: () => void) => Promise<unknown> }) => {
+					await options.publish?.([], next, () => {});
+					return [];
+				}) };
+			});
+			try {
+				const load = async () => { vi.resetModules(); return await import("../src/cursor-provider-binding.js"); };
+				const sharedSlot: { provider?: NonNullable<ReturnType<typeof createPiHarness>["_registered"][number]["provider"]> } = {};
+				const independentSlot: { provider?: NonNullable<ReturnType<typeof createPiHarness>["_registered"][number]["provider"]> } = {};
+				const makeRegistry = (slot: typeof sharedSlot) => ({
+					getProviderAuth: async () => undefined,
+					getRegisteredNativeProvider: () => slot.provider,
+					refresh: async () => ({ aborted: false, errors: new Map() }),
+				}) as unknown as ExtensionContext["modelRegistry"];
+				const wireRegistration = (harness: ReturnType<typeof createPiHarness>, slot: typeof sharedSlot) => {
+					const original = harness.registerProvider.bind(harness);
+					harness.registerProvider = ((...args: Parameters<typeof harness.registerProvider>) => {
+						original(...args);
+						slot.provider = harness._registered.at(-1)?.provider;
+					}) as typeof harness.registerProvider;
+				};
+				const survivor = createPiHarness(); const survivorSeen: CursorModelCatalogProvenance[] = [];
+				wireRegistration(survivor, sharedSlot);
+				onTestFinished(async () => { await survivor.runSessionShutdown({ reason: "quit" }); });
+				(await load()).registerCursorProviderBinding(survivor)([], (provenance) => { survivorSeen.push(provenance); });
+				const survivorProvider = sharedSlot.provider!;
+				await survivor.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, createExtensionTestContext({ modelRegistry: makeRegistry(sharedSlot) }));
+
+				const independent = createPiHarness();
+				wireRegistration(independent, independentSlot);
+				onTestFinished(async () => { await independent.runSessionShutdown({ reason: "quit" }); });
+				(await load()).registerCursorProviderBinding(independent)([], () => {});
+				const independentRegistrations = independent._registered.length;
+				await independent.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, createExtensionTestContext({ modelRegistry: makeRegistry(independentSlot) }));
+
+				const closing = createPiHarness();
+				wireRegistration(closing, sharedSlot);
+				(await load()).registerCursorProviderBinding(closing)([], () => {});
+				await closing.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, createExtensionTestContext({ modelRegistry: makeRegistry(sharedSlot) }));
+				expect(sharedSlot.provider).not.toBe(survivorProvider);
+
+				await closing.runSessionShutdown({ reason: "quit" });
+				expect(sharedSlot.provider).toBe(survivorProvider);
+				expect(independent._registered).toHaveLength(independentRegistrations);
+
+				next = liveCatalog;
+				await sharedSlot.provider!.refreshModels!({ allowNetwork: true, force: true, signal: new AbortController().signal, publish: async (publication: { update?: () => void }) => { publication.update?.(); return true; } });
+				expect(survivorSeen.at(-1)).toEqual(liveCatalog);
+			} finally {
+				vi.doUnmock("../src/model-discovery.js");
+				vi.resetModules();
+			}
+		});
+
 		it.each(["live", "cache"] as const)("keeps a published %s catalog when an unstarted provider is refreshed offline without a key", async (source) => {
 			const previousKey = process.env.CURSOR_API_KEY;
 			delete process.env.CURSOR_API_KEY;

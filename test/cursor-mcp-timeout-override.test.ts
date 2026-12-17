@@ -57,10 +57,6 @@ describe("Cursor MCP timeout override", () => {
 			pending.push(client.listTools(undefined, { timeout: 120_000 }).catch(() => {}));
 			expect(timers).toEqual([120_000]);
 			timers.length = 0;
-			// Cursor SDK 1.5.x passes its idle timeout to the underlying MCP client.
-			pending.push(client.callTool({ name: "offline" }, undefined, { timeout: 120_000 }).catch(() => {}));
-			expect(timers).toEqual([3_600_000]);
-			timers.length = 0;
 			pending.push(client.callTool({ name: "offline", arguments: {} }).catch(() => {}));
 			expect(timers).toContain(3_600_000);
 			timers.length = 0;
@@ -77,6 +73,39 @@ describe("Cursor MCP timeout override", () => {
 		} finally {
 			await client.close();
 			await Promise.all(pending);
+			restoreCursorMcpToolTimeoutOverride();
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it("keeps the original tool timeout when SDK progress rearms the idle timer", async () => {
+		const { client, transport, timers } = await offlineInstalledMcpClient();
+		let pending: Promise<unknown> | undefined;
+		installCursorMcpToolTimeoutOverride();
+		try {
+			await client.connect(transport);
+			const send = vi.spyOn(transport, "send");
+			const onprogress = vi.fn();
+			timers.length = 0;
+			pending = client.callTool({ name: "offline" }, undefined, {
+				timeout: 120_000, resetTimeoutOnProgress: true, onprogress,
+			}).catch(() => {});
+			expect(timers).toEqual([3_600_000]);
+			const progressToken = send.mock.calls[0][0].params._meta.progressToken;
+
+			// Changing the default for future calls must not change this request.
+			vi.stubEnv("PI_CURSOR_MCP_TOOL_TIMEOUT_SECONDS", "300");
+			installCursorMcpToolTimeoutOverride();
+			timers.length = 0;
+			transport.onmessage?.({
+				jsonrpc: "2.0", method: "notifications/progress", params: { progressToken, progress: 1 },
+			});
+			await new Promise<void>((resolve) => setImmediate(resolve));
+			expect(onprogress).toHaveBeenCalledOnce();
+			expect(timers).toEqual([3_600_000]);
+		} finally {
+			await client.close();
+			await pending;
 			restoreCursorMcpToolTimeoutOverride();
 			vi.unstubAllGlobals();
 		}

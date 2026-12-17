@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Fix model refresh failures when an older host shares its Cursor provider with a newer session. `/cursor-refresh-models` now explains when the host cannot confirm a live catalog.
+
 ## 0.5.65 - 2026-12-17
 
 <!-- npm-release:unreleased:start -->

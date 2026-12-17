@@ -4,7 +4,8 @@ import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, s
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { warmUpExtractor } from "./helpers/platform-extractor.js";
 
 const artifactsModule = "../scripts/platform-smoke/artifacts.mjs";
 const tempDirs: string[] = [];
@@ -36,6 +37,8 @@ afterEach(() => {
 });
 
 describe("platform artifact bundle boundaries", () => {
+	beforeAll(warmUpExtractor, 35_000);
+
 	it("rejects a raw marker payload without writing files", async () => {
 		const { extractPlatformArtifactBundle, PLATFORM_ARTIFACT_BUNDLE_END, PLATFORM_ARTIFACT_BUNDLE_START } = await import(artifactsModule);
 		const out = tempDir("platform-raw-bundle-");
@@ -389,6 +392,7 @@ console.log(JSON.stringify({ outcome: writeExtractedFilesAnchored(out, files, ls
 		expect(readdirSync(out)).toEqual([]);
 	});
 
+	// This child compiles its own extractor, so its 30s deadline must fire before Vitest's.
 	it("distinguishes helper rollback from controller spawn failure at the descriptor limit", () => {
 		const out = tempDir("platform-native-low-fd-");
 		const moduleUrl = new URL("../scripts/platform-smoke/artifact-anchored-extract.mjs", import.meta.url).href;
@@ -427,7 +431,7 @@ console.log(JSON.stringify({ rollback, exhausted, spawn: { outcome, files: readd
 			exhausted: "EMFILE",
 			spawn: { outcome: "unknown", files: [] },
 		});
-	});
+	}, 35_000);
 
 	it.skipIf(process.platform !== "darwin")("reports an incomplete rollback when the filesystem refuses to remove a created entry", async () => {
 		const { writeExtractedFilesAnchored } = await import("../scripts/platform-smoke/artifact-anchored-extract.mjs");

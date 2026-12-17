@@ -1,12 +1,26 @@
 import { createHash } from "node:crypto";
 import { convertToLlm, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
+import { serializeMessageForFingerprint, type CursorHistoryContext } from "./context.js";
+import { getCursorConversationMessages } from "./cursor-pi-context.js";
+
+interface ToolBoundary {
+	readonly toolCallId: string;
+	readonly index: number;
+}
+
+interface BackgroundInput extends ToolBoundary {
+	/** Conversation length before request-only overlays. */
+	readonly persistedLength: number;
+}
 
 export interface CursorRequestProvenance {
 	readonly purpose: "normal" | "compaction" | "tree";
 	readonly occupancyFloor?: number;
 	/** Canonical native source roles in converted conversation order, only for an equivalent request. */
 	readonly nativeSourceRoles?: readonly string[];
+	readonly background?: BackgroundInput;
+	readonly canonicalCustomHashes?: Readonly<Record<number, string>>;
 }
 
 interface Measurement {
@@ -21,6 +35,8 @@ export interface CursorRequestProjectionSnapshot {
 	readonly digest: string;
 	readonly measurements: readonly Measurement[];
 	readonly nativeSourceRoles: readonly string[];
+	readonly toolBoundary?: ToolBoundary;
+	readonly customAfterTools: Readonly<Record<string, readonly string[]>>;
 }
 
 function projectionDigest(messages: readonly unknown[]): string {
@@ -52,13 +68,66 @@ export function captureCursorRequestProjection(manager: ExtensionContext["sessio
 			measurements.push(Object.freeze({ api: message.api, provider: message.provider, model: message.model, tokens }));
 		}
 	}
+	const converted = convertToLlm(projection.messages);
+	const messages = getCursorConversationMessages({ messages: converted });
 	const nativeSourceRoles = projection.messages.flatMap((message) =>
 		message.role === "system" ? [] : convertToLlm([message]).map(() => message.role));
+	const index = messages.findLastIndex(message => message.role !== "user");
+	const boundaryMessage = messages[index];
+	const customAfterTools: Record<string, readonly string[]> = Object.create(null);
+	for (const [index, message] of messages.entries()) {
+		if (message.role !== "toolResult" || nativeSourceRoles[index + 1] !== "custom") continue;
+		const hashes: string[] = [];
+		for (let i = index + 1; nativeSourceRoles[i] === "custom"; i++) hashes.push(serializeMessageForFingerprint(messages[i], i));
+		customAfterTools[message.toolCallId] = Object.freeze(hashes);
+	}
 	return Object.freeze({
-		digest: projectionDigest(convertToLlm(projection.messages)),
+		digest: projectionDigest(converted),
 		measurements: Object.freeze(measurements),
 		nativeSourceRoles: Object.freeze(nativeSourceRoles),
+		customAfterTools: Object.freeze(customAfterTools),
+		toolBoundary: boundaryMessage?.role === "toolResult" ? Object.freeze({ index, toolCallId: boundaryMessage.toolCallId }) : undefined,
 	});
+}
+
+/** Use persisted content for the history anchor, never a hook's temporary wrapper or suffix. */
+export function cursorHistoryContext(context: Context, request: CursorRequestProvenance): CursorHistoryContext {
+	if (!request.background && !request.canonicalCustomHashes) return context;
+	let index = 0;
+	const length = request.background?.persistedLength;
+	return {
+		...context,
+		messages: length === undefined ? context.messages : context.messages.filter(message => message.role === "system" || index++ < length),
+		canonicalCustomHashes: request.canonicalCustomHashes,
+	};
+}
+
+function resolveBackgroundInput(snapshot: CursorRequestProjectionSnapshot, context: Context) {
+	const messages = getCursorConversationMessages(context);
+	const hashes: Record<number, string> = {};
+	for (const [index, message] of messages.entries()) {
+		if (message.role !== "toolResult") continue;
+		const custom = snapshot.customAfterTools[message.toolCallId];
+		if (!custom) continue;
+		for (const [offset, hash] of custom.entries()) {
+			const position = index + 1 + offset;
+			if (messages[position]?.role !== "user") break;
+			hashes[position] = hash;
+		}
+	}
+	const origin = Object.keys(hashes).length ? { canonicalCustomHashes: Object.freeze(hashes) } : {};
+	const boundary = snapshot.toolBoundary;
+	if (!boundary) return origin;
+	const index = messages.findLastIndex(message => message.role !== "user");
+	const result = messages[index];
+	const roles = snapshot.nativeSourceRoles.slice(boundary.index + 1);
+	const persistedLength = index + 1 + roles.length;
+	// A real user anywhere in the persisted suffix supersedes this run, even
+	// when a hook also changes the text or adds another request-local message.
+	if (result?.role !== "toolResult" || result.toolCallId !== boundary.toolCallId
+		|| messages.length <= index + 1 || messages.length < persistedLength
+		|| !roles.every(role => role === "custom")) return origin;
+	return { ...origin, background: Object.freeze({ index, toolCallId: result.toolCallId, persistedLength }) };
 }
 
 export function resolveCursorRequestProvenance(
@@ -67,12 +136,13 @@ export function resolveCursorRequestProvenance(
 	context: Context,
 	purpose: CursorRequestProvenance["purpose"],
 ): CursorRequestProvenance {
-	// ponytail: canonical native origin only. Unmatched transforms stay conservative;
-	// upgrade if Pi exposes final request-bound source provenance.
-	if (purpose !== "normal" || snapshot.digest !== projectionDigest(context.messages)) return Object.freeze({ purpose });
+	if (purpose !== "normal") return Object.freeze({ purpose });
+	const origin = resolveBackgroundInput(snapshot, context);
+	if (snapshot.digest !== projectionDigest(context.messages)) return Object.freeze({ purpose, ...origin });
 	const measurement = snapshot.measurements.findLast((item) => item.api === model.api && item.provider === model.provider && item.model === model.id && item.tokens <= model.contextWindow);
 	return Object.freeze({
 		purpose,
+		...origin,
 		nativeSourceRoles: snapshot.nativeSourceRoles,
 		...(measurement ? { occupancyFloor: measurement.tokens } : {}),
 	});

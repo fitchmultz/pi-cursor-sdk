@@ -31,6 +31,25 @@ function fixture() {
 }
 
 describe("canonical native request provenance", () => {
+	it("matches the native tool boundary independently of wrapper text and never treats a persisted user as a notice", () => {
+		const { manager, context } = fixture();
+		manager.appendMessage({ role: "toolResult", toolCallId: "bridge-1", toolName: "read", content: [], isError: false, timestamp: 2 });
+		manager.appendCustomMessageEntry("subagent-notify", "child report", true);
+		const wrapped = context();
+		wrapped.messages = [...wrapped.messages.slice(1, -1), { role: "user", content: "<report>child report</report>", timestamp: 3 },
+			{ role: "user", content: "observation", timestamp: 4 }];
+		const resolve = () => resolveCursorRequestProvenance(captureCursorRequestProjection(manager), makeModel(), wrapped, "normal");
+		expect(resolve().background).toMatchObject({ toolCallId: "bridge-1", persistedLength: wrapped.messages.length - 1 });
+		expect(resolve().occupancyFloor).toBeUndefined();
+		expect(resolve().nativeSourceRoles).toBeUndefined();
+		const tool = wrapped.messages.find(message => message.role === "toolResult")!;
+		tool.toolCallId = "another-run";
+		expect(resolve().background).toBeUndefined();
+		tool.toolCallId = "bridge-1";
+		manager.appendMessage({ role: "user", content: "genuine steering", timestamp: 4 });
+		expect(resolve().background).toBeUndefined();
+	});
+
 	it("invalidates retained future-clock usage after actual compaction or context edit", () => {
 		for (const checkpoint of ["compaction", "context_edit"]) {
 			const { manager, measuredId, context } = fixture();

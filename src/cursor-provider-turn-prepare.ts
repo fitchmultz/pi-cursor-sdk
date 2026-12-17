@@ -14,6 +14,8 @@ import {
 } from "./cursor-session-agent.js";
 import type { CursorPiBridgeToolRequest } from "./cursor-pi-tool-bridge.js";
 import { buildCursorPrompt, estimateCursorPromptTokens, getCursorPendingInput } from "./context.js";
+import type { CursorBackgroundFollowUp } from "./cursor-live-run-steering.js";
+import { cursorHistoryContext } from "./cursor-request-provenance.js";
 import { getCursorPromptOptions } from "./cursor-usage-accounting.js";
 import { getActiveContextToolNames } from "./cursor-context-tools.js";
 import type { CursorLiveRun } from "./cursor-live-run-coordinator.js";
@@ -63,6 +65,7 @@ import { prepareCursorSummaryProviderTurn } from "./cursor-provider-turn-summary
 
 export interface PrepareCursorProviderTurnParams {
 	params: CursorProviderTurnRunnerParams;
+	backgroundFollowUp?: CursorBackgroundFollowUp;
 	cwd: string;
 	resolvedApiKey: string;
 	teamId?: number;
@@ -342,23 +345,23 @@ async function prepareCursorLocalProviderTurn(
 				}),
 			};
 		};
-		let sendPlan = planCursorSessionSend(sessionAgentLease.sendState, context, params.request.nativeSourceRoles);
+		const { backgroundFollowUp } = prepareParams;
+		const history = cursorHistoryContext(context, params.request);
+		let sendPlan = planCursorSessionSend(sessionAgentLease.sendState, history, params.request.nativeSourceRoles, backgroundFollowUp?.persistedIndexes);
 		if (sessionAgentLease.created && sessionAgentLease.resumed && sendPlan.mode === "incremental") {
 			sendPlan = { mode: "bootstrap", resetAgent: false, reason: "process_resume" };
 		}
-		let promptOptions = buildPromptOptions(sendPlan);
-		let prompt = buildCursorSessionSendPrompt(context, promptOptions, sendPlan);
 		if (sendPlan.resetAgent) {
 			await resetSessionCursorAgent(sessionAgentScopeKey);
 			sessionAgentLease = await acquireSessionCursorAgent({ ...sessionAgentAcquireParams, forceCreate: true });
 			sessionAgentScopeKey = sessionAgentLease.scopeKey;
 			bridgeToolNames = new Set(sessionAgentLease.bridgeRun?.snapshot.tools.map((tool) => tool.mcpToolName) ?? []);
 			includePiBridgeGuidance = bridgeToolNames.size > 0;
-			sendPlan = planCursorSessionSend(sessionAgentLease.sendState, context, params.request.nativeSourceRoles);
-			promptOptions = buildPromptOptions(sendPlan);
-			prompt = buildCursorSessionSendPrompt(context, promptOptions, sendPlan);
+			sendPlan = planCursorSessionSend(sessionAgentLease.sendState, history, params.request.nativeSourceRoles);
 		}
+		const promptOptions = buildPromptOptions(sendPlan);
 		const bootstrap = sendPlan.mode === "bootstrap";
+		const prompt = buildCursorSessionSendPrompt(backgroundFollowUp ? history : context, promptOptions, sendPlan, backgroundFollowUp);
 		const agent = sessionAgentLease.agent;
 		const bridgeRun = sessionAgentLease.bridgeRun;
 		const sendPayload = {
@@ -400,6 +403,7 @@ async function prepareCursorLocalProviderTurn(
 			? cursorLiveRuns.start({
 					id: useNativeToolReplay ? nativeReplayId : bridgeRun?.id ?? nativeReplayId,
 					agent,
+					seenBackground: backgroundFollowUp?.seen,
 					nativeToolsEnabled,
 					sandboxEnabled: localSafety.sandboxEnabled,
 					teamId: prepareParams.teamId,

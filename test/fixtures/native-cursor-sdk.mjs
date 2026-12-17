@@ -10,7 +10,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 function createFixtureState() {
   return {
     created: [], sends: [], disposed: [], cancelled: [], stores: [], resumed: [],
-    bridgeCatalog: [], bridgeResults: [],
+    bridgeCatalog: [], bridgeResults: [], steers: [], steerOutcome: "complete_delivered", waitForSteer: undefined,
     heldCwds: new Set(), failedCwds: new Set(),
     configured: [], defaultRootCwds: [],
     usageByCwd: new Map(),
@@ -117,6 +117,11 @@ export const Agent = {
           unsupportedReason: () => "offline fixture",
           conversation: async () => [],
           onDidChangeStatus: () => () => {},
+          ...(state.steerOutcome && { steer: async (text) => {
+            state.steers.push({ id, text });
+            state.waitForSteer?.resolve();
+            return status === "running" ? state.steerOutcome : "revert_to_followup";
+          } }),
           wait: async () => {
             const output = state.waitOutputByCwd.get(options.local?.cwd);
             if (output) {
@@ -157,6 +162,7 @@ export const Agent = {
                 await transport.close();
               }
             }
+            if (request.includes("BRIDGE_FIXTURE") && state.waitForSteer) await state.waitForSteer.promise;
             if (options.tools?.length !== 0 && request.includes("REPLAY_FIXTURE")) {
               const args = { path: "never-read.txt" };
               const callId = `${id}-read`;
@@ -167,6 +173,7 @@ export const Agent = {
                 result: { status: "success", value: { fileSize: Buffer.byteLength(content), content, totalLines: 1 } },
               } } });
             }
+            if (state.waitForSteer) await state.waitForSteer.promise;
             finish(request.includes("EMPTY_RESULT_FIXTURE") ? "" : `OFFLINE_CURSOR_DONE_${index}`);
           } catch (error) {
             status = "error";

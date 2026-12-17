@@ -3,6 +3,7 @@ import { resolveCursorApiKey } from "./cursor-api-key.js";
 import { MISSING_CURSOR_API_KEY_MESSAGE } from "./cursor-provider-errors.js";
 import { fingerprintApiKey } from "./model-list-cache.js";
 import { CursorLiveRunAbortError } from "./cursor-live-run-coordinator.js";
+import type { CursorBackgroundFollowUp } from "./cursor-live-run-steering.js";
 import { cursorLiveRuns, drainExistingCursorLiveRunBeforeSend } from "./cursor-provider-live-run-drain.js";
 import { installCursorSdkProcessErrorGuard } from "./cursor-sdk-process-error-guard.js";
 import { cursorTeamOptions, resolveCursorTeamId, type CursorRuntime } from "./cursor-config.js";
@@ -85,6 +86,7 @@ export class CursorProviderTurnRunner {
 			});
 			sdkEventDebugRef.current = this.sdkEventDebug;
 			this.sdkEventDebug?.recordContextSnapshot(context);
+			let backgroundFollowUp: CursorBackgroundFollowUp | undefined;
 			if (resolvedConfig.runtime.value === "local" && this.params.request.purpose === "normal") {
 				continuingRun = cursorLiveRuns.getActiveForScope(scope.scopeKey) !== undefined;
 				const drained = await drainExistingCursorLiveRunBeforeSend(
@@ -95,9 +97,11 @@ export class CursorProviderTurnRunner {
 						nativeToolsEnabled,
 						sandboxEnabled: resolvedConfig.local.sandboxEnabled.value,
 					},
+					this.params.request,
 				);
 				// A toolUse or terminal drain already ended this provider turn.
-				if (drained !== "continueSend") return;
+				if (typeof drained === "object") backgroundFollowUp = drained;
+				else if (drained !== "continueSend") return;
 				continuingRun = false;
 			}
 			this.throwIfAborted();
@@ -105,6 +109,7 @@ export class CursorProviderTurnRunner {
 			if (!this.resolvedApiKey) throw new Error(MISSING_CURSOR_API_KEY_MESSAGE);
 			const prepared = await prepareCursorProviderTurn({
 				params: this.params,
+				backgroundFollowUp,
 				cwd,
 				teamId,
 				resolvedApiKey: this.resolvedApiKey,

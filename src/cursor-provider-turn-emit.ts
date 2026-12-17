@@ -34,6 +34,8 @@ export async function emitCursorLiveTurn(emitParams: EmitCursorLiveTurnParams): 
 	// Drain and abort recovery write to the same partial. Keep its open text block
 	// and deferred message boundary together; a new Pi turn still gets a new emitter.
 	const emitter = new CursorPartialContentEmitter(params.stream, params.partial, -1, true);
+	// A background follow-up can continue the same Pi message after a finished SDK reply.
+	emitter.completeTextMessage();
 	try {
 		const lease = await cursorLiveRuns.withRunLease(liveRun, options?.signal, async () => {
 			await cursorLiveRuns.waitForProgress(liveRun, options?.signal);

@@ -1,4 +1,4 @@
-import type { Context, SimpleStreamOptions } from "@earendil-works/pi-ai";
+import type { Context } from "@earendil-works/pi-ai";
 import { getCursorConversationMessages, resolveCursorPiContext } from "./cursor-pi-context.js";
 import type { AgentModeOption, AgentOptions, ModelSelection, SDKAgent } from "@cursor/sdk";
 import { configureCursorSdkHttp1 } from "./cursor-http1.js";
@@ -30,7 +30,7 @@ import {
 import { resolveEffectiveCursorConfig } from "./cursor-runtime-state.js";
 import type { CursorResolvedSdkConfig } from "./cursor-config.js";
 import { buildCursorCustomSubagentDefinitions } from "./cursor-custom-subagent-definitions.js";
-import { buildCursorModelSelection } from "./model-discovery.js";
+import { buildCursorModelSelection, invalidateCursorModelMetadataForCredential } from "./model-discovery.js";
 import { getEffectiveCursorSettingSources } from "./cursor-setting-sources.js";
 import {
 	formatCursorCloudPreflightError,
@@ -46,9 +46,8 @@ import {
 } from "./cursor-tool-manifest.js";
 import { isCursorNativeToolDisplayRuntimeEnabled } from "./cursor-native-tool-display-state.js";
 import { createCursorCloudLifecyclePersistenceError } from "./cursor-cloud-lifecycle.js";
-import { MISSING_CURSOR_API_KEY_MESSAGE } from "./cursor-provider-errors.js";
+import { fingerprintApiKey } from "./model-list-cache.js";
 import { CursorSdkTurnCoordinator } from "./cursor-provider-turn-coordinator.js";
-import { resolveCursorApiKey } from "./cursor-api-key.js";
 import { loadCursorSdk } from "./cursor-sdk-runtime.js";
 import type {
 	CloudCursorProviderTurnPrepareResult,
@@ -66,6 +65,7 @@ export interface PrepareCursorProviderTurnParams {
 	params: CursorProviderTurnRunnerParams;
 	cwd: string;
 	resolvedApiKey: string;
+	teamId?: number;
 	sdkEventDebug: CursorSdkEventDebugSink | undefined;
 	throwIfAborted: () => void;
 	/** Snapshot resolved once by the runner before draining; reused unchanged through prepare. */
@@ -75,6 +75,7 @@ export interface PrepareCursorProviderTurnParams {
 }
 
 interface PrepareCursorProviderTurnContext extends PrepareCursorProviderTurnParams {
+	billingFingerprint: string;
 	agentMode: AgentModeOption;
 	selection: ModelSelection;
 	fastEnabled: boolean | undefined;
@@ -173,6 +174,7 @@ async function prepareCursorCloudProviderTurn(
 		const agent = await suppressCursorSdkOutput(() =>
 			Agent.create(buildCursorCloudAgentOptions({
 				apiKey: resolvedApiKey,
+				teamId: prepareParams.teamId,
 				modelSelection: selection,
 				agentMode,
 				resolvedConfig,
@@ -181,7 +183,7 @@ async function prepareCursorCloudProviderTurn(
 			})),
 		);
 		cloudAgentForCleanup = agent;
-		if (!params.recordCloudLifecycle({ agentId: agent.agentId }, resolvedApiKey)) {
+		if (!params.recordCloudLifecycle({ agentId: agent.agentId }, resolvedApiKey, prepareParams.teamId)) {
 			throw createCursorCloudLifecyclePersistenceError(agent.agentId, "intent", undefined, resolvedApiKey);
 		}
 		sdkEventDebug?.recordProviderMeta({ runtime: "cloud", cloudAgentId: agent.agentId, phase: "agent_created" });
@@ -222,6 +224,7 @@ async function prepareCursorCloudProviderTurn(
 		cloudAgentForCleanup = undefined;
 		return {
 			runtimeTarget: "cloud",
+			teamId: prepareParams.teamId,
 			execution: "conversation",
 			recordCloudLifecycle: params.recordCloudLifecycle,
 			agent,
@@ -289,6 +292,7 @@ async function prepareCursorLocalProviderTurn(
 			scope: params.scope,
 			bridge: params.bridge,
 			apiKey: resolvedApiKey,
+			teamId: prepareParams.teamId,
 			agentMode,
 			cwd,
 			modelSelection: selection,
@@ -398,6 +402,8 @@ async function prepareCursorLocalProviderTurn(
 					agent,
 					nativeToolsEnabled,
 					sandboxEnabled: localSafety.sandboxEnabled,
+					teamId: prepareParams.teamId,
+					billingFingerprint: prepareParams.billingFingerprint,
 					bridgeRun,
 					sessionBridgeRun,
 					sessionAgentScopeKey,
@@ -481,6 +487,8 @@ export async function prepareCursorProviderTurn(
 	const { model, options } = params;
 	assertCursorNativeToolsRuntime(resolvedConfig.runtime.value, prepareParams.nativeToolsEnabled);
 
+	const billingFingerprint = fingerprintApiKey(prepareParams.resolvedApiKey, prepareParams.teamId);
+	invalidateCursorModelMetadataForCredential(billingFingerprint, prepareParams.teamId);
 	const fastEnabled = resolvedConfig.runtime.value === "cloud" ? undefined : getEffectiveFastForModelId(model.id, params.scope.scopeKey);
 	const selection = buildCursorModelSelection(model.id, options?.reasoning ?? "off", fastEnabled);
 	if (resolvedConfig.runtime.value === "local" && params.request.purpose !== "normal") {
@@ -489,15 +497,9 @@ export async function prepareCursorProviderTurn(
 	const agentMode = getCursorProviderAgentModeOrThrow(params.scope.scopeKey);
 	const agents = buildCursorCustomSubagentDefinitions(resolvedConfig.subagents.value);
 	const customSubagentNames = agents ? Object.keys(agents) : undefined;
-	const context: PrepareCursorProviderTurnContext = { ...prepareParams, agentMode, selection, fastEnabled, agents, customSubagentNames };
+	const context: PrepareCursorProviderTurnContext = { ...prepareParams, billingFingerprint, agentMode, selection, fastEnabled, agents, customSubagentNames };
 
 	return resolvedConfig.runtime.value === "cloud"
 		? prepareCursorCloudProviderTurn(context)
 		: prepareCursorLocalProviderTurn(context);
-}
-
-export function requireCursorApiKey(options: SimpleStreamOptions | undefined): string {
-	const apiKey = resolveCursorApiKey(options?.apiKey);
-	if (!apiKey) throw new Error(MISSING_CURSOR_API_KEY_MESSAGE);
-	return apiKey;
 }

@@ -363,12 +363,12 @@ function readCursorSdkConfigFile(path: string): CursorSdkConfig {
 	}
 }
 
-function loadCursorSdkConfigForUpdate(path: string): Record<string, unknown> {
-	if (!existsSync(path)) return {};
+function readCursorSdkConfigObject(path: string): Record<string, unknown> {
 	let source: string;
 	try {
 		source = readFileSync(path, "utf-8");
 	} catch (error) {
+		if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return {};
 		throw new Error(`Failed to read Cursor SDK config ${path}: ${error instanceof Error ? error.message : String(error)}`);
 	}
 	let parsed: unknown;
@@ -380,6 +380,38 @@ function loadCursorSdkConfigForUpdate(path: string): Record<string, unknown> {
 	const record = asRecord(parsed);
 	if (!record) throw new Error(`Invalid Cursor SDK config ${path}: expected a JSON object`);
 	return record;
+}
+
+export function isCursorTeamId(value: unknown): value is number {
+	return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+/** Billing is personal: never merge trusted project settings into this lookup. */
+export function resolveCursorTeamId(env = process.env, path = getCursorSdkUserConfigPath()): number | undefined {
+	const raw = env.PI_CURSOR_TEAM_ID?.trim();
+	if (raw) {
+		const teamId = Number(raw);
+		if (/^\d+$/.test(raw) && isCursorTeamId(teamId)) return teamId;
+		throw new Error("Invalid PI_CURSOR_TEAM_ID: expected a positive safe integer.");
+	}
+	// An unreadable or malformed personal file cannot establish that billing was left unset.
+	const { teamId } = readCursorSdkConfigObject(path);
+	if (teamId === undefined || (typeof teamId === "string" && !teamId.trim())) return undefined;
+	if (!isCursorTeamId(teamId)) throw new Error(`Invalid teamId in ${path}: expected a positive safe integer.`);
+	return teamId;
+}
+
+export function cursorTeamOptions(teamId?: number): { teamId?: number } {
+	return teamId === undefined ? {} : { teamId };
+}
+
+/** Non-turn callers can display the error without issuing a default-team request. */
+export function tryResolveCursorTeam(): { teamId?: number; teamError?: string } {
+	try {
+		return cursorTeamOptions(resolveCursorTeamId());
+	} catch (error) {
+		return { teamError: error instanceof Error ? error.message : String(error) };
+	}
 }
 
 export function loadCursorSdkUserConfig(path = getCursorSdkUserConfigPath()): CursorSdkConfig {
@@ -469,7 +501,7 @@ export function updateCursorSdkConfig(
 	options: { newFileMode?: number } = {},
 ): Record<string, unknown> {
 	return withCursorSdkConfigLock(path, () => {
-		const updated = update(loadCursorSdkConfigForUpdate(path));
+		const updated = update(readCursorSdkConfigObject(path));
 		const mode = existsSync(path) ? statSync(path).mode & 0o777 : options.newFileMode;
 		replaceJsonFile(path, updated, mode);
 		return updated;

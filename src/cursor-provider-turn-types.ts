@@ -134,6 +134,7 @@ export interface CloudCursorProviderTurnPrepareResult extends CursorProviderTurn
 	execution: "conversation";
 	recordCloudLifecycle: CursorCloudLifecycleRecorder;
 	runtimeTarget: "cloud";
+	teamId?: number;
 	runtime: DirectCursorProviderTurnRuntime;
 	sessionAgentScopeKey?: undefined;
 	sessionAgentLease?: undefined;

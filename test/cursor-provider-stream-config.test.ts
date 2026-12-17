@@ -23,7 +23,8 @@ import { CLOUD_LIFECYCLE_ENTRY_TYPE, registerCursorCloudLifecycleLedger } from "
 import { registerCursorRuntimeControls } from "../src/cursor-state.js";
 import { registerCursorSessionScope } from "../src/cursor-session-scope.js";
 import { __testUtils as contextWindowCacheTestUtils } from "../src/context-window-cache.js";
-import { __testUtils as modelDiscoveryTestUtils } from "../src/model-discovery.js";
+import { __testUtils as modelDiscoveryTestUtils, discoverModels, getCursorModelMetadata } from "../src/model-discovery.js";
+import { fingerprintApiKey, saveModelListCache } from "../src/model-list-cache.js";
 import { __testUtils as cursorSessionScopeTestUtils } from "../src/cursor-session-scope.js";
 import type { Context } from "@earendil-works/pi-ai";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -44,6 +45,47 @@ async function setCursorModeForProviderTest(mode: "agent" | "plan", existing?: R
 describe("streamCursor prompt and model config", () => {
 	beforeEach(resetCursorProviderTestState);
 
+	it("refuses another key's Router mode without a refresh but keeps bundled modes usable", async () => {
+		const root = mkdtempSync(join(tmpdir(), "cursor-catalog-key-"));
+		vi.stubEnv("PI_CODING_AGENT_DIR", root);
+		vi.stubEnv("PI_CURSOR_TEAM_ID", undefined);
+		vi.stubEnv("PI_CURSOR_SDK_DISABLE_MODEL_CACHE", undefined);
+		try {
+			saveModelListCache(fingerprintApiKey("key-a"), [{
+				id: "auto-smart", displayName: "Auto",
+				parameters: [{ id: "optimize_for", values: [{ value: "private" }] }],
+			}]);
+			await discoverModels({ apiKey: "key-a", allowNetwork: false });
+			const id = "auto-smart@private";
+			expect(getCursorModelMetadata(id)?.selectionModelId).toBe("auto-smart");
+			const rejected = await collectEvents(streamCursor(makeModel(id), makeContext(), { apiKey: "key-b" }));
+			expect(mockedCreate).not.toHaveBeenCalled();
+			expect(getErrorEvent(rejected).error.errorMessage).toMatch(/auto-smart@private.*unavailable/);
+			expect(getCursorModelMetadata(id)).toBeUndefined();
+
+			await discoverModels({ allowNetwork: false });
+			mockCreatedAgent({ send: vi.fn().mockResolvedValue({
+				id: "run-1", agentId: "agent-1", status: "finished",
+				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
+				cancel: vi.fn(), supports: () => true, unsupportedReason: () => undefined,
+			}) });
+			await collectEvents(streamCursor(makeModel("auto-smart@cost"), makeContext(), { apiKey: "key-b" }));
+			expect(getCreatedAgentOptions().model).toEqual({ id: "auto-smart", params: [{ id: "optimize_for", value: "cost" }] });
+		} finally {
+			vi.unstubAllEnvs();
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	it("rejects an invalid explicit billing team before starting the SDK", async () => {
+		vi.stubEnv("PI_CURSOR_TEAM_ID", "1.5");
+		try {
+			const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
+			expect(getErrorEvent(events).error.errorMessage).toMatch(/PI_CURSOR_TEAM_ID.*positive safe integer/);
+			expect(mockedCreate).not.toHaveBeenCalled();
+		} finally { vi.unstubAllEnvs(); }
+	});
+
 	it("leaves local safety controls to the SDK by default", async () => {
 		mockCreatedAgent({
 			send: vi.fn().mockResolvedValue({
@@ -61,6 +103,7 @@ describe("streamCursor prompt and model config", () => {
 
 		const local = getCreatedAgentOptions().local;
 		expect(local).toMatchObject({ cwd: process.cwd(), settingSources: ["all"], store: expect.any(Object) });
+		expect(getCreatedAgentOptions()).not.toHaveProperty("teamId");
 		expect(getCreatedAgentOptions()).not.toHaveProperty("tools");
 		expect(local).not.toHaveProperty("autoReview");
 		expect(local).not.toHaveProperty("sandboxOptions");

@@ -135,6 +135,32 @@ describe("Cursor cloud lifecycle ledger", () => {
 		}
 	});
 
+	it.each([undefined, 47])("archives and deletes using the original team (%s) after a team switch", async (teamId) => {
+		const tempDir = mkdtempSync(join(tmpdir(), "cursor-cloud-team-"));
+		try {
+			const manager = SessionManager.create(tempDir, tempDir);
+			manager.appendMessage({ role: "user", content: "request", timestamp: 1 });
+			const pi = createPiHarness();
+			pi.appendEntry.mockImplementation((type, data) => manager.appendCustomEntry(type, data));
+			registerCloudLifecycle(pi);
+			const sessionManager = { getBranch: () => manager.getBranch(), getSessionFile: () => manager.getSessionFile(), getSessionId: () => manager.getSessionId() };
+			await pi.runSessionStart({ sessionManager });
+			const agentId = cloudAgentId();
+			expect(recordCursorCloudLifecycleRun({ agentId, branches: [] }, { teamId })).toBe(true);
+			vi.stubEnv("PI_CURSOR_TEAM_ID", "88");
+			const operations = { archive: vi.fn().mockResolvedValue(undefined), delete: vi.fn().mockResolvedValue(undefined) };
+			cloudLifecycleTestUtils.setSdkOperations(operations);
+			await pi.runCommand("cursor-cloud", `archive ${agentId}`, { sessionManager });
+			await pi.runCommand("cursor-cloud", `delete ${agentId} --yes`, { sessionManager });
+			const expected = teamId === undefined ? { apiKey: "test-key" } : { apiKey: "test-key", teamId };
+			expect(operations.archive.mock.calls).toStrictEqual([[agentId, expected]]);
+			expect(operations.delete.mock.calls).toStrictEqual([[agentId, expected]]);
+		} finally {
+			vi.unstubAllEnvs();
+			rmSync(tempDir, { recursive: true, force: true });
+		}
+	});
+
 	it.each(["archive", "delete"] as const)("keeps %s intent and result in A's durable journal across auth/SDK awaits", async (action) => {
 		resetCloudLifecycleTestState();
 		const tempDir = mkdtempSync(join(tmpdir(), "cursor-cloud-command-owners-"));

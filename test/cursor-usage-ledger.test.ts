@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync,
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { SessionManager, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { AgentUsage, SDKAgent } from "@cursor/sdk";
+import { Agent, type AgentUsage, type SDKAgent } from "@cursor/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { captureCursorUsageRecorder, readCursorUsageView, registerCursorUsageLedger, refreshCursorUsageView } from "../src/cursor-usage-ledger.js";
 import { createExtensionCommandContext, createExtensionTestContext, createPiHarness, makeAssistantMessage, makeModel } from "./helpers/pi-harness.js";
@@ -341,6 +341,26 @@ describe("origin usage recorder and supported view", () => {
 			expect(stdout).not.toHaveBeenCalled();
 		} finally { stderr.mockRestore(); stdout.mockRestore(); }
 	});
+	it.each([undefined, 47])("refreshes the original team (%s) rather than the newly selected team", async teamId => {
+		const s = setup();
+		await s.start(agent(), { teamId });
+		vi.stubEnv("PI_CURSOR_TEAM_ID", "88");
+		const usage = vi.spyOn(Agent, "getUsage").mockResolvedValue(bill());
+		try {
+			const ctx = createExtensionCommandContext({ cwd: s.root });
+			vi.spyOn(ctx.modelRegistry, "getApiKeyForProvider").mockResolvedValue("test-key");
+			await s.harness._commands.get("cursor-usage")!.handler("refresh", { ...ctx, sessionManager: s.manager });
+			const expected = teamId === undefined ? { apiKey: "test-key" } : { apiKey: "test-key", teamId };
+			expect(usage.mock.calls).toStrictEqual([["agent-test", expected]]);
+			const view = readCursorUsageView(s.pi, s.ctx());
+			expect(view.agents[0]?.teamId).toBe(teamId);
+			expect(view.records.at(-1)).toMatchObject({ kind: "refresh", ...(teamId === undefined ? {} : { teamId }) });
+		} finally {
+			usage.mockRestore();
+			vi.unstubAllEnvs();
+		}
+	});
+
 	it("refreshes retired agents through one public bounded observation and exports without replacing files", async () => {
 		const s = setup(); await s.start(agent());
 		const fetch = vi.fn(async () => ({ status: "observed-pending-settlement" as const, snapshot: bill() }));

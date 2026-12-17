@@ -110,7 +110,7 @@ describe("cursor-session-agent local resume", () => {
 		const resumeAgent = vi.fn().mockResolvedValue({ agentId: "agent-new-1", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
 		const agents = { reviewer: { description: "private description", prompt: "private definition prompt", model: "inherit" as const } };
 		const params = { apiKey: "test-key", cwd: root, agentMode: "agent" as const, modelSelection: { id: "fixture" },
-			localResume: true, createAgent, resumeAgent, agents };
+			teamId: 41, localResume: true, createAgent, resumeAgent, agents };
 		try {
 			const manager = SessionManager.create(root, join(root, "sessions"));
 			const pi = createPiHarness();
@@ -152,7 +152,16 @@ describe("cursor-session-agent local resume", () => {
 			const resumed = await acquireSessionCursorAgent(params);
 			expect(resumed.resumed).toBe(true);
 			expect(resumeAgent.mock.calls[0][1].agents).toEqual(agents);
+			expect(resumeAgent.mock.calls[0][1].teamId).toBe(41);
 			expect(resumed.sendState.bootstrapped).toBe(true);
+
+			await sessionAgentTestUtils.disposeAllSessionCursorAgents();
+			resumeTestUtils.reset();
+			await pi.runSessionStart({ cwd: root, sessionManager: sessionManagerContext(SessionManager.open(file, join(root, "sessions"), root)) });
+			const otherTeam = await acquireSessionCursorAgent({ ...params, teamId: 42 });
+			expect(otherTeam.resumed).toBe(false);
+			expect(createAgent.mock.calls.at(-1)![0].teamId).toBe(42);
+			expect(otherTeam.poolKey).not.toBe(lease.poolKey);
 
 			await sessionAgentTestUtils.disposeAllSessionCursorAgents();
 			resumeTestUtils.reset();

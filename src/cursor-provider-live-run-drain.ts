@@ -596,7 +596,7 @@ export async function drainExistingCursorLiveRunBeforeSend(
 	turnDebugRecorder: CursorSdkEventDebugRecorder | undefined,
 	scopeKey: string,
 	occupancyFloor?: number,
-	{ nativeToolsEnabled = true, sandboxEnabled }: CursorLocalRunPolicy = {},
+	{ teamId, billingFingerprint, nativeToolsEnabled = true, sandboxEnabled }: CursorLocalRunPolicy = {},
 ): Promise<CursorLiveRunDrainResult> {
 	turnDebugRecorder?.recordDrainEvent("pre_send_start", {});
 	const run = getPendingCursorLiveRun(context, scopeKey) ?? getActiveCursorLiveRunForCurrentScope(scopeKey);
@@ -609,6 +609,13 @@ export async function drainExistingCursorLiveRunBeforeSend(
 		const lease = await cursorLiveRuns.withRunLease(run, signal, async (): Promise<CursorLiveRunDrainResult> => {
 			// Check under the drain lease, before consuming/delivering Pi results:
 			// resolving a bridge waiter can resume the SDK's old tool surface.
+			if (run.teamId !== teamId) {
+				throw new Error("Cursor billing team changed while a local run is pending; restore the prior team to finish it or run /cursor-abort before retrying.");
+			}
+			// A replay can omit credentials; if supplied, they must identify the original account.
+			if (billingFingerprint !== undefined && run.billingFingerprint !== billingFingerprint) {
+				throw new Error("Cursor API key changed while a local run is pending; restore the prior key to finish it or run /cursor-abort before retrying.");
+			}
 			if ((run.nativeToolsEnabled !== false) !== nativeToolsEnabled) {
 				throw new Error("Cursor native tool policy changed while a local run is pending; restore the prior policy to finish it or run /cursor-abort before retrying. Already-executed work is not undone.");
 			}

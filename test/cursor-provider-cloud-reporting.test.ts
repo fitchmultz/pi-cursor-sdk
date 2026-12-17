@@ -8,6 +8,7 @@ import {
 	makeContext,
 	makeModel,
 	mockCreatedAgent,
+	mockedCreate,
 	resetCursorProviderTestState,
 	type CursorDeltaHandler,
 } from "./helpers/cursor-provider-harness.js";
@@ -28,9 +29,11 @@ describe("streamCursor cloud reporting", () => {
 
 	afterEach(() => {
 		cloudLifecycleTestUtils.reset();
+		vi.unstubAllEnvs();
 	});
 
 	it("streams bounded cloud completion telemetry, records lifecycle, and keeps raw usage out of pi usage", async () => {
+		vi.stubEnv("PI_CURSOR_TEAM_ID", "42");
 		process.env.PI_CURSOR_RUNTIME = "cloud";
 		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
 		process.env.PI_CURSOR_CLOUD_ACK = "1";
@@ -91,6 +94,9 @@ describe("streamCursor cloud reporting", () => {
 			expect(thinking).toContain("raw usage (display only): input 1,000, output 200, cache read 300, cache write 40, total 1,540");
 			expect(listArtifacts).toHaveBeenCalledTimes(1);
 			expect(fetchSpy.mock.calls[0]?.[0].toString()).toContain(`/v1/agents/${CLOUD_AGENT_ID}/usage?runId=run-1`);
+			expect(mockedCreate).toHaveBeenCalledWith(expect.objectContaining({ teamId: 42 }));
+			expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get("x-cursor-team-id")).toBe("42");
+			for (const [, entry] of pi.appendEntry.mock.calls) expect(entry).toHaveProperty("teamId", 42);
 
 			const done = getDoneEvent(events);
 			expect(done.message.usage.input).toBeGreaterThan(0);

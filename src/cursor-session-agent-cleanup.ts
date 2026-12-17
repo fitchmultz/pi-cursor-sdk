@@ -1,6 +1,7 @@
 import type { LocalAgentStore } from "@cursor/sdk";
 import type { ExtensionAPI, ExtensionCommandContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { fuzzyFilter, type AutocompleteItem } from "@earendil-works/pi-tui";
+import { tryResolveCursorTeam } from "./cursor-config.js";
 import { asRecord, getString } from "./cursor-record-utils.js";
 import { fsyncExistingRegularFile } from "./cursor-durable-fs.js";
 import { scrubSensitiveText } from "./cursor-sensitive-text.js";
@@ -75,7 +76,7 @@ type LocalResumeCleanupCommandContext = Pick<ExtensionCommandContext, "cwd"> & {
 	ui: Pick<ExtensionCommandContext["ui"], "notify">;
 };
 type LocalResumeCleanupSdkOperations = {
-	delete(agentId: string, options?: { cwd?: string; store?: LocalAgentStore }): Promise<void>;
+	delete(agentId: string, options?: { cwd?: string; store?: LocalAgentStore; teamId?: number }): Promise<void>;
 };
 
 class InvalidCursorSessionStoreIdentityError extends Error {}
@@ -305,6 +306,11 @@ export async function runCursorSessionAgentCleanupCommand(pi: LocalResumeCleanup
 		return;
 	}
 
+	const team = tryResolveCursorTeam();
+	if (team.teamError) {
+		ctx.ui.notify(team.teamError, "error");
+		return;
+	}
 	if (!scope.sessionFile || !appendDurableCleanupEntry(pi, ctx, { action: "delete", phase: "intent", ...baseEntry })) {
 		ctx.ui.notify("Cleanup intent could not be durably recorded. No agents were deleted.", "error");
 		return;
@@ -332,7 +338,7 @@ export async function runCursorSessionAgentCleanupCommand(pi: LocalResumeCleanup
 					const release = claimCursorLocalAgent(identity, agentId);
 					if (!release) throw new Error("Cursor local agent is still owned by an active runtime");
 					try {
-						await operations.delete(agentId, { cwd: ctx.cwd, store: openedStore.store });
+						await operations.delete(agentId, { cwd: ctx.cwd, store: openedStore.store, ...team });
 					} finally { release(); }
 					deletedAgentIds.push(agentId);
 				} catch (error) {

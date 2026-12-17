@@ -15,6 +15,7 @@ import {
 import { BUNDLED_CONTEXT_WINDOWS } from "./bundled-context-windows.js";
 import { loadContextWindowCache } from "./context-window-cache.js";
 import { loadCursorSdk } from "./cursor-sdk-runtime.js";
+import { cursorTeamOptions } from "./cursor-config.js";
 import { normalizeCursorApiKey } from "./cursor-api-key.js";
 import { sanitizeCursorProviderError } from "./cursor-provider-errors.js";
 import {
@@ -46,15 +47,18 @@ export interface CursorModelFallbackIssue {
  * Where an applied catalog came from: `live` is a Cursor response fetched for that publication,
  * `cache` a previously fetched catalog, and `bundled` the generated fallback.
  */
-export type CursorModelCatalogProvenance =
-	| { source: "live"; issue?: undefined }
-	| { source: "cache"; issue?: CursorModelFallbackIssue }
-	| { source: "bundled"; issue: CursorModelFallbackIssue };
+export type CursorModelCatalogProvenance = { teamId?: number } & (
+	| { source: "live"; keyFingerprint: string; issue?: undefined }
+	| { source: "cache"; keyFingerprint: string; issue?: CursorModelFallbackIssue }
+	| { source: "bundled"; keyFingerprint?: never; issue: CursorModelFallbackIssue }
+);
 
 export interface DiscoverModelsOptions {
 	/** Receives the provenance and selection metadata of each catalog this call applies. */
 	onCatalog?: (provenance: CursorModelCatalogProvenance, metadata?: readonly CursorModelMetadata[]) => void;
 	apiKey?: string;
+	teamId?: number;
+	teamError?: string;
 	allowNetwork?: boolean;
 	signal?: AbortSignal;
 	/** Native publication owns models, metadata, cache and provenance changes together. */
@@ -94,6 +98,7 @@ export interface CursorModelMetadata {
 }
 
 const metadataByPiModelId = new Map<string, CursorModelMetadata>();
+let metadataCatalog: CursorModelCatalogProvenance | undefined;
 
 function cloneParams(params: ModelParameterValue[]): ModelParameterValue[] {
 	return params.map((param) => ({ ...param }));
@@ -307,7 +312,15 @@ export function snapshotCursorModelMetadata(): CursorModelMetadata[] {
 	return [...metadataByPiModelId.values()].map((entry) => structuredClone(entry));
 }
 
-export function replaceCursorModelMetadata(entries: readonly CursorModelMetadata[]): void {
+export function invalidateCursorModelMetadataForCredential(keyFingerprint: string, teamId?: number): void {
+	if (!metadataCatalog || metadataCatalog.source === "bundled") return;
+	if (metadataCatalog.teamId === teamId && metadataCatalog.keyFingerprint === keyFingerprint) return;
+	metadataCatalog = undefined;
+	metadataByPiModelId.clear();
+}
+
+export function replaceCursorModelMetadata(entries: readonly CursorModelMetadata[], provenance: CursorModelCatalogProvenance): void {
+	metadataCatalog = provenance;
 	metadataByPiModelId.clear();
 	for (const entry of entries) metadataByPiModelId.set(entry.piModelId, structuredClone(entry));
 }
@@ -402,25 +415,29 @@ async function publishModelItems(
 	items: ModelListItem[],
 	options: DiscoverModelsOptions,
 	provenance: CursorModelCatalogProvenance,
-	cacheFingerprint?: string,
 ): Promise<ProviderModelConfig[]> {
 	options.signal?.throwIfAborted();
 	const metadata = new Map<string, CursorModelMetadata>();
 	const models = registerModelItems(items, metadata);
 	const snapshot = [...metadata.values()];
+	const catalog = { ...provenance, ...cursorTeamOptions(options.teamId) };
 	const update = () => {
+		metadataCatalog = catalog;
 		metadataByPiModelId.clear();
 		for (const [id, value] of metadata) metadataByPiModelId.set(id, value);
-		if (cacheFingerprint) saveModelListCache(cacheFingerprint, items);
-		options.onCatalog?.(provenance, snapshot);
+		if (catalog.source === "live") saveModelListCache(catalog.keyFingerprint, items);
+		options.onCatalog?.(catalog, snapshot);
 	};
-	if (options.publish) await options.publish(models, provenance, update, snapshot);
+	if (options.publish) await options.publish(models, catalog, update, snapshot);
 	else update();
 	return models;
 }
 
 export async function discoverModels(options: DiscoverModelsOptions = {}): Promise<ProviderModelConfig[]> {
 	options.signal?.throwIfAborted();
+	if (options.teamError) {
+		return useFallbackModels(options, { reason: "discovery-failed", message: options.teamError });
+	}
 	const apiKey = normalizeCursorApiKey(options.apiKey);
 	if (!apiKey) {
 		return useFallbackModels(options, {
@@ -429,14 +446,14 @@ export async function discoverModels(options: DiscoverModelsOptions = {}): Promi
 		});
 	}
 
-	const keyFingerprint = fingerprintApiKey(apiKey);
+	const keyFingerprint = fingerprintApiKey(apiKey, options.teamId);
 
 	if (!options.forceRefresh || options.allowNetwork === false) {
 		const cachedModels = options.allowNetwork === false
 			? loadAnyCachedModelCatalog(keyFingerprint)?.models
 			: loadFreshCachedModels(keyFingerprint);
 		if (cachedModels && cachedModels.length > 0) {
-			return publishModelItems(cachedModels, options, { source: "cache" });
+			return publishModelItems(cachedModels, options, { source: "cache", keyFingerprint });
 		}
 	}
 
@@ -452,10 +469,10 @@ export async function discoverModels(options: DiscoverModelsOptions = {}): Promi
 		options.signal?.throwIfAborted();
 		// SDK 1.0.37 CursorRequestOptions has no caller signal. A late response
 		// still cannot publish outside the native generation that requested it.
-		const models = await Cursor.models.list({ apiKey });
+		const models = await Cursor.models.list({ apiKey, ...cursorTeamOptions(options.teamId) });
 		options.signal?.throwIfAborted();
 		if (models.length > 0) {
-			return publishModelItems(models, options, { source: "live" }, keyFingerprint);
+			return publishModelItems(models, options, { source: "live", keyFingerprint });
 		}
 		return useFallbackModels(options, {
 			reason: "empty-model-list",
@@ -469,7 +486,7 @@ export async function discoverModels(options: DiscoverModelsOptions = {}): Promi
 		// provenance visible so refresh commands do not claim a live refresh worked.
 		const cachedCatalog = loadAnyCachedModelCatalog(keyFingerprint);
 		if (cachedCatalog && cachedCatalog.models.length > 0) {
-			return publishModelItems(cachedCatalog.models, options, { source: "cache", issue: {
+			return publishModelItems(cachedCatalog.models, options, { source: "cache", keyFingerprint, issue: {
 				reason: "cached-after-error",
 				message: `Cursor model discovery failed; using cached Cursor model catalog from ${new Date(cachedCatalog.fetchedAt).toISOString()}. ${errorMessage}`,
 				errorMessage,

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -32,6 +32,7 @@ import {
 	parseCursorSdkConfig,
 	resolveCursorFastDefault,
 	resolveCursorSdkConfig,
+	resolveCursorTeamId,
 	updateCursorSdkConfig,
 } from "../src/cursor-config.js";
 
@@ -68,6 +69,32 @@ describe("Cursor SDK config resolver", () => {
 
 	afterEach(() => {
 		rmSync(root, { recursive: true, force: true });
+	});
+
+	it("resolves billing only from the environment or the personal file", () => {
+		const path = getCursorSdkUserConfigPath(agentDir);
+		mkdirSync(agentDir);
+		updateCursorSdkConfig(getCursorSdkProjectConfigPath(cwd), () => ({ teamId: 99 }));
+		expect(loadCursorSdkConfig({ agentDir, cwd, projectTrusted: true }).project).not.toHaveProperty("teamId");
+		expect(resolveCursorTeamId({}, path)).toBeUndefined();
+		writeFileSync(path, JSON.stringify({ teamId: 23 }));
+		expect(resolveCursorTeamId({ PI_CURSOR_TEAM_ID: "  " }, path)).toBe(23);
+		expect(resolveCursorTeamId({ PI_CURSOR_TEAM_ID: " 42 " }, path)).toBe(42);
+		for (const value of ["oops", "2x", "1e3", "+1", "0x10", "0", "-1", "1.5", "9007199254740992"]) {
+			expect(() => resolveCursorTeamId({ PI_CURSOR_TEAM_ID: value }, path)).toThrow(/PI_CURSOR_TEAM_ID.*positive safe integer/);
+		}
+		writeFileSync(path, '{"teamId": 23,}');
+		expect(() => resolveCursorTeamId({}, path)).toThrow(/Invalid JSON in Cursor SDK config/);
+		for (const teamId of ["42", false, null, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+			writeFileSync(path, JSON.stringify({ teamId }));
+			expect(() => resolveCursorTeamId({}, path)).toThrow(/teamId.*positive safe integer/);
+			expect(resolveCursorTeamId({ PI_CURSOR_TEAM_ID: "42" }, path)).toBe(42);
+		}
+		if (process.platform !== "win32") {
+			const loopPath = join(agentDir, "loop-cursor-sdk.json");
+			symlinkSync(loopPath, loopPath);
+			expect(() => resolveCursorTeamId({}, loopPath)).toThrow(/Failed to read Cursor SDK config/);
+		}
 	});
 
 	it("validates named subagents individually without forwarding unsupported fields", () => {

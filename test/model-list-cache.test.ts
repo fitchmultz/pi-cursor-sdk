@@ -68,6 +68,12 @@ describe("model-list-cache", () => {
 		expect(statSync(cachePath).mode & 0o777).toBe(0o600);
 	});
 
+	it("keeps the historic digest unless the billing team is explicit", () => {
+		expect(fp).toBe("62af8704764faf8e");
+		expect(fingerprintApiKey("test-key", 1)).not.toBe(fp);
+		expect(fingerprintApiKey("test-key", 1)).not.toBe(fingerprintApiKey("test-key", 2));
+	});
+
 	it("misses when the key fingerprint differs", () => {
 		saveModelListCache(fp, MODELS);
 		expect(loadFreshCachedModels(fingerprintApiKey("other-key"))).toBeUndefined();

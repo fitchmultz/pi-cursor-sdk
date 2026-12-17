@@ -1,5 +1,6 @@
 import type { ModelSelection, SDKAgent } from "@cursor/sdk";
 import { buildCursorSummaryPrompt, estimateCursorPromptTokens } from "./context.js";
+import { cursorTeamOptions } from "./cursor-config.js";
 import { configureCursorSdkHttp1 } from "./cursor-http1.js";
 import { createCursorNativeReplayId } from "./cursor-provider-live-run-drain.js";
 import type { PrepareCursorProviderTurnParams } from "./cursor-provider-turn-prepare.js";
@@ -45,6 +46,7 @@ export async function prepareCursorSummaryProviderTurn(
 		throwIfAborted();
 		agent = await suppressCursorSdkOutput(() => sdk.Agent.create({
 			apiKey: resolvedApiKey,
+			...cursorTeamOptions(prepareParams.teamId),
 			model: selection,
 			mode: "agent",
 			tools: [],

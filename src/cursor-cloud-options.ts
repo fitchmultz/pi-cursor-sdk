@@ -1,5 +1,5 @@
 import type { AgentModeOption, AgentOptions, ModelSelection } from "@cursor/sdk";
-import { isCursorCloudEnvironmentType, type CursorResolvedSdkConfig } from "./cursor-config.js";
+import { cursorTeamOptions, isCursorCloudEnvironmentType, type CursorResolvedSdkConfig } from "./cursor-config.js";
 import {
 	normalizeCursorCloudStartingRef,
 	parseCursorCloudRepositoryUrl,
@@ -45,6 +45,7 @@ const CLOUD_LOCAL_STATE_REASON_LABELS: Record<CursorCloudLocalStateUnknownReason
 
 export function buildCursorCloudAgentOptions(options: {
 	apiKey: string;
+	teamId?: number;
 	modelSelection: ModelSelection;
 	agentMode: AgentModeOption;
 	resolvedConfig: CursorResolvedSdkConfig;
@@ -89,6 +90,7 @@ export function buildCursorCloudAgentOptions(options: {
 	};
 	return {
 		apiKey: options.apiKey,
+		...cursorTeamOptions(options.teamId),
 		model: options.modelSelection,
 		mode: options.agentMode,
 		...(options.name ? { name: options.name } : {}),

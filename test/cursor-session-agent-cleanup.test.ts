@@ -550,6 +550,18 @@ describe("cursor-session-agent-cleanup", () => {
 		expect(ctx.ui.notify).toHaveBeenCalledWith(expect.stringContaining("No agents were deleted"), "error");
 	});
 
+	it("reports an invalid billing selection before recording any deletion intent", async () => {
+		const entries = linearEntries([resumeEntry("r1", resumeData("agent-old")), resumeEntry("r2", resumeData("agent-active", { cleanupCandidates: [{ agentId: "agent-old" }] }))]);
+		const appendEntry = vi.fn();
+		const ctx = makeContext(entries);
+		vi.stubEnv("PI_CURSOR_TEAM_ID", "bad");
+		try {
+			await runCursorSessionAgentCleanupCommand({ appendEntry }, "--yes", ctx);
+			expect(appendEntry).not.toHaveBeenCalled();
+			expect(ctx.ui.notify).toHaveBeenCalledWith(expect.stringContaining("PI_CURSOR_TEAM_ID"), "error");
+		} finally { vi.unstubAllEnvs(); }
+	});
+
 	it("keeps a durable intent when result append fails after a delete", async () => {
 		const entries = linearEntries([resumeEntry("r1", resumeData("agent-old")), resumeEntry("r2", resumeData("agent-active", { cleanupCandidates: [{ agentId: "agent-old" }] }))]);
 		const appendEntry = vi.fn((_type: string, value?: unknown) => {

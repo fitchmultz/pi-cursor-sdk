@@ -5,6 +5,7 @@ import { fuzzyFilter, type AutocompleteItem } from "@earendil-works/pi-tui";
 import { createRegularFileExclusive } from "./cursor-durable-fs.js";
 import { fetchCursorSdkAgentUsage } from "./cursor-sdk-billed-usage.js";
 import { resolveCursorApiKey } from "./cursor-api-key.js";
+import { cursorTeamOptions } from "./cursor-config.js";
 import { loadCursorSdk } from "./cursor-sdk-runtime.js";
 import { readCursorUsageView, refreshCursorUsageView, type CursorUsageView } from "./cursor-usage-ledger.js";
 
@@ -72,7 +73,10 @@ export function registerCursorUsageCommand(pi: Pick<ExtensionAPI, "appendEntry" 
 				if (argument === "refresh") {
 					const { Agent } = await loadCursorSdk();
 					const apiKey = resolveCursorApiKey(await ctx.modelRegistry.getApiKeyForProvider("cursor"));
-					view = await refreshCursorUsageView(pi, ctx, agentId => fetchCursorSdkAgentUsage({ getUsage: () => Agent.getUsage(agentId, { apiKey }) }));
+					// Refresh only visits ledger agents. An absent team means the original default.
+					view = await refreshCursorUsageView(pi, ctx, (agentId, teamId) => fetchCursorSdkAgentUsage({
+						getUsage: () => Agent.getUsage(agentId, { apiKey, ...cursorTeamOptions(teamId) }),
+					}));
 				} else if (argument.startsWith("export ")) {
 					const path = resolve(ctx.cwd, argument.slice(7).trim());
 					const fd = createRegularFileExclusive(path, constants.O_WRONLY, 0o600);

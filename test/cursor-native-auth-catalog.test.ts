@@ -8,7 +8,7 @@ import { createExtensionRegistrationPi } from "./helpers/pi-harness.js";
 import extension from "../src/index.js";
 import { __testUtils as outputFilterTestUtils } from "../src/cursor-sdk-output-filter.js";
 import * as sdkRuntime from "../src/cursor-sdk-runtime.js";
-import { buildCursorModelSelection, getCursorModelMetadata } from "../src/model-discovery.js";
+import { buildCursorModelSelection, getCursorModelMetadata, invalidateCursorModelMetadataForCredential } from "../src/model-discovery.js";
 import { fingerprintApiKey, saveModelListCache } from "../src/model-list-cache.js";
 
 // Only external Cursor catalog data is substituted. Auth, composition,
@@ -79,6 +79,50 @@ it("real same-session login/rotation/logout updates cached metadata with zero ca
 		expect(existsSync(join(root, "cursor-sdk-model-list.json"))).toBe(false);
 		expect(load).not.toHaveBeenCalled();
 		expect(list).not.toHaveBeenCalled();
+	} finally { await pi.runSessionShutdown(); }
+});
+
+it("keeps Pi usable on invalid billing settings without reading the default catalog or calling Cursor", async () => {
+	const apiKey = "synthetic-shared";
+	vi.stubEnv("CURSOR_API_KEY", apiKey);
+	vi.stubEnv("PI_CURSOR_TEAM_ID", "bad");
+	saveModelListCache(fingerprintApiKey(apiKey), [item("default-team")]);
+	const { registry, pi, runtime, notify } = await fixture();
+	try {
+		expect(runtime.getModels("cursor").some(model => model.id === "grok-4.6")).toBe(true);
+		expect(getCursorModelMetadata("default-team")).toBeUndefined();
+		await pi.runCommand("cursor-refresh-models", "", { modelRegistry: registry, hasUI: true, ui: { notify } });
+		expect(notify).toHaveBeenCalledWith(expect.stringMatching(/PI_CURSOR_TEAM_ID.*positive safe integer/), "warning");
+		expect(list).not.toHaveBeenCalled();
+		vi.stubEnv("PI_CURSOR_TEAM_ID", "42");
+		list.mockResolvedValueOnce([item("fixed-team")]);
+		await registry.refresh({ providers: ["cursor"], allowNetwork: true, force: true });
+		expect(list.mock.calls).toStrictEqual([[{ apiKey, teamId: 42 }]]);
+		expect(getCursorModelMetadata("fixed-team")).toBeDefined();
+	} finally { await pi.runSessionShutdown(); }
+});
+
+it("scopes startup, cache-only and live catalogs to the personal team with the same key", async () => {
+	const apiKey = "synthetic-shared";
+	vi.stubEnv("CURSOR_API_KEY", apiKey);
+	writeFileSync(join(root, "cursor-sdk.json"), JSON.stringify({ teamId: 41 }));
+	saveModelListCache(fingerprintApiKey(apiKey, 41), [item("first-team")]);
+	const { registry, pi, runtime } = await fixture(undefined, false);
+	try {
+		expect(getCursorModelMetadata("first-team")).toBeDefined();
+		await pi.runSessionStart({ modelRegistry: registry });
+		vi.stubEnv("PI_CURSOR_TEAM_ID", "42");
+		await registry.refresh({ providers: ["cursor"], allowNetwork: false });
+		expect(runtime.getModels("cursor").some(model => model.id === "first-team")).toBe(false);
+		expect(getCursorModelMetadata("first-team")).toBeUndefined();
+		expect(list).not.toHaveBeenCalled();
+		list.mockResolvedValueOnce([item("second-team")]);
+		await registry.refresh({ providers: ["cursor"], allowNetwork: true, force: true });
+		expect(list.mock.calls).toStrictEqual([[{ apiKey, teamId: 42 }]]);
+		invalidateCursorModelMetadataForCredential(fingerprintApiKey(apiKey, 42), 42);
+		expect(getCursorModelMetadata("second-team")).toBeDefined();
+		invalidateCursorModelMetadataForCredential(fingerprintApiKey("another-key", 42), 42);
+		expect(getCursorModelMetadata("second-team")).toBeUndefined();
 	} finally { await pi.runSessionShutdown(); }
 });
 

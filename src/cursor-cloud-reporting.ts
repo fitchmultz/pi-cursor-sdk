@@ -35,6 +35,7 @@ export interface FetchCursorCloudRawUsageOptions {
 	agentId: string;
 	runId?: string;
 	apiKey: string | undefined;
+	teamId?: number;
 	baseUrl?: string;
 	fetchImpl?: typeof fetch;
 	timeoutMs?: number;
@@ -155,6 +156,7 @@ export async function fetchCursorCloudRawUsage(
 			headers: {
 				Authorization: `Bearer ${options.apiKey}`,
 				"x-cursor-client-type": "sdk",
+				...(options.teamId === undefined ? {} : { "x-cursor-team-id": String(options.teamId) }),
 			},
 		}, options.timeoutMs));
 		const runs = getArray(body, "runs") ?? [];
@@ -185,6 +187,7 @@ export async function collectCursorCloudRunReport(options: {
 	run: Run;
 	waitResult: RunResult;
 	apiKey: string | undefined;
+	teamId?: number;
 	agentUsage?: unknown;
 }): Promise<CursorCloudRunReport> {
 	const listArtifacts = options.agent.listArtifacts;
@@ -199,7 +202,7 @@ export async function collectCursorCloudRunReport(options: {
 				: undefined;
 	const [artifactResult, restUsage] = await Promise.all([
 		typeof listArtifacts === "function" ? withTimeout(listArtifacts.call(options.agent)) : undefined,
-		sdkUsage ? undefined : fetchCursorCloudRawUsage({ agentId: options.run.agentId, runId: options.run.id, apiKey: options.apiKey }),
+		sdkUsage ? undefined : fetchCursorCloudRawUsage({ agentId: options.run.agentId, runId: options.run.id, apiKey: options.apiKey, teamId: options.teamId }),
 	]);
 	const usage = sdkUsage ?? restUsage;
 	const waitBranches = getArray(getRecord(asRecord(options.waitResult), "git"), "branches");

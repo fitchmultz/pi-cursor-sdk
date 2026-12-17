@@ -142,16 +142,28 @@ describe("provider header receipts and operation membership", () => {
 		expect(ownership).toHaveProperty("request", { purpose: "normal" });
 	});
 
-	it("rejects unowned requests and closed bindings rather than borrowing sibling state", async () => {
-		const b = await binding(); const sibling = await binding(); const headers = {};
-		await sibling.pi.invokeEventWithContext("before_provider_headers", { type: "before_provider_headers", headers }, sibling.ctx);
-		const wrongOwner = await collectEvents(b.stream(makeModel(), b.context(), { headers }));
-		expect(wrongOwner.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("does not belong") } });
-		const missing = await collectEvents(b.stream(makeModel(), b.context()));
-		expect(missing.at(-1)?.type).toBe("error");
+	it.each(["active", "closed"])("delegates a one-shot receipt when the sibling registration is %s", async (state) => {
+		const a = await binding(); const b = await binding();
+		if (state === "closed") await b.pi.runSessionShutdown({ reason: "quit" });
+		const headers = {};
+		await a.pi.invokeEventWithContext("before_provider_headers", { type: "before_provider_headers", headers }, a.ctx);
+		const events = await collectEvents(b.stream(makeModel(), a.context(), { headers }));
+		expect(events.at(-1)?.type).toBe("done");
+		const sessionId = a.manager.getSessionId();
+		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toMatchObject({ scope: { sessionId }, request: { purpose: "normal", occupancyFloor: 100000 } });
+		const replay = await collectEvents(a.stream(makeModel(), a.context(), { headers, sessionId }));
+		expect(replay.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("no native session request receipt") } });
+		expect(streamCursor).toHaveBeenCalledTimes(1);
+	});
+
+	it("rejects side calls through a closed registration even when they name a live sibling", async () => {
+		const a = await binding(); const b = await binding();
 		await b.pi.runSessionShutdown({ reason: "quit" });
-		const closed = await collectEvents(b.stream(makeModel(), b.context()));
-		expect(closed.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("not active") } });
+		for (const sessionId of [undefined, a.manager.getSessionId()]) {
+			const closed = await collectEvents(b.stream(makeModel(), a.context(), { sessionId }));
+			expect(closed.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("not active") } });
+		}
+		expect(streamCursor).not.toHaveBeenCalled();
 	});
 
 	it("serves a receipt-less side call from the only live session, isolated from its own turn", async () => {
@@ -416,6 +428,88 @@ describe("provider header receipts and operation membership", () => {
 				next = liveCatalog;
 				await refreshCurrent();
 				expect(seen).toEqual([ownStartup, liveCatalog]);
+			} finally {
+				vi.doUnmock("../src/model-discovery.js");
+				vi.resetModules();
+			}
+		});
+
+		it("hands provider registration and its published catalog to a live shared-runtime sibling on shutdown without touching independent runtimes", async () => {
+			const makeDef = (id: string) => ({
+				id, name: id, reasoning: false, input: ["text"] as ("text" | "image")[],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 128000, maxTokens: 16384,
+			});
+			const makeMeta = (piModelId: string, baseModelId = piModelId, selectionModelId = piModelId) => ({
+				piModelId, baseModelId, selectionModelId, displayName: piModelId, defaultParams: [], contextWindow: 128000,
+				supportsFast: false, defaultFast: false, supportsReasoning: false,
+				parameterIds: { context: false, reasoning: false, effort: false, thinking: false, reasoning_effort: false, fast: false },
+			});
+			let nextDefs = [makeDef("b-model"), makeDef("b-alias")];
+			let nextMeta = [makeMeta("b-model"), makeMeta("b-alias", "b-model", "b-model:fast")];
+			let next: CursorModelCatalogProvenance = liveCatalog;
+			vi.doMock("../src/model-discovery.js", async () => {
+				const actual = await vi.importActual<typeof import("../src/model-discovery.js")>("../src/model-discovery.js");
+				return { ...actual, discoverModels: vi.fn(async (options: { publish?: (definitions: typeof nextDefs, provenance: CursorModelCatalogProvenance, update: () => void, metadata?: typeof nextMeta) => Promise<unknown> }) => {
+					await options.publish?.(nextDefs, next, () => {}, nextMeta);
+					return nextDefs;
+				}) };
+			});
+			try {
+				const load = async () => { vi.resetModules(); return await import("../src/cursor-provider-binding.js"); };
+				const sharedSlot: { provider?: NonNullable<ReturnType<typeof createPiHarness>["_registered"][number]["provider"]> } = {};
+				const independentSlot: { provider?: NonNullable<ReturnType<typeof createPiHarness>["_registered"][number]["provider"]> } = {};
+				const makeRegistry = (slot: typeof sharedSlot) => ({
+					getProviderAuth: async () => undefined,
+					getRegisteredNativeProvider: () => slot.provider,
+					refresh: async () => ({ aborted: false, errors: new Map() }),
+				}) as unknown as ExtensionContext["modelRegistry"];
+				const wireRegistration = (harness: ReturnType<typeof createPiHarness>, slot: typeof sharedSlot) => {
+					const original = harness.registerProvider.bind(harness);
+					harness.registerProvider = ((...args: Parameters<typeof harness.registerProvider>) => {
+						original(...args);
+						slot.provider = harness._registered.at(-1)?.provider;
+					}) as typeof harness.registerProvider;
+				};
+				const survivor = createPiHarness(); const survivorSeen: CursorModelCatalogProvenance[] = [];
+				wireRegistration(survivor, sharedSlot);
+				onTestFinished(async () => { await survivor.runSessionShutdown({ reason: "quit" }); });
+				(await load()).registerCursorProviderBinding(survivor)([makeDef("a-model")], (provenance) => { survivorSeen.push(provenance); }, [makeMeta("a-model")]);
+				const survivorProvider = sharedSlot.provider!;
+				await survivor.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, createExtensionTestContext({ modelRegistry: makeRegistry(sharedSlot) }));
+
+				const independent = createPiHarness();
+				wireRegistration(independent, independentSlot);
+				onTestFinished(async () => { await independent.runSessionShutdown({ reason: "quit" }); });
+				(await load()).registerCursorProviderBinding(independent)([makeDef("independent-model")], () => {});
+				const independentRegistrations = independent._registered.length;
+				await independent.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, createExtensionTestContext({ modelRegistry: makeRegistry(independentSlot) }));
+
+				const closing = createPiHarness();
+				wireRegistration(closing, sharedSlot);
+				(await load()).registerCursorProviderBinding(closing)([makeDef("b-initial")], () => {});
+				await closing.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, createExtensionTestContext({ modelRegistry: makeRegistry(sharedSlot) }));
+				expect(sharedSlot.provider).not.toBe(survivorProvider);
+				await sharedSlot.provider!.refreshModels!({ allowNetwork: true, force: true, signal: new AbortController().signal, publish: async (publication: { update?: () => void }) => { publication.update?.(); return true; } });
+				expect(sharedSlot.provider!.getModels().map(m => m.id)).toContain("b-model");
+
+				// Immediately after B shuts down (before any new refresh), A takes over
+				// with B's last published models and alias filter intact.
+				await closing.runSessionShutdown({ reason: "quit" });
+				expect(sharedSlot.provider).toBe(survivorProvider);
+				expect(independent._registered).toHaveLength(independentRegistrations);
+				const handedOffRows = sharedSlot.provider!.getModels();
+				expect(handedOffRows.map(m => m.id)).toContain("b-model");
+				expect(handedOffRows.map(m => m.id)).toContain("b-alias");
+				expect(handedOffRows.map(m => m.id)).not.toContain("a-model");
+				expect(sharedSlot.provider!.filterModels!(handedOffRows, undefined as never).map(m => m.id)).toContain("b-model");
+				expect(sharedSlot.provider!.filterModels!(handedOffRows, undefined as never).map(m => m.id)).not.toContain("b-alias");
+
+				nextDefs = [makeDef("after-handoff")];
+				nextMeta = [makeMeta("after-handoff")];
+				next = { source: "cache", keyFingerprint: liveCatalog.keyFingerprint };
+				await sharedSlot.provider!.refreshModels!({ allowNetwork: true, force: true, signal: new AbortController().signal, publish: async (publication: { update?: () => void }) => { publication.update?.(); return true; } });
+				expect(sharedSlot.provider!.getModels().map(m => m.id)).toContain("after-handoff");
+				expect(survivorSeen.at(-1)).toEqual(next);
 			} finally {
 				vi.doUnmock("../src/model-discovery.js");
 				vi.resetModules();

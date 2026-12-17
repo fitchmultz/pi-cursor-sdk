@@ -24,7 +24,6 @@ import { getCursorSessionScopeSnapshot, isCursorExtensionDisposed, isOnlyLiveCur
 import { captureCursorRequestProjection, resolveCursorRequestProvenance, type CursorRequestProvenance } from "./cursor-request-provenance.js";
 import type { CursorSdkOutputNoticeHandler } from "./cursor-sdk-output-filter.js";
 
-export const CURSOR_PROVIDER_OWNERSHIP_ERROR = "Cursor provider ownership is unavailable: this request does not belong to the active Cursor registration. Reload this session's extensions to restore its Cursor registration; use independent ModelRuntime instances for sibling sessions.";
 /** A call that arrived without a native session receipt: neither this session's stream nor a sibling's. */
 const RECEIPTLESS_OWNERSHIP_ERROR = "Cursor provider ownership is unavailable: this call has no native session request receipt. For a local side call, use fresh headers and a sessionId that identifies one live session. Otherwise use the owning AgentSession's stream path or an independent child AgentSession.";
 type BindingExtension = Pick<ExtensionAPI, "on" | "registerProvider" | "appendEntry" | "getSessionName">;
@@ -62,7 +61,7 @@ interface RequestReceipt {
 	serve: ReturnType<typeof createCursorLazyStream>;
 }
 // Pi evaluates each extension instance with its own module graph. Hosts that share one
-// ModelRuntime keep the first instance's provider, so receipts must be visible process-wide.
+// ModelRuntime can dispatch through a sibling's provider, so receipts must be visible process-wide.
 const requestOwners = processState("pi-cursor-sdk.provider-request-receipts.v1", () => new WeakMap<object, RequestReceipt>());
 // Header objects a stream call already spent. A second call on one of these replays a consumed
 // receipt, so it keeps failing closed rather than being treated as a side call.
@@ -95,12 +94,18 @@ function receiptlessServeFor(sessionId: string): RequestReceipt["serve"] {
 // Keep the argument order used by other loaded copies of this extension.
 type CatalogWireListener = (issue: CursorModelFallbackIssue | undefined, metadata: readonly CursorModelMetadata[], provenance: CursorModelCatalogProvenance) => void;
 interface CatalogChannel { published: boolean; issue?: CursorModelFallbackIssue; metadata?: readonly CursorModelMetadata[]; provenance?: CursorModelCatalogProvenance }
+interface CatalogHandoff {
+	catalog: ReturnType<typeof providerCatalog>;
+	aliasModelIds: ReadonlySet<string>;
+	channel: CatalogChannel;
+}
 interface CatalogSubscriber {
 	stream: object;
 	binding: SharedProviderBinding;
 	pi: BindingExtension;
 	listener: CatalogWireListener;
 	servingStream(): object | undefined;
+	reregister?: (handoff?: CatalogHandoff) => void;
 }
 // Sessions served by another instance's provider learn its catalog provenance here.
 // The channel is keyed by the raw native stream. Subscribers resolve that stream through
@@ -157,6 +162,7 @@ export function registerCursorProviderBinding(
 ) {
 	const binding = new ProviderBinding();
 	let current: ReturnType<typeof providerCatalog>;
+	let aliasModelIds: ReadonlySet<string> = new Set();
 	let registry: ExtensionContext["modelRegistry"] | undefined;
 	// The session's own context, re-captured on every start. A receipt-less side call has none
 	// of its own, so it borrows this one for scope and usage accounting.
@@ -185,7 +191,7 @@ export function registerCursorProviderBinding(
 		};
 		const operationPurpose = (signal: AbortSignal | undefined) => signal && operations.get(signal);
 		// serve closes over this module's streamCursor, agent pool, settings and lifecycle.
-		// A shared-runtime bootstrap delegates here instead of executing in its own graph.
+		// A shared runtime delegates here instead of executing in the registrant's graph.
 		const serve = createCursorLazyStream((model, context, options) => {
 			if (binding.state !== "active") throw inactiveError();
 			return {
@@ -255,7 +261,10 @@ export function registerCursorProviderBinding(
 				consumedRequestHeaders.add(headers);
 			}
 			if (owner && isCursorExtensionDisposed(owner.pi)) closeBinding(owner.binding);
-			if (binding.state === "closed" || (binding.state === "registered" && !owner && !options?.sessionId?.trim())) throw inactiveError();
+			if (!owner) {
+				if (binding.state === "closed") throw inactiveError();
+				if (binding.state === "registered" && !options?.sessionId?.trim()) throw inactiveError();
+			}
 			if (current.isUnavailable(model.id)) throw unavailableCursorRouterMode(model.id);
 			if (!owner) {
 				// A replayed receipt keeps failing closed. Headers that were never a
@@ -266,9 +275,8 @@ export function registerCursorProviderBinding(
 				const sessionId = options?.sessionId;
 				serve = sessionId?.trim() ? receiptlessServeFor(sessionId) : sideCallServe();
 			} else {
-				// A registrant that never started is a shared-runtime host's bootstrap instance
-				// (e.g. PI WEB). It delegates to the module that issued the receipt.
-				if (owner.binding !== binding && binding.state === "active") throw new Error(CURSOR_PROVIDER_OWNERSHIP_ERROR);
+				// A shared runtime can retain a sibling's registration even after it shuts down.
+				// Only the session that issued the receipt owns this turn.
 				if (!owner.binding.active || owner.binding.closed) throw inactiveError();
 				serve = owner.serve;
 			}
@@ -279,6 +287,7 @@ export function registerCursorProviderBinding(
 	};
 	const ownCatalog = catalogChannelFor(stream);
 	let onCatalog: CatalogListener | undefined;
+	let registeredProvider: Provider<"cursor-sdk"> | undefined;
 	// strongAnchor is intentionally unread: this session closure keeps the weakly registered subscriber alive.
 	let subscriber: { strongAnchor: CatalogSubscriber; reference: WeakRef<CatalogSubscriber> } | undefined;
 	const unsubscribeServingCatalog = () => {
@@ -320,6 +329,20 @@ export function registerCursorProviderBinding(
 			pi,
 			listener: (_issue, metadata, provenance) => onCatalog?.(provenance, metadata),
 			servingStream: () => registry?.getRegisteredNativeProvider("cursor")?.streamSimple,
+			reregister: (handoff) => {
+				if (binding.state !== "active" || isCursorExtensionDisposed(pi) || !registeredProvider) return;
+				if (handoff) {
+					current = handoff.catalog;
+					aliasModelIds = new Set(handoff.aliasModelIds);
+					if (handoff.channel.published) {
+						ownCatalog.published = true;
+						ownCatalog.issue = handoff.channel.issue;
+						ownCatalog.metadata = handoff.channel.metadata;
+						ownCatalog.provenance = handoff.channel.provenance;
+					}
+				}
+				pi.registerProvider(registeredProvider);
+			},
 		};
 		subscriber = { strongAnchor: nextSubscriber, reference: new WeakRef(nextSubscriber) };
 		catalogSubscribers.add(subscriber.reference);
@@ -341,6 +364,30 @@ export function registerCursorProviderBinding(
 		liveContext = undefined;
 		receiptlessServes.delete(pi);
 		unsubscribeServingCatalog();
+		// Hand the shared runtime's registration (and its last published catalog) to
+		// a surviving live sibling so models, refreshes and auth keep working without reload.
+		const handoff: CatalogHandoff | undefined = current && ownCatalog.published
+			? { catalog: current, aliasModelIds: new Set(aliasModelIds), channel: { ...ownCatalog } }
+			: undefined;
+		for (const reference of [...catalogSubscribers].reverse()) {
+			const candidate = reference.deref();
+			if (!candidate) {
+				catalogSubscribers.delete(reference);
+				continue;
+			}
+			if (candidate.binding.closed || isCursorExtensionDisposed(candidate.pi)) {
+				closeBinding(candidate.binding);
+				catalogSubscribers.delete(reference);
+				continue;
+			}
+			if (candidate.stream === stream || candidate.servingStream() !== stream) continue;
+			try {
+				candidate.reregister?.(handoff);
+			} catch {
+				continue;
+			}
+			if (candidate.servingStream() === candidate.stream) break;
+		}
 	});
 	return (
 		models: ModelDefinitions,
@@ -350,7 +397,7 @@ export function registerCursorProviderBinding(
 		if (binding.state === "closed") return;
 		onCatalog = catalogListener;
 		current = providerCatalog(models, toNative(getBundledCursorRouterModels()));
-		let aliasModelIds = collectAliasModelIds(initialMetadata);
+		aliasModelIds = collectAliasModelIds(initialMetadata);
 		const provider: Provider<"cursor-sdk"> = {
 			id: "cursor", name: "Cursor", baseUrl: "https://cursor.com",
 			auth: { apiKey: cursorApiKeyAuth() },
@@ -410,6 +457,7 @@ export function registerCursorProviderBinding(
 				});
 			},
 		};
+		registeredProvider = provider;
 		pi.registerProvider(provider);
 	};
 }

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -89,6 +89,11 @@ describe("Cursor SDK config resolver", () => {
 			writeFileSync(path, JSON.stringify({ teamId }));
 			expect(() => resolveCursorTeamId({}, path)).toThrow(/teamId.*positive safe integer/);
 			expect(resolveCursorTeamId({ PI_CURSOR_TEAM_ID: "42" }, path)).toBe(42);
+		}
+		if (process.platform !== "win32") {
+			const loopPath = join(agentDir, "loop-cursor-sdk.json");
+			symlinkSync(loopPath, loopPath);
+			expect(() => resolveCursorTeamId({}, loopPath)).toThrow(/Failed to read Cursor SDK config/);
 		}
 	});
 

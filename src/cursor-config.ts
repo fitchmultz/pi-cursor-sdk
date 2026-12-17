@@ -364,11 +364,11 @@ function readCursorSdkConfigFile(path: string): CursorSdkConfig {
 }
 
 function readCursorSdkConfigObject(path: string): Record<string, unknown> {
-	if (!existsSync(path)) return {};
 	let source: string;
 	try {
 		source = readFileSync(path, "utf-8");
 	} catch (error) {
+		if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return {};
 		throw new Error(`Failed to read Cursor SDK config ${path}: ${error instanceof Error ? error.message : String(error)}`);
 	}
 	let parsed: unknown;

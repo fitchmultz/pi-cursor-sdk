@@ -1,4 +1,4 @@
-import type { Context, SimpleStreamOptions } from "@earendil-works/pi-ai";
+import type { Context } from "@earendil-works/pi-ai";
 import { getCursorConversationMessages, resolveCursorPiContext } from "./cursor-pi-context.js";
 import type { AgentModeOption, AgentOptions, ModelSelection, SDKAgent } from "@cursor/sdk";
 import { configureCursorSdkHttp1 } from "./cursor-http1.js";
@@ -46,9 +46,8 @@ import {
 } from "./cursor-tool-manifest.js";
 import { isCursorNativeToolDisplayRuntimeEnabled } from "./cursor-native-tool-display-state.js";
 import { createCursorCloudLifecyclePersistenceError } from "./cursor-cloud-lifecycle.js";
-import { MISSING_CURSOR_API_KEY_MESSAGE } from "./cursor-provider-errors.js";
+import { fingerprintApiKey } from "./model-list-cache.js";
 import { CursorSdkTurnCoordinator } from "./cursor-provider-turn-coordinator.js";
-import { resolveCursorApiKey } from "./cursor-api-key.js";
 import { loadCursorSdk } from "./cursor-sdk-runtime.js";
 import type {
 	CloudCursorProviderTurnPrepareResult,
@@ -403,6 +402,7 @@ async function prepareCursorLocalProviderTurn(
 					nativeToolsEnabled,
 					sandboxEnabled: localSafety.sandboxEnabled,
 					teamId: prepareParams.teamId,
+					billingFingerprint: fingerprintApiKey(resolvedApiKey, prepareParams.teamId),
 					bridgeRun,
 					sessionBridgeRun,
 					sessionAgentScopeKey,
@@ -500,10 +500,4 @@ export async function prepareCursorProviderTurn(
 	return resolvedConfig.runtime.value === "cloud"
 		? prepareCursorCloudProviderTurn(context)
 		: prepareCursorLocalProviderTurn(context);
-}
-
-export function requireCursorApiKey(options: SimpleStreamOptions | undefined): string {
-	const apiKey = resolveCursorApiKey(options?.apiKey);
-	if (!apiKey) throw new Error(MISSING_CURSOR_API_KEY_MESSAGE);
-	return apiKey;
 }

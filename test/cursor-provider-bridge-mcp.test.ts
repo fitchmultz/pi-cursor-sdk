@@ -288,10 +288,10 @@ describe("streamCursor bridge MCP", () => {
 		expect(getCreatedAgentOptions().mcpServers).toBeUndefined();
 	});
 
-	it("emits bridge MCP requests as real pi tool calls and resumes the same Cursor run after tool results in plan mode", async () => {
+	it.each([undefined, "41"])("rejects an API key switch before delivering bridge results and resumes the original plan run (team: %s)", async (teamId) => {
 		const model = { ...makeModel("composer-2"), cost: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0.5 } };
 		await setCursorModeForBridgeTest("plan");
-		vi.stubEnv("PI_CURSOR_TEAM_ID", "41");
+		vi.stubEnv("PI_CURSOR_TEAM_ID", teamId);
 		process.env.PI_CURSOR_SANDBOX = "off";
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
 		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
@@ -406,17 +406,24 @@ describe("streamCursor bridge MCP", () => {
 				bashToolResultMessage,
 			];
 
+			const rotated = await Promise.race([
+				collectEvents(streamCursor(model, replayContext, { apiKey: "other-key" })),
+				Promise.race([readCallPromise, bashCallPromise]).then(() => { throw new Error("Delivered a tool result across API keys"); }),
+			]);
+			expect(getErrorEvent(rotated).error.errorMessage).toMatch(/API key changed.*\/cursor-abort/i);
+
 			vi.stubEnv("PI_CURSOR_TEAM_ID", "42");
 			const switched = await collectEvents(streamCursor(model, replayContext, { apiKey: "test-key" }));
 			expect(getErrorEvent(switched).error.errorMessage).toMatch(/billing team changed.*\/cursor-abort/i);
-			vi.stubEnv("PI_CURSOR_TEAM_ID", "41");
+			vi.stubEnv("PI_CURSOR_TEAM_ID", teamId);
 
 			// Returning to the inherited policy must not feed results to a run created with sandboxing off.
 			delete process.env.PI_CURSOR_SANDBOX;
 			const changed = await collectEvents(streamCursor(model, replayContext, { apiKey: "test-key" }));
 			expect(getErrorEvent(changed).error.errorMessage).toMatch(/sandbox policy changed.*\/cursor-abort/i);
 			process.env.PI_CURSOR_SANDBOX = "off";
-			const replayEventsPromise = collectEvents(streamCursor(model, replayContext, { apiKey: "test-key" }));
+			// Keyless replay remains valid; a new send still requires credentials.
+			const replayEventsPromise = collectEvents(streamCursor(model, replayContext, teamId ? {} : { apiKey: "test-key" }));
 			await expect(readCallPromise).resolves.toMatchObject({ content: [{ type: "text", text: "file contents" }] });
 			await expect(bashCallPromise).resolves.toMatchObject({ content: [{ type: "text", text: "/repo" }] });
 			resolveRun({ id: "run-1", status: "finished", result: "Bridge complete." });
@@ -425,7 +432,8 @@ describe("streamCursor bridge MCP", () => {
 			const replayDone = getDoneEvent(replayEvents);
 
 			expect(mockedCreate).toHaveBeenCalledTimes(1);
-			expect(mockedCreate).toHaveBeenCalledWith(expect.objectContaining({ mode: "plan", teamId: 41 }));
+			expect(mockedCreate).toHaveBeenCalledWith(expect.objectContaining({ mode: "plan" }));
+			expect(createOptions.teamId).toBe(teamId ? 41 : undefined);
 			expect(mockSend).toHaveBeenCalledTimes(1);
 			expect(mockSend.mock.calls[0]?.[1]).toMatchObject({ mode: "plan" });
 			expect(runWait).toHaveBeenCalledTimes(1);

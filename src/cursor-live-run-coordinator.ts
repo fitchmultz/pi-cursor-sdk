@@ -59,6 +59,7 @@ export type CursorLiveRunResources =
 /** Effective local policy captured when this SDK run was created. */
 export interface CursorLocalRunPolicy {
 	teamId?: number;
+	billingFingerprint?: string;
 	nativeToolsEnabled?: boolean;
 	sandboxEnabled?: boolean;
 }
@@ -402,6 +403,7 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 				nativeToolsEnabled: params.nativeToolsEnabled !== false,
 				sandboxEnabled: params.sandboxEnabled,
 				teamId: params.teamId,
+				billingFingerprint: params.billingFingerprint,
 				bridgeRun: params.bridgeRun,
 				sessionBridgeRun: params.sessionBridgeRun,
 				sessionAgentScopeKey,

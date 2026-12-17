@@ -1,4 +1,7 @@
 import { assertCursorNativeToolsRuntime, resolveCursorNativeToolsEnabled } from "./cursor-native-tools.js";
+import { resolveCursorApiKey } from "./cursor-api-key.js";
+import { MISSING_CURSOR_API_KEY_MESSAGE } from "./cursor-provider-errors.js";
+import { fingerprintApiKey } from "./model-list-cache.js";
 import { CursorLiveRunAbortError } from "./cursor-live-run-coordinator.js";
 import { cursorLiveRuns, drainExistingCursorLiveRunBeforeSend } from "./cursor-provider-live-run-drain.js";
 import { installCursorSdkProcessErrorGuard } from "./cursor-sdk-process-error-guard.js";
@@ -12,7 +15,6 @@ import {
 import { CursorRunFinalizer } from "./cursor-provider-run-finalizer.js";
 import {
 	prepareCursorProviderTurn,
-	requireCursorApiKey,
 	resolveCursorProviderTurnConfig,
 } from "./cursor-provider-turn-prepare.js";
 import { sendCursorProviderTurn } from "./cursor-provider-turn-send.js";
@@ -70,6 +72,7 @@ export class CursorProviderTurnRunner {
 			// Resolved once here, before any drain await, so the drain decision and the
 			// prepare dispatch below always act on the same config snapshot.
 			const teamId = resolveCursorTeamId();
+			this.resolvedApiKey = resolveCursorApiKey(options?.apiKey);
 			const resolvedConfig = resolveCursorProviderTurnConfig(cwd, scope.projectTrusted, scope.scopeKey);
 			this.runtimeTarget = resolvedConfig.runtime.value;
 			const nativeToolsEnabled = resolveCursorNativeToolsEnabled();
@@ -86,7 +89,12 @@ export class CursorProviderTurnRunner {
 				continuingRun = cursorLiveRuns.getActiveForScope(scope.scopeKey) !== undefined;
 				const drained = await drainExistingCursorLiveRunBeforeSend(
 					stream, partial, model, context, options?.signal, this.sdkEventDebug, scope.scopeKey, this.params.request.occupancyFloor,
-					{ teamId, nativeToolsEnabled, sandboxEnabled: resolvedConfig.local.sandboxEnabled.value },
+					{
+						teamId,
+						billingFingerprint: this.resolvedApiKey && fingerprintApiKey(this.resolvedApiKey, teamId),
+						nativeToolsEnabled,
+						sandboxEnabled: resolvedConfig.local.sandboxEnabled.value,
+					},
 				);
 				// A toolUse or terminal drain already ended this provider turn.
 				if (drained !== "continueSend") return;
@@ -94,7 +102,7 @@ export class CursorProviderTurnRunner {
 			}
 			this.throwIfAborted();
 
-			this.resolvedApiKey = requireCursorApiKey(options);
+			if (!this.resolvedApiKey) throw new Error(MISSING_CURSOR_API_KEY_MESSAGE);
 			const prepared = await prepareCursorProviderTurn({
 				params: this.params,
 				cwd,

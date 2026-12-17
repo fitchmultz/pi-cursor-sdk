@@ -104,7 +104,7 @@ export function isCursorExtensionDisposed(pi: Pick<CursorSessionScopeExtensionAp
 }
 
 /** Drops dead scopes and returns the live ones. */
-function liveCursorSessions(): object[] {
+export function liveCursorSessions(): object[] {
 	const live: object[] = [];
 	for (const reference of liveScopes) {
 		const pi = reference.deref();

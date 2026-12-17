@@ -20,7 +20,7 @@ import { captureCursorUsageRecorder } from "./cursor-usage-ledger.js";
 import { getCursorNativeToolDisplayState } from "./cursor-native-tool-display-state.js";
 import { getRegisteredCursorPiToolBridge } from "./cursor-pi-tool-bridge.js";
 import { createCursorLazyStream } from "./cursor-provider-lazy.js";
-import { getCursorSessionScopeSnapshot, isCursorExtensionDisposed, isOnlyLiveCursorSession } from "./cursor-session-scope.js";
+import { getCursorSessionScopeSnapshot, isCursorExtensionDisposed, isOnlyLiveCursorSession, liveCursorSessions } from "./cursor-session-scope.js";
 import { captureCursorRequestProjection, resolveCursorRequestProvenance, type CursorRequestProvenance } from "./cursor-request-provenance.js";
 import type { CursorSdkOutputNoticeHandler } from "./cursor-sdk-output-filter.js";
 
@@ -71,38 +71,25 @@ const requestOwners = processState("pi-cursor-sdk.provider-request-receipts.v1",
 // headers. A caller that builds fresh headers every time is served as a side call, which is
 // intended: only the receipts this binding handed out can be replayed.
 const consumedRequestHeaders = processState("pi-cursor-sdk.provider-consumed-request-headers.v1", () => new WeakSet<object>());
-// A receipt-less side call can name its session (StreamOptions.sessionId). Those serves must be
-// visible process-wide for the same reason receipts are: the naming session may be in another
-// extension graph. Each entry runs that session's own receipt-less turn.
 interface ReceiptlessSessionServe {
-	readonly pi: BindingExtension;
+	readonly sessionId: string;
 	readonly serve: () => RequestReceipt["serve"];
 }
-// Two runtimes can open the same persisted session, so an id maps to every binding that
-// claims it and a named call is served only while exactly one of them is live.
-const receiptlessServes = processState("pi-cursor-sdk.receiptless-session-serves.v2", () => new Map<string, ReceiptlessSessionServe[]>());
-
-function forgetReceiptlessServe(pi: object): void {
-	for (const [sessionId, entries] of receiptlessServes) {
-		const kept = entries.filter((entry) => entry.pi !== pi);
-		if (kept.length > 0) receiptlessServes.set(sessionId, kept);
-		else receiptlessServes.delete(sessionId);
-	}
-}
-
-function registerReceiptlessServe(sessionId: string, entry: ReceiptlessSessionServe): void {
-	// A re-registered session replaces its own entry, never a sibling's claim on the same id.
-	const entries = (receiptlessServes.get(sessionId) ?? []).filter((existing) => existing.pi !== entry.pi);
-	receiptlessServes.set(sessionId, [...entries, entry]);
-}
+// Share routes across extension graphs without keeping a session's closure alive when
+// AgentSession.dispose() skips session_shutdown. The weak live scopes own enumeration.
+const receiptlessServes = processState("pi-cursor-sdk.receiptless-session-serves.v3", () => new WeakMap<object, ReceiptlessSessionServe>());
 
 /** A named call must have exactly one live owner, even when only one session is open. */
 function receiptlessServeFor(sessionId: string): RequestReceipt["serve"] {
-	const live = (receiptlessServes.get(sessionId) ?? []).filter((entry) => !isCursorExtensionDisposed(entry.pi));
-	if (live.length === 0) receiptlessServes.delete(sessionId);
-	const [only] = live;
-	if (live.length !== 1 || !only) throw new Error(RECEIPTLESS_OWNERSHIP_ERROR);
-	return only.serve();
+	let owner: ReceiptlessSessionServe | undefined;
+	for (const pi of liveCursorSessions()) {
+		const entry = receiptlessServes.get(pi);
+		if (entry?.sessionId !== sessionId) continue;
+		if (owner) throw new Error(RECEIPTLESS_OWNERSHIP_ERROR);
+		owner = entry;
+	}
+	if (!owner) throw new Error(RECEIPTLESS_OWNERSHIP_ERROR);
+	return owner.serve();
 }
 
 // Keep the argument order used by other loaded copies of this extension.
@@ -325,9 +312,7 @@ export function registerCursorProviderBinding(
 		registry = ctx.modelRegistry;
 		liveContext = ctx;
 		// Re-registered on every start: a session can be replaced under the same extension.
-		forgetReceiptlessServe(pi);
-		const sessionId = ctx.sessionManager.getSessionId();
-		if (sessionId) registerReceiptlessServe(sessionId, { pi, serve: () => sideCallServe(true) });
+		receiptlessServes.set(pi, { sessionId: ctx.sessionManager.getSessionId(), serve: () => sideCallServe(true) });
 		unsubscribeServingCatalog();
 		const nextSubscriber: CatalogSubscriber = {
 			stream,
@@ -354,7 +339,7 @@ export function registerCursorProviderBinding(
 		binding.closed = true;
 		registry = undefined;
 		liveContext = undefined;
-		forgetReceiptlessServe(pi);
+		receiptlessServes.delete(pi);
 		unsubscribeServingCatalog();
 	});
 	return (

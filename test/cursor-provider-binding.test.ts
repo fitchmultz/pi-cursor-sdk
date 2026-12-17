@@ -247,6 +247,21 @@ describe("provider header receipts and operation membership", () => {
 		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toMatchObject({ scope: { sessionId: "shared-session" }, request: { receiptless: true } });
 	});
 
+	it("stops probing a directly disposed duplicate when routing to the surviving session", async () => {
+		const sessionId = "reopened-session";
+		const survivor = await binding(sessionId);
+		const disposed = await binding(sessionId);
+		// AgentSession.dispose() invalidates the API without emitting session_shutdown.
+		const stale = vi.fn(() => { throw new Error("This extension ctx is stale after session replacement or reload."); });
+		Object.assign(disposed.pi, { getSessionName: stale });
+		expect(isOnlyLiveCursorSession(survivor.pi)).toBe(true);
+		stale.mockClear();
+
+		const events = await collectEvents(survivor.stream(makeModel(), survivor.context(), { sessionId }));
+		expect(events.at(-1)?.type).toBe("done");
+		expect(stale).not.toHaveBeenCalled();
+	});
+
 	it("only claims the sole live session when that session is the asking one", async () => {
 		const b = await binding();
 		expect(isOnlyLiveCursorSession(b.pi)).toBe(true);

@@ -54,6 +54,13 @@ describe("Cursor MCP timeout override", () => {
 			pending.push(client.listTools().catch(() => {}));
 			expect(timers).toContain(10_000);
 			timers.length = 0;
+			pending.push(client.listTools(undefined, { timeout: 120_000 }).catch(() => {}));
+			expect(timers).toEqual([120_000]);
+			timers.length = 0;
+			// Cursor SDK 1.5.x passes its idle timeout to the underlying MCP client.
+			pending.push(client.callTool({ name: "offline" }, undefined, { timeout: 120_000 }).catch(() => {}));
+			expect(timers).toEqual([3_600_000]);
+			timers.length = 0;
 			pending.push(client.callTool({ name: "offline", arguments: {} }).catch(() => {}));
 			expect(timers).toContain(3_600_000);
 			timers.length = 0;

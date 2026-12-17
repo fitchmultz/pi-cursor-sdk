@@ -1,4 +1,5 @@
 const CURSOR_SDK_MCP_DEFAULT_TIMEOUT_MS = 60_000;
+const CURSOR_SDK_MCP_TOOL_IDLE_TIMEOUT_MS = 120_000;
 const DEFAULT_CURSOR_MCP_TOOL_TIMEOUT_MS = 3_600_000;
 const DEFAULT_CURSOR_MCP_CONNECT_TIMEOUT_MS = 10_000;
 const MIN_CURSOR_MCP_CONNECT_TIMEOUT_MS = 1_000;
@@ -97,7 +98,7 @@ function isCursorSdkMcpConnectTimeoutStack(stack: string | undefined): boolean {
 }
 
 function isCursorSdkDefaultMcpTimeout(delay: SetTimeoutDelay): boolean {
-	return typeof delay === "number" && delay === CURSOR_SDK_MCP_DEFAULT_TIMEOUT_MS;
+	return delay === CURSOR_SDK_MCP_DEFAULT_TIMEOUT_MS || delay === CURSOR_SDK_MCP_TOOL_IDLE_TIMEOUT_MS;
 }
 
 function createCursorMcpTimeoutOverride(
@@ -118,7 +119,7 @@ function createCursorMcpTimeoutOverride(
 				const stack = new Error().stack;
 				if (isCursorSdkMcpToolTimeoutStack(stack)) {
 					nextDelay = installation.delays.timeoutMs;
-				} else if (isCursorSdkMcpConnectTimeoutStack(stack)) {
+				} else if (delay === CURSOR_SDK_MCP_DEFAULT_TIMEOUT_MS && isCursorSdkMcpConnectTimeoutStack(stack)) {
 					nextDelay = installation.delays.connectTimeoutMs;
 				}
 			}

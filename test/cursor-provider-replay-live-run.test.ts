@@ -264,6 +264,46 @@ describe("streamCursor native replay live run", () => {
 		}
 	});
 
+	it.each(["within", "before"] as const)("keeps cache splits when a trace falls %s the second model call's tools", async (position) => {
+		const run = cursorLiveRuns.start({ id: "mixed-calls", agent: {} as SDKAgent, promptInputTokens: 0 });
+		const queueTool = (id: string, modelCallId: string) => cursorLiveRuns.queueEvent(run, {
+			type: "tool",
+			tool: {
+				id, modelCall: { id: modelCallId }, toolName: "read", args: { path: `${id}.md` },
+				result: { content: [{ type: "text", text: id }] }, isError: false,
+			},
+		});
+		try {
+			queueTool("A", "call1");
+			if (position === "within") queueTool("B1", "call2");
+			cursorLiveRuns.queueEvent(run, { type: "thinking-delta", text: "progress" });
+			cursorLiveRuns.queueEvent(run, { type: "thinking-completed" });
+			if (position === "before") queueTool("B1", "call2");
+			queueTool("B2", "call2");
+			cursorLiveRuns.recordSdkModelCallCompleted(run, "call1", { inputTokens: 1_000, outputTokens: 10, cacheReadTokens: 900, cacheWriteTokens: 0 });
+			cursorLiveRuns.recordSdkModelCallCompleted(run, "call2", { inputTokens: 2_000, outputTokens: 20, cacheReadTokens: 1_800, cacheWriteTokens: 0 });
+
+			const batches = [];
+			while (run.pendingEvents.length) {
+				const partial = makeAssistantMessage("");
+				await drainCursorLiveRunTurn(createAssistantMessageEventStream(), partial, makeModel(), makeContext(), run, 0);
+				batches.push({
+					tools: partial.content.filter(isToolCallBlock).map((tool) => tool.id),
+					trace: partial.content.flatMap((block) => block.type === "thinking" ? [block.thinking] : []),
+					cacheRead: partial.usage.cacheRead,
+				});
+			}
+			expect(batches).toEqual(position === "within" ? [
+				{ tools: ["A", "B1", "B2"], trace: ["progress"], cacheRead: 1_800 },
+			] : [
+				{ tools: ["A"], trace: [], cacheRead: 900 },
+				{ tools: ["B1", "B2"], trace: ["progress"], cacheRead: 1_800 },
+			]);
+		} finally {
+			await cursorLiveRuns.release(run);
+		}
+	});
+
 	it("ignores late oversized SDK usage for replay occupancy but persists it once on the original origin", async () => {
 		const root = mkdtempSync(join(tmpdir(), "cursor-late-usage-"));
 		try {

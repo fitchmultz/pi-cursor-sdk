@@ -194,16 +194,19 @@ function flushEligibleNativeBatchTraces(
 	run: CursorLiveRun,
 	siblingInFlight: boolean,
 ): void {
-	if (run.pendingEvents[0]?.type !== "tool") return;
-	const headModelCallId = run.pendingEvents[0].tool.modelCall?.id;
-	if (!headModelCallId) return;
 	const reordered: CursorLiveQueuedEvent[] = [];
+	let previousModelCallId: string | undefined;
 	let index = 0;
-	while (index < run.pendingEvents.length && run.pendingEvents[index]?.type === "tool") {
-		reordered.push(run.pendingEvents[index]!);
-		index += 1;
-	}
 	while (index < run.pendingEvents.length) {
+		const event = run.pendingEvents[index]!;
+		if (event.type === "tool") {
+			reordered.push(event);
+			previousModelCallId = event.tool.modelCall?.id;
+			index += 1;
+			continue;
+		}
+		// Contiguous tools can span calls, but only siblings may straddle a trace.
+		if (!previousModelCallId) break;
 		const traceStart = index;
 		while (
 			index < run.pendingEvents.length
@@ -214,7 +217,7 @@ function flushEligibleNativeBatchTraces(
 		if (traceStart === index) break;
 		const next = run.pendingEvents[index];
 		const eligible =
-			(next?.type === "tool" && next.tool.modelCall?.id === headModelCallId)
+			(next?.type === "tool" && next.tool.modelCall?.id === previousModelCallId)
 			|| (next === undefined && siblingInFlight);
 		if (!eligible) {
 			index = traceStart;
@@ -225,12 +228,6 @@ function flushEligibleNativeBatchTraces(
 			if (traceEvent && traceEvent.type !== "tool" && traceEvent.type !== "bridge-tool") {
 				emitCursorLiveQueuedEvent(turn, traceEvent, run);
 			}
-		}
-		while (index < run.pendingEvents.length) {
-			const candidate = run.pendingEvents[index]!;
-			if (candidate.type !== "tool" || candidate.tool.modelCall?.id !== headModelCallId) break;
-			reordered.push(candidate);
-			index += 1;
 		}
 	}
 	if (index > reordered.length) {

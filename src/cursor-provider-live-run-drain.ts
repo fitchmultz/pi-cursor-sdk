@@ -254,7 +254,7 @@ async function coalesceAndAwaitNativeToolBatch(
 		usageDeadline ??= Date.now() + CURSOR_LIVE_USAGE_WAIT_MS;
 		const remainingMs = usageDeadline - Date.now();
 		if (remainingMs <= 0) return;
-		await waitForCursorLiveChangeBeforeDeadline(run, version, remainingMs, signal);
+		if (!(await waitForCursorLiveChangeBeforeDeadline(run, version, remainingMs, signal))) return;
 	}
 }
 

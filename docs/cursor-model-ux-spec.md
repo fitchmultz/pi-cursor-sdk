@@ -44,9 +44,11 @@
 
 ### Multi-session embedding
 
-Each `ExtensionAPI` registers an isolated provider closure bound by one-shot `before_provider_headers` receipts (`src/cursor-provider-binding.ts`). Independent `ModelRuntime` instances run concurrently with isolated pools, bridges, replay state, and journals. An unstarted shared bootstrap registration delegates native requests to the active receipt owner's module. Started shared registrations reject foreign-session receipts. Process-global SDK HTTP/1.1 overrides clear on shutdown only when no started live session remains across module copies.
+Each `ExtensionAPI` issues one-shot `before_provider_headers` receipts (`src/cursor-provider-binding.ts`). Whether `ModelRuntime` instances are independent or shared, the active session that issued the receipt serves the turn with its own pool, bridge, settings, replay state and journal. A shared runtime can route the receipt through an unstarted bootstrap or a sibling's registration, even after that sibling shuts down. Unbound, shut-down and disposed receipt owners cannot serve turns.
 
-Receipt-less `ctx.modelRegistry.complete(...)` and `streamSimple(...)` calls run as isolated, tool-less local summaries in the owning session's module. A nonblank `sessionId` must identify exactly one live registration, even through a shared bootstrap. Unknown, shut-down or ambiguous IDs never fall back to another session. Without an ID, only the sole live session's own registration can serve the call; an unstarted bootstrap reports `binding is not active`. Reused receipts and receipt-less Cloud calls are rejected.
+Catalog refresh and publication stay with the serving provider registration. A closed registration skips both, even when it still forwards receipts. Process-global SDK HTTP/1.1 overrides clear on shutdown only when no started live session remains across module copies.
+
+Receipt-less `ctx.modelRegistry.complete(...)` and `streamSimple(...)` calls run as isolated, tool-less local summaries in the owning session's module. A nonblank `sessionId` must identify exactly one live registration, even through a shared bootstrap. Unknown, shut-down or ambiguous IDs never fall back to another session. Without an ID, only the sole live session's own registration can serve the call; an unstarted bootstrap reports `binding is not active`. Closed registrations reject all receipt-less calls. Reused receipts and receipt-less Cloud calls are rejected.
 
 ## Discovered Model Examples
 

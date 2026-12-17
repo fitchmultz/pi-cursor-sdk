@@ -24,7 +24,6 @@ import { getCursorSessionScopeSnapshot, isCursorExtensionDisposed, isOnlyLiveCur
 import { captureCursorRequestProjection, resolveCursorRequestProvenance, type CursorRequestProvenance } from "./cursor-request-provenance.js";
 import type { CursorSdkOutputNoticeHandler } from "./cursor-sdk-output-filter.js";
 
-export const CURSOR_PROVIDER_OWNERSHIP_ERROR = "Cursor provider ownership is unavailable: this request does not belong to the active Cursor registration. Reload this session's extensions to restore its Cursor registration; use independent ModelRuntime instances for sibling sessions.";
 /** A call that arrived without a native session receipt: neither this session's stream nor a sibling's. */
 const RECEIPTLESS_OWNERSHIP_ERROR = "Cursor provider ownership is unavailable: this call has no native session request receipt. For a local side call, use fresh headers and a sessionId that identifies one live session. Otherwise use the owning AgentSession's stream path or an independent child AgentSession.";
 type BindingExtension = Pick<ExtensionAPI, "on" | "registerProvider" | "appendEntry" | "getSessionName">;
@@ -62,7 +61,7 @@ interface RequestReceipt {
 	serve: ReturnType<typeof createCursorLazyStream>;
 }
 // Pi evaluates each extension instance with its own module graph. Hosts that share one
-// ModelRuntime keep the first instance's provider, so receipts must be visible process-wide.
+// ModelRuntime can dispatch through a sibling's provider, so receipts must be visible process-wide.
 const requestOwners = processState("pi-cursor-sdk.provider-request-receipts.v1", () => new WeakMap<object, RequestReceipt>());
 // Header objects a stream call already spent. A second call on one of these replays a consumed
 // receipt, so it keeps failing closed rather than being treated as a side call.
@@ -185,7 +184,7 @@ export function registerCursorProviderBinding(
 		};
 		const operationPurpose = (signal: AbortSignal | undefined) => signal && operations.get(signal);
 		// serve closes over this module's streamCursor, agent pool, settings and lifecycle.
-		// A shared-runtime bootstrap delegates here instead of executing in its own graph.
+		// A shared runtime delegates here instead of executing in the registrant's graph.
 		const serve = createCursorLazyStream((model, context, options) => {
 			if (binding.state !== "active") throw inactiveError();
 			return {
@@ -255,7 +254,10 @@ export function registerCursorProviderBinding(
 				consumedRequestHeaders.add(headers);
 			}
 			if (owner && isCursorExtensionDisposed(owner.pi)) closeBinding(owner.binding);
-			if (binding.state === "closed" || (binding.state === "registered" && !owner && !options?.sessionId?.trim())) throw inactiveError();
+			if (!owner) {
+				if (binding.state === "closed") throw inactiveError();
+				if (binding.state === "registered" && !options?.sessionId?.trim()) throw inactiveError();
+			}
 			if (current.isUnavailable(model.id)) throw unavailableCursorRouterMode(model.id);
 			if (!owner) {
 				// A replayed receipt keeps failing closed. Headers that were never a
@@ -266,9 +268,8 @@ export function registerCursorProviderBinding(
 				const sessionId = options?.sessionId;
 				serve = sessionId?.trim() ? receiptlessServeFor(sessionId) : sideCallServe();
 			} else {
-				// A registrant that never started is a shared-runtime host's bootstrap instance
-				// (e.g. PI WEB). It delegates to the module that issued the receipt.
-				if (owner.binding !== binding && binding.state === "active") throw new Error(CURSOR_PROVIDER_OWNERSHIP_ERROR);
+				// A shared runtime can retain a sibling's registration even after it shuts down.
+				// Only the session that issued the receipt owns this turn.
 				if (!owner.binding.active || owner.binding.closed) throw inactiveError();
 				serve = owner.serve;
 			}

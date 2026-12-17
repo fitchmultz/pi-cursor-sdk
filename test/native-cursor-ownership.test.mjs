@@ -95,6 +95,19 @@ test("separate extension graphs preserve live same-file agent claims and process
   });
 });
 
+async function runOwnedTurn(owner, prompt, fast) {
+  const before = state.sends.length;
+  await owner.session.prompt(prompt);
+  const last = owner.session.messages.at(-1);
+  assert.equal(last.stopReason, "stop", last.errorMessage);
+  assert.equal(state.sends.length, before + 1);
+  const send = state.sends.at(-1);
+  const agent = state.created.find(entry => entry.agentId === send.agentId);
+  assert.equal(agent?.options.local.cwd, owner.cwd);
+  if (fast !== undefined) assert.equal(agent.options.model.params.find(param => param.id === "fast").value, String(fast));
+  return send;
+}
+
 test("session-less bootstrap rejects a pending receipt whose owner was directly disposed", { timeout: 60000 }, async (t) => {
   await concurrentFixture(t, async ({ root, create, copyExtension }) => {
     const { runtime, model } = await sessionlessHost(create, copyExtension);
@@ -109,8 +122,7 @@ test("session-less bootstrap rejects a pending receipt whose owner was directly 
         runtime, model, afterExtensions: [park], extensionPath: await copyExtension("disposed-owner"),
       });
       const sibling = await create("live-sibling", { runtime, model, extensionPath: await copyExtension("live-sibling") });
-      await owner.session.prompt("bootstrap serves the live owner");
-      assert.equal(owner.session.messages.at(-1).stopReason, "stop", owner.session.messages.at(-1).errorMessage);
+      await runOwnedTurn(owner, "bootstrap serves the live owner");
       await retainNativeEvidence("native-disposed-receipt-owner", owner.manager, owner.cwd);
       const persisted = await readFile(owner.manager.getSessionFile());
       const parked = Promise.withResolvers(), release = Promise.withResolvers();
@@ -124,11 +136,7 @@ test("session-less bootstrap rejects a pending receipt whose owner was directly 
       await assert.rejects(summary, /binding is not active/);
       assert.deepEqual([state.sends.length, state.created.length, state.stores.length], before, "no SDK work starts for a disposed owner");
       assert.deepEqual(await readFile(owner.manager.getSessionFile()), persisted);
-      await sibling.session.prompt("bootstrap still serves a live owner");
-      assert.equal(sibling.session.messages.at(-1).stopReason, "stop", sibling.session.messages.at(-1).errorMessage);
-      const siblingAgent = state.created.find(agent => agent.agentId === state.sends.at(-1).agentId);
-      assert.ok(siblingAgent, "the live sibling send belongs to a created agent");
-      assert.equal(siblingAgent.options.local.cwd, sibling.cwd);
+      await runOwnedTurn(sibling, "bootstrap still serves a live owner");
       await retainNativeEvidence("native-disposed-receipt-sibling", sibling.manager, sibling.cwd);
     } finally { delete globalThis[key]; }
   });
@@ -665,42 +673,38 @@ test("a failed journal append keeps saved global fast and HTTP authority owned b
   });
 });
 
-test("shared runtime requests require their actual session's registration once that registration has started", { timeout: 60000 }, async (t) => {
-  await concurrentFixture(t, async ({ create }) => {
-    const a = await create("shared-A");
-    await a.session.prompt("A before sharing");
-    const b = await create("shared-B", { runtime: a.session.modelRuntime, bind: false });
-    const staleStream = a.session.modelRuntime.getProvider("cursor").streamSimple;
-    await a.session.prompt("unstarted B registration serves A's own receipt");
-    assert.equal(a.session.messages.at(-1).stopReason, "stop", a.session.messages.at(-1).errorMessage);
-    const delegatedAgent = state.created.find((entry) => entry.agentId === state.sends.at(-1).agentId);
-    assert.equal(delegatedAgent?.options.local.cwd, a.cwd);
-    const beforeSends = state.sends.length;
+test("shared runtime keeps each session's tools, preferences and journal through sibling startup and shutdown", { timeout: 60000 }, async (t) => {
+  await concurrentFixture(t, async ({ create, copyExtension }) => {
+    const { readCursorUsageView } = await import("../dist/cursor-usage-ledger.js");
+    const a = await create("shared-A", { preferences: [["cursor-fast-state", { modelId: "fixture", fast: true }]] });
+    const b = await create("shared-B", {
+      runtime: a.session.modelRuntime, bind: false, extensionPath: await copyExtension("shared-B"),
+      preferences: [["cursor-fast-state", { modelId: "fixture", fast: false }]],
+    });
+    const sharedStream = a.session.modelRuntime.getProvider("cursor").streamSimple;
+    const initial = await runOwnedTurn(a, "before B starts", true);
     await b.session.bindExtensions({ mode: "rpc" });
-    await a.session.prompt("A cannot enter B registration");
-    const ownershipError = a.session.messages.at(-1).errorMessage;
-    assert.match(ownershipError, /request does not belong/);
-    assert.match(ownershipError, /Reload this session's extensions/);
-    assert.match(ownershipError, /use independent ModelRuntime instances for sibling sessions/);
-    assert.doesNotMatch(ownershipError, /refresh Cursor models/);
-    assert.equal(state.sends.length, beforeSends);
-    await b.session.prompt("correct B receipt and registration");
-    assert.equal(b.session.messages.at(-1).stopReason, "stop");
-    const registeredAgent = state.created.find((entry) => entry.agentId === state.sends.at(-1).agentId);
-    assert.equal(registeredAgent?.options.local.cwd, b.cwd);
+    const bTurn = await runOwnedTurn(b, "BRIDGE_FIXTURE B owns the registration", false);
+    const aTurn = await runOwnedTurn(a, "BRIDGE_FIXTURE while B is active", true);
+    assert.deepEqual(state.bridgeResults.map(result => result.content), [
+      [{ type: "text", text: "shared-B" }], [{ type: "text", text: "shared-A" }],
+    ]);
     await b.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-    await a.session.prompt("closed B registration is not A");
-    assert.match(a.session.messages.at(-1).errorMessage, /binding is not active/);
-    const staleResult = await staleStream(a.session.model, { messages: [] }, { apiKey: "offline-fixture-only" }).result();
+    const survivor = await runOwnedTurn(a, "after B shuts down", true);
+    assert.equal(survivor.agentId, aTurn.agentId);
+    for (const [owner, turns] of [[a, [initial, aTurn, survivor]], [b, [bTurn]]]) {
+      const sessionManager = SessionManager.open(owner.manager.getSessionFile());
+      const view = readCursorUsageView({}, { sessionManager });
+      assert.equal(view.persistenceStatus, "ok");
+      assert.deepEqual(view.records.filter(record => record.kind === "run").map(record => record.runId), turns.map(turn => turn.runId));
+    }
+    const staleResult = await sharedStream(a.session.model, { messages: [] }, { apiKey: "offline-fixture-only" }).result();
     assert.match(staleResult.errorMessage, /binding is not active/);
     await a.session.prompt("/cursor-refresh-models");
-    assert.equal(a.session.modelRuntime.getProvider("cursor").streamSimple, staleStream, "catalog refresh cannot replace the sibling's native registration");
+    assert.equal(a.session.modelRuntime.getProvider("cursor").streamSimple, sharedStream, "catalog refresh cannot replace the sibling's native registration");
     await a.session.reload();
-    assert.notEqual(a.session.modelRuntime.getProvider("cursor").streamSimple, staleStream);
-    await a.session.prompt("A recovered with its own request receipt");
-    assert.equal(a.session.messages.at(-1).stopReason, "stop");
-    const reloadedAgent = state.created.find((entry) => entry.agentId === state.sends.at(-1).agentId);
-    assert.equal(reloadedAgent?.options.local.cwd, a.cwd);
+    assert.notEqual(a.session.modelRuntime.getProvider("cursor").streamSimple, sharedStream);
+    await runOwnedTurn(a, "after A reloads", true);
   });
 });
 
@@ -720,18 +724,17 @@ for (const operation of ["ordinary", "bugreport"]) {
       const beforeStores = state.stores.length;
       if (operation === "ordinary") {
         await b.session.prompt("unbound B must not enter A");
-        assert.match(b.session.messages.at(-1).errorMessage, /request does not belong/);
+        assert.match(b.session.messages.at(-1).errorMessage, /binding is not active/);
       } else {
-        await assert.rejects(b.session.summarizeForBugReport({ hint: "hidden B", signal: t.signal }), /request does not belong/);
+        await assert.rejects(b.session.summarizeForBugReport({ hint: "hidden B", signal: t.signal }), /binding is not active/);
       }
       assert.equal(state.sends.length, beforeSends);
       assert.equal(state.stores.length, beforeStores);
       assert.equal(await readFile(a.manager.getSessionFile(), "utf8"), beforeA);
       await b.session.bindExtensions({ mode: "rpc" });
-      await b.session.prompt("bound B cannot enter A either");
-      assert.match(b.session.messages.at(-1).errorMessage, /request does not belong/);
-      await a.session.prompt("A with truthful receipt remains safe");
-      assert.equal(a.session.messages.at(-1).stopReason, "stop");
+      await runOwnedTurn(b, "bound B serves its own receipt through A");
+      assert.equal(await readFile(a.manager.getSessionFile(), "utf8"), beforeA);
+      await runOwnedTurn(a, "A with truthful receipt remains safe");
     });
   });
 }
@@ -748,16 +751,13 @@ test("catalog refresh awaiting auth cannot replace a sibling's native registrati
     const refreshing = a.session.prompt("/cursor-refresh-models");
     await enteredAuth.promise;
     const b = await create("refresh-B", { runtime: a.session.modelRuntime });
-    const before = state.sends.length;
+    const siblingStream = b.session.modelRuntime.getProvider("cursor").streamSimple;
     auth.resolve("offline-fixture-only");
     await refreshing;
-    assert.notEqual(a.session.modelRuntime.getProvider("cursor").streamSimple, ownStream);
-    await a.session.prompt("A cannot enter B after stale refresh");
-    assert.match(a.session.messages.at(-1).errorMessage, /request does not belong/);
-    assert.equal(state.sends.length, before);
-    await b.session.prompt("B retains its native registration");
-    assert.equal(b.session.messages.at(-1).stopReason, "stop");
-    assert.equal(state.created.find((entry) => entry.agentId === state.sends.at(-1).agentId).options.local.cwd, b.cwd);
+    assert.notEqual(siblingStream, ownStream);
+    assert.equal(a.session.modelRuntime.getProvider("cursor").streamSimple, siblingStream);
+    await runOwnedTurn(a, "A keeps its own scope after stale refresh");
+    await runOwnedTurn(b, "B retains its native registration");
   });
 });
 

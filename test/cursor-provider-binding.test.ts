@@ -142,16 +142,28 @@ describe("provider header receipts and operation membership", () => {
 		expect(ownership).toHaveProperty("request", { purpose: "normal" });
 	});
 
-	it("rejects unowned requests and closed bindings rather than borrowing sibling state", async () => {
-		const b = await binding(); const sibling = await binding(); const headers = {};
-		await sibling.pi.invokeEventWithContext("before_provider_headers", { type: "before_provider_headers", headers }, sibling.ctx);
-		const wrongOwner = await collectEvents(b.stream(makeModel(), b.context(), { headers }));
-		expect(wrongOwner.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("does not belong") } });
-		const missing = await collectEvents(b.stream(makeModel(), b.context()));
-		expect(missing.at(-1)?.type).toBe("error");
+	it.each(["active", "closed"])("delegates a one-shot receipt when the sibling registration is %s", async (state) => {
+		const a = await binding(); const b = await binding();
+		if (state === "closed") await b.pi.runSessionShutdown({ reason: "quit" });
+		const headers = {};
+		await a.pi.invokeEventWithContext("before_provider_headers", { type: "before_provider_headers", headers }, a.ctx);
+		const events = await collectEvents(b.stream(makeModel(), a.context(), { headers }));
+		expect(events.at(-1)?.type).toBe("done");
+		const sessionId = a.manager.getSessionId();
+		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toMatchObject({ scope: { sessionId }, request: { purpose: "normal", occupancyFloor: 100000 } });
+		const replay = await collectEvents(a.stream(makeModel(), a.context(), { headers, sessionId }));
+		expect(replay.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("no native session request receipt") } });
+		expect(streamCursor).toHaveBeenCalledTimes(1);
+	});
+
+	it("rejects side calls through a closed registration even when they name a live sibling", async () => {
+		const a = await binding(); const b = await binding();
 		await b.pi.runSessionShutdown({ reason: "quit" });
-		const closed = await collectEvents(b.stream(makeModel(), b.context()));
-		expect(closed.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("not active") } });
+		for (const sessionId of [undefined, a.manager.getSessionId()]) {
+			const closed = await collectEvents(b.stream(makeModel(), a.context(), { sessionId }));
+			expect(closed.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("not active") } });
+		}
+		expect(streamCursor).not.toHaveBeenCalled();
 	});
 
 	it("serves a receipt-less side call from the only live session, isolated from its own turn", async () => {

@@ -139,7 +139,7 @@ jobs:
           TEMP: ${{ runner.temp }}/native-host
         run: |
           node -e "require('node:fs').mkdirSync(process.env.TMPDIR, { recursive: true })"
-          node --test test/native-cursor-ownership.test.mjs
+          node --test test/native-cursor-ownership.test.mjs test/native-cursor-preferences.test.mjs
       - run: node -e "require('node-pty')"
       - name: Check the platform live-suite runner through a real node-pty PTY
         run: node --test test/platform-smoke-live-runner-pty.test.mjs

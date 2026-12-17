@@ -6415,7 +6415,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "high"
 					}
 				],
-				displayName: "GLM 5.2",
+				displayName: "GLM 5.2 High",
 				isDefault: true
 			},
 			{
@@ -6425,7 +6425,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "max"
 					}
 				],
-				displayName: "GLM 5.2"
+				displayName: "GLM 5.2 Max"
 			}
 		]
 	},

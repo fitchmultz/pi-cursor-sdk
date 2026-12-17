@@ -134,6 +134,17 @@ export async function concurrentFixture(t, run) {
   }
 }
 
+export function assertIsolatedSummarySend(cwd, beforeAgents) {
+  assert.equal(state.created.length, beforeAgents + 1);
+  const agent = state.created.at(-1);
+  assert.equal(state.sends.at(-1).agentId, agent.agentId);
+  assert.equal(agent.options.local.cwd, cwd);
+  assert.deepEqual(agent.options.tools, []);
+  assert.deepEqual(agent.options.local.settingSources, []);
+  assert.equal(agent.options.mcpServers, undefined);
+  assert.ok(state.disposed.includes(agent.agentId));
+}
+
 export async function retainNativeEvidence(label, manager, cwd) {
   const directory = process.env.PI_CURSOR_TEST_EVIDENCE_DIR;
   if (!directory) return;

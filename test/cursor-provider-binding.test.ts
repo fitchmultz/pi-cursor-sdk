@@ -281,8 +281,21 @@ describe("provider header receipts and operation membership", () => {
 				return headers;
 			}
 			const dispatch = (headers: Record<string, string>, signal?: AbortSignal) => collectEvents(stream(makeModel(), f.context(), { signal, headers }));
-			return { ...f, session, sessionCopy, receipt, dispatch };
+			return { ...f, session, sessionCopy, stream, receipt, dispatch };
 		}
+
+		it("delegates a named side call to the live session without starting the bootstrap", async () => {
+			const s = await sharedRuntime();
+			const sessionId = s.manager.getSessionId();
+			const events = await collectEvents(s.stream(makeModel(), s.context(), { sessionId }));
+			expect(events.at(-1)?.type).toBe("done");
+			const ownerStream = vi.mocked(s.sessionCopy.provider.streamCursor);
+			expect(ownerStream.mock.calls.at(-1)?.[3]).toMatchObject({ scope: { sessionId }, request: { receiptless: true } });
+			if (ownerStream !== vi.mocked(streamCursor)) expect(vi.mocked(streamCursor)).not.toHaveBeenCalled();
+
+			const unnamed = await collectEvents(s.stream(makeModel(), s.context(), { sessionId: " " }));
+			expect(unnamed.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("not active") } });
+		});
 
 		it("serves the bound session that issued the receipt in that session's module", async () => {
 			const s = await sharedRuntime(); const signal = new AbortController().signal;

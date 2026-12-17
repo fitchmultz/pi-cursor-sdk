@@ -26,7 +26,7 @@ import type { CursorSdkOutputNoticeHandler } from "./cursor-sdk-output-filter.js
 
 export const CURSOR_PROVIDER_OWNERSHIP_ERROR = "Cursor provider ownership is unavailable: this request does not belong to the active Cursor registration. Reload this session's extensions to restore its Cursor registration; use independent ModelRuntime instances for sibling sessions.";
 /** A call that arrived without a native session receipt: neither this session's stream nor a sibling's. */
-const RECEIPTLESS_OWNERSHIP_ERROR = "Cursor provider ownership is unavailable: this call has no native session request receipt. Bare modelRegistry.streamSimple calls are unsupported for Cursor; use the owning AgentSession's stream path or an independent child AgentSession.";
+const RECEIPTLESS_OWNERSHIP_ERROR = "Cursor provider ownership is unavailable: this call has no native session request receipt. For a local side call, use fresh headers and a sessionId that identifies one live session. Otherwise use the owning AgentSession's stream path or an independent child AgentSession.";
 type BindingExtension = Pick<ExtensionAPI, "on" | "registerProvider" | "appendEntry" | "getSessionName">;
 type ProviderBindingState = "registered" | "active" | "closed";
 interface SharedProviderBinding {
@@ -268,13 +268,14 @@ export function registerCursorProviderBinding(
 				consumedRequestHeaders.add(headers);
 			}
 			if (owner && isCursorExtensionDisposed(owner.pi)) closeBinding(owner.binding);
-			if (binding.state === "closed" || (binding.state === "registered" && !owner)) throw inactiveError();
+			if (binding.state === "closed" || (binding.state === "registered" && !owner && !options?.sessionId?.trim())) throw inactiveError();
 			if (current.isUnavailable(model.id)) throw unavailableCursorRouterMode(model.id);
 			if (!owner) {
 				// A replayed receipt keeps failing closed. Headers that were never a
 				// receipt cannot be in this set, which is what lets a side call's own
 				// headers through.
 				if (headers && consumedRequestHeaders.has(headers)) throw new Error(RECEIPTLESS_OWNERSHIP_ERROR);
+				// A bootstrap provider can delegate by id. Unnamed calls require its own active session.
 				const sessionId = options?.sessionId;
 				serve = sessionId?.trim() ? receiptlessServeFor(sessionId) : sideCallServe();
 			} else {

@@ -8,6 +8,7 @@ import { parseEnvBoolean } from "./cursor-env-boolean.js";
 import {
 	discoverModels,
 	getBundledCursorRouterModels,
+	replaceCursorModelMetadata,
 	snapshotCursorModelMetadata,
 	unavailableCursorRouterMode,
 	type CursorModelCatalogProvenance,
@@ -54,7 +55,7 @@ class ProviderBinding implements SharedProviderBinding {
 	get closed(): boolean { return this.#state === "closed"; }
 	set closed(closed: true) { if (closed) this.#state = "closed"; }
 }
-type CatalogListener = (provenance: CursorModelCatalogProvenance, metadata?: readonly CursorModelMetadata[]) => void;
+type CatalogListener = (catalog: CursorServedCatalog) => void;
 interface RequestReceipt {
 	binding: SharedProviderBinding;
 	pi: BindingExtension;
@@ -91,9 +92,12 @@ function receiptlessServeFor(sessionId: string): RequestReceipt["serve"] {
 	return owner.serve();
 }
 
-// Keep the argument order used by other loaded copies of this extension.
-type CatalogWireListener = (issue: CursorModelFallbackIssue | undefined, metadata: readonly CursorModelMetadata[], provenance: CursorModelCatalogProvenance) => void;
-interface CatalogChannel { published: boolean; issue?: CursorModelFallbackIssue; metadata?: readonly CursorModelMetadata[]; provenance?: CursorModelCatalogProvenance }
+// The v1 channel originally carried only issue and metadata. Source reporting
+// came later, before live and cached catalogs included a credential fingerprint.
+type CatalogWireProvenance = CursorModelCatalogProvenance | { source: "live" | "cache"; issue?: CursorModelFallbackIssue; keyFingerprint?: never; teamId?: never };
+export type CursorServedCatalog = CatalogWireProvenance | { source: "unknown"; issue?: CursorModelFallbackIssue };
+type CatalogWireListener = (issue: CursorModelFallbackIssue | undefined, metadata?: readonly CursorModelMetadata[], provenance?: CatalogWireProvenance) => void;
+interface CatalogChannel { published: boolean; issue?: CursorModelFallbackIssue; metadata?: readonly CursorModelMetadata[]; provenance?: CatalogWireProvenance }
 interface CatalogHandoff {
 	catalog: ReturnType<typeof providerCatalog>;
 	aliasModelIds: ReadonlySet<string>;
@@ -287,6 +291,17 @@ export function registerCursorProviderBinding(
 	};
 	const ownCatalog = catalogChannelFor(stream);
 	let onCatalog: CatalogListener | undefined;
+	const receiveCatalog: CatalogWireListener = (issue, metadata, provenance) => {
+		// Before team selection, an unkeyed live response covered only the default team.
+		if (provenance?.source === "live" && !provenance.keyFingerprint) {
+			const team = tryResolveCursorTeam();
+			if (team.teamId !== undefined || team.teamError) provenance = undefined;
+		}
+		onCatalog?.(provenance ?? { source: "unknown", issue });
+		if (metadata && provenance && (provenance.source === "bundled" || provenance.keyFingerprint)) {
+			replaceCursorModelMetadata(metadata, provenance);
+		}
+	};
 	let registeredProvider: Provider<"cursor-sdk"> | undefined;
 	// strongAnchor is intentionally unread: this session closure keeps the weakly registered subscriber alive.
 	let subscriber: { strongAnchor: CatalogSubscriber; reference: WeakRef<CatalogSubscriber> } | undefined;
@@ -300,7 +315,7 @@ export function registerCursorProviderBinding(
 		ownCatalog.issue = provenance.issue;
 		ownCatalog.metadata = metadata;
 		ownCatalog.provenance = provenance;
-		onCatalog?.(provenance, metadata);
+		receiveCatalog(provenance.issue, metadata, provenance);
 		for (const reference of [...catalogSubscribers]) {
 			const candidate = reference.deref();
 			if (!candidate) {
@@ -327,7 +342,7 @@ export function registerCursorProviderBinding(
 			stream,
 			binding,
 			pi,
-			listener: (_issue, metadata, provenance) => onCatalog?.(provenance, metadata),
+			listener: receiveCatalog,
 			servingStream: () => registry?.getRegisteredNativeProvider("cursor")?.streamSimple,
 			reregister: (handoff) => {
 				if (binding.state !== "active" || isCursorExtensionDisposed(pi) || !registeredProvider) return;
@@ -350,7 +365,7 @@ export function registerCursorProviderBinding(
 		if (serving && serving !== stream) {
 			const servingCatalog = catalogChannelFor(serving);
 			const team = tryResolveCursorTeam();
-			if (!team.teamError && servingCatalog.provenance && servingCatalog.metadata && servingCatalog.provenance.teamId === team.teamId) {
+			if (!team.teamError && servingCatalog.published && servingCatalog.provenance?.teamId === team.teamId) {
 				nextSubscriber.listener(servingCatalog.issue, servingCatalog.metadata, servingCatalog.provenance);
 			}
 		}
@@ -423,7 +438,7 @@ export function registerCursorProviderBinding(
 				// of publishing a missing key; republishing it is not a new live response.
 				const previous = ownCatalog.provenance;
 				if (!team.teamError && !registry && context.allowNetwork === false && !apiKey &&
-					ownCatalog.published && previous && previous.issue === undefined && previous.teamId === team.teamId) {
+					ownCatalog.published && previous?.keyFingerprint && previous.issue === undefined && previous.teamId === team.teamId) {
 					const metadata = ownCatalog.metadata ?? snapshotCursorModelMetadata();
 					await context.publish({ update: () => { emitCatalog({ ...previous, source: "cache" }, metadata); } });
 					return;

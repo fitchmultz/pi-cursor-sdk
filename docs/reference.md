@@ -727,6 +727,8 @@ In-process sessions using independent `ModelRuntime` instances (the SDK default 
 
 Sessions follow the registered provider's catalog warnings and model metadata. Catalog refresh does not replace a live sibling's provider. When the serving registration shuts down, it hands registration to a surviving live sibling on that same `ModelRuntime` so model refresh and auth changes keep working without a reload; a closed registration itself still skips catalog refresh and publication if called directly.
 
+If `/cursor-refresh-models` reports that catalog freshness is unknown, the host is running an older copy of pi-cursor-sdk that cannot tell the session whether it fetched a live catalog. Update and reload pi-cursor-sdk in the host, then reload the session.
+
 **Side calls without a native receipt:** For `ctx.modelRegistry.complete(...)` or `ctx.modelRegistry.streamSimple(...)`, pass the owning session's `sessionId`. Exactly one live registration must match, including when the host keeps an unstarted bootstrap provider. Unknown, shut-down or duplicate IDs are rejected. If the ID is omitted or blank, only the sole live Cursor session's own provider can serve the call. An unstarted bootstrap rejects unnamed calls with `binding is not active`. A closed registration rejects all side calls, even with a valid session ID.
 
 The owning session runs each side call as a local summary with its own temporary agent, no tools and no access to the pooled conversation agent. Reusing a consumed receipt fails even with a valid session ID. For Cursor Cloud or access to tools, use the owning AgentSession's stream path or an independent child AgentSession.

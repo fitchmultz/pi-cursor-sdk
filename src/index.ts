@@ -1,11 +1,11 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { discoverModels, replaceCursorModelMetadata, type CursorModelCatalogProvenance, type CursorModelMetadata } from "./model-discovery.js";
+import { discoverModels, type CursorModelMetadata } from "./model-discovery.js";
 import { registerCursorRuntimeControls } from "./cursor-state.js";
 import { registerCursorNativeToolDisplay } from "./cursor-native-tool-display-registration.js";
 import { registerCursorPiToolBridge } from "./cursor-pi-tool-bridge.js";
 import { registerCursorQuestionTool } from "./cursor-question-tool.js";
 import { registerCursorSkillTool } from "./cursor-skill-tool.js";
-import { registerCursorProviderBinding } from "./cursor-provider-binding.js";
+import { registerCursorProviderBinding, type CursorServedCatalog } from "./cursor-provider-binding.js";
 import { getCursorSessionScopeSnapshot, registerCursorSessionScope } from "./cursor-session-scope.js";
 import { registerCursorSessionAgentLifecycle } from "./cursor-session-agent-lifecycle.js";
 import { registerCursorSessionAgentLineage } from "./cursor-session-agent-lineage.js";
@@ -62,7 +62,7 @@ export default async function (pi: CursorExtensionApi) {
 			else process.stderr.write(`${message}\n`);
 		},
 	});
-	let catalog: CursorModelCatalogProvenance | undefined;
+	let catalog: CursorServedCatalog | undefined;
 	const registerCursorProvider = registerCursorProviderBinding(pi);
 	const setFallbackWarning = registerCursorFallbackIssueWarning(pi);
 	registerCursorSessionAgentLineage(pi);
@@ -102,6 +102,8 @@ export default async function (pi: CursorExtensionApi) {
 				ctx.ui.notify("Cursor model catalog refresh failed; the previous catalog was retained.", "warning");
 			} else if (catalog?.issue) {
 				ctx.ui.notify(`Cursor model catalog refresh did not use a live catalog: ${catalog.issue.message}`, "warning");
+			} else if (catalog?.source === "unknown") {
+				ctx.ui.notify("Cursor model catalog freshness is unknown. Update and reload pi-cursor-sdk in the host, then reload this session.", "warning");
 			} else if (catalog?.source !== "live") {
 				// Another refresh can supersede this one and leave the matching cache published.
 				ctx.ui.notify("Cursor model catalog refresh did not confirm a live catalog. Run /cursor-refresh-models to retry.", "warning");
@@ -112,10 +114,9 @@ export default async function (pi: CursorExtensionApi) {
 		},
 	});
 
-	registerCursorProvider(models, (provenance, metadata) => {
+	registerCursorProvider(models, (provenance) => {
 		catalog = provenance;
 		setFallbackWarning(provenance.issue);
-		if (metadata) replaceCursorModelMetadata(metadata, provenance);
 	}, initialMetadata);
 	// Register last so session_shutdown cleanup remains protected until other Cursor handlers finish.
 	registerCursorSdkSessionProcessErrorGuard(pi);

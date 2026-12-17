@@ -5,10 +5,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { InMemoryCredentialStore, InMemoryModelsStore } from "@earendil-works/pi-ai";
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, ModelRegistry, resolveCliModel, resolveModelScopeWithDiagnostics, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { createExtensionRegistrationPi } from "./helpers/pi-harness.js";
+import { processState } from "../shared/cursor-process-state.mjs";
 import extension from "../src/index.js";
 import { __testUtils as outputFilterTestUtils } from "../src/cursor-sdk-output-filter.js";
 import * as sdkRuntime from "../src/cursor-sdk-runtime.js";
-import { buildCursorModelSelection, getCursorModelMetadata, invalidateCursorModelMetadataForCredential } from "../src/model-discovery.js";
+import { buildCursorModelSelection, getCursorModelMetadata, invalidateCursorModelMetadataForCredential, type CursorModelFallbackIssue, type CursorModelMetadata } from "../src/model-discovery.js";
 import { fingerprintApiKey, saveModelListCache } from "../src/model-list-cache.js";
 
 // Only external Cursor catalog data is substituted. Auth, composition,
@@ -263,6 +264,86 @@ it.each(["cancel", "rotation", "superseded", "shutdown"] as const)("%s prevents 
 		expect(readFileSync(join(root, "cursor-sdk-model-list.json"))).toEqual(bytes);
 		if (cause !== "shutdown") await pi.runTurnStart({ modelRegistry: registry, hasUI: true, ui: { notify } });
 		if (cause !== "rotation") expect(notify).not.toHaveBeenCalled();
+	} finally { await pi.runSessionShutdown(); }
+});
+
+it.each([undefined, "42"])("older v1 publications replace live status without importing unkeyed metadata (team %s)", async team => {
+	vi.stubEnv("PI_CURSOR_TEAM_ID", team);
+	const { registry, pi, notify } = await fixture("synthetic-current");
+	try {
+		const ctx = { modelRegistry: registry, hasUI: true, ui: { notify } };
+		const refresh = () => pi.runCommand("cursor-refresh-models", "", ctx);
+		list.mockResolvedValueOnce([item("current")]);
+		await refresh();
+		expect(notify).toHaveBeenCalledWith("Cursor model catalog refreshed with 1 model.", "info");
+		notify.mockClear();
+
+		// v0.5.31 delivers (issue, metadata) to subscribers following its raw native stream.
+		type Subscriber = { servingStream(): object | undefined; listener(issue: CursorModelFallbackIssue | undefined, metadata: CursorModelMetadata[], provenance?: { source: "live" }): void };
+		const subscribers = processState("pi-cursor-sdk.provider-catalog-subscribers.v1", () => new Set<WeakRef<Subscriber>>());
+		const provider = registry.getRegisteredNativeProvider("cursor")!;
+		const streamSimple = provider.streamSimple.bind(provider);
+		const metadata = [{ ...getCursorModelMetadata("current")!, piModelId: "unkeyed" }];
+		let issue: CursorModelFallbackIssue | undefined;
+		let reportsLive = false;
+		registry.registerProvider({
+			...provider, streamSimple,
+			async refreshModels(context) {
+				if (!context.allowNetwork) return;
+				await context.publish({ update: () => {
+					for (const reference of subscribers) {
+						const candidate = reference.deref();
+						if (candidate?.servingStream() !== streamSimple) continue;
+						if (reportsLive) candidate.listener(undefined, metadata, { source: "live" });
+						else candidate.listener(issue, metadata);
+					}
+				} });
+			},
+		});
+		await refresh();
+		expect(notify).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/freshness.*unknown.*update.*reload/i), "warning");
+		expect(getCursorModelMetadata("unkeyed")).toBeUndefined();
+		expect(getCursorModelMetadata("current")).toBeDefined();
+		invalidateCursorModelMetadataForCredential(fingerprintApiKey("rotated"));
+		expect(getCursorModelMetadata("current")).toBeUndefined();
+		notify.mockClear();
+		issue = { reason: "discovery-failed", message: "The serving host could not reach Cursor." };
+		await refresh();
+		expect(notify).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(issue.message), "warning");
+		// v0.5.62 reports live results but only fetches the default team's catalog.
+		notify.mockClear();
+		reportsLive = true;
+		await refresh();
+		if (team) expect(notify).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/freshness.*unknown.*update.*reload/i), "warning");
+		else expect(notify).toHaveBeenCalledExactlyOnceWith("Cursor model catalog refreshed with 1 model.", "info");
+		expect(getCursorModelMetadata("unkeyed")).toBeUndefined();
+		expect(list).toHaveBeenCalledTimes(1);
+	} finally { await pi.runSessionShutdown(); }
+});
+
+it.each([
+	{ issue: { reason: "cache-only", message: "Host is using its offline catalog." }, provenance: undefined, expected: /offline catalog/ },
+	{ issue: undefined, provenance: undefined, expected: /freshness.*unknown.*update.*reload/i },
+	{ issue: undefined, provenance: { source: "cache" }, expected: /did not confirm a live catalog/ },
+])("reads a published v1 startup channel without prompting to update on startup: $expected", async ({ issue, provenance, expected }) => {
+	const { registry, pi, notify } = await fixture(undefined, false);
+	try {
+		const provider = registry.getRegisteredNativeProvider("cursor")!;
+		const streamSimple = provider.streamSimple.bind(provider);
+		const channels = processState("pi-cursor-sdk.provider-catalog-channels.v1", () => new WeakMap<object, object>());
+		const model = provider.getModels()[0]!;
+		const metadata = [{ ...getCursorModelMetadata(model.id)!, piModelId: "unkeyed" }];
+		channels.set(streamSimple, { published: true, issue, metadata, provenance });
+		registry.registerProvider({ ...provider, streamSimple, async refreshModels() {} });
+		const ctx = { modelRegistry: registry, model, hasUI: true, ui: { notify } };
+		await pi.runSessionStart(ctx);
+		if (issue) expect(notify).toHaveBeenCalledExactlyOnceWith(issue.message, "warning");
+		else expect(notify).not.toHaveBeenCalled();
+		expect(getCursorModelMetadata("unkeyed")).toBeUndefined();
+		notify.mockClear();
+		await pi.runCommand("cursor-refresh-models", "", ctx);
+		expect(notify).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(expected), "warning");
+		expect(list).not.toHaveBeenCalled();
 	} finally { await pi.runSessionShutdown(); }
 });
 

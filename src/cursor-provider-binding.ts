@@ -96,21 +96,13 @@ function registerReceiptlessServe(sessionId: string, entry: ReceiptlessSessionSe
 	receiptlessServes.set(sessionId, [...entries, entry]);
 }
 
-/**
- * The receipt-less serve claiming `sessionId`. Two live bindings for one id are ambiguous, so
- * they resolve to nothing and the call falls back to the sole-live-session rule, which fails
- * closed rather than spending another runtime's settings and usage ledger.
- */
-function receiptlessServeFor(sessionId: string): (() => RequestReceipt["serve"]) | undefined {
-	const entries = receiptlessServes.get(sessionId);
-	if (!entries) return undefined;
-	const live = entries.filter((entry) => !isCursorExtensionDisposed(entry.pi));
-	if (live.length === 0) {
-		receiptlessServes.delete(sessionId);
-		return undefined;
-	}
+/** A named call must have exactly one live owner, even when only one session is open. */
+function receiptlessServeFor(sessionId: string): RequestReceipt["serve"] {
+	const live = (receiptlessServes.get(sessionId) ?? []).filter((entry) => !isCursorExtensionDisposed(entry.pi));
+	if (live.length === 0) receiptlessServes.delete(sessionId);
 	const [only] = live;
-	return live.length === 1 && only ? only.serve : undefined;
+	if (live.length !== 1 || !only) throw new Error(RECEIPTLESS_OWNERSHIP_ERROR);
+	return only.serve();
 }
 
 // Keep the argument order used by other loaded copies of this extension.
@@ -224,9 +216,7 @@ export function registerCursorProviderBinding(
 
 	/**
 	 * Serves a call that arrived without a receipt, such as Pi's compaction or another
-	 * extension's side call. It is attributable when the caller named this session
-	 * (`StreamOptions.sessionId`) or when this is the only live Cursor session, so it can only
-	 * have come from this session.
+	 * extension's side call. Only unnamed calls can use the sole live Cursor session.
 	 *
 	 * The turn is marked receiptless and the provider prepares it as a summary turn: no
 	 * tools, a throwaway store, no pooled agent and no live run. That is what makes it safe
@@ -235,7 +225,7 @@ export function registerCursorProviderBinding(
 	 *
 	 * The queue key is unique per call so the side call does not queue behind, and deadlock
 	 * on, the turn that invoked it. It is not a settings key: settings still resolve through
-	 * the session, or mode and fast would fall back to a fresh record's defaults.
+	 * the session, or runtime and fast would fall back to a fresh record's defaults.
 	 */
 	const sideCallServe = (attributed = false): RequestReceipt["serve"] => {
 		if (binding.state !== "active" || binding.closed) throw inactiveError();
@@ -285,11 +275,8 @@ export function registerCursorProviderBinding(
 				// receipt cannot be in this set, which is what lets a side call's own
 				// headers through.
 				if (headers && consumedRequestHeaders.has(headers)) throw new Error(RECEIPTLESS_OWNERSHIP_ERROR);
-				// A side call that named its session is served by that session even when several are
-				// live. Nothing else can pick one, so it keeps the sole-live-session rule.
-				const named = options?.sessionId;
-				const namedServe = named === undefined ? undefined : receiptlessServeFor(named);
-				serve = namedServe ? namedServe() : sideCallServe();
+				const sessionId = options?.sessionId;
+				serve = sessionId?.trim() ? receiptlessServeFor(sessionId) : sideCallServe();
 			} else {
 				// A registrant that never started is a shared-runtime host's bootstrap instance
 				// (e.g. PI WEB). It delegates to the module that issued the receipt.

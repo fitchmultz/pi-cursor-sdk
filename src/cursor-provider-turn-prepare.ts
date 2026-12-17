@@ -506,7 +506,7 @@ export async function prepareCursorProviderTurn(
 	if (resolvedConfig.runtime.value === "local" && (params.request.purpose !== "normal" || params.request.receiptless)) {
 		return prepareCursorSummaryProviderTurn(prepareParams, selection);
 	}
-	const agentMode = getCursorProviderAgentModeOrThrow(params.scope.settingsScopeKey ?? params.scope.scopeKey);
+	const agentMode = getCursorProviderAgentModeOrThrow(params.scope.scopeKey);
 	const agents = buildCursorCustomSubagentDefinitions(resolvedConfig.subagents.value);
 	const customSubagentNames = agents ? Object.keys(agents) : undefined;
 	const context: PrepareCursorProviderTurnContext = { ...prepareParams, billingFingerprint, agentMode, selection, fastEnabled, agents, customSubagentNames };

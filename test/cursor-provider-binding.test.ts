@@ -160,7 +160,7 @@ describe("provider header receipts and operation membership", () => {
 		const events = await collectEvents(b.stream(makeModel(), b.context()));
 		expect(events.at(-1)?.type).toBe("done");
 		const ownership = vi.mocked(streamCursor).mock.calls.at(-1)?.[3];
-		expect(ownership).toMatchObject({ request: { purpose: "normal" }, scope: { sessionId: b.manager.getSessionId(), cwd: "/tmp/provenance-owner" } });
+		expect(ownership).toMatchObject({ request: { purpose: "normal", receiptless: true }, scope: { sessionId: b.manager.getSessionId(), cwd: "/tmp/provenance-owner" } });
 		// A unique key per call: the session key would resume its pooled agent mid-turn.
 		expect(ownership!.scope.scopeKey).toContain("\0side-call:");
 		expect(ownership!.request).not.toHaveProperty("occupancyFloor");
@@ -192,10 +192,22 @@ describe("provider header receipts and operation membership", () => {
 		expect(ownership!.request).not.toHaveProperty("occupancyFloor");
 	});
 
-	it("marks a served side call receiptless so it is prepared without tools or a pooled agent", async () => {
+	it.each(["", "  "])("treats a blank session id (%j) as an unnamed side call", async (sessionId) => {
 		const b = await binding();
-		await collectEvents(b.stream(makeModel(), b.context()));
+		await collectEvents(b.stream(makeModel(), b.context(), { sessionId }));
 		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toMatchObject({ request: { purpose: "normal", receiptless: true } });
+	});
+
+	it("never borrows the sole live session for an unknown or shut-down session id", async () => {
+		const b = await binding();
+		const sibling = await binding();
+		await sibling.pi.runSessionShutdown({ reason: "quit" });
+		expect(isOnlyLiveCursorSession(b.pi)).toBe(true);
+		for (const sessionId of ["unknown", sibling.manager.getSessionId()]) {
+			const events = await collectEvents(b.stream(makeModel(), b.context(), { sessionId }));
+			expect(events.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("no native session request receipt") } });
+		}
+		expect(vi.mocked(streamCursor)).not.toHaveBeenCalled();
 	});
 
 	it("keeps a receipt-less side call fail-closed when another Cursor session is live", async () => {

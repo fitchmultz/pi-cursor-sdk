@@ -189,24 +189,17 @@ async function waitForCursorLiveSdkTurnEnded(run: CursorLiveRun, signal?: AbortS
 	}
 }
 
-function flushEligibleNativeBatchTraces(
-	turn: CursorLiveTurnState,
-	run: CursorLiveRun,
-	siblingInFlight: boolean,
-): void {
+/** Flush sibling traces and report whether the last call can still extend this batch. */
+function flushEligibleNativeBatchTraces(turn: CursorLiveTurnState, run: CursorLiveRun): boolean {
 	const reordered: CursorLiveQueuedEvent[] = [];
-	let previousModelCallId: string | undefined;
+	let siblingInFlight = false;
 	let index = 0;
 	while (index < run.pendingEvents.length) {
 		const event = run.pendingEvents[index]!;
-		if (event.type === "tool") {
-			reordered.push(event);
-			previousModelCallId = event.tool.modelCall?.id;
-			index += 1;
-			continue;
-		}
-		// Contiguous tools can span calls, but only siblings may straddle a trace.
-		if (!previousModelCallId) break;
+		if (event.type !== "tool") break;
+		reordered.push(event);
+		index += 1;
+		const modelCallId = event.tool.modelCall?.id;
 		const traceStart = index;
 		while (
 			index < run.pendingEvents.length
@@ -214,12 +207,12 @@ function flushEligibleNativeBatchTraces(
 		) {
 			index += 1;
 		}
-		if (traceStart === index) break;
 		const next = run.pendingEvents[index];
-		const eligible =
-			(next?.type === "tool" && next.tool.modelCall?.id === previousModelCallId)
-			|| (next === undefined && siblingInFlight);
-		if (!eligible) {
+		if (!next && modelCallId) siblingInFlight = cursorLiveRuns.hasPendingSiblingNativeTools(run, modelCallId);
+		if (traceStart === index) continue;
+		// Contiguous tools can span calls, but only siblings may straddle a trace.
+		const nextIsSibling = modelCallId && next?.type === "tool" && next.tool.modelCall?.id === modelCallId;
+		if (!siblingInFlight && !nextIsSibling) {
 			index = traceStart;
 			break;
 		}
@@ -233,6 +226,7 @@ function flushEligibleNativeBatchTraces(
 	if (index > reordered.length) {
 		run.pendingEvents = [...reordered, ...run.pendingEvents.slice(index)];
 	}
+	return siblingInFlight;
 }
 
 async function coalesceAndAwaitNativeToolBatch(
@@ -244,8 +238,7 @@ async function coalesceAndAwaitNativeToolBatch(
 	while (true) {
 		if (signal?.aborted) throw new CursorLiveRunAbortError();
 		const version = cursorLiveRuns.getChangeVersion(run);
-		const siblingInFlight = cursorLiveRuns.hasPendingSiblingNativeTools(run);
-		flushEligibleNativeBatchTraces(turn, run, siblingInFlight);
+		const siblingInFlight = flushEligibleNativeBatchTraces(turn, run);
 		if (run.resources.kind !== "open" || run.outcome.kind !== "running") return;
 		if (siblingInFlight) {
 			usageDeadline = undefined;
@@ -256,14 +249,12 @@ async function coalesceAndAwaitNativeToolBatch(
 			cursorLiveRuns.hasUntakenSdkTurnObservation(run)
 			|| cursorLiveRuns.hasQueuedNativeToolUsage(run)
 		) {
-			flushEligibleNativeBatchTraces(turn, run, false);
 			return;
 		}
 		usageDeadline ??= Date.now() + CURSOR_LIVE_USAGE_WAIT_MS;
-		if (!(await waitForCursorLiveChangeBeforeDeadline(run, version, usageDeadline - Date.now(), signal))) {
-			flushEligibleNativeBatchTraces(turn, run, false);
-			return;
-		}
+		const remainingMs = usageDeadline - Date.now();
+		if (remainingMs <= 0) return;
+		await waitForCursorLiveChangeBeforeDeadline(run, version, remainingMs, signal);
 	}
 }
 

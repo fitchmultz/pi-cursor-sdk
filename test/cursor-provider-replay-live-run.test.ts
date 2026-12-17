@@ -840,7 +840,7 @@ describe("streamCursor native replay live run", () => {
 		expect(firstDone.message.usage.cost.total + replayDone.message.usage.cost.total).toBeCloseTo(expectedTotalCost, 12);
 	});
 
-	it("coalesces staggered sibling native tools while streaming live shell progress before the sibling finishes", async () => {
+	it.each([false, true])("streams shell progress and waits past the usage deadline for the last call's sibling (mixed batch: %s)", async (mixedBatch) => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
@@ -848,6 +848,15 @@ describe("streamCursor native replay live run", () => {
 		const run = deferredRunWait();
 		let siblingFinished = false;
 		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+			if (mixedBatch) {
+				emitCompletedSdkToolCall(opts.onDelta, {
+					callId: "earlier", modelCallId: "model-call-earlier", name: "read", args: { path: "first.md" }, value: { content: "# First" },
+				});
+				opts.onDelta({ update: {
+					type: "model-call-completed", modelCallId: "model-call-earlier",
+					usage: { inputTokens: 10_000, outputTokens: 50, cacheReadTokens: 9_000, cacheWriteTokens: 0 },
+				} });
+			}
 			opts.onDelta({
 				update: {
 					type: "tool-call-started",
@@ -915,8 +924,8 @@ describe("streamCursor native replay live run", () => {
 			})();
 
 			await vi.advanceTimersByTimeAsync(400);
-			expect(siblingFinished).toBe(false);
 			expect(hasEventType(streamed, "done")).toBe(false);
+			expect(siblingFinished).toBe(false);
 			expect(collectThinkingDeltas(streamed)).toContain("Cursor shell stdout: {\"softDelete\":true}");
 
 			await vi.advanceTimersByTimeAsync(700);
@@ -924,7 +933,9 @@ describe("streamCursor native replay live run", () => {
 			const firstDone = getDoneEvent(streamed);
 
 			expect(firstDone.reason).toBe("toolUse");
-			expect(firstDone.message.content.filter(isToolCallBlock).map((block) => block.name)).toEqual(["read", "bash"]);
+			expect(firstDone.message.content.filter(isToolCallBlock).map((block) => block.name)).toEqual(
+				mixedBatch ? ["read", "read", "bash"] : ["read", "bash"],
+			);
 			expect(firstDone.message.usage).toMatchObject({
 				input: 3_813,
 				output: 612,

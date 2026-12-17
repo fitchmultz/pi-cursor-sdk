@@ -118,7 +118,7 @@ export interface CursorLiveRunCoordinator {
 	noteSdkModelCall(run: CursorLiveRun, modelCallId: string, options?: { notify?: boolean }): void;
 	recordSdkModelCallCompleted(run: CursorLiveRun, modelCallId: string, usage?: CursorSdkTurnUsage): void;
 	hasUntakenSdkTurnObservation(run: CursorLiveRun): boolean;
-	hasPendingSiblingNativeTools(run: CursorLiveRun): boolean;
+	hasPendingSiblingNativeTools(run: CursorLiveRun, modelCallId: string): boolean;
 	hasQueuedNativeToolUsage(run: CursorLiveRun): boolean;
 	queueEvent(run: CursorLiveRun, event: CursorLiveQueuedEvent): void;
 	peekEvent(run: CursorLiveRun): CursorLiveQueuedEvent | undefined;
@@ -461,35 +461,24 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 			return getPrivateState(run).sdkUsage.hasUntakenTurn;
 		},
 
-		hasPendingSiblingNativeTools(run): boolean {
+		hasPendingSiblingNativeTools(run, modelCallId): boolean {
 			if (run.resources.kind !== "open" || run.outcome.kind !== "running") return false;
 			if ([run.bridgeRun, run.sessionBridgeRun].some((bridge) => bridge?.hasPendingToolCalls())) return false;
-			if (run.pendingEvents[0]?.type !== "tool") return false;
-			const headModelCallId = run.pendingEvents[0].tool.modelCall?.id;
-			if (!headModelCallId) return false;
-			for (const event of run.pendingEvents) {
-				if (event.type === "bridge-tool" || event.type === "text-delta" || event.type === "text-completed") return false;
-				if (event.type === "tool" && event.tool.modelCall?.id !== headModelCallId) return false;
-			}
 			return (
-				!getPrivateState(run).sdkUsage.hasRecordedModelCallUsage(headModelCallId)
-				&& run.hasPendingStartedToolForModelCall?.(headModelCallId) === true
+				!getPrivateState(run).sdkUsage.hasRecordedModelCallUsage(modelCallId)
+				&& run.hasPendingStartedToolForModelCall?.(modelCallId) === true
 			);
 		},
 
 		hasQueuedNativeToolUsage(run): boolean {
 			if (run.pendingEvents[0]?.type !== "tool") return false;
 			const { sdkUsage } = getPrivateState(run);
-			let sawModelCallId = false;
 			for (const event of run.pendingEvents) {
-				if (event.type === "thinking-delta" || event.type === "thinking-completed") continue;
 				if (event.type !== "tool") break;
 				const id = event.tool.modelCall?.id;
-				if (!id) return false;
-				sawModelCallId = true;
-				if (!sdkUsage.hasRecordedModelCallUsage(id)) return false;
+				if (!id || !sdkUsage.hasRecordedModelCallUsage(id)) return false;
 			}
-			return sawModelCallId;
+			return true;
 		},
 
 		queueEvent(run, event): void {

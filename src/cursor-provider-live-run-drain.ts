@@ -651,11 +651,11 @@ export async function drainExistingCursorLiveRunBeforeSend(
 			const consumed = cursorLiveRuns.consumeToolResults(run, context, getCursorNativeReplayIdFromToolCallId);
 			await run.bridgeRun?.resolveToolResults(consumed.toolResults);
 			if (run.resources.kind !== "open") return "continueSend";
-			if (signal?.aborted) throw new CursorLiveRunAbortError();
-			// A release can race bridge delivery. Steer only the still-open run,
-			// before waiting for output that may itself depend on this notice.
 			const background = request?.background && run.accounting.consumedToolResultIds.has(request.background.toolCallId);
-			if (background) run.steering.enqueue(run.sdkRun, context, request);
+			if (background) {
+				if (signal?.aborted) throw new CursorLiveRunAbortError();
+				run.steering.enqueue(run.sdkRun, context, request);
+			}
 			while (!cursorLiveRuns.isReady(run)) {
 				await cursorLiveRuns.waitForProgress(run, signal);
 			}

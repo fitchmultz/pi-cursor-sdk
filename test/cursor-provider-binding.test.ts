@@ -291,7 +291,13 @@ describe("provider header receipts and operation membership", () => {
 				expect(discover).toHaveBeenCalledTimes(1);
 				// The kept catalog is republished, not fetched again.
 				expect(seen).toEqual([{ source }, { source: "cache" }]);
+				vi.stubEnv("PI_CURSOR_TEAM_ID", "42");
+				await provider.refreshModels!({ allowNetwork: false, signal: new AbortController().signal, publish });
+				expect(discover).toHaveBeenCalledTimes(2);
+				expect(discover.mock.calls.at(-1)?.[0]).toHaveProperty("teamId", 42);
+				expect(seen.at(-1)?.source).toBe("bundled");
 			} finally {
+				vi.unstubAllEnvs();
 				if (previousKey === undefined) delete process.env.CURSOR_API_KEY;
 				else process.env.CURSOR_API_KEY = previousKey;
 				vi.doUnmock("../src/model-discovery.js");

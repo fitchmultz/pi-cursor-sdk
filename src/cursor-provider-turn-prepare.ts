@@ -30,7 +30,7 @@ import {
 import { resolveEffectiveCursorConfig } from "./cursor-runtime-state.js";
 import type { CursorResolvedSdkConfig } from "./cursor-config.js";
 import { buildCursorCustomSubagentDefinitions } from "./cursor-custom-subagent-definitions.js";
-import { buildCursorModelSelection } from "./model-discovery.js";
+import { buildCursorModelSelection, invalidateCursorModelMetadataForTeamChange } from "./model-discovery.js";
 import { getEffectiveCursorSettingSources } from "./cursor-setting-sources.js";
 import {
 	formatCursorCloudPreflightError,
@@ -66,6 +66,7 @@ export interface PrepareCursorProviderTurnParams {
 	params: CursorProviderTurnRunnerParams;
 	cwd: string;
 	resolvedApiKey: string;
+	teamId?: number;
 	sdkEventDebug: CursorSdkEventDebugSink | undefined;
 	throwIfAborted: () => void;
 	/** Snapshot resolved once by the runner before draining; reused unchanged through prepare. */
@@ -173,6 +174,7 @@ async function prepareCursorCloudProviderTurn(
 		const agent = await suppressCursorSdkOutput(() =>
 			Agent.create(buildCursorCloudAgentOptions({
 				apiKey: resolvedApiKey,
+				teamId: prepareParams.teamId,
 				modelSelection: selection,
 				agentMode,
 				resolvedConfig,
@@ -181,7 +183,7 @@ async function prepareCursorCloudProviderTurn(
 			})),
 		);
 		cloudAgentForCleanup = agent;
-		if (!params.recordCloudLifecycle({ agentId: agent.agentId }, resolvedApiKey)) {
+		if (!params.recordCloudLifecycle({ agentId: agent.agentId }, resolvedApiKey, prepareParams.teamId)) {
 			throw createCursorCloudLifecyclePersistenceError(agent.agentId, "intent", undefined, resolvedApiKey);
 		}
 		sdkEventDebug?.recordProviderMeta({ runtime: "cloud", cloudAgentId: agent.agentId, phase: "agent_created" });
@@ -222,6 +224,7 @@ async function prepareCursorCloudProviderTurn(
 		cloudAgentForCleanup = undefined;
 		return {
 			runtimeTarget: "cloud",
+			teamId: prepareParams.teamId,
 			execution: "conversation",
 			recordCloudLifecycle: params.recordCloudLifecycle,
 			agent,
@@ -289,6 +292,7 @@ async function prepareCursorLocalProviderTurn(
 			scope: params.scope,
 			bridge: params.bridge,
 			apiKey: resolvedApiKey,
+			teamId: prepareParams.teamId,
 			agentMode,
 			cwd,
 			modelSelection: selection,
@@ -398,6 +402,7 @@ async function prepareCursorLocalProviderTurn(
 					agent,
 					nativeToolsEnabled,
 					sandboxEnabled: localSafety.sandboxEnabled,
+					teamId: prepareParams.teamId,
 					bridgeRun,
 					sessionBridgeRun,
 					sessionAgentScopeKey,
@@ -481,6 +486,7 @@ export async function prepareCursorProviderTurn(
 	const { model, options } = params;
 	assertCursorNativeToolsRuntime(resolvedConfig.runtime.value, prepareParams.nativeToolsEnabled);
 
+	invalidateCursorModelMetadataForTeamChange(prepareParams.teamId);
 	const fastEnabled = resolvedConfig.runtime.value === "cloud" ? undefined : getEffectiveFastForModelId(model.id, params.scope.scopeKey);
 	const selection = buildCursorModelSelection(model.id, options?.reasoning ?? "off", fastEnabled);
 	if (resolvedConfig.runtime.value === "local" && params.request.purpose !== "normal") {

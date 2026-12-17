@@ -160,7 +160,10 @@ describe("cursor-session-agent", () => {
 		expect(createAgent).toHaveBeenCalledTimes(2);
 	});
 
-	it("does not serialize pool-key replacement behind an unrelated busy run", async () => {
+	it.each([
+		{ label: "API key", before: { apiKey: "key-a" }, after: { apiKey: "key-b" } },
+		{ label: "team", before: { apiKey: "key-a", teamId: 1 }, after: { apiKey: "key-a", teamId: 2 } },
+	])("does not serialize $label replacement behind an unrelated busy run", async ({ before, after }) => {
 		const mockDispose1 = vi.fn().mockResolvedValue(undefined);
 		const mockDispose2 = vi.fn().mockResolvedValue(undefined);
 		const createAgent = vi.fn().mockImplementation(async () => {
@@ -180,9 +183,9 @@ describe("cursor-session-agent", () => {
 			// never resolves
 		});
 
-		const first = await acquireSessionCursorAgent({ ...baseParams, apiKey: "key-a" });
+		const first = await acquireSessionCursorAgent({ ...baseParams, ...before });
 		first.trackRunCompletion(completion);
-		const replacementPromise = acquireSessionCursorAgent({ ...baseParams, apiKey: "key-b" });
+		const replacementPromise = acquireSessionCursorAgent({ ...baseParams, ...after });
 
 		const replacement = await replacementPromise;
 		expect(createAgent).toHaveBeenCalledTimes(2);

@@ -44,6 +44,15 @@ async function setCursorModeForProviderTest(mode: "agent" | "plan", existing?: R
 describe("streamCursor prompt and model config", () => {
 	beforeEach(resetCursorProviderTestState);
 
+	it("rejects an invalid explicit billing team before starting the SDK", async () => {
+		vi.stubEnv("PI_CURSOR_TEAM_ID", "1.5");
+		try {
+			const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
+			expect(getErrorEvent(events).error.errorMessage).toMatch(/PI_CURSOR_TEAM_ID.*positive safe integer/);
+			expect(mockedCreate).not.toHaveBeenCalled();
+		} finally { vi.unstubAllEnvs(); }
+	});
+
 	it("leaves local safety controls to the SDK by default", async () => {
 		mockCreatedAgent({
 			send: vi.fn().mockResolvedValue({
@@ -61,6 +70,7 @@ describe("streamCursor prompt and model config", () => {
 
 		const local = getCreatedAgentOptions().local;
 		expect(local).toMatchObject({ cwd: process.cwd(), settingSources: ["all"], store: expect.any(Object) });
+		expect(getCreatedAgentOptions()).not.toHaveProperty("teamId");
 		expect(getCreatedAgentOptions()).not.toHaveProperty("tools");
 		expect(local).not.toHaveProperty("autoReview");
 		expect(local).not.toHaveProperty("sandboxOptions");

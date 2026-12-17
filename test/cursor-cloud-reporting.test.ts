@@ -31,6 +31,7 @@ describe("cursor cloud reporting", () => {
 				verified: "2026-07-09",
 			});
 			expect(usageContractFixture.request.method).toBe("GET");
+			expect(fetchImpl.mock.calls[0]?.[1].headers).not.toHaveProperty("x-cursor-team-id");
 			expect(fetchImpl.mock.calls[0]?.[0].toString()).toBe(
 				`https://api.cursor.com${usageContractFixture.request.path}${includeRunId ? `?runId=${usageContractFixture.request.optionalRunId}` : ""}`,
 			);

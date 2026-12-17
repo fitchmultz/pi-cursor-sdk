@@ -10,6 +10,7 @@ import { getCursorSessionScopeSnapshot, registerCursorSessionScope } from "./cur
 import { registerCursorSessionAgentLifecycle } from "./cursor-session-agent-lifecycle.js";
 import { registerCursorSessionAgentLineage } from "./cursor-session-agent-lineage.js";
 import { registerCursorSessionAgentResume } from "./cursor-session-agent-resume.js";
+import { tryResolveCursorTeam } from "./cursor-config.js";
 import { normalizeCursorApiKey } from "./cursor-api-key.js";
 import { registerCursorFallbackIssueWarning } from "./cursor-fallback-warning.js";
 import { registerCursorAgentsContextDedup } from "./cursor-agents-context-registration.js";
@@ -80,6 +81,7 @@ export default async function (pi: CursorExtensionApi) {
 	let initialMetadata: readonly CursorModelMetadata[] | undefined;
 	const models = await discoverModels({
 		apiKey: normalizeCursorApiKey(process.env.CURSOR_API_KEY),
+		...tryResolveCursorTeam(),
 		allowNetwork: false,
 		onCatalog: (provenance, metadata) => {
 			catalog = provenance;
@@ -113,7 +115,7 @@ export default async function (pi: CursorExtensionApi) {
 	registerCursorProvider(models, (provenance, metadata) => {
 		catalog = provenance;
 		setFallbackWarning(provenance.issue);
-		if (metadata) replaceCursorModelMetadata(metadata);
+		if (metadata) replaceCursorModelMetadata(metadata, provenance.teamId);
 	}, initialMetadata);
 	// Register last so session_shutdown cleanup remains protected until other Cursor handlers finish.
 	registerCursorSdkSessionProcessErrorGuard(pi);

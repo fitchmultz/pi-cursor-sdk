@@ -135,7 +135,7 @@ export async function sendCursorProviderTurn(sendParams: SendCursorProviderTurnP
 		} catch (error) {
 			params.usageRecorder.notePersistenceFailure(error);
 		}
-		if (prepared.runtimeTarget === "cloud" && !params.recordCloudLifecycle({ agentId: run.agentId, runId: run.id }, resolvedApiKey)) {
+		if (prepared.runtimeTarget === "cloud" && !params.recordCloudLifecycle({ agentId: run.agentId, runId: run.id }, resolvedApiKey, prepared.teamId)) {
 			const cancellationConfirmed = await requestBoundedCloudRunCancellation(run);
 			throw createCursorCloudLifecyclePersistenceError(run.agentId, "run", cancellationConfirmed, resolvedApiKey);
 		}

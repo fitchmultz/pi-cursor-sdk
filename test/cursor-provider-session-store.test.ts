@@ -110,6 +110,7 @@ describe("streamCursor session store", () => {
 		{ outcome: "finished", terminal: "done", wait: async (): Promise<RunResult> => ({ id: "run-summary", status: "finished", result: "SUMMARY" }) },
 		{ outcome: "failed", terminal: "error", wait: async (): Promise<RunResult> => { throw new Error("summary wait failed"); } },
 	] as const)("disposes the isolated summary agent and ephemeral store before the $outcome summary result", async ({ terminal, wait }) => {
+		vi.stubEnv("PI_CURSOR_TEAM_ID", "41");
 		process.env.PI_CURSOR_SANDBOX = "off";
 		const storeMock = installCursorSessionStoreMock();
 		const agentDispose = vi.fn().mockResolvedValue(undefined);
@@ -127,6 +128,7 @@ describe("streamCursor session store", () => {
 		const events = await collectEvents(stream);
 
 		expect(events.at(-1)?.type).toBe(terminal);
+		expect(getCreatedAgentOptions().teamId).toBe(41);
 		expect(getCreatedAgentOptions().local?.sandboxOptions).toEqual({ enabled: false });
 		const storeDispose = vi.mocked(storeMock.stores[0]!.dispose);
 		expect(agentDispose).toHaveBeenCalledOnce();

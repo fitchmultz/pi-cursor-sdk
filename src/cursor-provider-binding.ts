@@ -3,6 +3,7 @@ import type { Api, Context, Model, Provider, SimpleStreamOptions } from "@earend
 import { processState } from "../shared/cursor-process-state.mjs";
 import { isCursorRouterVariantId } from "../shared/cursor-model-selection-identities.mjs";
 import { cursorApiKeyAuth, normalizeCursorApiKey, resolveCursorCredentialApiKey } from "./cursor-api-key.js";
+import { tryResolveCursorTeam } from "./cursor-config.js";
 import { parseEnvBoolean } from "./cursor-env-boolean.js";
 import {
 	discoverModels,
@@ -229,7 +230,10 @@ export function registerCursorProviderBinding(
 		const serving = nextSubscriber.servingStream();
 		if (serving && serving !== stream) {
 			const servingCatalog = catalogChannelFor(serving);
-			if (servingCatalog.provenance && servingCatalog.metadata) nextSubscriber.listener(servingCatalog.issue, servingCatalog.metadata, servingCatalog.provenance);
+			const team = tryResolveCursorTeam();
+			if (!team.teamError && servingCatalog.provenance && servingCatalog.metadata && servingCatalog.provenance.teamId === team.teamId) {
+				nextSubscriber.listener(servingCatalog.issue, servingCatalog.metadata, servingCatalog.provenance);
+			}
 		}
 		// The genuine extension context supplies composed config auth; startup
 		// selection already has the known baseline, without reading a default store.
@@ -263,6 +267,7 @@ export function registerCursorProviderBinding(
 				if (binding.state === "closed") return;
 				const resolved = await registry?.getProviderAuth("cursor");
 				context.signal.throwIfAborted();
+				const team = tryResolveCursorTeam();
 				const credential = context.credential;
 				const apiKey = registry
 					? normalizeCursorApiKey(resolved?.auth.apiKey)
@@ -271,9 +276,10 @@ export function registerCursorProviderBinding(
 				// The bootstrap never receives session_start, so a cache-only refresh cannot see composed
 				// models.json auth. Keep a published live or cached catalog without a fallback issue instead
 				// of publishing a missing key; republishing it is not a new live response.
-				if (!registry && context.allowNetwork === false && !apiKey && ownCatalog.published && ownCatalog.issue === undefined) {
+				if (!team.teamError && !registry && context.allowNetwork === false && !apiKey &&
+					ownCatalog.published && ownCatalog.issue === undefined && ownCatalog.provenance?.teamId === team.teamId) {
 					const metadata = ownCatalog.metadata ?? snapshotCursorModelMetadata();
-					await context.publish({ update: () => { emitCatalog({ source: "cache" }, metadata); } });
+					await context.publish({ update: () => { emitCatalog({ source: "cache", ...team }, metadata); } });
 					return;
 				}
 				// Remember new Router IDs across restarts, even after the live and
@@ -284,7 +290,7 @@ export function registerCursorProviderBinding(
 						typeof model.id === "string" && isCursorRouterVariantId(model.id),
 				);
 				await discoverModels({
-					apiKey, allowNetwork: context.allowNetwork, forceRefresh: context.force, signal: context.signal,
+					apiKey, ...team, allowNetwork: context.allowNetwork, forceRefresh: context.force, signal: context.signal,
 					publish: (definitions, provenance, update, metadata) => {
 						const next = providerCatalog(definitions, [...stored, ...current.router]);
 						const remember = cacheEnabled && provenance.source !== "bundled" && next.router.length > stored.length;
@@ -297,7 +303,7 @@ export function registerCursorProviderBinding(
 								const resolvedMetadata = metadata ?? snapshotCursorModelMetadata();
 								aliasModelIds = collectAliasModelIds(resolvedMetadata);
 								// Do not infer logout before native composed auth is reachable.
-								if (registry && !apiKey) clearModelListCache();
+								if (registry && !apiKey && !team.teamError) clearModelListCache();
 								emitCatalog(provenance, resolvedMetadata);
 							},
 						});

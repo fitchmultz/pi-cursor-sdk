@@ -15,6 +15,7 @@ import {
 import { BUNDLED_CONTEXT_WINDOWS } from "./bundled-context-windows.js";
 import { loadContextWindowCache } from "./context-window-cache.js";
 import { loadCursorSdk } from "./cursor-sdk-runtime.js";
+import { cursorTeamOptions } from "./cursor-config.js";
 import { normalizeCursorApiKey } from "./cursor-api-key.js";
 import { sanitizeCursorProviderError } from "./cursor-provider-errors.js";
 import {
@@ -46,15 +47,18 @@ export interface CursorModelFallbackIssue {
  * Where an applied catalog came from: `live` is a Cursor response fetched for that publication,
  * `cache` a previously fetched catalog, and `bundled` the generated fallback.
  */
-export type CursorModelCatalogProvenance =
+export type CursorModelCatalogProvenance = { teamId?: number } & (
 	| { source: "live"; issue?: undefined }
 	| { source: "cache"; issue?: CursorModelFallbackIssue }
-	| { source: "bundled"; issue: CursorModelFallbackIssue };
+	| { source: "bundled"; issue: CursorModelFallbackIssue }
+);
 
 export interface DiscoverModelsOptions {
 	/** Receives the provenance and selection metadata of each catalog this call applies. */
 	onCatalog?: (provenance: CursorModelCatalogProvenance, metadata?: readonly CursorModelMetadata[]) => void;
 	apiKey?: string;
+	teamId?: number;
+	teamError?: string;
 	allowNetwork?: boolean;
 	signal?: AbortSignal;
 	/** Native publication owns models, metadata, cache and provenance changes together. */
@@ -94,6 +98,7 @@ export interface CursorModelMetadata {
 }
 
 const metadataByPiModelId = new Map<string, CursorModelMetadata>();
+let metadataTeamId: number | undefined;
 
 function cloneParams(params: ModelParameterValue[]): ModelParameterValue[] {
 	return params.map((param) => ({ ...param }));
@@ -307,7 +312,12 @@ export function snapshotCursorModelMetadata(): CursorModelMetadata[] {
 	return [...metadataByPiModelId.values()].map((entry) => structuredClone(entry));
 }
 
-export function replaceCursorModelMetadata(entries: readonly CursorModelMetadata[]): void {
+export function invalidateCursorModelMetadataForTeamChange(teamId?: number): void {
+	if (metadataTeamId !== teamId) replaceCursorModelMetadata([], teamId);
+}
+
+export function replaceCursorModelMetadata(entries: readonly CursorModelMetadata[], teamId?: number): void {
+	metadataTeamId = teamId;
 	metadataByPiModelId.clear();
 	for (const entry of entries) metadataByPiModelId.set(entry.piModelId, structuredClone(entry));
 }
@@ -408,19 +418,24 @@ async function publishModelItems(
 	const metadata = new Map<string, CursorModelMetadata>();
 	const models = registerModelItems(items, metadata);
 	const snapshot = [...metadata.values()];
+	const catalog = { ...provenance, ...cursorTeamOptions(options.teamId) };
 	const update = () => {
+		metadataTeamId = options.teamId;
 		metadataByPiModelId.clear();
 		for (const [id, value] of metadata) metadataByPiModelId.set(id, value);
 		if (cacheFingerprint) saveModelListCache(cacheFingerprint, items);
-		options.onCatalog?.(provenance, snapshot);
+		options.onCatalog?.(catalog, snapshot);
 	};
-	if (options.publish) await options.publish(models, provenance, update, snapshot);
+	if (options.publish) await options.publish(models, catalog, update, snapshot);
 	else update();
 	return models;
 }
 
 export async function discoverModels(options: DiscoverModelsOptions = {}): Promise<ProviderModelConfig[]> {
 	options.signal?.throwIfAborted();
+	if (options.teamError) {
+		return useFallbackModels(options, { reason: "discovery-failed", message: options.teamError });
+	}
 	const apiKey = normalizeCursorApiKey(options.apiKey);
 	if (!apiKey) {
 		return useFallbackModels(options, {
@@ -429,7 +444,7 @@ export async function discoverModels(options: DiscoverModelsOptions = {}): Promi
 		});
 	}
 
-	const keyFingerprint = fingerprintApiKey(apiKey);
+	const keyFingerprint = fingerprintApiKey(apiKey, options.teamId);
 
 	if (!options.forceRefresh || options.allowNetwork === false) {
 		const cachedModels = options.allowNetwork === false
@@ -452,7 +467,7 @@ export async function discoverModels(options: DiscoverModelsOptions = {}): Promi
 		options.signal?.throwIfAborted();
 		// SDK 1.0.37 CursorRequestOptions has no caller signal. A late response
 		// still cannot publish outside the native generation that requested it.
-		const models = await Cursor.models.list({ apiKey });
+		const models = await Cursor.models.list({ apiKey, ...cursorTeamOptions(options.teamId) });
 		options.signal?.throwIfAborted();
 		if (models.length > 0) {
 			return publishModelItems(models, options, { source: "live" }, keyFingerprint);

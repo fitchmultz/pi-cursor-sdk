@@ -82,6 +82,47 @@ it("real same-session login/rotation/logout updates cached metadata with zero ca
 	} finally { await pi.runSessionShutdown(); }
 });
 
+it("keeps Pi usable on invalid billing settings without reading the default catalog or calling Cursor", async () => {
+	const apiKey = "synthetic-shared";
+	vi.stubEnv("CURSOR_API_KEY", apiKey);
+	vi.stubEnv("PI_CURSOR_TEAM_ID", "bad");
+	saveModelListCache(fingerprintApiKey(apiKey), [item("default-team")]);
+	const { registry, pi, runtime, notify } = await fixture();
+	try {
+		expect(runtime.getModels("cursor").some(model => model.id === "grok-4.6")).toBe(true);
+		expect(getCursorModelMetadata("default-team")).toBeUndefined();
+		await pi.runCommand("cursor-refresh-models", "", { modelRegistry: registry, hasUI: true, ui: { notify } });
+		expect(notify).toHaveBeenCalledWith(expect.stringMatching(/PI_CURSOR_TEAM_ID.*positive safe integer/), "warning");
+		expect(list).not.toHaveBeenCalled();
+		vi.stubEnv("PI_CURSOR_TEAM_ID", "42");
+		list.mockResolvedValueOnce([item("fixed-team")]);
+		await registry.refresh({ providers: ["cursor"], allowNetwork: true, force: true });
+		expect(list.mock.calls).toStrictEqual([[{ apiKey, teamId: 42 }]]);
+		expect(getCursorModelMetadata("fixed-team")).toBeDefined();
+	} finally { await pi.runSessionShutdown(); }
+});
+
+it("scopes startup, cache-only and live catalogs to the personal team with the same key", async () => {
+	const apiKey = "synthetic-shared";
+	vi.stubEnv("CURSOR_API_KEY", apiKey);
+	writeFileSync(join(root, "cursor-sdk.json"), JSON.stringify({ teamId: 41 }));
+	saveModelListCache(fingerprintApiKey(apiKey, 41), [item("first-team")]);
+	const { registry, pi, runtime } = await fixture(undefined, false);
+	try {
+		expect(getCursorModelMetadata("first-team")).toBeDefined();
+		await pi.runSessionStart({ modelRegistry: registry });
+		vi.stubEnv("PI_CURSOR_TEAM_ID", "42");
+		await registry.refresh({ providers: ["cursor"], allowNetwork: false });
+		expect(runtime.getModels("cursor").some(model => model.id === "first-team")).toBe(false);
+		expect(getCursorModelMetadata("first-team")).toBeUndefined();
+		expect(list).not.toHaveBeenCalled();
+		list.mockResolvedValueOnce([item("second-team")]);
+		await registry.refresh({ providers: ["cursor"], allowNetwork: true, force: true });
+		expect(list.mock.calls).toStrictEqual([[{ apiKey, teamId: 42 }]]);
+		expect(getCursorModelMetadata("second-team")).toBeDefined();
+	} finally { await pi.runSessionShutdown(); }
+});
+
 it("publishes the authenticated startup cache before warning about the initial fallback", async () => {
 	const credentials = new InMemoryCredentialStore();
 	await credentials.modify("cursor", async () => ({ type: "api_key", key: "synthetic-startup" }));

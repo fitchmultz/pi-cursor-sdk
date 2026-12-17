@@ -9,6 +9,7 @@
 - Restore the configured MCP tool timeout (one hour by default) for Cursor SDK 1.5+ calls that stopped after two minutes. Thanks to @komapa (#587).
 - Choose Auto Cost, Auto Balance or Auto Intelligence in Pi and save a Cursor Router mode as your default. Bare `cursor/auto-smart` still follows Cursor's default; unavailable modes report an error instead of switching policies (#531).
 - Preserve real Cursor `model-call-completed` cache splits across parallel native tool batches and post-tool `stop` turns, and ignore `system` message position in context fingerprints so pre-system custom messages do not recreate the pooled agent on turn 2.
+- Select the Cursor billing team with `PI_CURSOR_TEAM_ID` or personal `teamId`. Model catalogs, agent reuse and resume respect team changes; usage refresh and Cloud cleanup retain the original team (#449). Older releases cannot resume sends in sessions with team-tagged usage records; stay on a team-aware version or start a new session after downgrading.
 
 ## 0.5.63 - 2026-12-15
 

@@ -1,6 +1,8 @@
 import { hash } from "node:crypto";
 import type { AgentModeOption, AgentOptions, LocalAgentOptions, LocalAgentStore, ModelSelection, SDKAgent, SettingSource } from "@cursor/sdk";
 import type { Context } from "@earendil-works/pi-ai";
+import { cursorTeamOptions } from "./cursor-config.js";
+import { fingerprintApiKey } from "./model-list-cache.js";
 import { normalizeCursorCustomStoreRoot } from "./cursor-custom-store-path.js";
 import { claimCursorLocalAgent } from "./cursor-local-agent-ownership.js";
 import {
@@ -149,6 +151,7 @@ interface SessionCursorAgentCreateParams {
 	scope?: CursorTurnScope;
 	bridge?: CursorPiToolBridge;
 	apiKey: string;
+	teamId?: number;
 	agentMode: AgentModeOption;
 	cwd: string;
 	modelSelection: ModelSelection;
@@ -241,10 +244,6 @@ function buildLocalSafetyPoolKey(localSafety?: CursorLocalSafetyOptions): string
 	});
 }
 
-function buildApiKeyPoolKeyFingerprint(apiKey: string): string {
-	return hash("sha256", apiKey, "hex").slice(0, 16);
-}
-
 function buildBridgePoolKeySuffix(registeredBridge: CursorPiToolBridge | undefined): string {
 	if (!registeredBridge) return "bridge:absent";
 	return registeredBridge.getToolSurfaceSignature();
@@ -277,7 +276,7 @@ function buildSessionAgentPoolKey(scopeKey: string, params: SessionCursorAgentCr
 			: params.useHttp1ForAgent
 				? "http1:on"
 				: "http1:off",
-		buildApiKeyPoolKeyFingerprint(params.apiKey),
+		fingerprintApiKey(params.apiKey, params.teamId),
 		buildBridgePoolKeySuffix("bridge" in params ? params.bridge : getRegisteredCursorPiToolBridge()),
 		...buildCustomSubagentPoolKeySuffix(params.agents),
 		// Omit for the default so historical durable keys remain byte-for-byte stable.
@@ -510,6 +509,7 @@ async function createSessionAgentInstance(
 		let resumeNotice = storeSelection.resumeFallback ? LOCAL_RESUME_FALLBACK_NOTICE : undefined;
 		const buildAgentOptions = () => ({
 			apiKey: params.apiKey,
+			...cursorTeamOptions(params.teamId),
 			model: params.modelSelection,
 			mode: params.agentMode,
 			local: buildCursorLocalAgentOptions({

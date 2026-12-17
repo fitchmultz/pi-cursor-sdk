@@ -35,6 +35,7 @@ vi.mock("../src/cursor-provider-live-run-drain.js", async (importOriginal) => {
 			// Simulate the config changing underneath the turn while the drain await is in flight.
 			mockResolveCursorProviderTurnConfig.mockReturnValue(makeResolvedConfig("cloud"));
 			process.env.PI_CURSOR_NATIVE_TOOLS = "1";
+			vi.stubEnv("PI_CURSOR_TEAM_ID", "42");
 			return "continueSend";
 		}),
 	};
@@ -45,6 +46,7 @@ describe("CursorProviderTurnRunner config snapshotting (F3)", () => {
 		const { CursorProviderTurnRunner } = await import("../src/cursor-provider-turn-runner.js");
 
 		process.env.PI_CURSOR_NATIVE_TOOLS = "0";
+		vi.stubEnv("PI_CURSOR_TEAM_ID", "41");
 		const localSnapshot = makeResolvedConfig("local");
 		mockResolveCursorProviderTurnConfig.mockReturnValueOnce(localSnapshot);
 		const prepareMarker = new Error("stop after prepare capture");
@@ -68,6 +70,8 @@ describe("CursorProviderTurnRunner config snapshotting (F3)", () => {
 		expect(mockPrepareCursorProviderTurn).toHaveBeenCalledTimes(1);
 		const preparedCallArgs = mockPrepareCursorProviderTurn.mock.calls[0]?.[0] as { resolvedConfig: CursorResolvedSdkConfig; nativeToolsEnabled: boolean };
 		expect(preparedCallArgs.nativeToolsEnabled).toBe(false);
+		expect(preparedCallArgs).toHaveProperty("teamId", 41);
+		vi.unstubAllEnvs();
 		delete process.env.PI_CURSOR_NATIVE_TOOLS;
 		expect(preparedCallArgs.resolvedConfig).toBe(localSnapshot);
 		expect(preparedCallArgs.resolvedConfig.runtime.value).toBe("local");

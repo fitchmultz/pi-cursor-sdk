@@ -41,10 +41,10 @@ function getModelCacheTtlMs(): number {
 	return parsed;
 }
 
-// Fingerprint the API key so a key change invalidates the cache, without ever
-// persisting the key itself.
-export function fingerprintApiKey(apiKey: string): string {
-	return hash("sha256", apiKey, "hex").slice(0, 16);
+// Keep key-only caches and persisted resume handles compatible when no team is selected.
+export function fingerprintApiKey(apiKey: string, teamId?: number): string {
+	const identity = teamId === undefined ? apiKey : JSON.stringify([apiKey, teamId]);
+	return hash("sha256", identity, "hex").slice(0, 16);
 }
 
 function isStringArray(value: unknown): value is string[] {

@@ -190,13 +190,14 @@ export async function awaitFinalizeCursorRunOutcome(params: AwaitFinalizeCursorR
 				run: params.run,
 				waitResult,
 				apiKey,
+				teamId: params.prepared.teamId,
 				agentUsage: billing ? billing.status === "observed-pending-settlement" ? billing.snapshot : null : undefined,
 			});
 		} catch (error) {
 			recordCursorCloudReportingError(params.sdkEventDebug, error, apiKey);
 		}
 		try {
-			params.prepared.recordCloudLifecycle(report, apiKey);
+			params.prepared.recordCloudLifecycle(report, apiKey, params.prepared.teamId);
 		} catch (error) {
 			recordCursorCloudReportingError(params.sdkEventDebug, error, apiKey);
 		}

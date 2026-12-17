@@ -291,6 +291,7 @@ describe("streamCursor bridge MCP", () => {
 	it("emits bridge MCP requests as real pi tool calls and resumes the same Cursor run after tool results in plan mode", async () => {
 		const model = { ...makeModel("composer-2"), cost: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0.5 } };
 		await setCursorModeForBridgeTest("plan");
+		vi.stubEnv("PI_CURSOR_TEAM_ID", "41");
 		process.env.PI_CURSOR_SANDBOX = "off";
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
 		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
@@ -405,6 +406,11 @@ describe("streamCursor bridge MCP", () => {
 				bashToolResultMessage,
 			];
 
+			vi.stubEnv("PI_CURSOR_TEAM_ID", "42");
+			const switched = await collectEvents(streamCursor(model, replayContext, { apiKey: "test-key" }));
+			expect(getErrorEvent(switched).error.errorMessage).toMatch(/billing team changed.*\/cursor-abort/i);
+			vi.stubEnv("PI_CURSOR_TEAM_ID", "41");
+
 			// Returning to the inherited policy must not feed results to a run created with sandboxing off.
 			delete process.env.PI_CURSOR_SANDBOX;
 			const changed = await collectEvents(streamCursor(model, replayContext, { apiKey: "test-key" }));
@@ -419,7 +425,7 @@ describe("streamCursor bridge MCP", () => {
 			const replayDone = getDoneEvent(replayEvents);
 
 			expect(mockedCreate).toHaveBeenCalledTimes(1);
-			expect(mockedCreate).toHaveBeenCalledWith(expect.objectContaining({ mode: "plan" }));
+			expect(mockedCreate).toHaveBeenCalledWith(expect.objectContaining({ mode: "plan", teamId: 41 }));
 			expect(mockSend).toHaveBeenCalledTimes(1);
 			expect(mockSend.mock.calls[0]?.[1]).toMatchObject({ mode: "plan" });
 			expect(runWait).toHaveBeenCalledTimes(1);
@@ -437,6 +443,7 @@ describe("streamCursor bridge MCP", () => {
 				replayDone.message.usage.input + replayDone.message.usage.output,
 			);
 		} finally {
+			vi.unstubAllEnvs();
 			await client.close().catch(() => undefined);
 			await transport.close().catch(() => undefined);
 		}

@@ -6,6 +6,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
+import { cursorTeamOptions } from "./cursor-config.js";
 import { appendDurableFrame, fsyncExistingRegularFile, readDurableFramePrefix } from "./cursor-durable-fs.js";
 import { fetchCursorSdkAgentUsage, readCursorBilledSnapshot, readCursorUsageTokens, type CursorBillingObservation } from "./cursor-sdk-billed-usage.js";
 import { asRecord } from "./cursor-record-utils.js";
@@ -16,6 +17,7 @@ const CUSTOM_TYPE = "pi-cursor-sdk:usage-v1";
 const CLAIM_TYPE = "pi-cursor-sdk:usage-origin-v1";
 const JOURNAL_LIMIT = "16MiB per origin session";
 export interface CursorUsageStart {
+	teamId?: number;
 	agent: SDKAgent;
 	runtime: "local" | "cloud";
 	model: Pick<Model<Api>, "id" | "provider" | "cost">;
@@ -40,6 +42,7 @@ type UsageAggregate = Pick<AgentUsage, "usage" | "cost">;
 type BillingFold = { origin: CursorUsageOrigin; lastAttempt: BillingRevision; latestAggregate?: UsageAggregate; wholeAgent?: AgentUsage };
 type OriginObservation = BillingFold & { incompleteHistory: boolean };
 export interface CursorUsageAgentView {
+	teamId?: number;
 	agentId: string;
 	unknownHistory: boolean;
 	sharedAcrossBranches: boolean;
@@ -116,8 +119,10 @@ const ModelSchema = Type.Object({
 		}, { additionalProperties: false }))),
 	}, { additionalProperties: false }),
 }, { additionalProperties: false });
+const TeamIdSchema = Type.Optional(Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }));
 const StartSchema = Type.Object({
 	agentId: TextSchema,
+	teamId: TeamIdSchema,
 	runtime: Type.Union([Type.Literal("local"), Type.Literal("cloud")]),
 	model: ModelSchema,
 	modelSelection: ModelSelectionSchema,
@@ -172,7 +177,7 @@ const RecordSchema = Type.Union([
 	}, { additionalProperties: false }),
 	Type.Object({ ...RecordFields, kind: Type.Literal("billing"), observation: BillingRevisionSchema }, { additionalProperties: false }),
 	Type.Object({
-		...RecordFields, kind: Type.Literal("refresh"), agentId: TextSchema, sourceOrigin: OriginSchema, observation: BillingRevisionSchema,
+		...RecordFields, kind: Type.Literal("refresh"), agentId: TextSchema, teamId: TeamIdSchema, sourceOrigin: OriginSchema, observation: BillingRevisionSchema,
 	}, { additionalProperties: false }),
 ]);
 
@@ -357,7 +362,7 @@ export function captureCursorUsageRecorder(pi: CursorUsageApi, ctx: ExtensionCon
 	return { notePersistenceFailure, async start(input) {
 		const turnId = randomUUID();
 		const data: StartData = {
-			agentId: input.agent.agentId, runtime: input.runtime,
+			agentId: input.agent.agentId, ...cursorTeamOptions(input.teamId), runtime: input.runtime,
 			model: cleanModel({ id: input.model.id, provider: input.model.provider, cost: input.model.cost }),
 			modelSelection: cleanSelection(input.modelSelection), purpose: input.purpose,
 			storeIdentity: input.storeIdentity, resumed: input.resumed, newlyCreated: input.newlyCreated,
@@ -466,9 +471,10 @@ export function readCursorUsageView(pi: CursorUsageApi, ctx: ExtensionContext): 
 			correctedRawTotal[key] += record.corrected[key];
 			if (!Number.isSafeInteger(correctedRawTotal[key])) throw new Error("Cursor usage total exceeds safe integer range");
 		}
-		const agentId = record.kind === "start" ? record.data.agentId : record.kind === "refresh" ? record.agentId : undefined;
-		if (agentId && !agents.has(agentId)) agents.set(agentId, {
-			agentId, unknownHistory: true, sharedAcrossBranches: false, billingStatus: "pending", observationsByOrigin: [],
+		const source = record.kind === "start" ? record.data : record.kind === "refresh" ? record : undefined;
+		if (source && !agents.has(source.agentId)) agents.set(source.agentId, {
+			agentId: source.agentId, ...cursorTeamOptions(source.teamId),
+			unknownHistory: true, sharedAcrossBranches: false, billingStatus: "pending", observationsByOrigin: [],
 		});
 	}
 	const originBilling = [...groups].map(([key, group]) => {
@@ -511,7 +517,7 @@ export function readCursorUsageView(pi: CursorUsageApi, ctx: ExtensionContext): 
 		nativeConfiguredEstimates: "Native Pi /stats retains configured-price estimates for emitted messages, not full Cursor invoice totals. Raw telemetry and whole-agent billed snapshots are separate overlapping sources; do not sum them.",
 	};
 }
-export async function refreshCursorUsageView(pi: CursorUsageApi, ctx: ExtensionContext, fetchAgent: (agentId: string) => Promise<CursorBillingObservation>): Promise<CursorUsageView> {
+export async function refreshCursorUsageView(pi: CursorUsageApi, ctx: ExtensionContext, fetchAgent: (agentId: string, teamId?: number) => Promise<CursorBillingObservation>): Promise<CursorUsageView> {
 	const view = readCursorUsageView(pi, ctx);
 	bindings.set(pi, ctx);
 	for (const agent of view.agents.slice(0, 32)) {
@@ -522,7 +528,8 @@ export async function refreshCursorUsageView(pi: CursorUsageApi, ctx: ExtensionC
 		// Refresh belongs to the invoking branch, never to an inherited or switched sibling journal.
 		const record: CursorUsageRecord = {
 			version: 1, id: randomUUID(), turnId, timestamp: new Date().toISOString(), origin,
-			kind: "refresh", agentId: agent.agentId, sourceOrigin: source.origin, observation: billingRevision(await fetchAgent(agent.agentId), foldOriginBilling(readOrigin(pi, origin), { reconstructRuns: true }).get(agent.agentId)?.wholeAgent),
+			kind: "refresh", agentId: agent.agentId, ...cursorTeamOptions(agent.teamId), sourceOrigin: source.origin,
+			observation: billingRevision(await fetchAgent(agent.agentId, agent.teamId), foldOriginBilling(readOrigin(pi, origin), { reconstructRuns: true }).get(agent.agentId)?.wholeAgent),
 		};
 		persist(pi, record);
 		if (currentMatches(pi, origin)) { try { pi.appendEntry(CUSTOM_TYPE, record); } catch { /* Unique claim retains ownership. */ } }

@@ -7,6 +7,7 @@ import {
 	buildCursorModelSelection,
 	discoverModels,
 	getCursorModelMetadata,
+	invalidateCursorModelMetadataForTeamChange,
 	type CursorModelCatalogProvenance,
 	type CursorModelFallbackIssue,
 } from "../src/model-discovery.js";
@@ -45,6 +46,22 @@ describe("discoverModels model-list cache", () => {
 		process.env = originalEnv;
 		process.argv = originalArgv;
 		vi.clearAllMocks();
+	});
+
+	it("isolates published metadata and cache hits across teams sharing one key", async () => {
+		const id = "team-one-only";
+		const apiKey = "test-key";
+		mockedList.mockResolvedValueOnce([{ ...MODEL, id }]);
+		await discoverModels({ apiKey, teamId: 1 });
+		expect(mockedList.mock.calls).toStrictEqual([[{ apiKey, teamId: 1 }]]);
+		expect(getCursorModelMetadata(id)).toBeDefined();
+		invalidateCursorModelMetadataForTeamChange(2);
+		expect(getCursorModelMetadata(id)).toBeUndefined();
+		await discoverModels({ apiKey, teamId: 1, allowNetwork: false });
+		expect(getCursorModelMetadata(id)).toBeDefined();
+		await discoverModels({ apiKey, teamId: 2, allowNetwork: false });
+		expect(getCursorModelMetadata(id)).toBeUndefined();
+		expect(mockedList).toHaveBeenCalledOnce();
 	});
 
 	it("preserves variant-only default params without exposing them as known controls", async () => {

@@ -2,7 +2,7 @@ import { assertCursorNativeToolsRuntime, resolveCursorNativeToolsEnabled } from 
 import { CursorLiveRunAbortError } from "./cursor-live-run-coordinator.js";
 import { cursorLiveRuns, drainExistingCursorLiveRunBeforeSend } from "./cursor-provider-live-run-drain.js";
 import { installCursorSdkProcessErrorGuard } from "./cursor-sdk-process-error-guard.js";
-import type { CursorRuntime } from "./cursor-config.js";
+import { cursorTeamOptions, resolveCursorTeamId, type CursorRuntime } from "./cursor-config.js";
 import { CursorSdkEventDebugSink } from "./cursor-sdk-event-debug.js";
 import { awaitFinalizeCursorRunOutcome } from "./cursor-provider-turn-finalize.js";
 import {
@@ -69,6 +69,7 @@ export class CursorProviderTurnRunner {
 
 			// Resolved once here, before any drain await, so the drain decision and the
 			// prepare dispatch below always act on the same config snapshot.
+			const teamId = resolveCursorTeamId();
 			const resolvedConfig = resolveCursorProviderTurnConfig(cwd, scope.projectTrusted, scope.scopeKey);
 			this.runtimeTarget = resolvedConfig.runtime.value;
 			const nativeToolsEnabled = resolveCursorNativeToolsEnabled();
@@ -85,7 +86,7 @@ export class CursorProviderTurnRunner {
 				continuingRun = cursorLiveRuns.getActiveForScope(scope.scopeKey) !== undefined;
 				const drained = await drainExistingCursorLiveRunBeforeSend(
 					stream, partial, model, context, options?.signal, this.sdkEventDebug, scope.scopeKey, this.params.request.occupancyFloor,
-					{ nativeToolsEnabled, sandboxEnabled: resolvedConfig.local.sandboxEnabled.value },
+					{ teamId, nativeToolsEnabled, sandboxEnabled: resolvedConfig.local.sandboxEnabled.value },
 				);
 				// A toolUse or terminal drain already ended this provider turn.
 				if (drained !== "continueSend") return;
@@ -97,6 +98,7 @@ export class CursorProviderTurnRunner {
 			const prepared = await prepareCursorProviderTurn({
 				params: this.params,
 				cwd,
+				teamId,
 				resolvedApiKey: this.resolvedApiKey,
 				sdkEventDebug: this.sdkEventDebug,
 				throwIfAborted: () => this.throwIfAborted(),
@@ -107,6 +109,7 @@ export class CursorProviderTurnRunner {
 
 			const usage = await this.params.usageRecorder.start({
 				agent: prepared.agent,
+				...cursorTeamOptions(teamId),
 				runtime: prepared.runtimeTarget,
 				model: { id: model.id, provider: model.provider, cost: { ...model.cost } },
 				modelSelection: prepared.meta.modelSelection,

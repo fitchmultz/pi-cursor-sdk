@@ -142,19 +142,119 @@ async function emitTextDeltas(
 	return emitter.closeText();
 }
 
+const CURSOR_LIVE_USAGE_WAIT_MS = 125;
+
 export async function settleCursorLiveToolBatch(run: CursorLiveRun): Promise<void> {
 	const eventType = cursorLiveRuns.peekEvent(run)?.type;
 	if (eventType !== "tool" && eventType !== "bridge-tool") return;
 	await scheduler.wait(75);
 }
 
+/**
+ * Waits for the next live-run state change up to `remainingMs`. Returns `true` when a change
+ * arrives before the deadline and `false` when the deadline expires; rethrows caller aborts.
+ */
+async function waitForCursorLiveChangeBeforeDeadline(
+	run: CursorLiveRun,
+	version: number,
+	remainingMs: number,
+	signal?: AbortSignal,
+): Promise<boolean> {
+	if (signal?.aborted) throw new CursorLiveRunAbortError();
+	if (run.resources.kind !== "open" || cursorLiveRuns.getChangeVersion(run) !== version) return true;
+	if (remainingMs <= 0) return false;
+	const deadline = AbortSignal.timeout(remainingMs);
+	try {
+		await cursorLiveRuns.waitForChange(run, version, signal ? AbortSignal.any([signal, deadline]) : deadline);
+		return true;
+	} catch (error) {
+		if (signal?.aborted || !deadline.aborted) throw error;
+		return false;
+	}
+}
+
 async function waitForCursorLiveSdkTurnEnded(run: CursorLiveRun, signal?: AbortSignal): Promise<void> {
-	const deadline = Date.now() + 125;
-	while (!cursorLiveRuns.hasUntakenSdkTurnObservation(run) && run.outcome.kind === "running" && run.resources.kind === "open") {
-		const remainingMs = deadline - Date.now();
-		if (remainingMs <= 0) return;
-		await scheduler.wait(Math.min(25, remainingMs));
+	const deadline = Date.now() + CURSOR_LIVE_USAGE_WAIT_MS;
+	while (true) {
 		if (signal?.aborted) throw new CursorLiveRunAbortError();
+		const version = cursorLiveRuns.getChangeVersion(run);
+		if (
+			cursorLiveRuns.hasUntakenSdkTurnObservation(run)
+			|| run.outcome.kind !== "running"
+			|| run.resources.kind !== "open"
+		) {
+			return;
+		}
+		if (!(await waitForCursorLiveChangeBeforeDeadline(run, version, deadline - Date.now(), signal))) return;
+	}
+}
+
+/** Flush sibling traces and report whether the last call can still extend this batch. */
+function flushEligibleNativeBatchTraces(turn: CursorLiveTurnState, run: CursorLiveRun): boolean {
+	const reordered: CursorLiveQueuedEvent[] = [];
+	let siblingInFlight = false;
+	let index = 0;
+	while (index < run.pendingEvents.length) {
+		const event = run.pendingEvents[index]!;
+		if (event.type !== "tool") break;
+		reordered.push(event);
+		index += 1;
+		const modelCallId = event.tool.modelCall?.id;
+		const traceStart = index;
+		while (
+			index < run.pendingEvents.length
+			&& (run.pendingEvents[index]?.type === "thinking-delta" || run.pendingEvents[index]?.type === "thinking-completed")
+		) {
+			index += 1;
+		}
+		const next = run.pendingEvents[index];
+		if (!next && modelCallId) siblingInFlight = cursorLiveRuns.hasPendingSiblingNativeTools(run, modelCallId);
+		if (traceStart === index) continue;
+		// Contiguous tools can span calls, but only siblings may straddle a trace.
+		const nextIsSibling = modelCallId && next?.type === "tool" && next.tool.modelCall?.id === modelCallId;
+		if (!siblingInFlight && !nextIsSibling) {
+			index = traceStart;
+			break;
+		}
+		for (let traceIndex = traceStart; traceIndex < index; traceIndex += 1) {
+			const traceEvent = run.pendingEvents[traceIndex];
+			if (traceEvent && traceEvent.type !== "tool" && traceEvent.type !== "bridge-tool") {
+				emitCursorLiveQueuedEvent(turn, traceEvent, run);
+			}
+		}
+	}
+	if (index > reordered.length) {
+		run.pendingEvents = [...reordered, ...run.pendingEvents.slice(index)];
+	}
+	return siblingInFlight;
+}
+
+async function coalesceAndAwaitNativeToolBatch(
+	turn: CursorLiveTurnState,
+	run: CursorLiveRun,
+	signal?: AbortSignal,
+): Promise<void> {
+	let usageDeadline: number | undefined;
+	while (true) {
+		if (signal?.aborted) throw new CursorLiveRunAbortError();
+		const version = cursorLiveRuns.getChangeVersion(run);
+		const siblingInFlight = flushEligibleNativeBatchTraces(turn, run);
+		if (run.resources.kind !== "open" || run.outcome.kind !== "running") return;
+		if (siblingInFlight) {
+			usageDeadline = undefined;
+			await cursorLiveRuns.waitForChange(run, version, signal);
+			continue;
+		}
+		if (
+			cursorLiveRuns.hasUntakenSdkTurnObservation(run)
+			|| cursorLiveRuns.hasQueuedNativeToolUsage(run)
+		) {
+			return;
+		}
+		usageDeadline ??= Date.now() + CURSOR_LIVE_USAGE_WAIT_MS;
+		const remainingMs = usageDeadline - Date.now();
+		if (remainingMs <= 0) return;
+		if (!(await waitForCursorLiveChangeBeforeDeadline(run, version, remainingMs, signal))) return;
 	}
 }
 
@@ -335,11 +435,12 @@ async function emitCursorLiveRunPendingToolUseTurn(
 	const eventType = cursorLiveRuns.peekEvent(run)?.type;
 	if (eventType !== "tool" && eventType !== "bridge-tool") return undefined;
 	await settleCursorLiveToolBatch(run);
+	if (options.signal?.aborted) throw new CursorLiveRunAbortError();
 	// A native split emitted before its SDK turn ends can use its own model-call-completed usage
 	// (falling back to estimated occupancy). A late aggregate is only used to reconcile spend.
-	await waitForCursorLiveSdkTurnEnded(run, options.signal);
-	if (options.signal?.aborted) throw new CursorLiveRunAbortError();
 	if (eventType === "tool") {
+		await coalesceAndAwaitNativeToolBatch(turn, run, options.signal);
+		if (options.signal?.aborted) throw new CursorLiveRunAbortError();
 		const { active, inactive } = partitionNativeToolsByActiveContext(context, cursorLiveRuns.collectNativeToolBatch(run));
 		emitInactiveCursorReplayTrace(turn, inactive, debugRecorder);
 		if (active.length === 0) {
@@ -349,6 +450,8 @@ async function emitCursorLiveRunPendingToolUseTurn(
 		turn.emitter.closeAll();
 		emitCursorNativeToolUseTurn(stream, partial, model, context, run, toolResultInputTokens, active, options.occupancyFloor, debugRecorder);
 	} else {
+		await waitForCursorLiveSdkTurnEnded(run, options.signal);
+		if (options.signal?.aborted) throw new CursorLiveRunAbortError();
 		const requests = cursorLiveRuns.collectBridgeToolBatch(run);
 		if (requests.length === 0) return "handled";
 		turn.emitter.closeAll();
@@ -435,7 +538,7 @@ export async function drainCursorLiveRunTurn(
 					}
 					applyCursorUsage(partial, model, context, cursorLiveRuns.takeTurnInputTokens(run, toolResultInputTokens), {
 						runtime: "local",
-						...cursorLiveRuns.takeSdkTurnUsage(run, { estimateMissingSpend: true }),
+						...cursorLiveRuns.takeSdkTurnUsage(run, { terminal: true, estimateMissingSpend: true }),
 						occupancyFloor: options.occupancyFloor,
 					});
 					if (run.resumeNotice) {

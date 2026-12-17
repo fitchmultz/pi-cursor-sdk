@@ -186,4 +186,76 @@ describe("cursor live-run accounting", () => {
 			expect(ledger.takeUsage().turn).toBeUndefined();
 		}
 	});
+
+	it.each([false, true])("uses an untaken trailing model call for terminal stop occupancy and charges it once (with aggregate: %s)", (withAggregate) => {
+		const ledger = new CursorLiveSdkUsageLedger();
+		ledger.recordModelCallCompleted("tool-step", callA);
+		expect(ledger.takeUsage({ modelCallIds: ["tool-step"] })).toEqual({
+			turn: callA,
+			spend: { kind: "charge", entries: [callA] },
+		});
+
+		ledger.recordModelCallCompleted("stop-step", callB);
+		if (withAggregate) ledger.recordTurnEnded(aggregate);
+
+		expect(ledger.takeUsage({ terminal: true, estimateMissingSpend: true })).toEqual({
+			turn: callB,
+			spend: { kind: "charge", entries: [callB] },
+		});
+		expect(ledger.takeUsage({ terminal: true })).toEqual({
+			turn: undefined,
+			spend: { kind: "charge", entries: [] },
+		});
+	});
+
+	it("does not regress terminal occupancy to an untaken call from before a later taken tool step", () => {
+		const ledger = new CursorLiveSdkUsageLedger();
+		// Bridge tool turn emitted before its model-call-completed arrived.
+		ledger.takeUsage();
+		ledger.recordModelCallCompleted("bridge-step", callA);
+		ledger.recordModelCallCompleted("native-step", callB);
+
+		expect(ledger.takeUsage({ modelCallIds: ["native-step"] })).toEqual({
+			turn: callB,
+			spend: { kind: "charge", entries: [callB] },
+		});
+
+		expect(ledger.takeUsage({ terminal: true, estimateMissingSpend: true })).toEqual({
+			turn: undefined,
+			spend: { kind: "charge", entries: [callA] },
+		});
+	});
+
+	it.each([false, true])("keeps completion order when both tool and stop samples arrive before the first take (with aggregate: %s)", (withAggregate) => {
+		const ledger = new CursorLiveSdkUsageLedger();
+		ledger.recordModelCallCompleted("tool-step", callA);
+		ledger.recordModelCallCompleted("stop-step", callB);
+		if (withAggregate) ledger.recordTurnEnded(aggregate);
+
+		expect(ledger.takeUsage({ modelCallIds: ["tool-step"] })).toEqual({
+			turn: callA,
+			spend: { kind: "charge", entries: withAggregate ? [callA, callB] : [callA] },
+		});
+
+		expect(ledger.takeUsage({ terminal: true, estimateMissingSpend: true })).toEqual({
+			turn: callB,
+			spend: { kind: "charge", entries: withAggregate ? [] : [callB] },
+		});
+	});
+
+	it("does not regress terminal occupancy when a later tool step timed out without a sample", () => {
+		const ledger = new CursorLiveSdkUsageLedger();
+		ledger.takeUsage();
+		ledger.recordModelCallCompleted("bridge-step", callA);
+
+		expect(ledger.takeUsage({ modelCallIds: ["native-timeout"] })).toEqual({
+			turn: undefined,
+			spend: { kind: "charge", entries: [] },
+		});
+
+		expect(ledger.takeUsage({ terminal: true, estimateMissingSpend: true })).toEqual({
+			turn: undefined,
+			spend: { kind: "charge", entries: [callA] },
+		});
+	});
 });

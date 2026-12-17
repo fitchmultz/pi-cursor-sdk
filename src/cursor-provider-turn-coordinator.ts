@@ -100,6 +100,10 @@ export class CursorSdkTurnCoordinator {
 			contentEmitter: this.contentEmitter,
 			debugRecorder: options.debugRecorder,
 		});
+		if (options.liveRun) {
+			options.liveRun.hasPendingStartedToolForModelCall = (modelCallId) =>
+				this.ledger.hasPendingStartedToolForModelCall(modelCallId);
+		}
 		this.lifecycleEmitter = new CursorToolLifecycleEmitter({
 			liveRun: options.liveRun,
 			resolvedApiKey: options.resolvedApiKey,
@@ -164,15 +168,25 @@ export class CursorSdkTurnCoordinator {
 		return this.contentEmitter.flushText(deltas);
 	}
 
+	private bindStartedModelCall(callId: unknown, modelCallId: unknown, notify = false): void {
+		if (!this.liveRun || typeof callId !== "string" || typeof modelCallId !== "string" || !modelCallId) return;
+		cursorLiveRuns.noteSdkModelCall(this.liveRun, modelCallId, { notify });
+		const modelCall = this.stepModelCalls.get(callId) ?? {};
+		modelCall.id = modelCallId;
+		this.stepModelCalls.set(callId, modelCall);
+	}
+
 	handleDelta(update: InteractionUpdate): void {
 		const sdkTurnUsage = readCursorSdkTurnUsageFromUpdate(update);
 		if (sdkTurnUsage) this.sdkTurnUsage = sdkTurnUsage;
 		if (this.liveRun && (update.type === "turn-ended" || sdkTurnUsage)) {
+			this.ledger.clearStartedModelCall();
 			cursorLiveRuns.recordSdkTurnEnded(this.liveRun, sdkTurnUsage);
 		}
 		if (update.type === "model-call-completed") {
+			this.ledger.clearStartedModelCall(update.modelCallId);
 			const usage = readCursorSdkModelCallUsageFromUpdate(update);
-			if (this.liveRun && usage) cursorLiveRuns.recordSdkModelCallCompleted(this.liveRun, update.modelCallId, usage);
+			if (this.liveRun) cursorLiveRuns.recordSdkModelCallCompleted(this.liveRun, update.modelCallId, usage);
 			return;
 		}
 		if (update.type === "text-delta") {
@@ -202,6 +216,7 @@ export class CursorSdkTurnCoordinator {
 			return;
 		}
 		if (update.type === "partial-tool-call") {
+			this.bindStartedModelCall(update.callId, update.modelCallId);
 			this.lifecycleEmitter.maybeSchedule(update.callId, update.toolCall);
 			return;
 		}
@@ -209,8 +224,9 @@ export class CursorSdkTurnCoordinator {
 			if (this.liveRun?.bridgeRun?.isBridgeMcpToolCall(update.toolCall)) {
 				if (typeof update.callId === "string") this.ledger.markBridgeStarted(update.callId);
 			} else {
+				this.ledger.registerStartedToolCall(update.callId, update.toolCall, update.modelCallId);
+				this.bindStartedModelCall(update.callId, update.modelCallId, true);
 				this.lifecycleEmitter.maybeSchedule(update.callId, update.toolCall);
-				this.ledger.registerStartedToolCall(update.callId, update.toolCall);
 				if (isCursorShellToolCall(update.toolCall) && typeof update.callId === "string") {
 					this.shellOutput.onShellToolStarted(update.callId);
 				}
@@ -224,6 +240,7 @@ export class CursorSdkTurnCoordinator {
 				?? {};
 			this.stepModelCalls.delete(update.callId);
 			if (toolCallObj) this.stepToolModelCalls.delete(toolCallObj);
+			if (this.liveRun && update.modelCallId) cursorLiveRuns.noteSdkModelCall(this.liveRun, update.modelCallId);
 			modelCall.id = update.modelCallId;
 			const resolution = resolveCursorToolCompletion({
 				source: "delta",

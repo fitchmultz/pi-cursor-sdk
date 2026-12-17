@@ -4,6 +4,7 @@ import { createExtensionPi, resetIndexExtensionTestState } from "./helpers/index
 
 vi.mock("../src/model-discovery.js", () => ({
 	discoverModels: vi.fn(),
+	getBundledCursorRouterModels: () => [],
 	getCursorModelMetadata: vi.fn(),
 	replaceCursorModelMetadata: vi.fn(),
 }));

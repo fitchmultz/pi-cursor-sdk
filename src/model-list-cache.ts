@@ -29,7 +29,7 @@ function getCachePath(): string {
 	return join(getAgentDir(), MODEL_LIST_CACHE_FILE);
 }
 
-function isModelCacheDisabled(): boolean {
+export function isModelCacheDisabled(): boolean {
 	return parseEnvBoolean(process.env[DISABLE_ENV_VAR], false);
 }
 

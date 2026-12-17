@@ -247,7 +247,7 @@ test("actual extension loader composes native Cursor auth and rejects a late ins
       models: [{ id: "cached-catalog", displayName: "Cached" }],
     }));
     await runtime.login("cursor", "api_key", { prompt: async () => key, notify() {} });
-    assert.deepEqual(runtime.getModels("cursor").map(m => m.id), ["cached-catalog"]);
+    assert.deepEqual((await runtime.getAvailable("cursor")).map(m => m.id), ["cached-catalog"]);
     assert.equal(catalogCalls, 0);
     await session.setModel(runtime.getModel("cursor", "cached-catalog"));
     const bare = await runtime.streamSimple(runtime.getModel("cursor", "cached-catalog"), { messages: [] }).result();
@@ -260,7 +260,7 @@ test("actual extension loader composes native Cursor auth and rejects a late ins
     assert.equal((await runtime.getAuth("cursor")).auth.apiKey, "synthetic-config");
     assert.ok(existsSync(cachePath), "surviving config auth must not delete the prior catalog");
     await runtime.refresh({ providers: ["cursor"], allowNetwork: true, force: true });
-    assert.deepEqual(runtime.getModels("cursor").map(m => m.id), ["live-catalog"]);
+    assert.deepEqual((await runtime.getAvailable("cursor")).map(m => m.id), ["live-catalog"]);
     const accepted = readFileSync(cachePath);
     const entered = new Promise(resolve => { enter = resolve; });
     gate = new Promise(resolve => { release = resolve; });
@@ -273,7 +273,7 @@ test("actual extension loader composes native Cursor auth and rejects a late ins
     release();
     await new Promise(resolve => setImmediate(resolve));
     await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(runtime.getModels("cursor").map(m => m.id), ["live-catalog"]);
+    assert.deepEqual((await runtime.getAvailable("cursor")).map(m => m.id), ["live-catalog"]);
     assert.deepEqual(readFileSync(cachePath), accepted);
     const reopened = SessionManager.open(manager.getSessionFile());
     assert.ok(reopened.getBranch().some(entry => entry.type === "model_change" && entry.provider === "cursor" && entry.modelId === "cached-catalog"));

@@ -194,6 +194,7 @@ Choose Cursor models interactively with `/model`, or pass a model on the command
 
 ```bash
 pi --model cursor/grok-4.6
+pi --model cursor/auto-smart@cost
 pi --model cursor/gpt-5.5@1m
 pi --model cursor/gpt-5.5@272k
 pi --model cursor/claude-opus-4-8@300k
@@ -203,6 +204,7 @@ How to read model IDs:
 
 - `cursor/...` is the Cursor provider registered by this extension
 - `@1m`, `@272k`, and `@300k` are context-window variants
+- on `cursor/auto-smart`, the `@` suffix selects a [Cursor Router](https://cursor.com/docs/cursor-router) mode
 - `:medium`, `:high`, `:xhigh`, and `:max` are pi thinking-level suffixes for models where the Cursor SDK exposes the corresponding pi-controllable thinking parameter
 - unambiguous latest-style Cursor aliases returned by `Cursor.models.list()` are registered too, using the same context suffixes when the target model has context variants; `/model`, `pi --list-models`, and `--models` / `enabledModels` scopes omit those duplicate alias rows by default (`PI_CURSOR_MODEL_ALIASES=1` includes them), while saved sessions, `defaultModel`, and explicit `--model` selection still resolve them; aliases shared by multiple base models or colliding with a base model ID are skipped because their SDK resolution and displayed metadata can diverge
 
@@ -216,6 +218,19 @@ pi --model cursor/gpt-5.5@1m --thinking medium
 ```
 
 Cursor `context` becomes a pi-visible model variant because it changes pi's native `contextWindow`. For models that expose Cursor's boolean `fast` parameter, the extension also registers virtual `:fast` and `:slow` model aliases such as `cursor/grok-4.6:slow` and `cursor/gpt-5.5@1m:fast`. Those aliases are selection-only controls for subagents and workflow-spawned agents: they send the same Cursor SDK model ID plus an explicit `fast=true` or `fast=false` param, and they take precedence over saved `/cursor-fast` session/global defaults. Cursor SDK conversation mode remains extension state, not model identity. Alias model IDs use their selected SDK ID for Cursor-only state such as fast defaults, with read fallback for older defaults keyed by the underlying Cursor base model.
+
+### Cursor Router
+
+Choose a mode in `/model` and press `Ctrl+S` to save it as your default for new sessions. Pi lists the modes your Cursor catalog advertises:
+
+| Model ID | Routing policy |
+| --- | --- |
+| `cursor/auto-smart` | Follow the active catalog's default (currently Auto Balance) |
+| `cursor/auto-smart@cost` | Auto Cost |
+| `cursor/auto-smart@balanced` | Auto Balance, even if Cursor changes the default |
+| `cursor/auto-smart@intelligence` | Auto Intelligence |
+
+For example, set `defaultProvider` to `cursor` and `defaultModel` to `auto-smart@cost` in Pi settings to send `auto-smart` with `optimize_for=cost`. Pi's model store remembers known Router entries so it can recognize saved modes after catalog changes. If a saved mode becomes unavailable, the request stops instead of switching policies. Run `/cursor-refresh-models` to check availability or save another model in `/model`.
 
 ## Thinking support
 
@@ -407,7 +422,7 @@ Define named Cursor delegates in user `~/.pi/agent/cursor-sdk.json` or trusted p
 - Names follow this extension's policy: 1–64 characters, starting with an ASCII letter, then letters, digits, `.`, `_`, or `-`. Required `description` and `prompt` must be nonblank strings; text is trimmed. Invalid entries are skipped individually. Invalid optional `model`, `thinking`, or `fast` values are omitted; unsupported fields, including per-entry MCP, are not forwarded.
 - A trusted project with any valid definitions replaces the **whole** user set, not individual names. Empty/all-invalid project sets fall back to user definitions. No CLI, environment, or session override exists. Keep definitions non-secret.
 - `model` uses a registered Cursor model ID **without** the `cursor/` provider prefix; set thinking separately to `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. Omitted model and explicit `inherit` both inherit the parent model in SDK 1.0.37; `thinking`/`fast` do not override inherited models.
-- Explicit models use catalog metadata for aliases, context and thinking. `:fast`/`:slow` wins over the entry's `fast`; unsuffixed models use entry `fast`, otherwise the catalog default. Parent thinking, `/cursor-fast`, saved fast defaults and process fast flags do not affect the definition. Unknown IDs pass through unchanged without invented parameters or a catalog request.
+- Explicit models use catalog metadata for aliases, Router modes, context and thinking. `:fast`/`:slow` wins over the entry's `fast`; unsuffixed models use entry `fast`, otherwise the catalog default. Parent thinking, `/cursor-fast`, saved fast defaults and process fast flags do not affect the definition. Unavailable `auto-smart@…` modes raise an error. Other unknown IDs pass through unchanged without invented parameters or a catalog request.
 - **SDK 1.0.37 LOCAL ceiling:** its converter sends only the selected model ID or `inherit`, dropping all thinking/fast/context parameters. Thus `grok-4.6:slow` resolves to `grok-4.6`, but does not enforce child slow mode locally. Cloud conversion preserves the full selection; service acceptance/honoring of those parameters is not qualified here. Resource inheritance (`local.subagentInherit`) is not a model-parameter workaround.
 - Definitions are passed through public SDK `agents` on ordinary create/resume and cloud creation. Changed resolved content replaces the local pooled agent on the next turn and rejects stale resume handles, bootstrapping from the Pi transcript; equivalent reordered content reuses it. Resume keys contain only a digest, not definition text. Removing all definitions restores the original no-feature key.
 

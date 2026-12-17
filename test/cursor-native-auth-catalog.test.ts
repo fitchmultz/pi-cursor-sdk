@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
+import { InMemoryCredentialStore, InMemoryModelsStore } from "@earendil-works/pi-ai";
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, ModelRegistry, resolveCliModel, resolveModelScopeWithDiagnostics, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { createExtensionRegistrationPi } from "./helpers/pi-harness.js";
 import extension from "../src/index.js";
@@ -31,11 +31,11 @@ beforeEach(() => {
 });
 afterEach(() => { outputFilterTestUtils.resetProcessOutputFilter(); vi.restoreAllMocks(); vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); });
 
-async function fixture(configKey?: string, startSession = true, credentials = new InMemoryCredentialStore()) {
+async function fixture(configKey?: string, startSession = true, credentials = new InMemoryCredentialStore(), modelsStore?: InMemoryModelsStore) {
 	const modelsPath = join(root, "models.json");
 	if (configKey) writeFileSync(modelsPath, JSON.stringify({ providers: { cursor: { apiKey: configKey } } }));
 	// Keep auth/catalog cases independent of the host's file-backed refresh admission.
-	const runtime = await ModelRuntime.create({ credentials, modelsPath: configKey ? modelsPath : null, refreshOnCreate: false, allowModelNetwork: false });
+	const runtime = await ModelRuntime.create({ credentials, modelsStore, modelsPath: configKey ? modelsPath : null, refreshOnCreate: false, allowModelNetwork: false });
 	const registry = new ModelRegistry(runtime);
 	const pi = createExtensionRegistrationPi();
 	pi.registerProvider = registry.registerProvider.bind(registry);
@@ -66,7 +66,8 @@ it("real same-session login/rotation/logout updates cached metadata with zero ca
 	try {
 		await login(runtime, "synthetic-login");
 		await registry.refresh({ providers: ["cursor"], allowNetwork: false, force: true });
-		expect(runtime.getModels("cursor").map(m => m.id)).toEqual(["native-cached", "native-alias"]);
+		expect(runtime.getModel("cursor", "native-alias")?.id).toBe("native-alias");
+		expect((await runtime.getAvailable("cursor")).map(m => m.id)).toEqual(["native-cached"]);
 		expect(buildCursorModelSelection("native-alias", "off")).toEqual({ id: "native-alias", params: [{ id: "opaque", value: "retained" }] });
 		expect(await credentials.read("cursor")).toMatchObject({ type: "api_key", key: "synthetic-login" });
 		await login(runtime, "synthetic-rotated");
@@ -88,7 +89,7 @@ it("publishes the authenticated startup cache before warning about the initial f
 	const { registry, pi, notify, runtime } = await fixture(undefined, false, credentials);
 	try {
 		await pi.runSessionStart({ modelRegistry: registry, hasUI: true, ui: { notify } });
-		expect(runtime.getModels("cursor").map(model => model.id)).toEqual(["startup-cached"]);
+		expect((await runtime.getAvailable("cursor")).map(model => model.id)).toEqual(["startup-cached"]);
 		expect(notify).not.toHaveBeenCalled();
 		expect(list).not.toHaveBeenCalled();
 	} finally { await pi.runSessionShutdown(); }
@@ -125,7 +126,7 @@ it.each([false, true])("credential key/provider env/ambient precedence reaches c
 			list.mockResolvedValueOnce([item("precedence-catalog")]);
 			await registry.refresh({ providers: ["cursor"], allowNetwork: true, force: true });
 			expect(list).toHaveBeenCalledExactlyOnceWith({ apiKey: expected });
-			expect(runtime.getModels("cursor").map(m => m.id)).toEqual(["precedence-catalog"]);
+			expect((await runtime.getAvailable("cursor")).map(m => m.id)).toEqual(["precedence-catalog"]);
 			list.mockClear();
 		}
 	} finally { await pi.runSessionShutdown(); }
@@ -148,7 +149,7 @@ it.each(["ambient", "config", "runtime"] as const)("stored removal preserves sur
 			await registry.refresh({ providers: ["cursor"], allowNetwork: false });
 		} else await runtime.logout("cursor");
 		expect((await registry.getProviderAuth("cursor"))?.auth.apiKey).toBe(key);
-		expect(runtime.getModels("cursor").map(m => m.id)).toEqual(["surviving-catalog"]);
+		expect((await runtime.getAvailable("cursor")).map(m => m.id)).toEqual(["surviving-catalog"]);
 		expect(readFileSync(join(root, "cursor-sdk-model-list.json"))).toEqual(bytes);
 		expect(load).not.toHaveBeenCalled();
 		expect(list).not.toHaveBeenCalled();
@@ -171,12 +172,12 @@ it("composed config precedes ambient; runtime removal restores stored; same-sess
 		writeFileSync(modelsPath, JSON.stringify({ providers: { cursor: { apiKey: "synthetic-new-config" } } }));
 		saveModelListCache(fingerprintApiKey("synthetic-new-config"), [item("new-config")]);
 		await registry.refresh({ providers: ["cursor"], allowNetwork: false });
-		expect(runtime.getModels("cursor").map(m => m.id)).toEqual(["new-config"]);
+		expect((await runtime.getAvailable("cursor")).map(m => m.id)).toEqual(["new-config"]);
 		writeFileSync(modelsPath, JSON.stringify({ providers: {} }));
 		vi.stubEnv("CURSOR_API_KEY", "synthetic-new-env");
 		saveModelListCache(fingerprintApiKey("synthetic-new-env"), [item("new-env")]);
 		await registry.refresh({ providers: ["cursor"], allowNetwork: false });
-		expect(runtime.getModels("cursor").map(m => m.id)).toEqual(["new-env"]);
+		expect((await runtime.getAvailable("cursor")).map(m => m.id)).toEqual(["new-env"]);
 		expect(list).not.toHaveBeenCalled();
 	} finally { await pi.runSessionShutdown(); }
 });
@@ -242,6 +243,72 @@ it("accepted recovery replaces warning state and logout cleanup leaves user-mana
 	} finally { await pi.runSessionShutdown(); }
 });
 
+async function openSession(runtime: ModelRuntime, sessionManager: SessionManager, settingsManager: SettingsManager) {
+	const resourceLoader = new DefaultResourceLoader({
+		cwd: root,
+		agentDir: root,
+		settingsManager,
+		noExtensions: true,
+		noSkills: true,
+		noPromptTemplates: true,
+		noThemes: true,
+		noContextFiles: true,
+	});
+	await resourceLoader.reload();
+	return createAgentSession({
+		cwd: root,
+		agentDir: root,
+		modelRuntime: runtime,
+		resourceLoader,
+		settingsManager,
+		sessionManager,
+		tools: [],
+	});
+}
+
+it("keeps unavailable Router defaults exact but hidden until the active catalog restores them", async () => {
+	const key = "synthetic-router";
+	const router = (...values: string[]) => ({
+		id: "auto-smart", displayName: "Auto",
+		parameters: [{ id: "optimize_for", values: values.map(value => ({ value })) }],
+		variants: [{ displayName: "Auto Balance", isDefault: true, params: [{ id: "optimize_for", value: "balanced" }] }],
+	});
+	vi.stubEnv("CURSOR_API_KEY", key);
+	vi.stubEnv("PI_CURSOR_MODEL_ALIASES", "1");
+	saveModelListCache(fingerprintApiKey(key), [router("balanced", "new-mode")]);
+	const store = new InMemoryModelsStore();
+	const { runtime, registry, pi } = await fixture(undefined, true, undefined, store);
+	try {
+		const cost = "auto-smart@cost";
+		expect((await runtime.getAvailable("cursor")).map(m => m.id)).toEqual(["auto-smart", "auto-smart@balanced", "auto-smart@new-mode"]);
+		expect(resolveCliModel({ cliModel: `cursor/${cost}`, modelRuntime: runtime }).model?.id).toBe(cost);
+		const settings = SettingsManager.inMemory({ defaultProvider: "cursor", defaultModel: cost });
+		const { session } = await openSession(runtime, SessionManager.inMemory(root), settings);
+		try {
+			expect(session.model?.id).toBe(cost);
+			expect(() => buildCursorModelSelection(session.model!.id, "off")).toThrow(/auto-smart@cost.*unavailable.*\/model/);
+			const failed = await runtime.streamSimple(session.model!, { messages: [] }).result();
+			expect(failed.stopReason).toBe("error");
+			expect(failed.errorMessage).toMatch(/auto-smart@cost.*unavailable.*\/model/);
+			expect(list).not.toHaveBeenCalled();
+		} finally { session.dispose(); }
+
+		list.mockResolvedValueOnce([router("cost", "balanced")]);
+		await registry.refresh({ providers: ["cursor"], allowNetwork: true, force: true });
+		expect((await runtime.getAvailable("cursor")).map(m => m.id)).toEqual(["auto-smart", cost, "auto-smart@balanced"]);
+		expect(buildCursorModelSelection(cost, "off")).toEqual({ id: "auto-smart", params: [{ id: "optimize_for", value: "cost" }] });
+		expect(runtime.getModel("cursor", "auto-smart@new-mode")?.id).toBe("auto-smart@new-mode");
+		expect(() => buildCursorModelSelection("auto-smart@new-mode", "off")).toThrow(/unavailable/);
+	} finally { await pi.runSessionShutdown(); }
+
+	const restarted = await fixture(undefined, true, undefined, store);
+	try {
+		expect(restarted.runtime.getModel("cursor", "auto-smart@new-mode")?.id).toBe("auto-smart@new-mode");
+		expect((await restarted.runtime.getAvailable("cursor")).map(m => m.id)).not.toContain("auto-smart@new-mode");
+		expect(() => buildCursorModelSelection("auto-smart@new-mode", "off")).toThrow(/unavailable/);
+	} finally { await restarted.pi.runSessionShutdown(); }
+});
+
 it("filters SDK alias rows from getAvailable by default while keeping CLI and persisted session alias selection working", async () => {
 	const { runtime, registry, pi } = await fixture();
 	try {
@@ -278,27 +345,7 @@ it("filters SDK alias rows from getAvailable by default while keeping CLI and pe
 		const sessionManager = SessionManager.inMemory(root);
 		sessionManager.appendMessage({ role: "user", content: "Saved alias session", timestamp: 1 });
 		sessionManager.appendModelChange("cursor", "native-zalias@1m");
-		const settingsManager = SettingsManager.inMemory();
-		const resourceLoader = new DefaultResourceLoader({
-			cwd: root,
-			agentDir: root,
-			settingsManager,
-			noExtensions: true,
-			noSkills: true,
-			noPromptTemplates: true,
-			noThemes: true,
-			noContextFiles: true,
-		});
-		await resourceLoader.reload();
-		const { session, modelFallbackMessage } = await createAgentSession({
-			cwd: root,
-			agentDir: root,
-			modelRuntime: runtime,
-			resourceLoader,
-			settingsManager,
-			sessionManager,
-			tools: [],
-		});
+		const { session, modelFallbackMessage } = await openSession(runtime, sessionManager, SettingsManager.inMemory());
 		expect(modelFallbackMessage).toBeUndefined();
 		expect(session.model?.id).toBe("native-zalias@1m");
 		session.dispose();

@@ -19,6 +19,7 @@ import {
 
 vi.mock("../src/model-discovery.js", () => ({
 	discoverModels: vi.fn(),
+	getBundledCursorRouterModels: () => [],
 	getCursorModelMetadata: vi.fn(),
 	replaceCursorModelMetadata: vi.fn(),
 }));

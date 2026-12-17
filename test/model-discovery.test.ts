@@ -10,6 +10,7 @@ import {
 	type CursorModelFallbackIssue,
 } from "../src/model-discovery.js";
 import { saveCachedContextWindow } from "../src/context-window-cache.js";
+import { FALLBACK_MODEL_ITEMS } from "../src/cursor-fallback-models.generated.js";
 
 vi.mock("node:fs", async (importOriginal) => {
 	const fs = await importOriginal<typeof import("node:fs")>();
@@ -78,6 +79,52 @@ describe("discoverModels", () => {
 		expect(issues[0].message).toContain("/cursor-refresh-models");
 		expect(issues[0].message).not.toContain("will fail until pi is restarted");
 		expect(mockedList).not.toHaveBeenCalled();
+	});
+
+	it("registers the bundled Router default and every named mode with the same SDK id and context window", () => {
+		const models = register(FALLBACK_MODEL_ITEMS).filter(({ id }) => id.startsWith("auto-smart"));
+		expect(Object.fromEntries(models.map(({ id, name }) => [id, name]))).toEqual({
+			"auto-smart": "Auto",
+			"auto-smart@cost": "Auto Cost",
+			"auto-smart@balanced": "Auto Balance",
+			"auto-smart@intelligence": "Auto Intelligence",
+		});
+		for (const { id, contextWindow } of models) {
+			expect(contextWindow).toBe(200_000);
+			expect(getCursorModelMetadata(id)?.selectionModelId).toBe("auto-smart");
+			expect(buildCursorModelSelection(id, "high")).toEqual({
+				id: "auto-smart",
+				params: [{ id: "optimize_for", value: id.split("@")[1] ?? "balanced" }],
+			});
+		}
+	});
+
+	it("follows the advertised Router values and moving default, without flattening unrelated parameters", () => {
+		const router: ModelListItem = {
+			id: "auto-smart", displayName: "Auto",
+			parameters: [
+				{ id: "optimize_for", values: [{ value: "balanced" }, { value: "low_latency", displayName: "Quick" }] },
+				{ id: "opaque", values: [{ value: "a" }, { value: "b" }] },
+			],
+			variants: [
+				{ displayName: "Auto Cost", params: [{ id: "optimize_for", value: "cost" }] },
+				{ displayName: "Balanced Router", params: [{ id: "optimize_for", value: "balanced" }] },
+				{ displayName: "Quick Router", isDefault: true, params: [{ id: "optimize_for", value: "low_latency" }, { id: "opaque", value: "b" }] },
+			],
+		};
+		expect(register([router]).map(({ id, name }) => [id, name])).toEqual([
+			["auto-smart", "Auto"], ["auto-smart@balanced", "Balanced Router"], ["auto-smart@low_latency", "Quick Router"],
+		]);
+		for (const id of ["auto-smart", "auto-smart@low_latency"]) {
+			expect(buildCursorModelSelection(id, "off")).toEqual({ id: "auto-smart", params: router.variants![2].params });
+		}
+		expect(buildCursorModelSelection("auto-smart@balanced", "off").params).toEqual([
+			{ id: "optimize_for", value: "balanced" }, { id: "opaque", value: "b" },
+		]);
+		expect(() => buildCursorModelSelection("auto-smart@cost", "off")).toThrow(/auto-smart@cost.*unavailable.*\/model/);
+		register([]);
+		expect(() => buildCursorModelSelection("auto-smart@low_latency", "off")).toThrow(/auto-smart@low_latency.*unavailable/);
+		expect(buildCursorModelSelection("custom@cost", "off")).toEqual({ id: "custom@cost" });
 	});
 
 	it("ignores adversarial Pi argv forms during startup discovery", async () => {

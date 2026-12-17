@@ -1,10 +1,19 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Api, Context, Model, Provider, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { processState } from "../shared/cursor-process-state.mjs";
+import { isCursorRouterVariantId } from "../shared/cursor-model-selection-identities.mjs";
 import { cursorApiKeyAuth, normalizeCursorApiKey, resolveCursorCredentialApiKey } from "./cursor-api-key.js";
 import { parseEnvBoolean } from "./cursor-env-boolean.js";
-import { discoverModels, snapshotCursorModelMetadata, type CursorModelCatalogProvenance, type CursorModelFallbackIssue, type CursorModelMetadata } from "./model-discovery.js";
-import { clearModelListCache } from "./model-list-cache.js";
+import {
+	discoverModels,
+	getBundledCursorRouterModels,
+	snapshotCursorModelMetadata,
+	unavailableCursorRouterMode,
+	type CursorModelCatalogProvenance,
+	type CursorModelFallbackIssue,
+	type CursorModelMetadata,
+} from "./model-discovery.js";
+import { clearModelListCache, isModelCacheDisabled } from "./model-list-cache.js";
 import { captureCursorCloudLifecycleRecorder } from "./cursor-cloud-lifecycle.js";
 import { captureCursorUsageRecorder } from "./cursor-usage-ledger.js";
 import { getCursorNativeToolDisplayState } from "./cursor-native-tool-display-state.js";
@@ -84,11 +93,39 @@ function collectAliasModelIds(metadata: readonly CursorModelMetadata[] = []): Re
 	}
 	return ids;
 }
+
+type ModelDefinitions = Awaited<ReturnType<typeof discoverModels>>;
+function toNative(definitions: ModelDefinitions): Model<"cursor-sdk">[] {
+	return definitions.map(({ compat: _compat, ...definition }) => ({
+		...definition, provider: "cursor", api: "cursor-sdk", baseUrl: "https://cursor.com",
+	}));
+}
+
+// Pi resolves saved defaults against getModels(), silently choosing another
+// model on a miss. Keep known Router IDs addressable, but never available
+// or backed by selection metadata when the serving catalog omits them.
+function providerCatalog(definitions: ModelDefinitions, known: readonly Model<"cursor-sdk">[]) {
+	const rows = toNative(definitions);
+	const router = new Map(known.map(model => [model.id, model]));
+	const advertised = new Set<string>();
+	for (const model of rows) {
+		if (!isCursorRouterVariantId(model.id)) continue;
+		router.set(model.id, model);
+		advertised.add(model.id);
+	}
+	for (const model of router.values()) {
+		if (!advertised.has(model.id)) rows.push({ ...model, name: `${model.name} (unavailable)` });
+	}
+	const isUnavailable = (id: string) => isCursorRouterVariantId(id) && !advertised.has(id);
+	return { rows, isUnavailable, router: [...router.values()] };
+}
+
 /** One closure per ExtensionAPI, including direct compaction/tree/bug-report streams. */
 export function registerCursorProviderBinding(
 	pi: BindingExtension,
 ) {
 	const binding = new ProviderBinding();
+	let current: ReturnType<typeof providerCatalog>;
 	let registry: ExtensionContext["modelRegistry"] | undefined;
 	const operations = new WeakMap<AbortSignal, CursorRequestProvenance["purpose"]>();
 	const inactiveError = () => new Error("Cursor provider binding is not active. Bind this session's extensions, or reload the session after shutdown.");
@@ -134,6 +171,7 @@ export function registerCursorProviderBinding(
 			if (headers) requestOwners.delete(headers);
 			if (owner && isCursorExtensionDisposed(owner.pi)) closeBinding(owner.binding);
 			if (binding.state === "closed" || (binding.state === "registered" && !owner)) throw inactiveError();
+			if (current.isUnavailable(model.id)) throw unavailableCursorRouterMode(model.id);
 			if (!owner) throw new Error("Cursor provider ownership is unavailable: this call has no native session request receipt. Bare modelRegistry.streamSimple calls are unsupported for Cursor; use the owning AgentSession's stream path or an independent child AgentSession.");
 			// A registrant that never started is a shared-runtime host's bootstrap instance
 			// (e.g. PI WEB). It delegates to the module that issued the receipt.
@@ -203,26 +241,22 @@ export function registerCursorProviderBinding(
 		unsubscribeServingCatalog();
 	});
 	return (
-		models: Awaited<ReturnType<typeof discoverModels>>,
+		models: ModelDefinitions,
 		catalogListener: CatalogListener,
 		initialMetadata: readonly CursorModelMetadata[] = [],
 	) => {
 		if (binding.state === "closed") return;
 		onCatalog = catalogListener;
-		const toNative = (definitions: typeof models): Model<"cursor-sdk">[] =>
-			definitions.map(({ compat: _compat, ...definition }) => ({
-				...definition, provider: "cursor", api: "cursor-sdk", baseUrl: "https://cursor.com",
-			}));
-		let current = toNative(models);
+		current = providerCatalog(models, toNative(getBundledCursorRouterModels()));
 		let aliasModelIds = collectAliasModelIds(initialMetadata);
 		const provider: Provider<"cursor-sdk"> = {
 			id: "cursor", name: "Cursor", baseUrl: "https://cursor.com",
 			auth: { apiKey: cursorApiKeyAuth() },
-			getModels: () => current,
-			filterModels: (available) =>
-				parseEnvBoolean(process.env.PI_CURSOR_MODEL_ALIASES, false)
-					? available
-					: available.filter((model) => !aliasModelIds.has(model.id)),
+			getModels: () => current.rows,
+			filterModels: (available) => {
+				const aliases = parseEnvBoolean(process.env.PI_CURSOR_MODEL_ALIASES, false);
+				return available.filter(({ id }) => !current.isUnavailable(id) && (aliases || !aliasModelIds.has(id)));
+			},
 			stream: stream,
 			streamSimple: stream,
 			async refreshModels(context) {
@@ -242,20 +276,32 @@ export function registerCursorProviderBinding(
 					await context.publish({ update: () => { emitCatalog({ source: "cache" }, metadata); } });
 					return;
 				}
+				// Remember new Router IDs across restarts, even after the live and
+				// bundled catalogs both stop advertising a previously saved mode.
+				const cacheEnabled = !isModelCacheDisabled();
+				const stored = (cacheEnabled ? context.stored?.models ?? [] : []).filter(
+					(model): model is Model<"cursor-sdk"> => model.provider === "cursor" && model.api === "cursor-sdk" &&
+						typeof model.id === "string" && isCursorRouterVariantId(model.id),
+				);
 				await discoverModels({
 					apiKey, allowNetwork: context.allowNetwork, forceRefresh: context.force, signal: context.signal,
-					publish: (definitions, provenance, update, metadata) => context.publish({
-						update: () => {
-							if (binding.state === "closed") return;
-							update();
-							current = toNative(definitions);
-							const resolvedMetadata = metadata ?? snapshotCursorModelMetadata();
-							aliasModelIds = collectAliasModelIds(resolvedMetadata);
-							// Do not infer logout before native composed auth is reachable.
-							if (registry && !apiKey) clearModelListCache();
-							emitCatalog(provenance, resolvedMetadata);
-						},
-					}),
+					publish: (definitions, provenance, update, metadata) => {
+						const next = providerCatalog(definitions, [...stored, ...current.router]);
+						const remember = cacheEnabled && provenance.source !== "bundled" && next.router.length > stored.length;
+						return context.publish({
+							...(remember ? { persist: { models: next.router } } : {}),
+							update: () => {
+								if (binding.state === "closed") return;
+								update();
+								current = next;
+								const resolvedMetadata = metadata ?? snapshotCursorModelMetadata();
+								aliasModelIds = collectAliasModelIds(resolvedMetadata);
+								// Do not infer logout before native composed auth is reachable.
+								if (registry && !apiKey) clearModelListCache();
+								emitCatalog(provenance, resolvedMetadata);
+							},
+						});
+					},
 				});
 			},
 		};

@@ -104,7 +104,7 @@ export default async function (pi: CursorExtensionApi) {
 				// Another refresh can supersede this one and leave the matching cache published.
 				ctx.ui.notify("Cursor model catalog refresh did not confirm a live catalog. Run /cursor-refresh-models to retry.", "warning");
 			} else {
-				const count = ctx.modelRegistry.getAll().filter((model) => model.provider === "cursor").length;
+				const count = ctx.modelRegistry.getAvailable().filter((model) => model.provider === "cursor").length;
 				ctx.ui.notify(`Cursor model catalog refreshed with ${count} model${count === 1 ? "" : "s"}.`, "info");
 			}
 		},

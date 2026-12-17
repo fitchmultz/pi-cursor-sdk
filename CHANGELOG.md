@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Local sends count messages with one transcript read instead of repeatedly loading the entire conversation (#387).
+
 ## 0.5.63 - 2026-12-15
 
 <!-- npm-release:unreleased:start -->

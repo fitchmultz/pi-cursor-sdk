@@ -22,31 +22,13 @@ function getOneofCaseValue(value: unknown, caseName: string): unknown {
 	return record[caseName];
 }
 
-async function hasCursorAgentMessageAt(agentId: string, cwd: string, offset: number, store?: LocalAgentStore): Promise<boolean> {
+export async function countCursorAgentMessages(agentId: string, cwd: string, store?: LocalAgentStore): Promise<number> {
 	const { Agent } = await loadCursorSdk();
-	const messages = await Agent.messages.list(agentId, {
+	return (await Agent.messages.list(agentId, {
 		runtime: "local",
 		cwd,
 		...(store ? { store } : {}),
-		limit: 1,
-		offset,
-	});
-	return messages.length > 0;
-}
-
-export async function countCursorAgentMessages(agentId: string, cwd: string, store?: LocalAgentStore): Promise<number> {
-	let high = 1;
-	while (await hasCursorAgentMessageAt(agentId, cwd, high, store)) {
-		high *= 2;
-	}
-
-	let low = 0;
-	while (low < high) {
-		const mid = Math.floor((low + high) / 2);
-		if (await hasCursorAgentMessageAt(agentId, cwd, mid, store)) low = mid + 1;
-		else high = mid;
-	}
-	return low;
+	})).length;
 }
 
 export async function loadCursorTranscriptWebToolCallsAfterOffset(options: {

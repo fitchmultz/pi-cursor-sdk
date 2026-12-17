@@ -255,7 +255,7 @@ describe("streamCursor auth and abort", () => {
 		}
 	});
 
-	it("cancels bridge runs promptly when aborted during Agent.messages.list offset probing", async () => {
+	it("cancels bridge runs promptly when aborted during the pre-send message count", async () => {
 		registerBridgeForProviderTest({
 			active: ["sem_reindex"],
 			tools: [createTestToolInfo("sem_reindex", Type.Object({ target: Type.String() }), "Reindex semantic cache")],
@@ -263,7 +263,7 @@ describe("streamCursor auth and abort", () => {
 		const bridgeCancelSpy = vi.spyOn(CursorPiToolBridgeRunImpl.prototype, "cancel");
 		const removeListenerSpy = vi.spyOn(AbortSignal.prototype, "removeEventListener");
 		let messagesListStarted!: () => void;
-		const probing = new Promise<void>((resolve) => { messagesListStarted = resolve; });
+		const counting = new Promise<void>((resolve) => { messagesListStarted = resolve; });
 
 		let releaseMessagesList: () => void = () => {};
 		const messagesListGate = new Promise<void>((resolve) => {
@@ -279,7 +279,7 @@ describe("streamCursor auth and abort", () => {
 		const mockSend = vi.fn().mockImplementation(
 			async () =>
 				new Promise<never>(() => {
-					// Intentionally never resolves so abort during offset probing is observable.
+					// Intentionally never resolves so a send after abort would hang the test.
 				}),
 		);
 		mockCreatedAgent({ send: mockSend });
@@ -290,7 +290,7 @@ describe("streamCursor auth and abort", () => {
 		});
 		const eventsPromise = collectEvents(stream);
 
-		await probing;
+		await counting;
 		controller.abort();
 		expect(bridgeCancelSpy).toHaveBeenCalledWith("Cursor SDK run aborted");
 

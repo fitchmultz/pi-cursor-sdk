@@ -216,7 +216,7 @@ describe("streamCursor native replay tool display", () => {
 		await registerNativeToolDisplayForTest(registeredTools);
 
 		mockedMessagesList.mockImplementation(async (_agentId, options) => {
-			if (options?.limit === 1) return [];
+			if (options?.offset === undefined) return [];
 			return [
 				{
 					type: "user",

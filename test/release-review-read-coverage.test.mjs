@@ -82,7 +82,7 @@ test("release feedback enumerates every genuine gap using the final gate's exact
 	assert.deepEqual(evidence.artifactSourceReads.map(({ sha256, ...copy }) => copy), [{ path: "package/catalog.ts", artifactTree: "candidate", source: "catalog.ts", sourceTree: "target" }]);
 });
 
-test("image read coverage enforces Pi's imageUnsupportedByModel read-tool detail contract", async (t) => {
+test("image read coverage requires a visible image with or without a path in Pi's caption", async (t) => {
 	const root = mkdtempSync(join(tmpdir(), "review-coverage-image-"));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 	const file = (name, contents = `${name}\n`) => {
@@ -93,7 +93,8 @@ test("image read coverage enforces Pi's imageUnsupportedByModel read-tool detail
 	copyFileSync(fileURLToPath(new URL("../.github/readme/cursor-in-pi.png", import.meta.url)), image);
 	const input = file("input.json");
 	const scope = { mode: "pre-commit", sourceBase: join(root, "base"), sourceFiles: [{ path: "preview.png", status: "A" }],
-		patch: file("source.diff"), commits: file("commits.txt") };
+		patch: file("source.diff"), commits: file("commits.txt",
+			"Read image file [image/png]\n[Image omitted: could not be resized below the inline image size limit.]\n") };
 	const coverage = createReviewReadCoverage(root, scope, input), events = [];
 	const reader = createReadTool(root);
 	async function read(path, model) {
@@ -105,7 +106,23 @@ test("image read coverage enforces Pi's imageUnsupportedByModel read-tool detail
 		return result;
 	}
 	for (const path of [input, scope.patch, scope.commits]) await read(path);
-	const unsupported = await read(image, { id: "text-only", input: ["text"] });
+	const context = events.slice();
+	async function readUnavailable(model) {
+		const result = await read(image, model);
+		const [start, end] = events.slice(-2);
+		// Pi also ships a caption that names the file. Keep the native payload and details.
+		const content = result.content.map(part => part.type === "text"
+			? { ...part, text: part.text.replace("Read image file [", `Read image file ${image} [`) } : part);
+		for (const receipt of [result, { ...result, content }]) {
+			assert.throws(() => verifyReadEvidence(root, scope, input, [...context, start, { ...end, result: receipt }]),
+				/Image for changed source preview\.png was not available to the reviewer/);
+		}
+		return result;
+	}
+	const omitted = await readUnavailable({ id: "tiny", input: ["text", "image"],
+		inputLimits: { images: { resize: { maxWidth: 1, maxHeight: 1, maxBytes: 1 } } } });
+	assert.equal(omitted.content.some(part => part.type === "image"), false);
+	const unsupported = await readUnavailable({ id: "text-only", input: ["text"] });
 	assert.equal(unsupported.content.some(part => part.type === "image"), true);
 	assert.equal(unsupported.details?.imageUnsupportedByModel, "text-only");
 	assert.deepEqual(coverage.inspect().missing, [{
@@ -113,7 +130,6 @@ test("image read coverage enforces Pi's imageUnsupportedByModel read-tool detail
 		alternatives: [{ path: image, imageUnavailable: true }],
 		message: "Image for changed source preview.png was not available to the reviewer",
 	}]);
-	assert.throws(() => verifyReadEvidence(root, scope, input, events), /Image for changed source preview\.png was not available to the reviewer/);
 	const supported = await read(image, { id: "vision", input: ["text", "image"] });
 	assert.equal(supported.content.some(part => part.type === "image"), true);
 	assert.equal(supported.details?.imageUnsupportedByModel, undefined);

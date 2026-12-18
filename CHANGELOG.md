@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Cursor background messages keep text and images in order without sending audio, documents or videos as images.
+
 ## 0.5.67 - 2026-12-17
 
 <!-- npm-release:unreleased:start -->

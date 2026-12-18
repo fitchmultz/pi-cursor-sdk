@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { crc32 } from "node:zlib";
 import { createReadTool } from "@earendil-works/pi-coding-agent";
 import { digest } from "../scripts/lib/release-review-hash.mjs";
 import { createReviewReadCoverage, createSliceReader, verifyReadEvidence } from "../scripts/lib/release-review-read-coverage.mjs";
@@ -82,7 +82,7 @@ test("release feedback enumerates every genuine gap using the final gate's exact
 	assert.deepEqual(evidence.artifactSourceReads.map(({ sha256, ...copy }) => copy), [{ path: "package/catalog.ts", artifactTree: "candidate", source: "catalog.ts", sourceTree: "target" }]);
 });
 
-test("image read coverage enforces Pi's imageUnsupportedByModel read-tool detail contract", async (t) => {
+test("image read coverage requires a visible image with or without a path in Pi's caption", async (t) => {
 	const root = mkdtempSync(join(tmpdir(), "review-coverage-image-"));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 	const file = (name, contents = `${name}\n`) => {
@@ -90,22 +90,54 @@ test("image read coverage enforces Pi's imageUnsupportedByModel read-tool detail
 		mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, contents); return path;
 	};
 	const image = join(root, "preview.png");
-	copyFileSync(fileURLToPath(new URL("../.github/readme/cursor-in-pi.png", import.meta.url)), image);
+	const reason = "[Image omitted: could not be resized below the inline image size limit.]";
+	const quoted = `Read image file [image/png]\n${reason}`;
+	const named = `Read image file ${image} [image/png]\n${reason}`;
+	// Insert both notices in a valid uncompressed PNG tEXt chunk before IEND.
+	const png = readFileSync(new URL("../.github/readme/cursor-in-pi.png", import.meta.url));
+	const body = Buffer.from(`tEXtComment\0${quoted}\n${named}`);
+	const chunk = Buffer.alloc(body.length + 8);
+	chunk.writeUInt32BE(body.length - 4);
+	body.copy(chunk, 4);
+	chunk.writeUInt32BE(crc32(body), chunk.length - 4);
+	writeFileSync(image, Buffer.concat([png.subarray(0, -12), chunk, png.subarray(-12)]));
 	const input = file("input.json");
 	const scope = { mode: "pre-commit", sourceBase: join(root, "base"), sourceFiles: [{ path: "preview.png", status: "A" }],
-		patch: file("source.diff"), commits: file("commits.txt") };
+		patch: file("source.diff", `header\n${named}\n${quoted}`), commits: file("commits.txt", `${quoted} (example)`) };
 	const coverage = createReviewReadCoverage(root, scope, input), events = [];
 	const reader = createReadTool(root);
-	async function read(path, model) {
+	async function read(path, model, offset, limit) {
 		const id = String(events.length);
-		const start = { type: "tool_execution_start", toolName: "read", toolCallId: id, args: { path } };
-		const result = await reader.execute(id, { path }, undefined, undefined, model ? { cwd: root, model } : undefined);
+		const args = { path, offset, limit };
+		const start = { type: "tool_execution_start", toolName: "read", toolCallId: id, args };
+		const result = await reader.execute(id, args, undefined, undefined, model ? { cwd: root, model } : undefined);
 		const end = { type: "tool_execution_end", toolName: "read", toolCallId: id, isError: false, result };
 		for (const event of [start, end]) { events.push(event); coverage.observe(event); }
 		return result;
 	}
-	for (const path of [input, scope.patch, scope.commits]) await read(path);
-	const unsupported = await read(image, { id: "text-only", input: ["text"] });
+	await read(input);
+	await read(scope.commits);
+	await read(scope.patch, undefined, 1, 1);
+	await read(scope.patch, undefined, 2, 2);
+	await read(scope.patch, undefined, 4);
+	const context = events.slice();
+	async function readUnavailable(model) {
+		const result = await read(image, model);
+		const [start, end] = events.slice(-2);
+		// Pi also ships a caption that names the file. Keep the native payload and details.
+		const content = result.content.map(part => part.type === "text"
+			? { ...part, text: part.text.replace("Read image file [", `Read image file ${image} [`) } : part);
+		for (const receipt of [result, { ...result, content }]) {
+			assert.throws(() => verifyReadEvidence(root, scope, input, [...context, start, { ...end, result: receipt }]),
+				/Image for changed source preview\.png was not available to the reviewer/);
+		}
+		return result;
+	}
+	const omitted = await readUnavailable({ id: "tiny", input: ["text", "image"],
+		inputLimits: { images: { resize: { maxWidth: 1, maxHeight: 1, maxBytes: 1 } } } });
+	assert.equal(omitted.content.some(part => part.type === "image"), false);
+	assert.ok([quoted, named].includes(omitted.content[0].text));
+	const unsupported = await readUnavailable({ id: "text-only", input: ["text"] });
 	assert.equal(unsupported.content.some(part => part.type === "image"), true);
 	assert.equal(unsupported.details?.imageUnsupportedByModel, "text-only");
 	assert.deepEqual(coverage.inspect().missing, [{
@@ -113,7 +145,6 @@ test("image read coverage enforces Pi's imageUnsupportedByModel read-tool detail
 		alternatives: [{ path: image, imageUnavailable: true }],
 		message: "Image for changed source preview.png was not available to the reviewer",
 	}]);
-	assert.throws(() => verifyReadEvidence(root, scope, input, events), /Image for changed source preview\.png was not available to the reviewer/);
 	const supported = await read(image, { id: "vision", input: ["text", "image"] });
 	assert.equal(supported.content.some(part => part.type === "image"), true);
 	assert.equal(supported.details?.imageUnsupportedByModel, undefined);

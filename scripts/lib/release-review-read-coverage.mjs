@@ -6,6 +6,16 @@ import { digest, hash } from "./release-review-hash.mjs";
 
 const isFile = path => statSync(path, { throwIfNoEntry: false })?.isFile();
 
+// Pi returns only the caption and omission notice. A text file can quote both at the requested offset.
+function isImageOmission(part, path, offset = 1) {
+	if (part.type !== "text" || !/^Read image file .+?\]\n\[Image omitted: [^\]\r\n]+\]$/s.test(part.text)) return false;
+	const file = readFileSync(path);
+	if (!isUtf8(file)) return true;
+	const first = Math.max(1, offset) - 1;
+	const lines = file.toString("utf8").split("\n");
+	return part.text.split("\n").some((line, index) => lines[first + index] !== line);
+}
+
 export function verifiedBytes({ path, start, end, sha256 }, file = readFileSync(path)) {
 	const bytes = file.subarray(start, end);
 	assert.ok(bytes.length === end - start && digest(bytes) === sha256, `Review input changed: ${path}`);
@@ -100,11 +110,11 @@ export function createReviewReadCoverage(root, scope, inputPath) {
 					if (isFile(path)) alternatives.push({ path, unopened: true });
 					continue;
 				}
-				const imageReads = entries.filter(({ result }) => result?.content?.some((part) =>
-					part.type === "text" && part.text.startsWith("Read image file [")));
-				if (imageReads.length) {
-					if (imageReads.some(({ result }) => result.content.some((part) => part.type === "image")
-						&& !result.details?.imageUnsupportedByModel)) return path;
+				if (entries.some(({ result }) => result?.content?.some(part => part.type === "image")
+					&& !result.details?.imageUnsupportedByModel)) return path;
+				// Pi keeps the image block for text-only models.
+				if (entries.some(({ result, offset }) => result?.details?.imageUnsupportedByModel
+					|| result?.content?.some(part => isImageOmission(part, path, offset)))) {
 					incomplete ??= `Image for ${label} was not available to the reviewer`;
 					alternatives.push({ path, imageUnavailable: true });
 					continue;

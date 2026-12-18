@@ -51,6 +51,11 @@ export class CursorLiveRunSteering {
 		if (!messages.length) return;
 		const deliver = async () => {
 			const prompt = buildCursorBackgroundPrompt(messages);
+			// A media-only notice can leave nothing Cursor accepts. Keep the history anchor without an empty turn.
+			if (!prompt.text && !prompt.images.length) {
+				if (persistedIndexes.length) this.history = cursorHistoryContext(context, request);
+				return;
+			}
 			if (!this.closed && !this.followUp && run?.steer && !prompt.images.length) {
 				try {
 					const ack = await run.steer(prompt.text);

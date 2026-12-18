@@ -63,7 +63,7 @@ import { __testUtils as nativeToolDisplayTestUtils } from "../../src/cursor-nati
 import { registerCursorNativeToolDisplay } from "../../src/cursor-native-tool-display-registration.js";
 import type { CursorNativeToolDisplayExtensionApi } from "../../src/cursor-native-tool-display-registration.js";
 import type { ModelListItem, Run, RunResult, SDKAgent, SendOptions } from "@cursor/sdk";
-import type { AssistantMessage, AssistantMessageEvent, TextContent, ImageContent, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, AssistantMessageEvent, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ToolInfo } from "@earendil-works/pi-coding-agent";
 import { installCursorSessionStoreMock } from "./cursor-session-store.js";
 import {
@@ -168,7 +168,7 @@ export function getPiToolsMcpUrlFromAgentCreateOptions(options: CursorAgentCreat
 	return getCursorPiBridgeMcpUrl({ mcpServers: options.mcpServers });
 }
 
-export function textFromToolResultBlock(block: TextContent | ImageContent | undefined): string {
+export function textFromToolResultBlock(block: ToolResultMessage["content"][number] | undefined): string {
 	return block?.type === "text" ? block.text : "";
 }
 

@@ -5,18 +5,58 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test, { afterEach } from "node:test";
 import { createAssistantMessageEventStream, InMemoryCredentialStore } from "@earendil-works/pi-ai";
-import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, resolveCliModel } from "@earendil-works/pi-coding-agent";
+import { convertToLlm, createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, resolveCliModel } from "@earendil-works/pi-coding-agent";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { Type } from "typebox";
 import { writeRawTestEvidence } from "./helpers/raw-test-evidence.mjs";
-import { buildCursorPrompt } from "../dist/context.js";
+import { buildCursorBackgroundPrompt, buildCursorPrompt } from "../dist/context.js";
 import { resolveCursorPiContext } from "../dist/cursor-pi-context.js";
+import { CursorLiveRunSteering } from "../dist/cursor-live-run-steering.js";
 import { cursorLiveRuns, drainCursorLiveRunTurn } from "../dist/cursor-provider-live-run-drain.js";
 import { __testUtils as replayState } from "../dist/cursor-native-tool-display-state.js";
 import { __testUtils as outputFilterTestUtils } from "../shared/cursor-sdk-output-filter.mjs";
 
 afterEach(() => outputFilterTestUtils.resetProcessOutputFilter());
+
+test("native background prompts keep text and images in order without sending other attachments", () => {
+  const first = { data: "iVBORw0KGgo=", mimeType: "image/png" };
+  const second = { data: "/9j/4AAQSkZJRg==", mimeType: "image/jpeg" };
+  const notice = { role: "custom", customType: "notice", display: false, timestamp: 1 };
+  const messages = convertToLlm([
+    { ...notice, content: [{ type: "video", mimeType: "video/mp4", source: { kind: "client", videoId: "clip" } }] },
+    { ...notice, content: [
+      { type: "text", text: "Before" },
+      { type: "audio", data: "UklGRg==", mimeType: "audio/wav" },
+      { type: "image", ...first },
+      { type: "document", filename: "notes.pdf", mimeType: "application/pdf", source: { kind: "uri", uri: "https://example.org/notes.pdf" } },
+      { type: "text", text: "Between" },
+      { type: "video", data: "ZnR5cA==", mimeType: "video/mp4" },
+      { type: "image", ...second },
+      { type: "text", text: "After" },
+    ] },
+  ]);
+  assert.deepEqual(buildCursorBackgroundPrompt(messages), {
+    text: "Before\n[attached image]\nBetween\n[attached image]\nAfter",
+    images: [first, second],
+  });
+});
+
+test("native background notices with only unsupported media do not trigger empty SDK turns", async () => {
+  const messages = convertToLlm([
+    { role: "toolResult", toolCallId: "call", toolName: "read", content: [], isError: false, timestamp: 1 },
+    { role: "custom", customType: "notice", display: false, timestamp: 2,
+      content: [{ type: "audio", data: "UklGRg==", mimeType: "audio/wav" }] },
+  ]);
+  const steering = new CursorLiveRunSteering();
+  const steers = [];
+  steering.enqueue({ steer: async text => { steers.push(text); return "revert_to_followup"; } },
+    { messages }, { purpose: "normal", background: { index: 0, toolCallId: "call", persistedLength: messages.length } });
+  const history = await steering.finish();
+  assert.deepEqual(steers, []);
+  assert.equal(steering.followUp, undefined);
+  assert.deepEqual(history.messages, messages);
+});
 
 test("native replay completes with the same JSON arguments as its streamed delta", { timeout: 30_000 }, async () => {
   const stream = createAssistantMessageEventStream();

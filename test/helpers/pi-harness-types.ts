@@ -1,5 +1,5 @@
 import type { MockedFunction } from "vitest";
-import type { ImageContent, JsonValue, TextContent } from "@earendil-works/pi-ai";
+import type { JsonValue } from "@earendil-works/pi-ai";
 import type {
 	AgentStartEvent,
 	AgentEndEvent,
@@ -106,7 +106,7 @@ export type HarnessBeforeAgentStartCombinedResult = {
 
 /** Combined invoke result for tool_result (matches installed pi ExtensionRunner.emitToolResult). */
 export type HarnessToolResultCombinedResult = {
-	content?: (TextContent | ImageContent)[];
+	content?: ToolResultEvent["content"];
 	details?: unknown;
 	isError?: boolean;
 };

@@ -20,12 +20,13 @@ export function buildCursorBackgroundPrompt(messages: readonly UserMessage[]): C
 	const images: SDKImage[] = [];
 	const text = messages.map(({ content }) => {
 		if (typeof content === "string") return content;
-		return content.map((block) => {
+		return content.flatMap((block) => {
 			if (block.type === "text") return block.text;
+			if (!isImageBlock(block)) return [];
 			images.push({ data: block.data, mimeType: block.mimeType });
 			return "[attached image]";
 		}).join("\n");
-	}).join(SECTION_SEPARATOR);
+	}).filter(Boolean).join(SECTION_SEPARATOR);
 	return { text, images };
 }
 

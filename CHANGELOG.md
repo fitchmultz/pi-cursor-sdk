@@ -4,7 +4,19 @@
 
 ## Unreleased
 
+## 0.5.68 - 2026-12-18
+
+<!-- npm-release:unreleased:start -->
 - Cursor background messages keep text and images in order without sending audio, documents or videos as images.
+<!-- npm-release:unreleased:end -->
+
+- Handle Pi media attachments in Cursor prompts and release reviews (#607) ([5e24b73](https://github.com/fitchmultz/pi-cursor-sdk/commit/5e24b73b3dfbafe69c8c6e127eea95094280c590))
+
+### What's Changed
+* Handle Pi media attachments in Cursor prompts and release reviews by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/607
+
+
+**Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.67...v0.5.68
 
 ## 0.5.67 - 2026-12-17
 

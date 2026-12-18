@@ -103,7 +103,7 @@ test("image read coverage requires a visible image with or without a path in Pi'
 	writeFileSync(image, Buffer.concat([png.subarray(0, -12), chunk, png.subarray(-12)]));
 	const input = file("input.json");
 	const scope = { mode: "pre-commit", sourceBase: join(root, "base"), sourceFiles: [{ path: "preview.png", status: "A" }],
-		patch: file("source.diff", `header\n${named}\nfooter\n`), commits: file("commits.txt", `${quoted}\n`) };
+		patch: file("source.diff", `header\n${named}\n${quoted}`), commits: file("commits.txt", `${quoted} (example)`) };
 	const coverage = createReviewReadCoverage(root, scope, input), events = [];
 	const reader = createReadTool(root);
 	async function read(path, model, offset, limit) {

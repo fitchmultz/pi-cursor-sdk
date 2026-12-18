@@ -6,16 +6,14 @@ import { digest, hash } from "./release-review-hash.mjs";
 
 const isFile = path => statSync(path, { throwIfNoEntry: false })?.isFile();
 
-// A processing failure has no image block or details. Don't mistake a quoted notice in a text file for one.
+// Pi returns only the caption and omission notice. A text file can quote both at the requested offset.
 function isImageOmission(part, path, offset = 1) {
-	if (part.type !== "text") return false;
-	const notice = part.text.match(/^Read image file .+?\]\n\[Image omitted: [^\n]+\]/s);
-	if (!notice) return false;
+	if (part.type !== "text" || !/^Read image file .+?\]\n\[Image omitted: [^\]\r\n]+\]$/s.test(part.text)) return false;
 	const file = readFileSync(path);
 	if (!isUtf8(file)) return true;
 	const first = Math.max(1, offset) - 1;
 	const lines = file.toString("utf8").split("\n");
-	return notice[0].split("\n").some((line, index) => lines[first + index] !== line);
+	return part.text.split("\n").some((line, index) => lines[first + index] !== line);
 }
 
 export function verifiedBytes({ path, start, end, sha256 }, file = readFileSync(path)) {

@@ -7,10 +7,15 @@ import { digest, hash } from "./release-review-hash.mjs";
 const isFile = path => statSync(path, { throwIfNoEntry: false })?.isFile();
 
 // A processing failure has no image block or details. Don't mistake a quoted notice in a text file for one.
-function isImageOmission(part, path) {
+function isImageOmission(part, path, offset = 1) {
 	if (part.type !== "text") return false;
 	const notice = part.text.match(/^Read image file .+?\]\n\[Image omitted: [^\n]+\]/s);
-	return notice && !readFileSync(path).includes(notice[0]);
+	if (!notice) return false;
+	const file = readFileSync(path);
+	if (!isUtf8(file)) return true;
+	const first = Math.max(1, offset) - 1;
+	const lines = file.toString("utf8").split("\n");
+	return notice[0].split("\n").some((line, index) => lines[first + index] !== line);
 }
 
 export function verifiedBytes({ path, start, end, sha256 }, file = readFileSync(path)) {
@@ -110,8 +115,8 @@ export function createReviewReadCoverage(root, scope, inputPath) {
 				if (entries.some(({ result }) => result?.content?.some(part => part.type === "image")
 					&& !result.details?.imageUnsupportedByModel)) return path;
 				// Pi keeps the image block for text-only models.
-				if (entries.some(({ result }) => result?.details?.imageUnsupportedByModel
-					|| result?.content?.some(part => isImageOmission(part, path)))) {
+				if (entries.some(({ result, offset }) => result?.details?.imageUnsupportedByModel
+					|| result?.content?.some(part => isImageOmission(part, path, offset)))) {
 					incomplete ??= `Image for ${label} was not available to the reviewer`;
 					alternatives.push({ path, imageUnavailable: true });
 					continue;

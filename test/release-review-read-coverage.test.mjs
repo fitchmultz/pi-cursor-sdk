@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { crc32 } from "node:zlib";
 import { createReadTool } from "@earendil-works/pi-coding-agent";
 import { digest } from "../scripts/lib/release-review-hash.mjs";
 import { createReviewReadCoverage, createSliceReader, verifyReadEvidence } from "../scripts/lib/release-review-read-coverage.mjs";
@@ -90,22 +90,36 @@ test("image read coverage requires a visible image with or without a path in Pi'
 		mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, contents); return path;
 	};
 	const image = join(root, "preview.png");
-	copyFileSync(fileURLToPath(new URL("../.github/readme/cursor-in-pi.png", import.meta.url)), image);
+	const reason = "[Image omitted: could not be resized below the inline image size limit.]";
+	const quoted = `Read image file [image/png]\n${reason}`;
+	const named = `Read image file ${image} [image/png]\n${reason}`;
+	// Insert both notices in a valid uncompressed PNG tEXt chunk before IEND.
+	const png = readFileSync(new URL("../.github/readme/cursor-in-pi.png", import.meta.url));
+	const body = Buffer.from(`tEXtComment\0${quoted}\n${named}`);
+	const chunk = Buffer.alloc(body.length + 8);
+	chunk.writeUInt32BE(body.length - 4);
+	body.copy(chunk, 4);
+	chunk.writeUInt32BE(crc32(body), chunk.length - 4);
+	writeFileSync(image, Buffer.concat([png.subarray(0, -12), chunk, png.subarray(-12)]));
 	const input = file("input.json");
 	const scope = { mode: "pre-commit", sourceBase: join(root, "base"), sourceFiles: [{ path: "preview.png", status: "A" }],
-		patch: file("source.diff"), commits: file("commits.txt",
-			"Read image file [image/png]\n[Image omitted: could not be resized below the inline image size limit.]\n") };
+		patch: file("source.diff", `header\n${named}\nfooter\n`), commits: file("commits.txt", `${quoted}\n`) };
 	const coverage = createReviewReadCoverage(root, scope, input), events = [];
 	const reader = createReadTool(root);
-	async function read(path, model) {
+	async function read(path, model, offset, limit) {
 		const id = String(events.length);
-		const start = { type: "tool_execution_start", toolName: "read", toolCallId: id, args: { path } };
-		const result = await reader.execute(id, { path }, undefined, undefined, model ? { cwd: root, model } : undefined);
+		const args = { path, offset, limit };
+		const start = { type: "tool_execution_start", toolName: "read", toolCallId: id, args };
+		const result = await reader.execute(id, args, undefined, undefined, model ? { cwd: root, model } : undefined);
 		const end = { type: "tool_execution_end", toolName: "read", toolCallId: id, isError: false, result };
 		for (const event of [start, end]) { events.push(event); coverage.observe(event); }
 		return result;
 	}
-	for (const path of [input, scope.patch, scope.commits]) await read(path);
+	await read(input);
+	await read(scope.commits);
+	await read(scope.patch, undefined, 1, 1);
+	await read(scope.patch, undefined, 2, 2);
+	await read(scope.patch, undefined, 4);
 	const context = events.slice();
 	async function readUnavailable(model) {
 		const result = await read(image, model);
@@ -122,6 +136,7 @@ test("image read coverage requires a visible image with or without a path in Pi'
 	const omitted = await readUnavailable({ id: "tiny", input: ["text", "image"],
 		inputLimits: { images: { resize: { maxWidth: 1, maxHeight: 1, maxBytes: 1 } } } });
 	assert.equal(omitted.content.some(part => part.type === "image"), false);
+	assert.ok([quoted, named].includes(omitted.content[0].text));
 	const unsupported = await readUnavailable({ id: "text-only", input: ["text"] });
 	assert.equal(unsupported.content.some(part => part.type === "image"), true);
 	assert.equal(unsupported.details?.imageUnsupportedByModel, "text-only");

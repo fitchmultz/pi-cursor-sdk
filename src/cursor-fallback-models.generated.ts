@@ -1,6 +1,6 @@
 import type { ModelListItem } from "@cursor/sdk";
 
-// Generated with @cursor/sdk@1.5.6 from 58 Cursor models.
+// Generated with @cursor/sdk@1.5.6 from 59 Cursor models.
 // Refresh with: npm run refresh:cursor-snapshots -- --write
 // Do not add secrets; this file stores public model metadata only.
 export const FALLBACK_MODEL_ITEMS = [
@@ -5854,7 +5854,7 @@ export const FALLBACK_MODEL_ITEMS = [
 	},
 	{
 		id: "gemini-4-argon",
-		displayName: "Gemini 4 Argon",
+		displayName: "Gemini Argon",
 		parameters: [
 			{
 				id: "context",
@@ -5901,7 +5901,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "low"
 					}
 				],
-				displayName: "Gemini 4 Argon Low"
+				displayName: "Gemini Argon Low"
 			},
 			{
 				params: [
@@ -5914,7 +5914,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "medium"
 					}
 				],
-				displayName: "Gemini 4 Argon Medium"
+				displayName: "Gemini Argon Medium"
 			},
 			{
 				params: [
@@ -5927,7 +5927,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "high"
 					}
 				],
-				displayName: "Gemini 4 Argon High"
+				displayName: "Gemini Argon High"
 			},
 			{
 				params: [
@@ -5940,7 +5940,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "low"
 					}
 				],
-				displayName: "Gemini 4 Argon 1M Low"
+				displayName: "Gemini Argon 1M Low"
 			},
 			{
 				params: [
@@ -5953,7 +5953,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "medium"
 					}
 				],
-				displayName: "Gemini 4 Argon 1M Medium",
+				displayName: "Gemini Argon 1M Medium",
 				isDefault: true
 			},
 			{
@@ -5967,13 +5967,13 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "high"
 					}
 				],
-				displayName: "Gemini 4 Argon 1M High"
+				displayName: "Gemini Argon 1M High"
 			}
 		]
 	},
 	{
 		id: "gemini-4-carbon",
-		displayName: "Gemini 4 Carbon",
+		displayName: "Gemini Carbon",
 		parameters: [
 			{
 				id: "context",
@@ -6020,7 +6020,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "low"
 					}
 				],
-				displayName: "Gemini 4 Carbon Low"
+				displayName: "Gemini Carbon Low"
 			},
 			{
 				params: [
@@ -6033,7 +6033,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "medium"
 					}
 				],
-				displayName: "Gemini 4 Carbon Medium"
+				displayName: "Gemini Carbon Medium"
 			},
 			{
 				params: [
@@ -6046,7 +6046,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "high"
 					}
 				],
-				displayName: "Gemini 4 Carbon High"
+				displayName: "Gemini Carbon High"
 			},
 			{
 				params: [
@@ -6059,7 +6059,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "low"
 					}
 				],
-				displayName: "Gemini 4 Carbon 1M Low"
+				displayName: "Gemini Carbon 1M Low"
 			},
 			{
 				params: [
@@ -6072,7 +6072,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "medium"
 					}
 				],
-				displayName: "Gemini 4 Carbon 1M Medium",
+				displayName: "Gemini Carbon 1M Medium",
 				isDefault: true
 			},
 			{
@@ -6086,13 +6086,13 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "high"
 					}
 				],
-				displayName: "Gemini 4 Carbon 1M High"
+				displayName: "Gemini Carbon 1M High"
 			}
 		]
 	},
 	{
 		id: "gemini-4-hydrogen",
-		displayName: "Gemini 4 Hydrogen",
+		displayName: "Gemini Hydrogen",
 		parameters: [
 			{
 				id: "context",
@@ -6143,7 +6143,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "low"
 					}
 				],
-				displayName: "Gemini 4 Hydrogen Low"
+				displayName: "Gemini Hydrogen Low"
 			},
 			{
 				params: [
@@ -6156,7 +6156,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "medium"
 					}
 				],
-				displayName: "Gemini 4 Hydrogen Medium"
+				displayName: "Gemini Hydrogen Medium"
 			},
 			{
 				params: [
@@ -6169,7 +6169,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "high"
 					}
 				],
-				displayName: "Gemini 4 Hydrogen High"
+				displayName: "Gemini Hydrogen High"
 			},
 			{
 				params: [
@@ -6182,7 +6182,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "xhigh"
 					}
 				],
-				displayName: "Gemini 4 Hydrogen Extra High"
+				displayName: "Gemini Hydrogen Extra High"
 			},
 			{
 				params: [
@@ -6195,7 +6195,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "low"
 					}
 				],
-				displayName: "Gemini 4 Hydrogen 1M Low"
+				displayName: "Gemini Hydrogen 1M Low"
 			},
 			{
 				params: [
@@ -6208,7 +6208,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "medium"
 					}
 				],
-				displayName: "Gemini 4 Hydrogen 1M Medium"
+				displayName: "Gemini Hydrogen 1M Medium"
 			},
 			{
 				params: [
@@ -6221,7 +6221,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "high"
 					}
 				],
-				displayName: "Gemini 4 Hydrogen 1M High",
+				displayName: "Gemini Hydrogen 1M High",
 				isDefault: true
 			},
 			{
@@ -6235,13 +6235,13 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "xhigh"
 					}
 				],
-				displayName: "Gemini 4 Hydrogen 1M Extra High"
+				displayName: "Gemini Hydrogen 1M Extra High"
 			}
 		]
 	},
 	{
 		id: "gemini-4-neon",
-		displayName: "Gemini 4 Neon",
+		displayName: "Gemini Neon",
 		parameters: [
 			{
 				id: "context",
@@ -6292,7 +6292,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "low"
 					}
 				],
-				displayName: "Gemini 4 Neon Low"
+				displayName: "Gemini Neon Low"
 			},
 			{
 				params: [
@@ -6305,7 +6305,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "medium"
 					}
 				],
-				displayName: "Gemini 4 Neon Medium"
+				displayName: "Gemini Neon Medium"
 			},
 			{
 				params: [
@@ -6318,7 +6318,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "high"
 					}
 				],
-				displayName: "Gemini 4 Neon High"
+				displayName: "Gemini Neon High"
 			},
 			{
 				params: [
@@ -6331,7 +6331,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "xhigh"
 					}
 				],
-				displayName: "Gemini 4 Neon Extra High"
+				displayName: "Gemini Neon Extra High"
 			},
 			{
 				params: [
@@ -6344,7 +6344,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "low"
 					}
 				],
-				displayName: "Gemini 4 Neon 1M Low"
+				displayName: "Gemini Neon 1M Low"
 			},
 			{
 				params: [
@@ -6357,7 +6357,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "medium"
 					}
 				],
-				displayName: "Gemini 4 Neon 1M Medium"
+				displayName: "Gemini Neon 1M Medium"
 			},
 			{
 				params: [
@@ -6370,7 +6370,7 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "high"
 					}
 				],
-				displayName: "Gemini 4 Neon 1M High",
+				displayName: "Gemini Neon 1M High",
 				isDefault: true
 			},
 			{
@@ -6384,7 +6384,186 @@ export const FALLBACK_MODEL_ITEMS = [
 						value: "xhigh"
 					}
 				],
-				displayName: "Gemini 4 Neon 1M Extra High"
+				displayName: "Gemini Neon 1M Extra High"
+			}
+		]
+	},
+	{
+		id: "gemini-helium",
+		displayName: "Gemini Helium",
+		parameters: [
+			{
+				id: "context",
+				displayName: "Context",
+				values: [
+					{
+						value: "300k",
+						displayName: "300K"
+					},
+					{
+						value: "1m",
+						displayName: "1M"
+					}
+				]
+			},
+			{
+				id: "reasoning_effort",
+				displayName: "Effort",
+				values: [
+					{
+						value: "minimal",
+						displayName: "Minimal"
+					},
+					{
+						value: "low",
+						displayName: "Low"
+					},
+					{
+						value: "medium",
+						displayName: "Medium"
+					},
+					{
+						value: "high",
+						displayName: "High"
+					},
+					{
+						value: "xhigh",
+						displayName: "Extra High"
+					}
+				]
+			}
+		],
+		variants: [
+			{
+				params: [
+					{
+						id: "context",
+						value: "300k"
+					},
+					{
+						id: "reasoning_effort",
+						value: "minimal"
+					}
+				],
+				displayName: "Gemini Helium Minimal"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "300k"
+					},
+					{
+						id: "reasoning_effort",
+						value: "low"
+					}
+				],
+				displayName: "Gemini Helium Low"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "300k"
+					},
+					{
+						id: "reasoning_effort",
+						value: "medium"
+					}
+				],
+				displayName: "Gemini Helium Medium"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "300k"
+					},
+					{
+						id: "reasoning_effort",
+						value: "high"
+					}
+				],
+				displayName: "Gemini Helium High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "300k"
+					},
+					{
+						id: "reasoning_effort",
+						value: "xhigh"
+					}
+				],
+				displayName: "Gemini Helium Extra High"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning_effort",
+						value: "minimal"
+					}
+				],
+				displayName: "Gemini Helium 1M Minimal"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning_effort",
+						value: "low"
+					}
+				],
+				displayName: "Gemini Helium 1M Low"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning_effort",
+						value: "medium"
+					}
+				],
+				displayName: "Gemini Helium 1M Medium"
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning_effort",
+						value: "high"
+					}
+				],
+				displayName: "Gemini Helium 1M High",
+				isDefault: true
+			},
+			{
+				params: [
+					{
+						id: "context",
+						value: "1m"
+					},
+					{
+						id: "reasoning_effort",
+						value: "xhigh"
+					}
+				],
+				displayName: "Gemini Helium 1M Extra High"
 			}
 		]
 	},

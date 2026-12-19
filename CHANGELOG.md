@@ -4,7 +4,19 @@
 
 ## Unreleased
 
+## 0.5.69 - 2026-12-19
+
+<!-- npm-release:unreleased:start -->
 - Cursor conversation transcripts mark omitted audio, video and documents, and bridged Pi tools return their metadata instead of raw attachment data.
+<!-- npm-release:unreleased:end -->
+
+- Preserve omitted media in Cursor transcripts without sending Pi tool payloads (#608) ([931ab19](https://github.com/fitchmultz/pi-cursor-sdk/commit/931ab1922a807bc72b5225fee533164d26479774))
+
+### What's Changed
+* Keep audio, video and document placeholders without sending raw Pi tool payloads by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/608
+
+
+**Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.68...v0.5.69
 
 ## 0.5.68 - 2026-12-18
 

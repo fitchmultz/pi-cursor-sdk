@@ -4,6 +4,19 @@
 
 ## Unreleased
 
+## 0.5.70 - 2026-12-19
+
+<!-- npm-release:unreleased:start -->
+<!-- npm-release:unreleased:end -->
+
+- chore(catalog): refresh Cursor fallback model snapshots (#606) ([038d4ba](https://github.com/fitchmultz/pi-cursor-sdk/commit/038d4ba2fa3188c139f397db9f746fc0f527cf45))
+
+### What's Changed
+* chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/606
+
+
+**Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.69...v0.5.70
+
 ## 0.5.69 - 2026-12-19
 
 <!-- npm-release:unreleased:start -->

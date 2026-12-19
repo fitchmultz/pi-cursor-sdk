@@ -1,5 +1,5 @@
 import { hash } from "node:crypto";
-import { getCursorConversationMessages, resolveCursorPiContext } from "./cursor-pi-context.js";
+import { getCursorConversationMessages, isNonImageMediaType, resolveCursorPiContext } from "./cursor-pi-context.js";
 import type { Context, Message, ToolCall, UserMessage } from "@earendil-works/pi-ai";
 import { convertToLlm } from "@earendil-works/pi-coding-agent";
 import type { AgentModeOption, SDKImage } from "@cursor/sdk";
@@ -144,7 +144,7 @@ function formatContentBlocks(content: string | { type: string; text?: string; da
 	return content
 		.map((block) => {
 			if (isTextBlock(block)) return block.text;
-			if (isImageBlock(block)) return "[image omitted from transcript]";
+			if (isImageBlock(block) || isNonImageMediaType(block.type)) return `[${block.type} omitted from transcript]`;
 			return "";
 		})
 		.filter(Boolean)

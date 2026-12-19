@@ -51,7 +51,7 @@ test("working sessions keep an armed CLI force but not a consumed force or a cor
       assert.equal(state.sends.at(-1).mode, "plan");
     } finally {
       await restored.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-      restored.dispose();
+      await Promise.resolve(restored.dispose());
     }
     const fresh = await create("new-owner", {
       cwd, manager: SessionManager.open(manager.getSessionFile()), flags: { "cursor-local-force": true },
@@ -206,7 +206,7 @@ test("registered Cursor provider preserves native bridge, replay, usage, queues,
     if (session) {
       await session.abort();
       await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-      session.dispose();
+      await Promise.resolve(session.dispose());
     }
     globalThis.fetch = originalFetch;
     for (const key of Object.keys(process.env)) if (!(key in previousEnv)) delete process.env[key];

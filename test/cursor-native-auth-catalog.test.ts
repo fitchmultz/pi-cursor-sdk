@@ -416,7 +416,7 @@ it("keeps unavailable Router defaults exact but hidden until the active catalog 
 			expect(failed.stopReason).toBe("error");
 			expect(failed.errorMessage).toMatch(/auto-smart@cost.*unavailable.*\/model/);
 			expect(list).not.toHaveBeenCalled();
-		} finally { session.dispose(); }
+		} finally { await Promise.resolve(session.dispose()); }
 
 		list.mockResolvedValueOnce([router("cost", "balanced")]);
 		await registry.refresh({ providers: ["cursor"], allowNetwork: true, force: true });
@@ -473,7 +473,7 @@ it("filters SDK alias rows from getAvailable by default while keeping CLI and pe
 		const { session, modelFallbackMessage } = await openSession(runtime, sessionManager, SettingsManager.inMemory());
 		expect(modelFallbackMessage).toBeUndefined();
 		expect(session.model?.id).toBe("native-zalias@1m");
-		session.dispose();
+		await Promise.resolve(session.dispose());
 
 		vi.stubEnv("PI_CURSOR_MODEL_ALIASES", "1");
 		await registry.refresh({ providers: ["cursor"], allowNetwork: false });

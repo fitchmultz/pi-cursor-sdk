@@ -632,7 +632,11 @@ describe("provider header receipts and operation membership", () => {
 			expect(reopened.getEntries().filter(entry => entry.type === "compaction")).toHaveLength(1);
 			expect(reopened.getBranch().filter(entry => entry.type === "branch_summary")).toHaveLength(1);
 		} finally {
-			if (session) { await session.abort(); await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" }); session.dispose(); }
+			if (session) {
+				await session.abort();
+				await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+				await Promise.resolve(session.dispose());
+			}
 			await rm(root, { recursive: true, force: true });
 		}
 	});

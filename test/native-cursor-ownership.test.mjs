@@ -88,7 +88,7 @@ test("separate extension graphs preserve live same-file agent claims and process
     const d = await create("disposed-graph-D", {
       runtime, model: c.session.model, extensionPath: await copyExtension("disposed-d"),
     });
-    d.session.dispose();
+    await Promise.resolve(d.session.dispose());
     await c.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
     assert.deepEqual(state.configured.at(-1), { local: { useHttp1ForAgent: null } },
       "a directly disposed sibling cannot keep the process-global override alive");
@@ -131,7 +131,7 @@ test("session-less bootstrap rejects a pending receipt whose owner was directly 
       // Disposal does not abort a bug-report summary's caller signal.
       const summary = owner.session.summarizeForBugReport({ hint: "disposed owner", signal: t.signal });
       await parked.promise;
-      owner.session.dispose();
+      await Promise.resolve(owner.session.dispose());
       release.resolve();
       await assert.rejects(summary, /binding is not active/);
       assert.deepEqual([state.sends.length, state.created.length, state.stores.length], before, "no SDK work starts for a disposed owner");

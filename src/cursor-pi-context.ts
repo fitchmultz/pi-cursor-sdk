@@ -11,6 +11,10 @@ export function isCursorSystemMessage(message: { role: string }): boolean {
 	return message.role === "system";
 }
 
+export function isNonImageMediaType(type: unknown): boolean {
+	return type === "audio" || type === "video" || type === "document";
+}
+
 /** Conversation-only view for Cursor text/history and trailing tool-result scans. */
 export function getCursorConversationMessages(context: Pick<Context, "messages">): Message[] {
 	return context.messages.filter((message) => !isCursorSystemMessage(message));

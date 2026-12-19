@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Cursor conversation transcripts mark omitted audio, video and documents, and bridged Pi tools return their metadata instead of raw attachment data.
+
 ## 0.5.68 - 2026-12-18
 
 <!-- npm-release:unreleased:start -->

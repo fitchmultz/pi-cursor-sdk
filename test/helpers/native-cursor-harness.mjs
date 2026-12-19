@@ -123,7 +123,7 @@ export async function concurrentFixture(t, run) {
         try {
           await session.abort();
           await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-        } finally { session.dispose(); }
+        } finally { await Promise.resolve(session.dispose()); }
       }
     } finally {
       globalThis.fetch = originalFetch;

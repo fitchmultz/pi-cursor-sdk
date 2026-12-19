@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { Type } from "typebox";
 import { writeRawTestEvidence } from "./helpers/raw-test-evidence.mjs";
-import { buildCursorBackgroundPrompt, buildCursorPrompt } from "../dist/context.js";
+import { buildCursorBackgroundPrompt, buildCursorIncrementalPrompt, buildCursorPrompt } from "../dist/context.js";
 import { resolveCursorPiContext } from "../dist/cursor-pi-context.js";
 import { CursorLiveRunSteering } from "../dist/cursor-live-run-steering.js";
 import { cursorLiveRuns, drainCursorLiveRunTurn } from "../dist/cursor-provider-live-run-drain.js";
@@ -18,6 +18,22 @@ import { __testUtils as replayState } from "../dist/cursor-native-tool-display-s
 import { __testUtils as outputFilterTestUtils } from "../shared/cursor-sdk-output-filter.mjs";
 
 afterEach(() => outputFilterTestUtils.resetProcessOutputFilter());
+
+test("bootstrap and incremental prompts retain media-only user turns without attachment payloads", () => {
+  for (const block of [
+    { type: "audio", data: "UklGRg==", mimeType: "audio/wav" },
+    { type: "video", data: "ZnR5cA==", mimeType: "video/mp4" },
+    { type: "document", filename: "notes.pdf", data: "JVBERg==", mimeType: "application/pdf" },
+  ]) {
+    const context = { messages: [{ role: "user", content: [block], timestamp: 1 }] };
+    for (const build of [buildCursorPrompt, buildCursorIncrementalPrompt]) {
+      const prompt = build(context);
+      assert.ok(prompt.text.includes(`User: [${block.type} omitted from transcript]`), prompt.text);
+      assert.ok(!prompt.text.includes(block.data));
+      assert.deepEqual(prompt.images, []);
+    }
+  }
+});
 
 test("native background prompts keep text and images in order without sending other attachments", () => {
   const first = { data: "iVBORw0KGgo=", mimeType: "image/png" };
@@ -219,7 +235,7 @@ test("compiled provider registers and shapes native Pi transcript/tool transitio
     assert.deepEqual(errors, []);
   } finally {
     await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-    session.dispose();
+    await Promise.resolve(session.dispose());
   }
 });
 test("actual extension loader composes native Cursor auth and rejects a late installed-SDK catalog response", { timeout: 30_000 }, async (t) => {
@@ -325,6 +341,6 @@ test("actual extension loader composes native Cursor auth and rejects a late ins
     assert.deepEqual(errors, []);
   } finally {
     await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-    session.dispose();
+    await Promise.resolve(session.dispose());
   }
 });

@@ -47,6 +47,23 @@ async function setCursorModeForBridgeTest(mode: "agent" | "plan"): Promise<void>
 describe("streamCursor bridge MCP", () => {
 	beforeEach(resetCursorProviderTestState);
 
+	it("replaces non-image Pi media with metadata only, preserving text and images in order", () => {
+		const image = { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" };
+		expect(convertPiContentToMcpContent([
+			{ type: "text", text: "Read files" },
+			{ type: "audio", data: "UklGRg==", mimeType: "audio/wav" },
+			image,
+			{ type: "video", mimeType: "video/mp4", blobRef: "private-clip", note: "First frame" },
+			{ type: "document", data: "JVBERg==", mimeType: "application/pdf", filename: "notes.pdf", note: "Page 1" },
+		])).toEqual([
+			{ type: "text", text: "Read files" },
+			{ type: "text", text: "[audio omitted: audio/wav]" },
+			image,
+			{ type: "text", text: "[video omitted: video/mp4, First frame]" },
+			{ type: "text", text: "[document omitted: application/pdf, notes.pdf, Page 1]" },
+		]);
+	});
+
 	it("safely stringifies unknown MCP content fallbacks", () => {
 		const circular: Record<string, unknown> = {};
 		circular.self = circular;

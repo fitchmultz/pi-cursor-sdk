@@ -3,8 +3,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Context, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
 import { buildCursorPiBridgeMcpToolDescription, CURSOR_PI_BRIDGE_MCP_TOOL_PREFIX } from "./cursor-bridge-contract.js";
+import { isNonImageMediaType } from "./cursor-pi-context.js";
 import type { CursorPiBridgeToolDefinition, CursorPiMcpInputSchema } from "./cursor-pi-tool-bridge-types.js";
-import { asRecord, stringifyUnknown } from "./cursor-record-utils.js";
+import { asRecord, getString, stringifyUnknown } from "./cursor-record-utils.js";
 
 export function normalizeMcpInputSchema(schema: unknown): CursorPiMcpInputSchema {
 	const record = asRecord(schema);
@@ -84,6 +85,11 @@ export function convertPiContentToMcpContent(content: unknown): CallToolResult["
 		}
 		if (record?.type === "image" && typeof record.data === "string" && typeof record.mimeType === "string") {
 			mcpContent.push({ type: "image", data: record.data, mimeType: record.mimeType });
+			continue;
+		}
+		if (record && isNonImageMediaType(record.type)) {
+			const metadata = ["mimeType", "filename", "note"].map((key) => getString(record, key)).filter(Boolean).join(", ");
+			mcpContent.push({ type: "text", text: `[${record.type} omitted${metadata ? `: ${metadata}` : ""}]` });
 			continue;
 		}
 		mcpContent.push({ type: "text", text: stringifyUnknown(block) });

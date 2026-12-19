@@ -77,7 +77,7 @@ describe("configured Cursor cost through Pi composition and persistence", () => 
 			expect(session.getSessionStats().tokens).toMatchObject({ input: 1000, output: 100, cacheRead: 8000, cacheWrite: 1000 });
 		} finally {
 			await session?.extensionRunner?.emit({ type: "session_shutdown", reason: "quit" });
-			session?.dispose();
+			await Promise.resolve(session?.dispose());
 			rmSync(cwd, { recursive: true, force: true });
 		}
 	});

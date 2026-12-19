@@ -133,7 +133,7 @@ it("uses the bridged skill argument and lets Pi prepare legacy names before vali
 		expect(schema).toMatchObject({ required: ["skill"], additionalProperties: false, properties: { skill: { type: "string" } } });
 		expect(Object.keys(schema?.properties ?? {})).toEqual(["skill"]);
 	} finally {
-		session.dispose();
+		await Promise.resolve(session.dispose());
 		await client.close();
 		await run?.dispose();
 		await rm(root, { recursive: true, force: true });
@@ -167,7 +167,7 @@ it("keeps native Pi prompts stable after lazy skill activation without losing th
 			contextFingerprint: computeCursorContextFingerprint(captured[0]),
 		}, captured[2])).toMatchObject({ mode: "incremental", resetAgent: false });
 	} finally {
-		session.dispose();
+		await Promise.resolve(session.dispose());
 		await rm(root, { recursive: true, force: true });
 	}
 }, 15000);
@@ -242,8 +242,8 @@ it.each(["session_start", "activation", "model_select"] as const)(
 		} finally {
 			releaseA.resolve();
 			await pendingA;
-			a.dispose();
-			b?.dispose();
+			await Promise.resolve(a.dispose());
+			await Promise.resolve(b?.dispose());
 			await Promise.all([rm(rootA, { recursive: true, force: true }), rm(rootB, { recursive: true, force: true })]);
 		}
 	},
@@ -293,7 +293,7 @@ it("preserves later extensions' systemPromptOptions.sections alongside Cursor sk
 		} else {
 			process.env[CURSOR_SETTING_SOURCES_ENV] = previousSettingSources;
 		}
-		session.dispose();
+		await Promise.resolve(session.dispose());
 		await rm(root, { recursive: true, force: true });
 	}
 }, 15000);

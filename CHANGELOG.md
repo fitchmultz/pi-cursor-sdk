@@ -4,6 +4,19 @@
 
 ## Unreleased
 
+## 0.5.71 - 2026-12-21
+
+<!-- npm-release:unreleased:start -->
+<!-- npm-release:unreleased:end -->
+
+- Test the Cursor provider against Pi 1.11.0 (#610) ([fbe29d0](https://github.com/fitchmultz/pi-cursor-sdk/commit/fbe29d087ccc94c059376ed13bced36b9ccb09c6))
+
+### What's Changed
+* Test the Cursor provider against Pi 1.11.0 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/610
+
+
+**Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.70...v0.5.71
+
 ## 0.5.70 - 2026-12-19
 
 <!-- npm-release:unreleased:start -->

@@ -203,9 +203,9 @@ Choose Cursor models interactively with `/model`, or pass a model on the command
 ```bash
 pi --model cursor/grok-4.6
 pi --model cursor/auto-smart@cost
-pi --model cursor/gpt-5.5@1m
-pi --model cursor/gpt-5.5@272k
-pi --model cursor/claude-opus-4-8@300k
+pi --model cursor/gpt-6.3-astra@1m
+pi --model cursor/gpt-6.3-astra@272k
+pi --model cursor/claude-opus-5-5@300k
 ```
 
 How to read model IDs:
@@ -219,13 +219,13 @@ How to read model IDs:
 Examples with pi thinking controls:
 
 ```bash
-pi --model cursor/gpt-5.5@1m:medium
-pi --model cursor/gpt-5.5@272k:xhigh
-pi --model cursor/claude-opus-4-7@1m:max
-pi --model cursor/gpt-5.5@1m --thinking medium
+pi --model cursor/gpt-6.3-astra@1m:medium
+pi --model cursor/gpt-6.3-astra@272k:xhigh
+pi --model cursor/claude-opus-5-5@1m:max
+pi --model cursor/gpt-6.3-astra@1m --thinking medium
 ```
 
-Cursor `context` becomes a pi-visible model variant because it changes pi's native `contextWindow`. For models that expose Cursor's boolean `fast` parameter, the extension also registers virtual `:fast` and `:slow` model aliases such as `cursor/grok-4.6:slow` and `cursor/gpt-5.5@1m:fast`. Those aliases are selection-only controls for subagents and workflow-spawned agents: they send the same Cursor SDK model ID plus an explicit `fast=true` or `fast=false` param, and they take precedence over saved `/cursor-fast` session/global defaults. Cursor SDK conversation mode remains extension state, not model identity. Alias model IDs use their selected SDK ID for Cursor-only state such as fast defaults, with read fallback for older defaults keyed by the underlying Cursor base model.
+Cursor `context` becomes a pi-visible model variant because it changes pi's native `contextWindow`. For models that expose Cursor's boolean `fast` parameter, the extension also registers virtual `:fast` and `:slow` model aliases such as `cursor/grok-4.6:slow` and `cursor/gpt-6.3-astra@1m:fast`. Those aliases are selection-only controls for subagents and workflow-spawned agents: they send the same Cursor SDK model ID plus an explicit `fast=true` or `fast=false` param, and they take precedence over saved `/cursor-fast` session/global defaults. Cursor SDK conversation mode remains extension state, not model identity. Alias model IDs use their selected SDK ID for Cursor-only state such as fast defaults, with read fallback for older defaults keyed by the underlying Cursor base model.
 
 ### Cursor Router
 
@@ -273,7 +273,7 @@ Fast preferences are remembered per selected Cursor SDK model ID or alias and st
 For one run, force fast on or off without changing saved defaults:
 
 ```bash
-pi --model cursor/gpt-5.5@1m --cursor-fast -p "Say ok only"
+pi --model cursor/gpt-6.3-astra@1m --cursor-fast -p "Say ok only"
 pi --model cursor/grok-4.6 --cursor-no-fast -p "Say ok only"
 ```
 
@@ -281,7 +281,7 @@ For per-agent control, select the virtual model alias instead of mutating the sh
 
 ```bash
 pi --model cursor/grok-4.6:slow -p "Say ok only"
-pi --model cursor/gpt-5.5@1m:fast -p "Say ok only"
+pi --model cursor/gpt-6.3-astra@1m:fast -p "Say ok only"
 ```
 
 The `:fast` and `:slow` aliases are available only for Cursor models whose catalog exposes a `fast` parameter. They override saved `/cursor-fast` session/global defaults while leaving `--cursor-fast` and `--cursor-no-fast` as explicit process-level force flags. `/cursor-fast` does not persist a new default while a virtual fast/slow alias is selected; switch to the unsuffixed model first.
@@ -668,7 +668,7 @@ These server observations do not identify the client as Cursor or prove ongoing 
 
 If no matching cached catalog is available in a cache-only phase, auth is missing, or live discovery fails or returns no models, the extension retains known bundled fallback identities and notifies interactive users when possible. By default these models remain available without auth. With `PI_CURSOR_HIDE_MODELS_WHEN_LOGGED_OUT=1`, unauthenticated picker/list availability is empty, but known CLI selection and native login remain functional. Pi owns `--api-key` parsing.
 
-The fallback snapshot includes models exposed by the reviewed `Cursor.models.list()` output, including Grok, Composer, Cursor's GPT-5.6 Luna/Sol/Terra models, Claude, Gemini, and Kimi families. Recommended local/smoke runs use `cursor/grok-4.6`. Pi's separate `openai-codex` catalog is owned by Pi itself and includes native `gpt-5.6-luna`, `gpt-5.6-sol`, and `gpt-5.6-terra` support. The exact checked-in Cursor snapshot lives in `src/cursor-fallback-models.generated.ts`, whose generated header records the `@cursor/sdk` version and model count. It is refreshed from the authenticated live catalog with the repository's `scripts/refresh-cursor-model-snapshots.mjs` maintainer script (see [Development](https://github.com/fitchmultz/pi-cursor-sdk/blob/main/docs/development.md)). The refresh and check commands run from a source checkout and fetch the live catalog; check mode verifies the generated fallback without writing, and checkpoint-derived default context windows live separately in `src/bundled-context-windows.ts`.
+The fallback snapshot from `Cursor.models.list()` includes GPT-6.3 Astra, GPT-6.2 Sol, and models from the Grok, Composer, Claude, Gemini, and Kimi families. Recommended local/smoke runs use `cursor/grok-4.6`. Pi maintains a separate `openai-codex` catalog that also includes `gpt-6.3-astra` and `gpt-6.2-sol`. The exact checked-in Cursor snapshot lives in `src/cursor-fallback-models.generated.ts`, whose generated header records the `@cursor/sdk` version and model count. It is refreshed from the authenticated live catalog with the repository's `scripts/refresh-cursor-model-snapshots.mjs` maintainer script (see [Development](https://github.com/fitchmultz/pi-cursor-sdk/blob/main/docs/development.md)). The refresh and check commands run from a source checkout and fetch the live catalog; check mode verifies the generated fallback without writing, and checkpoint-derived default context windows live separately in `src/bundled-context-windows.ts`.
 
 See the [dated catalog history](https://github.com/fitchmultz/pi-cursor-sdk/blob/e0f4f319b3ea191cdb97935781031c74f935780b/docs/cursor-model-ux-spec.md#refresh-current-cursor-matrix) for earlier catalog observations.
 

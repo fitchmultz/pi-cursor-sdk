@@ -21,7 +21,7 @@ Review the changes in this checkout and tell me which tests I should run before 
 
 ## Working locally
 
-Use `/model` to switch models. When a model supports it, you can choose a context window, thinking level or speed at startup, for example `pi --model cursor/gpt-5.5@1m --thinking medium`.
+Use `/model` to switch models. When a model supports it, you can choose a context window, thinking level or speed at startup, for example `pi --model cursor/gpt-6.3-astra@1m --thinking medium`.
 
 | Command | What it does |
 | --- | --- |

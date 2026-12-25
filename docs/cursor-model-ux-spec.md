@@ -52,11 +52,11 @@ Receipt-less `ctx.modelRegistry.complete(...)` and `streamSimple(...)` calls run
 
 ## Discovered Model Examples
 
-### `composer-2-5` / `gpt-5.5` / `claude-opus-4-8`
+### `composer-2-5` / `gpt-6.3-astra` / `claude-opus-5-5`
 
 - `composer-2-5` (`fast` parameter): registers `cursor/composer-2-5` plus `:fast` / `:slow` selection aliases.
-- `gpt-5.5` (`context` + `reasoning` + `fast`): registers `@272k` / `@1m` variants mapped to Pi native thinking levels plus `:fast` / `:slow`.
-- `claude-opus-4-8` (`thinking` + `context` + `effort`): maps `off` -> `thinking=false` and active levels onto `thinking=true` + SDK `effort`.
+- `gpt-6.3-astra` (`context` + `reasoning` + `fast`): registers `@272k` and `@1m` variants with `:fast` / `:slow` aliases. Pi thinking levels select `reasoning`.
+- `claude-opus-5-5` (`context` + `effort` + `fast`): registers `@300k` and `@1m` variants with `:fast` / `:slow` aliases. Pi thinking levels select `effort`.
 
 ### `grok-4.5`
 

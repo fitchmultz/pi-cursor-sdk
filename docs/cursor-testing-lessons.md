@@ -10,7 +10,7 @@ Maintainer regression reference complementing [docs/development.md](./developmen
 
 ### SDK hook maintenance boundary
 
-`@cursor/sdk` translates nested Claude-format command-hook denial/rewrite outputs in its local hook runtime (`test/cursor-sdk-hook-compatibility-contract.test.ts`), while Pi `tool_call` hooks govern only bridged `pi__*` tools and never intercept native Cursor SDK host tools. Preserve the verified MCP `callTool` (3600s) and `initialize`/`listTools` (10s) timeout override seam (`src/cursor-mcp-timeout-override.ts`) because `@cursor/sdk` still defaults MCP requests to 60s with no public timeout option.
+`@cursor/sdk` translates nested Claude-format command-hook denial/rewrite outputs in its local hook runtime (`test/cursor-sdk-hook-compatibility-contract.test.ts`), while Pi `tool_call` hooks govern only bridged `pi__*` tools and never intercept native Cursor SDK host tools. Preserve the verified MCP `callTool` (3600s) and `initialize`/`listTools` (10s) timeout override seam (`src/cursor-mcp-timeout-override.ts`) because `@cursor/sdk` 1.5+ defaults MCP tool calls to 120s and connection/tool discovery to 60s with no public timeout option.
 
 ## JSONL replay & usage verification
 

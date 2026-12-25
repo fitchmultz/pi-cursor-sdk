@@ -32,7 +32,7 @@ Required deterministic cards:
 
 Excluded from release visual matrix with required rationale:
 
-- `ls`: composer-2-5 does not route the deterministic source-enumeration step through the native `ls` surface reliably; the suite instead gates that behavior through a successful native `find` result for `src/cursor-provider.ts`.
+- `ls`: smoke models (originally observed on `composer-2.5` and retained for the current `cursor/grok-4.6` smoke suite) do not route the deterministic source-enumeration step through the native `ls` surface reliably; the suite instead gates that behavior through a successful native `find` result for `src/cursor-provider.ts`.
 - `delete`: destructive and redundant with file mutation card coverage.
 - `readLints`: dependent on target diagnostics state.
 - `updateTodos`: model workflow dependent.

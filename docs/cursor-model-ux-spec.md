@@ -52,9 +52,9 @@ Receipt-less `ctx.modelRegistry.complete(...)` and `streamSimple(...)` calls run
 
 ## Discovered Model Examples
 
-### `composer-2-5` / `gpt-6.3-astra` / `claude-opus-5-5`
+### `composer-2.5` / `gpt-6.3-astra` / `claude-opus-5-5`
 
-- `composer-2-5` (`fast` parameter): registers `cursor/composer-2-5` plus `:fast` / `:slow` selection aliases.
+- `composer-2.5` (`fast` parameter; alias `composer-2-5`): registers `cursor/composer-2.5` plus `:fast` / `:slow` selection aliases.
 - `gpt-6.3-astra` (`context` + `reasoning` + `fast`): registers `@272k` and `@1m` variants with `:fast` / `:slow` aliases. Pi thinking levels select `reasoning`.
 - `claude-opus-5-5` (`context` + `effort` + `fast`): registers `@300k` and `@1m` variants with `:fast` / `:slow` aliases. Pi thinking levels select `effort`.
 

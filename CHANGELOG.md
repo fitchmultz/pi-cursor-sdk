@@ -4,6 +4,22 @@
 
 ## Unreleased
 
+## 0.5.72 - 2026-12-26
+
+<!-- npm-release:unreleased:start -->
+<!-- npm-release:unreleased:end -->
+
+- docs: refresh Cursor model examples for GPT-6.3 Astra and Claude Opus 5.5 (#612) ([12d72c6](https://github.com/fitchmultz/pi-cursor-sdk/commit/12d72c6bd5ccf201cdb15f51574e0ee3856a5bed))
+
+### What's Changed
+* docs: refresh model examples to gpt-6.3-astra and claude-opus-5-5 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/612
+* docs: update fallback model count and verified official Pi 1.11.0 refresh race evidence by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/613
+* Test the Cursor provider against Pi 1.12.0 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/614
+* Remove the Z.ai release review and keep Cursor and Zod checks (PIF-448) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/615
+
+
+**Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.71...v0.5.72
+
 ## 0.5.71 - 2026-12-21
 
 <!-- npm-release:unreleased:start -->

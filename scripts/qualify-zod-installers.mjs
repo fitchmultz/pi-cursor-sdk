@@ -45,7 +45,6 @@ function runtimeLock(ref, env) {
 }
 
 function inspectScope(scope, directory, env, evidence) {
-	assert.equal(scope.mode, "release", "Expected release-review inputs");
 	assert.equal(hash(scope.tarball), scope.candidateSha256, "Candidate tarball changed");
 	assert.equal(hash(scope.previousTarball), scope.previousTarballSha256, "Previously published tarball changed");
 	assert.equal(hash(scope.patch), scope.diffSha256, "Release source diff changed");
@@ -78,13 +77,9 @@ function inspectScope(scope, directory, env, evidence) {
 
 function main() {
 	const { values } = parseArgs({ options: { scope: { type: "string" }, receipt: { type: "string" }, pi: { type: "string" } } });
-	assert.ok(values.scope && values.receipt && values.pi, "Use --scope <release-review scope.json> --receipt <path> --pi <official CLI>");
-	const scopePath = resolve(values.scope), scope = json(scopePath);
+	assert.ok(values.scope && values.receipt && values.pi, "Use --scope <scope.json> --receipt <path> --pi <official CLI>");
+	const scope = json(resolve(values.scope));
 	const receiptPath = resolve(values.receipt), evidence = dirname(receiptPath);
-	const complete = (result) => {
-		writeJson(receiptPath, result);
-		writeJson(scopePath, { ...scope, reviewContext: { path: receiptPath, sha256: hash(receiptPath) } });
-	};
 	mkdirSync(evidence, { recursive: true });
 	let result = { status: "pending", source: scope.head, candidateSha256: scope.candidateSha256 };
 	writeJson(receiptPath, result);
@@ -96,7 +91,7 @@ function main() {
 			candidateSha256: scope.candidateSha256, previousTarballSha256: scope.previousTarballSha256,
 			diffSha256: scope.diffSha256, runId: scope.runId, runAttempt: scope.runAttempt, reasons, modes: [] };
 		if (!reasons.length) {
-			complete({ ...result, reason: "Runtime dependency metadata, lockfile graph, and bundled files are unchanged. No changed source line mentions Zod." });
+			writeJson(receiptPath, { ...result, reason: "Runtime dependency metadata, lockfile graph, and bundled files are unchanged. No changed source line mentions Zod." });
 			console.log(`Zod installer qualification skipped: ${receiptPath}`);
 			return;
 		}
@@ -135,7 +130,7 @@ function main() {
 		assert.equal(hash(scope.previousTarball), scope.previousTarballSha256, "Previously published tarball changed during installer qualification");
 		assert.equal(hash(scope.patch), scope.diffSha256, "Source diff changed during installer qualification");
 		result.status = "passed";
-		complete(result);
+		writeJson(receiptPath, result);
 		console.log(`Zod installer qualification passed: ${receiptPath}`);
 	} catch (error) {
 		writeJson(receiptPath, { ...result, status: "failed",

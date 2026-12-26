@@ -19,7 +19,7 @@ Install with `pi install npm:pi-cursor-sdk`. Pi loads `dist/index.js` on officia
 
 - Human: [README](README.md) for setup; [reference](docs/reference.md) for flags, storage, Cloud and troubleshooting.
 - Agent (contributor/explorer): [tool boundaries](docs/cursor-tool-surfaces.md), [native replay](docs/cursor-native-tool-replay.md), [model selection](docs/cursor-model-ux-spec.md).
-- Agent (contributor/explorer): [development and review](docs/development.md), [testing lessons](docs/cursor-testing-lessons.md), [platform smoke guide](docs/platform-smoke.md), [smoke implementation](docs/platform-smoke-implementation.md) and [Cloud evidence](docs/evidence/cursor-cloud-smoke-matrix-latest.json).
+- Agent (contributor/explorer): [development and releases](docs/development.md), [testing lessons](docs/cursor-testing-lessons.md), [platform smoke guide](docs/platform-smoke.md), [smoke implementation](docs/platform-smoke-implementation.md) and [Cloud evidence](docs/evidence/cursor-cloud-smoke-matrix-latest.json).
 
 ## Invariants and gotchas
 
@@ -34,7 +34,7 @@ Install with `pi install npm:pi-cursor-sdk`. Pi loads `dist/index.js` on officia
 ## Verification
 
 - **Docs and metadata:** run `npm run verify` and `npm pack --dry-run`. No paid Cursor runs.
-- **Before commit, push or release:** follow the [independent review procedure](docs/development.md#review-and-release-qualification-scriptsrelease-reviewmjs) on the exact diff.
+- **Release qualification:** [release CI](docs/development.md#release-qualification) checks the live Cursor catalog and runs `scripts/qualify-zod-installers.mjs` against the retained candidate.
 - **Runtime:** `npm run check:compat` builds, runs the offline suite and checks native compatibility. Start with focused tests via `npm test -- <file>`. Reuse valid proof for unchanged inputs.
 - **Minimal paid local proof:** when changed runtime/TUI behavior genuinely needs live proof not covered by offline/faux contracts, run the single smallest check on one representative environment (default live model: `cursor/grok-4.6:slow`, or `cursor/grok-4.6` if `:slow` is unavailable), such as a single `--suite` in `scripts/platform-smoke.mjs` (`docs/platform-smoke.md`). Never replay full paid matrices for routine coverage or auto-retry paid failures before offline diagnosis.
 - **No routine Cursor Cloud runs:** do **not** run paid Cursor Cloud tests for generic PRs, releases, or incidental Cloud file touches. Paid Cloud checks are permitted **only** when the PR or issue is explicitly focused on Cursor Cloud, and every live `bc-*` agent created must have verified archive/delete cleanup. Keep offline Cloud unit/contract tests and automated Cursor PR reviews intact.

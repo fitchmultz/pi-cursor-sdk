@@ -20,7 +20,7 @@ Keep the exact SDK peer `zod@4.6.6` external at the package root and keep the br
 
 `npm run debug:sdk-events` captures direct `@cursor/sdk` timelines; `npm run debug:provider-events` (or `PI_CURSOR_SDK_EVENT_DEBUG=1`) captures provider/bridge/replay artifacts under gitignored `.debug/cursor-sdk-events/` (2 MiB per JSONL file). See [Cursor testing lessons](./cursor-testing-lessons.md#cursor-sdk-event-capture-probe).
 
-## Compatibility, catalog snapshots, and release review
+## Compatibility, catalog snapshots, and releases
 
 ### Host compatibility
 
@@ -28,7 +28,7 @@ CI qualifies latest stable official Pi and current `fitchmultz/pi` `main` (`npm 
 
 Linux runs `npm run check:static` once for tooling, metadata, pure contracts and platform tests. It runs `npm run check:runtime` (typechecks and host integration tests) and native contracts on each host. macOS covers the filesystem, process, shell, ownership and PTY contracts on official Pi. The trust shards share the packed probe; each scenario gets a fresh project, home and agent directory.
 
-A green PR retains the tested merge tree, host pins, automation commit and successful lanes in `qualification-receipt`. A version-only release can reuse that evidence when the bump parent's tree and all selected inputs match. Otherwise the full checks use the fork artifact built during candidate preparation. Every release still tests the retained tarball on both hosts and reviews the exact candidate.
+A green PR retains the tested merge tree, host pins, automation commit and successful lanes in `qualification-receipt`. A version-only release can reuse that evidence when the bump parent's tree and all selected inputs match. Otherwise the full checks use the fork artifact built during candidate preparation. Every release still tests the retained tarball on both hosts.
 
 The development pin is separate from the Pi 1.9.0 runtime minimum. [Pi's packaging rules](https://github.com/earendil-works/pi/blob/v1.9.0/packages/coding-agent/docs/packages.md#L112) require `"*"` for host-provided peers. The minimum host already implements [native provider lookup](https://github.com/earendil-works/pi/blob/v1.9.0/packages/coding-agent/src/core/model-registry.ts#L237-L239), [extension settings](https://github.com/earendil-works/pi/blob/v1.9.0/packages/coding-agent/src/core/agent-session.ts#L3648) and [inactive tool registration](https://github.com/earendil-works/pi/blob/v1.9.0/packages/coding-agent/src/core/agent-session.ts#L3827). Pi 1.9.1 and later supply the `<model>` prompt section; Cursor's project context and skill edits leave it intact when present.
 
@@ -45,21 +45,16 @@ CURSOR_API_KEY="your-key" npm run refresh:cursor-snapshots -- --write \
 
 `--check` exits `0` when current, `2` when stale (non-blocking warning in release CI), and `1` on auth/SDK errors. `.github/workflows/refresh-cursor-catalog.yml` updates `src/cursor-fallback-models.generated.ts` via `chore/refresh-cursor-catalog` PRs on `main`.
 
-### Review and release qualification (`scripts/release-review.mjs`)
-
-Before every commit, push or release, run the independent maintainability review on the exact diff with `scripts/release-review.mjs` (`pre-commit`, `pre-push` or `release`). Fix all material findings and repeat until none remain.
+### Release qualification
 
 For PR review fixes, continue the existing worker with `agent_runs(continue)` if one exists. Otherwise fix the issue in the parent session; delegate a first worker only for large independent changes. Delegated children cannot spawn children.
 
 Follow the [shared npm release procedure](https://github.com/fitchmultz/.github#automatic-npm-releases) (including [recovery](https://github.com/fitchmultz/.github/blob/main/docs/npm-releases.md#recovery-and-superseding-a-failed-version) and [superseding failed unpublished versions](https://github.com/fitchmultz/.github/blob/main/docs/npm-releases.md#recovery-and-superseding-a-failed-version) via `npm-version.yml` `supersede-version` + `supersede-source`).
 
-`scripts/release-review.mjs` runs read-only Pi reviews in an isolated `HOME` using `ZAI_API_KEY` and `PI_RELEASE_REVIEW_SKILL` (default model `glm-5.3-flash`, overridable via `PI_RELEASE_REVIEW_MODEL`; optional `--review-context PATH`), enforcing full changed-file read coverage (`scripts/lib/release-review-read-coverage.mjs`):
+[Candidate qualification](../.github/workflows/release-qualification.yml) recreates the selected official Pi host and checks it against the retained candidate's host hashes. It then runs three steps:
 
-```bash
-node scripts/release-review.mjs pre-commit --receipt /tmp/pre-commit-review.json
-node scripts/release-review.mjs pre-push --base "$OUTGOING_BASE_SHA" --receipt /tmp/pre-push-review.json
-```
+1. `node scripts/release-review.mjs catalog` checks the live model catalog with the `CURSOR_CATALOG_API_KEY` secret passed as `CURSOR_API_KEY`. Drift warns; authentication and SDK errors block publication.
+2. `node scripts/release-review.mjs release-prepare` verifies the candidate tarball and catalog receipt for this commit, GitHub run and attempt. It resolves the latest stable GitHub release, verifies the corresponding npm tarball and records the source diff and package identities in `scope.json`.
+3. `node scripts/qualify-zod-installers.mjs` uses that scope and the verified official Pi CLI to [qualify affected consumers](#zod-peer-and-bridge-packaging) or record why the installer checks were skipped.
 
-Large reviews use fresh native Pi sessions for bounded groups of related files and diff blocks. `read_review_group` opens each original and verifies the exact bytes, including lines too long for Pi’s standard `read`. Byte-identical copies and complete creation/deletion hunks share one presentation. The gate verifies each tool result against its assignment and requires a complete verdict with no material findings from every session. A file that doubles as verification context is assigned once with both roles. Compaction requires a fresh group read and fails synthesis outright because reopening the reports cannot restore selected slices. For multiple groups, a final reviewer reads all reports and can reopen hash-verified byte ranges with `read_review_slice` to assess interactions. The reports and all requested slices share one group’s byte budget. The receipt links the per-group evidence in `<receipt>.groups/`.
-
-Release qualification binds `catalog --receipt PATH`, `release-prepare --source SHA --release-source SHA --artifact DIR --catalog-receipt PATH --evidence DIR`, and `release --source SHA --release-source SHA --evidence DIR --receipt PATH` to the same `GITHUB_RUN_ID` and `GITHUB_RUN_ATTEMPT`. Focused offline tests: `node --test test/release-review.test.mjs test/release-review-read-coverage.test.mjs test/release-review-github.test.mjs test/release-review-npm.test.mjs`.
+The workflow uploads the catalog receipt and log, release scope, and installer evidence. Run the offline qualification tests with `node --test test/release-review*.test.mjs`.

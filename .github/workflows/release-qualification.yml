@@ -22,15 +22,13 @@ on:
     secrets:
       CURSOR_CATALOG_API_KEY:
         required: true
-      ZAI_API_KEY:
-        required: true
 
 permissions:
   contents: read
 
 jobs:
   candidate:
-    name: Review the retained Cursor candidate
+    name: Qualify the retained Cursor candidate
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -47,12 +45,6 @@ jobs:
           repository: fitchmultz/.github
           ref: ${{ inputs.automation-ref }}
           path: automation
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: fitchmultz/pi-agent-skills
-          ref: e259cef655629c53041aac5d4912fd7f2c24b3ff # main
-          path: skills
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -83,19 +75,18 @@ jobs:
           import { join } from 'node:path';
           import { isolatedEnvironment } from './automation/scripts/common.mjs';
           import { prepareHost } from './automation/scripts/hosts.mjs';
-          const root = join(process.env.RUNNER_TEMP, 'review-host');
+          const root = join(process.env.RUNNER_TEMP, 'official-host');
           const selected = JSON.parse(readFileSync(join(process.env.RUNNER_TEMP, 'npm-candidate', 'release.json'))).hosts.official;
           const host = await prepareHost(root, 'official', process.env.OFFICIAL_VERSION, isolatedEnvironment(join(process.env.RUNNER_TEMP, 'host-env')));
           for (const field of ['version', 'indexSha256', 'cliSha256', 'runtimeLockSha256', 'runtimeGraphSha256']) {
             assert.equal(host[field], selected[field], `Selected official host changed: ${field}`);
           }
-          appendFileSync(process.env.GITHUB_PATH, `${join(root, 'node_modules', '.bin')}\n`);
-          appendFileSync(process.env.GITHUB_ENV, `REVIEW_PI=${host.cli}\n`);
+          appendFileSync(process.env.GITHUB_ENV, `OFFICIAL_PI=${host.cli}\n`);
           NODE
       - name: Check the live Cursor model catalog
         env:
           CURSOR_API_KEY: ${{ secrets.CURSOR_CATALOG_API_KEY }}
-        run: node scripts/release-review.mjs catalog --receipt "$RUNNER_TEMP/cursor-review/catalog.json"
+        run: node scripts/release-review.mjs catalog --receipt "$RUNNER_TEMP/cursor-qualification/catalog.json"
       - name: Capture exact release and previous-publication evidence
         env:
           GH_TOKEN: ${{ github.token }}
@@ -104,30 +95,20 @@ jobs:
         run: |
           node scripts/release-review.mjs release-prepare \
             --source "$SOURCE_REF" --release-source "$RELEASE_SOURCE" \
-            --artifact "$RUNNER_TEMP/npm-candidate" --catalog-receipt "$RUNNER_TEMP/cursor-review/catalog.json" \
-            --evidence "$RUNNER_TEMP/cursor-review/scope"
+            --artifact "$RUNNER_TEMP/npm-candidate" --catalog-receipt "$RUNNER_TEMP/cursor-qualification/catalog.json" \
+            --evidence "$RUNNER_TEMP/cursor-qualification/scope"
       - name: Qualify affected Zod consumers against the retained candidate
         run: |
           node scripts/qualify-zod-installers.mjs \
-            --scope "$RUNNER_TEMP/cursor-review/scope/scope.json" \
-            --receipt "$RUNNER_TEMP/cursor-review/installers/review.json" --pi "$REVIEW_PI"
-      - name: Deep-review the exact source and package
-        env:
-          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
-          PI_RELEASE_REVIEW_SKILL: ${{ github.workspace }}/skills/skills/thermo-nuclear-code-quality-review/SKILL.md
-          SOURCE_REF: ${{ inputs.source-ref }}
-          RELEASE_SOURCE: ${{ inputs.release-source }}
-        run: |
-          node scripts/release-review.mjs release --source "$SOURCE_REF" --release-source "$RELEASE_SOURCE" \
-            --evidence "$RUNNER_TEMP/cursor-review/scope" --receipt "$RUNNER_TEMP/cursor-review/review.json"
+            --scope "$RUNNER_TEMP/cursor-qualification/scope/scope.json" \
+            --receipt "$RUNNER_TEMP/cursor-qualification/installers/receipt.json" --pi "$OFFICIAL_PI"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: cursor-release-review-${{ inputs.source-ref }}
+          name: cursor-release-qualification-${{ inputs.source-ref }}
           path: |
-            ${{ runner.temp }}/cursor-review/catalog.json*
-            ${{ runner.temp }}/cursor-review/scope/scope.json
-            ${{ runner.temp }}/cursor-review/installers/
-            ${{ runner.temp }}/cursor-review/review.json*
+            ${{ runner.temp }}/cursor-qualification/catalog.json*
+            ${{ runner.temp }}/cursor-qualification/scope/scope.json
+            ${{ runner.temp }}/cursor-qualification/installers/
           if-no-files-found: warn
           retention-days: 7

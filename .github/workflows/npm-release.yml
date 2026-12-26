@@ -77,7 +77,6 @@ jobs:
       official-version: ${{ needs.plan.outputs.official-version }}
     secrets:
       CURSOR_CATALOG_API_KEY: ${{ secrets.CURSOR_CATALOG_API_KEY }}
-      ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
 
   qualification:
     name: Release qualification

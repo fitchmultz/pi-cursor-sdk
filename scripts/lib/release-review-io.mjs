@@ -4,7 +4,7 @@ import { spawnSync } from "cross-spawn";
 
 export { hash } from "./release-review-hash.mjs";
 
-export function run(command, args, { cwd, env, output, allowed = [0] } = {}) {
+export function run(command, args, { cwd, env, output }) {
 	const fd = output ? openSync(output, "w") : undefined;
 	let result;
 	try {
@@ -14,7 +14,7 @@ export function run(command, args, { cwd, env, output, allowed = [0] } = {}) {
 	}
 	if (result.error) throw result.error;
 	const detail = result.stderr?.trim();
-	assert.ok(allowed.includes(result.status), `${command} ${args.slice(0, 3).join(" ")} failed: ${result.status}${detail ? `\n${detail}` : ""}`);
+	assert.equal(result.status, 0, `${command} ${args.slice(0, 3).join(" ")} failed: ${result.status}${detail ? `\n${detail}` : ""}`);
 	return result.stdout?.trim() ?? "";
 }
 

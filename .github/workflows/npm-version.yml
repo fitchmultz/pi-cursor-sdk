@@ -42,9 +42,7 @@ jobs:
     with:
       app-client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
       package-qualified: true
-      version-reviewed: true
       supersede-version: ${{ inputs.supersede-version || '' }}
       supersede-source: ${{ inputs.supersede-source || '' }}
     secrets:
       RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-      ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}

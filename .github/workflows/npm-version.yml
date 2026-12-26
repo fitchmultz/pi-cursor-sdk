@@ -1,13 +1,11 @@
 name: npm version
 
 on:
-  push:
-    branches: [main]
   workflow_run:
     workflows: [npm release]
     types: [completed]
   schedule:
-    - cron: "17 12 * * *"
+    - cron: "17 12 * * 1"
   workflow_dispatch:
     inputs:
       supersede-version:
@@ -35,7 +33,6 @@ jobs:
     if: >-
       vars.NPM_RELEASE_ENABLED == 'true' && github.ref == 'refs/heads/main' &&
       github.repository_owner == 'fitchmultz' &&
-      (github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore(release): ')) &&
       (github.event_name != 'workflow_run' || github.event.workflow_run.event != 'push' ||
         startsWith(github.event.workflow_run.head_commit.message, 'chore(release): '))
     uses: fitchmultz/.github/.github/workflows/npm-release-bump.yml@main

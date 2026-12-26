@@ -2,7 +2,7 @@ name: Refresh Cursor model catalog
 
 on:
   schedule:
-    - cron: '23 11 * * *'
+    - cron: "23 11 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -76,7 +76,7 @@ jobs:
           commit-message: 'chore(catalog): refresh Cursor fallback model snapshots'
           title: 'chore(catalog): refresh Cursor fallback model snapshots'
           body: |
-            Automated daily refresh of the bundled Cursor fallback model snapshot (`src/cursor-fallback-models.generated.ts`) from Cursor's live `Cursor.models.list()` catalog.
+            Automated weekly refresh of the bundled Cursor fallback model snapshot (`src/cursor-fallback-models.generated.ts`) from Cursor's live `Cursor.models.list()` catalog.
 
             - Snapshot header: `${{ steps.refresh.outputs.header }}`
             - Source workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

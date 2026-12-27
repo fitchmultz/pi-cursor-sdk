@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { afterEach, describe, expect, it } from "vitest";
 import {
 	appendDurableFrame,
@@ -106,6 +107,31 @@ describe("cursor-durable-fs", () => {
 		utimesSync(path, new Date(2030, 0, 1), new Date(2030, 0, 1));
 		expect(readDurableFramesValidated(path, validator).state).toBe(4);
 		expect(validateAllCalls).toBe(3);
+	});
+
+	it("rejects a same-size in-place rewrite even when the original mtime is restored", async () => {
+		tempDir = mkdtempSync(join(tmpdir(), "cursor-durable-fs-rewrite-"));
+		const path = join(tempDir, "journal");
+		const fixed = new Date("2020-01-01T00:00:00Z");
+		const validator = {
+			cacheKey: "count",
+			validateAll: (frames: unknown[]) => frames.length,
+			validateNext: (count: number) => count + 1,
+			isCachedState: (value: unknown): value is number => typeof value === "number",
+		};
+		writeFileSync(path, '{"n":1}\n');
+		utimesSync(path, fixed, fixed);
+		expect(readDurableFramesValidated(path, validator).state).toBe(1);
+		const before = statSync(path, { bigint: true });
+		// Let filesystems with tick-based timestamps advance before the rewrite.
+		await setTimeout(20);
+		writeFileSync(path, '{"n":!}\n');
+		utimesSync(path, fixed, fixed);
+		const after = statSync(path, { bigint: true });
+		expect(after).toMatchObject({ ino: before.ino, size: before.size, mtimeNs: before.mtimeNs });
+		expect(after.ctimeNs).not.toBe(before.ctimeNs);
+		expect(() => readDurableFramesValidated(path, validator)).toThrow(SyntaxError);
+		expect(() => appendDurableFrame(path, { n: 2 }, validator)).toThrow(SyntaxError);
 	});
 
 	it("rejects a symlink without opening or modifying its target", () => {

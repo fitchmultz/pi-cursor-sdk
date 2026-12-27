@@ -403,25 +403,7 @@ function foldOriginBilling(
 		if ((record.kind !== "billing" && record.kind !== "refresh") || !agentId) {
 			continue;
 		}
-		const revision = record.observation;
-		let { latestAggregate, wholeAgent } = folds.get(agentId) ?? {};
-		if (revision.status === "observed-pending-settlement") {
-			latestAggregate = { usage: revision.usage, ...(revision.cost ? { cost: revision.cost } : {}) };
-			if (reconstructRuns) {
-				const rows = new Map(wholeAgent?.runs.map((row) => [row.runId, row]));
-				for (const id of revision.deletedRunIds) {
-					rows.delete(id);
-				}
-				for (const row of revision.upsertRuns) {
-					rows.set(row.runId, row);
-				}
-				wholeAgent = readCursorBilledSnapshot({ ...latestAggregate, runs: [...rows.values()] });
-				if (!wholeAgent) {
-					throw new Error("invalid Cursor billing revision history");
-				}
-			}
-		}
-		folds.set(agentId, { origin: record.origin, lastAttempt: revision, latestAggregate, wholeAgent });
+		folds.set(agentId, foldHistoryRecord(folds.get(agentId), record, { reconstructRuns }));
 	}
 	return folds;
 }
@@ -513,7 +495,7 @@ function planHistoryRecord(state: HistoryValidationState, value: unknown): Histo
 	if (record.kind === "billing" || record.kind === "refresh") {
 		const agentId = turn ? turn.agentId : state.turns.get(record.turnId);
 		if (agentId) {
-			fold = { agentId, fold: foldHistoryRecord(state.folds.get(agentId), record) };
+			fold = { agentId, fold: foldHistoryRecord(state.folds.get(agentId), record, { reconstructRuns: true }) };
 		}
 	}
 	return {
@@ -527,21 +509,24 @@ function planHistoryRecord(state: HistoryValidationState, value: unknown): Histo
 function foldHistoryRecord(
 	previous: BillingFold | undefined,
 	record: Extract<CursorUsageRecord, { kind: "billing" | "refresh" }>,
+	{ reconstructRuns }: { reconstructRuns: boolean },
 ): BillingFold {
 	const revision = record.observation;
 	let { latestAggregate, wholeAgent } = previous ?? {};
 	if (revision.status === "observed-pending-settlement") {
 		latestAggregate = { usage: revision.usage, ...(revision.cost ? { cost: revision.cost } : {}) };
-		const rows = new Map(wholeAgent?.runs.map((row) => [row.runId, row]));
-		for (const id of revision.deletedRunIds) {
-			rows.delete(id);
-		}
-		for (const row of revision.upsertRuns) {
-			rows.set(row.runId, row);
-		}
-		wholeAgent = readCursorBilledSnapshot({ ...latestAggregate, runs: [...rows.values()] });
-		if (!wholeAgent) {
-			throw new Error("invalid Cursor billing revision history");
+		if (reconstructRuns) {
+			const rows = new Map(wholeAgent?.runs.map((row) => [row.runId, row]));
+			for (const id of revision.deletedRunIds) {
+				rows.delete(id);
+			}
+			for (const row of revision.upsertRuns) {
+				rows.set(row.runId, row);
+			}
+			wholeAgent = readCursorBilledSnapshot({ ...latestAggregate, runs: [...rows.values()] });
+			if (!wholeAgent) {
+				throw new Error("invalid Cursor billing revision history");
+			}
 		}
 	}
 	return {
@@ -599,10 +584,6 @@ function validateHistoryNext(state: HistoryValidationState, frame: unknown): His
 	};
 }
 
-function validateHistory(values: unknown[], origin: CursorUsageOrigin): CursorUsageRecord[] {
-	return validateHistoryState(values, origin).records;
-}
-
 function isHistoryValidationState(value: unknown): value is HistoryValidationState {
 	return (
 		typeof value === "object" &&
@@ -631,12 +612,12 @@ function historyValidator(origin: CursorUsageOrigin): DurableFrameValidator<Hist
 	};
 }
 
-function readOrigin(pi: CursorUsageApi, origin: CursorUsageOrigin): CursorUsageRecord[] {
+function readOrigin(pi: CursorUsageApi, origin: CursorUsageOrigin): HistoryValidationState {
 	const path = journalPath(origin);
 	if (!path) {
-		return validateHistory(ephemeral.get(pi)?.get(origin.sessionId) ?? [], origin);
+		return validateHistoryState(ephemeral.get(pi)?.get(origin.sessionId) ?? [], origin);
 	}
-	return readDurableFramesValidated(path, historyValidator(origin)).state.records;
+	return readDurableFramesValidated(path, historyValidator(origin)).state;
 }
 function persist(pi: CursorUsageApi, record: CursorUsageRecord): void {
 	const path = journalPath(record.origin);
@@ -649,7 +630,7 @@ function persist(pi: CursorUsageApi, record: CursorUsageRecord): void {
 			ephemeral.set(pi, sessions);
 		}
 		const records = sessions.get(record.origin.sessionId) ?? [];
-		validateHistory([...records, record], record.origin);
+		validateHistoryState([...records, record], record.origin);
 		records.push(structuredClone(record));
 		sessions.set(record.origin.sessionId, records);
 	}
@@ -755,10 +736,7 @@ export function captureCursorUsageRecorder(pi: CursorUsageApi, ctx: ExtensionCon
 				const observation = await fetchCursorSdkAgentUsage(input.agent);
 				write({
 					kind: "billing",
-					observation: billingRevision(
-						observation,
-						foldOriginBilling(readOrigin(pi, origin), { reconstructRuns: true }).get(input.agent.agentId)?.wholeAgent,
-					),
+					observation: billingRevision(observation, readOrigin(pi, origin).folds.get(input.agent.agentId)?.wholeAgent),
 				});
 				return observation;
 			};
@@ -870,7 +848,7 @@ export function readCursorUsageView(pi: CursorUsageApi, ctx: ExtensionContext): 
 					incompleteJournals.push(owner.sessionId);
 				}
 			} else {
-				records = readOrigin(pi, owner);
+				records = readOrigin(pi, owner).records;
 			}
 			if (
 				!records.length &&
@@ -1049,7 +1027,7 @@ export async function refreshCursorUsageView(
 			sourceOrigin: source.origin,
 			observation: billingRevision(
 				await fetchAgent(agent.agentId, agent.teamId),
-				foldOriginBilling(readOrigin(pi, origin), { reconstructRuns: true }).get(agent.agentId)?.wholeAgent,
+				readOrigin(pi, origin).folds.get(agent.agentId)?.wholeAgent,
 			),
 		};
 		persist(pi, record);

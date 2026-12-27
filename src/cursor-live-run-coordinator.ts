@@ -71,11 +71,11 @@ class CursorLivePendingEventQueue {
 		return this.items.length - this.head;
 	}
 
-	toArray(): CursorLiveQueuedEvent[] {
+	toArray(): readonly CursorLiveQueuedEvent[] {
 		return this.items.slice(this.head);
 	}
 
-	replace(events: CursorLiveQueuedEvent[]): void {
+	replace(events: readonly CursorLiveQueuedEvent[]): void {
 		this.items = events.slice();
 		this.head = 0;
 	}
@@ -124,7 +124,7 @@ export interface CursorLiveRun extends CursorLocalRunPolicy {
 	steering: CursorLiveRunSteering;
 	accounting: CursorLiveRunAccountingState;
 	onAbandon?: () => Promise<void>;
-	pendingEvents: CursorLiveQueuedEvent[];
+	readonly pendingEvents: CursorLivePendingEventQueue;
 	/** Bridge `piToolCallId`s queued by this run, retained after MCP delivery settles pending state. */
 	issuedBridgeToolCallIds: Set<string>;
 	textDeltas: string[];
@@ -495,20 +495,9 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 		await deps.abandonSessionAgent(run.sessionAgentScopeKey);
 	}
 
-	const pendingQueues = new WeakMap<CursorLiveRun, CursorLivePendingEventQueue>();
-	function pendingQueue(run: CursorLiveRun): CursorLivePendingEventQueue {
-		let queue = pendingQueues.get(run);
-		if (!queue) {
-			queue = new CursorLivePendingEventQueue();
-			pendingQueues.set(run, queue);
-		}
-		return queue;
-	}
-
 	const coordinator: CursorLiveRunCoordinator = {
 		start(params): CursorLiveRun {
 			const sessionAgentScopeKey = params.sessionAgentScopeKey ?? getScopeKey();
-			const events = new CursorLivePendingEventQueue();
 			const run: CursorLiveRun = {
 				id: params.id,
 				agent: params.agent,
@@ -522,12 +511,7 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 				nativeDisplay: params.nativeDisplay,
 				accounting: createCursorLiveRunAccountingState(params.promptInputTokens),
 				steering: new CursorLiveRunSteering(params.seenBackground),
-				get pendingEvents(): CursorLiveQueuedEvent[] {
-					return events.toArray();
-				},
-				set pendingEvents(value: CursorLiveQueuedEvent[]) {
-					events.replace(value);
-				},
+				pendingEvents: new CursorLivePendingEventQueue(),
 				issuedBridgeToolCallIds: new Set(),
 				textDeltas: params.textDeltas ?? [],
 				emittedText: "",
@@ -536,7 +520,6 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 				resources: { kind: "open" },
 				debugRecorder: params.debugRecorder,
 			};
-			pendingQueues.set(run, events);
 			const state = getPrivateState(run);
 			state.pendingCallUnsubscribers = [...new Set([run.bridgeRun, run.sessionBridgeRun])].flatMap((bridge) =>
 				bridge
@@ -618,7 +601,7 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 		},
 
 		hasQueuedNativeToolUsage(run): boolean {
-			const queue = pendingQueue(run);
+			const queue = run.pendingEvents;
 			if (queue.peek()?.type !== "tool") {
 				return false;
 			}
@@ -642,22 +625,22 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 			if (event.type === "bridge-tool") {
 				run.issuedBridgeToolCallIds.add(event.request.piToolCallId);
 			}
-			pendingQueue(run).push(event);
+			run.pendingEvents.push(event);
 			run.debugRecorder?.recordLiveRunEvent(event);
 			notifyProgress(run);
 		},
 
 		peekEvent(run): CursorLiveQueuedEvent | undefined {
-			return pendingQueue(run).peek();
+			return run.pendingEvents.peek();
 		},
 
 		shiftEvent(run): CursorLiveQueuedEvent | undefined {
-			return pendingQueue(run).shift();
+			return run.pendingEvents.shift();
 		},
 
 		collectNativeToolBatch(run): CursorLiveNativeTool[] {
 			const tools: CursorLiveNativeTool[] = [];
-			const queue = pendingQueue(run);
+			const queue = run.pendingEvents;
 			while (queue.peek()?.type === "tool") {
 				const event = queue.shift();
 				if (event?.type === "tool") {
@@ -669,7 +652,7 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 
 		collectBridgeToolBatch(run): CursorPiBridgeToolRequest[] {
 			const requests: CursorPiBridgeToolRequest[] = [];
-			const queue = pendingQueue(run);
+			const queue = run.pendingEvents;
 			while (queue.peek()?.type === "bridge-tool") {
 				const event = queue.shift();
 				if (event?.type === "bridge-tool" && isPendingBridgeToolRequest(run, event.request)) {
@@ -725,7 +708,7 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 		},
 
 		isReady(run): boolean {
-			return run.resources.kind !== "open" || pendingQueue(run).length > 0 || run.outcome.kind !== "running";
+			return run.resources.kind !== "open" || run.pendingEvents.length > 0 || run.outcome.kind !== "running";
 		},
 
 		getChangeVersion(run): number {
@@ -733,7 +716,7 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 		},
 
 		pendingEventCount(run): number {
-			return pendingQueue(run).length;
+			return run.pendingEvents.length;
 		},
 
 		async waitForProgress(run, signal): Promise<void> {

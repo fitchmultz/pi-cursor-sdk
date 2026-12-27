@@ -221,7 +221,7 @@ async function waitForCursorLiveSdkTurnEnded(run: CursorLiveRun, signal?: AbortS
 /** Flush sibling traces and report whether the last call can still extend this batch. */
 function flushEligibleNativeBatchTraces(turn: CursorLiveTurnState, run: CursorLiveRun): boolean {
 	const reordered: CursorLiveQueuedEvent[] = [];
-	const pendingEvents = run.pendingEvents;
+	const pendingEvents = run.pendingEvents.toArray();
 	let siblingInFlight = false;
 	let index = 0;
 	while (index < pendingEvents.length) {
@@ -260,7 +260,7 @@ function flushEligibleNativeBatchTraces(turn: CursorLiveTurnState, run: CursorLi
 		}
 	}
 	if (index > reordered.length) {
-		run.pendingEvents = [...reordered, ...pendingEvents.slice(index)];
+		run.pendingEvents.replace([...reordered, ...pendingEvents.slice(index)]);
 	}
 	return siblingInFlight;
 }
@@ -315,7 +315,7 @@ export function flushPendingCursorLiveRunTraceEventsToStream(
 			emitCursorLiveQueuedEvent(turn, event, run);
 		}
 	}
-	run.pendingEvents = preserved;
+	run.pendingEvents.replace(preserved);
 }
 
 function emitCursorLiveQueuedEvent(

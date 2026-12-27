@@ -230,7 +230,7 @@ describe("cursor live run coordinator", () => {
 		}
 
 		expect(coordinator.collectBridgeToolBatch(run).map((request) => request.piToolCallId)).toEqual(["tool-live"]);
-		expect(run.pendingEvents).toEqual([]);
+		expect(run.pendingEvents).toHaveLength(0);
 	});
 
 	it("keeps pending event order and counts across deque shifts and replacement", () => {
@@ -245,14 +245,18 @@ describe("cursor live run coordinator", () => {
 			expect(coordinator.shiftEvent(run)).toEqual({ type: "text-delta", text: String(index) });
 		}
 		expect(coordinator.pendingEventCount(run)).toBe(512);
-		expect(run.pendingEvents[0]).toEqual({ type: "text-delta", text: "1536" });
+		expect(run.pendingEvents.peek()).toEqual({ type: "text-delta", text: "1536" });
 		expect([...run.pendingEvents].at(-1)).toEqual({ type: "text-delta", text: "2047" });
-		run.pendingEvents = run.pendingEvents.filter((event) => event.type === "text-delta" && event.text === "2047");
+		run.pendingEvents.replace(
+			run.pendingEvents.toArray().filter((event) => event.type === "text-delta" && event.text === "2047"),
+		);
 		expect(coordinator.pendingEventCount(run)).toBe(1);
 		expect(coordinator.peekEvent(run)).toEqual({ type: "text-delta", text: "2047" });
 		expect(coordinator.shiftEvent(run)).toEqual({ type: "text-delta", text: "2047" });
 		expect(coordinator.shiftEvent(run)).toBeUndefined();
 		expect(coordinator.pendingEventCount(run)).toBe(0);
+		run.pendingEvents.push({ type: "text-delta", text: "next" });
+		expect(coordinator.shiftEvent(run)).toEqual({ type: "text-delta", text: "next" });
 	});
 
 	it("does not emit an empty tool-use turn when every queued bridge call expired", async () => {

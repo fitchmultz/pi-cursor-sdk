@@ -8,7 +8,7 @@ import {
 	lstatSync,
 	openSync,
 	readSync,
-	type Stats,
+	type BigIntStats,
 	writeFileSync,
 } from "node:fs";
 import { dirname } from "node:path";
@@ -57,12 +57,7 @@ export function createRegularFileExclusive(path: string, flags: number, mode: nu
 	}
 }
 
-export interface DurableFileIdentity {
-	dev: number;
-	ino: number;
-	size: number;
-	mtimeMs: number;
-}
+export type DurableFileIdentity = Pick<BigIntStats, "dev" | "ino" | "size" | "mtimeNs" | "ctimeNs">;
 
 export interface DurableFramePrefix {
 	frames: unknown[];
@@ -87,15 +82,18 @@ interface CachedFrameFile {
 const MAX_CACHED_FRAMES = 32;
 const frameFileCache = new Map<string, CachedFrameFile>();
 
-function statIdentity(stat: { dev: number; ino: number; size: number; mtimeMs: number }): DurableFileIdentity {
-	return { dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs };
+function statIdentity({ dev, ino, size, mtimeNs, ctimeNs }: BigIntStats): DurableFileIdentity {
+	return { dev, ino, size, mtimeNs, ctimeNs };
 }
 
-function identitiesMatch(
-	left: { dev: number; ino: number; size: number; mtimeMs: number },
-	right: { dev: number; ino: number; size: number; mtimeMs: number },
-): boolean {
-	return left.dev === right.dev && left.ino === right.ino && left.size === right.size && left.mtimeMs === right.mtimeMs;
+function identitiesMatch(left: DurableFileIdentity, right: DurableFileIdentity): boolean {
+	return (
+		left.dev === right.dev &&
+		left.ino === right.ino &&
+		left.size === right.size &&
+		left.mtimeNs === right.mtimeNs &&
+		left.ctimeNs === right.ctimeNs
+	);
 }
 
 function cacheFrameFile(path: string, entry: CachedFrameFile): void {
@@ -112,7 +110,7 @@ function cacheFrameFile(path: string, entry: CachedFrameFile): void {
 
 function existingRegularFileIdentity(path: string): DurableFileIdentity | "missing" | "unsafe" {
 	try {
-		const info = lstatSync(path);
+		const info = lstatSync(path, { bigint: true });
 		if (!info.isFile()) {
 			return "unsafe";
 		}
@@ -228,14 +226,14 @@ export function readDurableFramePrefix(path: string, maxBytes = 16 * 1024 * 1024
 		throw error;
 	}
 	try {
-		const stat = fstatSync(fd);
+		const stat = fstatSync(fd, { bigint: true });
 		if (stat.size > maxBytes) {
 			throw new Error("journal exceeds size limit");
 		}
-		const text = readJournalText(fd, stat.size, maxBytes);
+		const text = readJournalText(fd, Number(stat.size), maxBytes);
 		const frames = parseFrameText(text);
 		const incompleteTail = !!text && !text.endsWith("\n");
-		const after = fstatSync(fd);
+		const after = fstatSync(fd, { bigint: true });
 		const identity = statIdentity(stat);
 		if (identitiesMatch(identity, after)) {
 			cacheFrameFile(path, { identity, frames, incompleteTail, validations: new Map() });
@@ -283,9 +281,9 @@ export function fsyncDirectoryIfSupported(path: string): void {
 
 interface FrameWrite {
 	created: boolean;
-	openedStat: Stats;
-	afterStat: Stats;
-	frameBytes: number;
+	openedStat: BigIntStats;
+	afterStat: BigIntStats;
+	frameBytes: bigint;
 }
 
 function writeFrameFile(path: string, data: unknown): FrameWrite {
@@ -301,10 +299,10 @@ function writeFrameFile(path: string, data: unknown): FrameWrite {
 			}
 			fd = openExistingRegularFileNoFollow(path, constants.O_RDWR | constants.O_APPEND);
 		}
-		const openedStat = fstatSync(fd);
+		const openedStat = fstatSync(fd, { bigint: true });
 		fchmodSync(fd, 0o600);
 		const frame = `${JSON.stringify(data)}\n`;
-		const frameBytes = Buffer.byteLength(frame);
+		const frameBytes = BigInt(Buffer.byteLength(frame));
 		if (openedStat.size + frameBytes > 16 * 1024 * 1024) {
 			throw new Error("journal exceeds size limit");
 		}
@@ -313,7 +311,7 @@ function writeFrameFile(path: string, data: unknown): FrameWrite {
 		if (created) {
 			fsyncDirectoryIfSupported(dirname(path));
 		}
-		const afterStat = fstatSync(fd);
+		const afterStat = fstatSync(fd, { bigint: true });
 		return { created, openedStat, afterStat, frameBytes };
 	} finally {
 		if (fd !== undefined) {
@@ -358,7 +356,7 @@ function rememberAppendedFrame<T>(path: string, prefix: DurableFramePrefix, appe
 	const prefixMatchesOpened =
 		prefix.identity !== undefined
 			? identitiesMatch(written.openedStat, prefix.identity)
-			: written.created && written.openedStat.size === 0;
+			: written.created && written.openedStat.size === 0n;
 	const completeWrite = written.afterStat.size === written.openedStat.size + written.frameBytes;
 	if (!prefixMatchesOpened || !completeWrite) {
 		frameFileCache.delete(path);

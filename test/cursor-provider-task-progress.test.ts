@@ -13,6 +13,7 @@ import {
 	mockCreatedAgent,
 	type CursorDeltaHandler,
 	type RegisteredTool,
+	toolResultMessage,
 } from "./helpers/cursor-provider-harness.js";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 import { installCursorProviderVirtualTime } from "./helpers/cursor-provider-virtual-time.js";
@@ -50,7 +51,10 @@ describe("streamCursor Cursor task progress", () => {
 					toolCall: {
 						name: "task",
 						args: { description: "Explore AI/automation projects" },
-						result: { status: "success", value: { description: "Explore AI/automation projects", result: { success: { stdout: "done" } } } },
+						result: {
+							status: "success",
+							value: { description: "Explore AI/automation projects", result: { success: { stdout: "done" } } },
+						},
 					},
 					callId: "task-1",
 				},
@@ -76,9 +80,9 @@ describe("streamCursor Cursor task progress", () => {
 		expect(trace).not.toContain("Cursor tool: task started");
 		expect(firstDone.reason).toBe("toolUse");
 		expect(toolCall?.name).toBe("cursor");
-		expect(firstEvents.findIndex((event) => event.type === "thinking_delta" && event.delta.includes("Cursor subagent:"))).toBeLessThan(
-			firstEvents.findIndex((event) => event.type === "toolcall_start"),
-		);
+		expect(
+			firstEvents.findIndex((event) => event.type === "thinking_delta" && event.delta.includes("Cursor subagent:")),
+		).toBeLessThan(firstEvents.findIndex((event) => event.type === "toolcall_start"));
 
 		resolveRun({ id: "run-1", status: "finished", result: "Final answer." });
 		const cursorTool = registeredTools.find((tool) => tool.name === "cursor");
@@ -94,15 +98,7 @@ describe("streamCursor Cursor task progress", () => {
 		replayContext.messages = [
 			...replayContext.messages,
 			firstDone.message,
-			{
-				role: "toolResult",
-				toolCallId: toolCall!.id,
-				toolName: "cursor",
-				content: toolResult.content,
-				details: toolResult.details,
-				isError: false,
-				timestamp: 2,
-			},
+			toolResultMessage(toolCall!, toolResult, 2),
 		];
 		const finalEvents = await collectEvents(streamCursor(makeModel(), replayContext, { apiKey: "test-key" }));
 		expect(getDoneEvent(finalEvents).reason).toBe("stop");
@@ -155,8 +151,20 @@ describe("streamCursor Cursor task progress", () => {
 	it("does not emit task progress for normal read or bash starts", async () => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "0";
 		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({ update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "README.md" } }, callId: "read-1" } });
-			opts.onDelta({ update: { type: "tool-call-started", toolCall: { name: "bash", args: { command: "git status" } }, callId: "bash-1" } });
+			opts.onDelta({
+				update: {
+					type: "tool-call-started",
+					toolCall: { name: "read", args: { path: "README.md" } },
+					callId: "read-1",
+				},
+			});
+			opts.onDelta({
+				update: {
+					type: "tool-call-started",
+					toolCall: { name: "bash", args: { command: "git status" } },
+					callId: "bash-1",
+				},
+			});
 			await delayBeforeToolCompletion();
 			opts.onDelta({
 				update: {
@@ -168,7 +176,10 @@ describe("streamCursor Cursor task progress", () => {
 			opts.onDelta({
 				update: {
 					type: "tool-call-completed",
-					toolCall: { name: "bash", result: { status: "success", value: { stdout: "clean", stderr: "", exitCode: 0 } } },
+					toolCall: {
+						name: "bash",
+						result: { status: "success", value: { stdout: "clean", stderr: "", exitCode: 0 } },
+					},
 					callId: "bash-1",
 				},
 			});

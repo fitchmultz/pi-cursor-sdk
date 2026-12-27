@@ -87,7 +87,10 @@ export interface CursorToolActivityReplaySpec<TArgs extends CursorReplaySummaryA
 
 export interface CursorToolGenerateImageReplaySpec {
 	buildActivityArgs: (context: CursorReplayActivityBuildContext) => CursorReplayGenerateImageSummaryArgs;
-	buildDetails: (context: CursorReplayActivityBuildContext, contentText: string) => CursorReplayGenerateImageDetailFields;
+	buildDetails: (
+		context: CursorReplayActivityBuildContext,
+		contentText: string,
+	) => CursorReplayGenerateImageDetailFields;
 }
 
 export interface CursorToolPresentationSpec {
@@ -107,10 +110,8 @@ export interface CursorToolPresentationSpec {
 	generateImageReplay?: CursorToolGenerateImageReplaySpec;
 }
 
-const WEB_SEARCH_NAME_PATTERN =
-	/^(?:web[-_ ]?search|search[-_ ]?web|websearch|browser[-_ ]?search)$/i;
-const WEB_FETCH_NAME_PATTERN =
-	/^(?:web[-_ ]?fetch|fetch[-_ ]?web|webfetch|browser[-_ ]?fetch|fetch[-_ ]?url)$/i;
+const WEB_SEARCH_NAME_PATTERN = /^(?:web[-_ ]?search|search[-_ ]?web|websearch|browser[-_ ]?search)$/i;
+const WEB_FETCH_NAME_PATTERN = /^(?:web[-_ ]?fetch|fetch[-_ ]?web|webfetch|browser[-_ ]?fetch|fetch[-_ ]?url)$/i;
 
 const CURSOR_TOOL_PRESENTATION_SPECS = [
 	{
@@ -232,8 +233,9 @@ const CURSOR_TOOL_PRESENTATION_SPECS = [
 		displayLabel: "Cursor image generation",
 		visibility: { lifecycleEligible: true },
 		lifecycleLabelKind: "generateImage",
-		replayCallSummary: withActivitySummaryFallback((args: CursorReplayGenerateImageSummaryArgs | undefined) =>
-			readCursorReplaySummaryString(args, "path") ?? readCursorReplaySummaryString(args, "prompt"),
+		replayCallSummary: withActivitySummaryFallback(
+			(args: CursorReplayGenerateImageSummaryArgs | undefined) =>
+				readCursorReplaySummaryString(args, "path") ?? readCursorReplaySummaryString(args, "prompt"),
 		),
 		generateImageReplay: {
 			buildActivityArgs: buildGenerateImageReplaySummaryArgs,
@@ -312,15 +314,23 @@ type CursorToolPresentationSpecEntry = (typeof CURSOR_TOOL_PRESENTATION_SPECS)[n
 export type CursorNormalizedToolName = CursorReplaySourceToolName;
 export type CursorReplayToolName = typeof CURSOR_REPLAY_ACTIVITY_TOOL_NAME;
 
-type CursorToolPresentationSpecWithNeutralActivity = Extract<
-	CursorToolPresentationSpecEntry,
-	{ readonly activityReplay: CursorToolActivityReplaySpec } | { readonly generateImageReplay: CursorToolGenerateImageReplaySpec }
-> | Extract<CursorToolPresentationSpecEntry, { readonly normalizedName: "edit" | "write" }>;
+type CursorToolPresentationSpecWithNeutralActivity =
+	| Extract<
+			CursorToolPresentationSpecEntry,
+			| { readonly activityReplay: CursorToolActivityReplaySpec }
+			| { readonly generateImageReplay: CursorToolGenerateImageReplaySpec }
+	  >
+	| Extract<CursorToolPresentationSpecEntry, { readonly normalizedName: "edit" | "write" }>;
 
 export type CursorReplayActivityToolName = CursorToolPresentationSpecWithNeutralActivity["normalizedName"];
 
 function hasNeutralActivityTitle(spec: CursorToolPresentationSpec): boolean {
-	return Boolean(spec.activityReplay || spec.generateImageReplay || spec.normalizedName === "edit" || spec.normalizedName === "write");
+	return Boolean(
+		spec.activityReplay ||
+		spec.generateImageReplay ||
+		spec.normalizedName === "edit" ||
+		spec.normalizedName === "write",
+	);
 }
 
 const SPECS_BY_NORMALIZED_NAME = new Map<string, CursorToolPresentationSpec>(
@@ -339,35 +349,49 @@ const ALIAS_TO_NORMALIZED_NAME = new Map<string, CursorNormalizedToolName>(
 );
 
 const WEB_KIND_BY_PATTERN = CURSOR_TOOL_PRESENTATION_SPECS.flatMap((spec) => {
-	if (!("webKind" in spec) || !("webNamePatterns" in spec)) return [];
+	if (!("webKind" in spec) || !("webNamePatterns" in spec)) {
+		return [];
+	}
 	const { webKind, webNamePatterns } = spec;
-	if (!webKind || !webNamePatterns) return [];
+	if (!webKind || !webNamePatterns) {
+		return [];
+	}
 	return webNamePatterns.map((pattern) => ({ pattern, webKind }));
 });
 
-function getCursorToolPresentationSpec(
-	name: string,
-): CursorToolPresentationSpec | undefined {
+function getCursorToolPresentationSpec(name: string): CursorToolPresentationSpec | undefined {
 	const trimmed = name.trim();
-	if (!trimmed) return undefined;
+	if (!trimmed) {
+		return undefined;
+	}
 	return SPECS_BY_NORMALIZED_NAME.get(trimmed) ?? SPECS_BY_NORMALIZED_KEY.get(trimmed.toLowerCase());
 }
 
 export function normalizeCursorToolName(name: string): string {
 	const normalized = name.replace(/\s+/g, " ").trim();
-	if (!normalized) return "unknown";
+	if (!normalized) {
+		return "unknown";
+	}
 	const aliasTarget = ALIAS_TO_NORMALIZED_NAME.get(normalized.toLowerCase());
-	if (aliasTarget) return aliasTarget;
+	if (aliasTarget) {
+		return aliasTarget;
+	}
 	const spec = getCursorToolPresentationSpec(normalized);
-	if (spec) return spec.normalizedName;
+	if (spec) {
+		return spec.normalizedName;
+	}
 	return normalized;
 }
 
 export function classifyCursorWebToolKind(name: string | undefined): CursorWebToolKind | undefined {
-	if (!name) return undefined;
+	if (!name) {
+		return undefined;
+	}
 	const normalized = name.replace(/\s+/g, " ").trim().toLowerCase();
 	for (const { pattern, webKind } of WEB_KIND_BY_PATTERN) {
-		if (pattern.test(normalized)) return webKind;
+		if (pattern.test(normalized)) {
+			return webKind;
+		}
 	}
 	const spec = getCursorToolPresentationSpec(name);
 	return spec?.webKind;
@@ -387,12 +411,16 @@ export function getCursorReplayPromptLabel(toolName: string): string {
 
 export function getCursorReplayActivityTitle(toolName: string): string | undefined {
 	const spec = getCursorToolPresentationSpec(toolName);
-	if (!spec || !hasNeutralActivityTitle(spec)) return undefined;
+	if (!spec || !hasNeutralActivityTitle(spec)) {
+		return undefined;
+	}
 	return spec.getActivityTitle?.() ?? spec.displayLabel;
 }
 
 function buildCursorGenericActivityTitle(displayName: string): string {
-	if (!displayName || displayName === "unknown") return "Cursor tool";
+	if (!displayName || displayName === "unknown") {
+		return "Cursor tool";
+	}
 	return `Cursor ${truncateCursorDisplayLine(displayName, 120)}`;
 }
 
@@ -400,7 +428,9 @@ function buildCursorGenericActivityTitle(displayName: string): string {
 export function getCursorToolActivityTitle(toolName: string): string {
 	const normalized = normalizeCursorToolName(toolName);
 	const known = getCursorReplayActivityTitle(normalized);
-	if (known) return known;
+	if (known) {
+		return known;
+	}
 	const label = toolName.trim() || normalized;
 	return buildCursorGenericActivityTitle(label);
 }
@@ -421,12 +451,16 @@ export function getCursorToolActivityReplaySpec(normalizedKey: string): CursorTo
 	return getCursorToolPresentationSpecByNormalizedKey(normalizedKey)?.activityReplay;
 }
 
-export function getCursorToolGenerateImageReplaySpec(normalizedKey: string): CursorToolGenerateImageReplaySpec | undefined {
+export function getCursorToolGenerateImageReplaySpec(
+	normalizedKey: string,
+): CursorToolGenerateImageReplaySpec | undefined {
 	return getCursorToolPresentationSpecByNormalizedKey(normalizedKey)?.generateImageReplay;
 }
 
 export function shouldShowCursorReplayCollapsedExpandHint(normalizedKey: string | undefined): boolean {
-	if (!normalizedKey) return false;
+	if (!normalizedKey) {
+		return false;
+	}
 	return getCursorToolPresentationSpecByNormalizedKey(normalizedKey)?.replayDisplay?.showCollapsedExpandHint === true;
 }
 

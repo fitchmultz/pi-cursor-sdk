@@ -34,10 +34,16 @@ describe("streamCursor local resume", () => {
 	): void {
 		cursorSessionScopeTestUtils.set(process.cwd(), scopeKey);
 		// Historical handle bytes for this fixture, independent of the current pool-key builder.
-		const poolKey = [scopeKey, process.cwd(),
+		const poolKey = [
+			scopeKey,
+			process.cwd(),
 			'{"id":"gpt-5.5","params":[{"id":"context","value":"1m"},{"id":"fast","value":"false"},{"id":"reasoning","value":"none"}]}',
-			"all", '{"autoReview":false,"sandboxEnabled":false}', "http1:default", "62af8704764faf8e",
-			getRegisteredCursorPiToolBridge()?.getToolSurfaceSignature() ?? "bridge:absent"].join("\0");
+			"all",
+			'{"autoReview":false,"sandboxEnabled":false}',
+			"http1:default",
+			"62af8704764faf8e",
+			getRegisteredCursorPiToolBridge()?.getToolSurfaceSignature() ?? "bridge:absent",
+		].join("\0");
 		resumeTestUtils.set({
 			scopeKey,
 			sessionFile: scopeKey,
@@ -98,49 +104,66 @@ describe("streamCursor local resume", () => {
 		const prompt = mockSend.mock.calls[0]?.[0] as { text?: string };
 		expect(prompt.text).toContain("User: Follow up");
 		expect(prompt.text).toContain("User: Hello");
-		expect(prompt.text).toContain("prefer matching exposed pi__* tools using their listed names, schemas, and prompt guidelines");
+		expect(prompt.text).toContain(
+			"prefer matching exposed pi__* tools using their listed names, schemas, and prompt guidelines",
+		);
 	});
 
 	it.each([
-		{ reason: "incremental_threshold", fingerprint: (context: ReturnType<typeof makeContext>) => computeCursorContextFingerprint(context), count: 20 },
+		{
+			reason: "incremental_threshold",
+			fingerprint: (context: ReturnType<typeof makeContext>) => computeCursorContextFingerprint(context),
+			count: 20,
+		},
 		{ reason: "context_divergence", fingerprint: () => "stale-context", count: 0 },
-	])("replaces a resumed agent with Agent.create for $reason while preserving resume persistence", async ({ fingerprint, count }) => {
-		process.env.PI_CURSOR_LOCAL_RESUME = "1";
-		const context = makeContext();
-		const oldDispose = vi.fn().mockResolvedValue(undefined);
-		mockedResume.mockResolvedValueOnce(asMockSdkAgent({
-			agentId: "agent-old",
-			send: vi.fn(),
-			[Symbol.asyncDispose]: oldDispose,
-		}));
-		const newSend = vi.fn().mockResolvedValue(asMockCursorRun({
-			id: "run-new",
-			agentId: "agent-new",
-			status: "finished",
-			wait: vi.fn().mockResolvedValue({ id: "run-new", status: "finished", result: "done" }),
-		}));
-		mockCreatedAgent({ agentId: "agent-new", send: newSend });
-		seedResumeHandle(`/tmp/reset-${count}.jsonl`, fingerprint(context), "agent-old", count);
+	])(
+		"replaces a resumed agent with Agent.create for $reason while preserving resume persistence",
+		async ({ fingerprint, count }) => {
+			process.env.PI_CURSOR_LOCAL_RESUME = "1";
+			const context = makeContext();
+			const oldDispose = vi.fn().mockResolvedValue(undefined);
+			mockedResume.mockResolvedValueOnce(
+				asMockSdkAgent({
+					agentId: "agent-old",
+					send: vi.fn(),
+					[Symbol.asyncDispose]: oldDispose,
+				}),
+			);
+			const newSend = vi.fn().mockResolvedValue(
+				asMockCursorRun({
+					id: "run-new",
+					agentId: "agent-new",
+					status: "finished",
+					wait: vi.fn().mockResolvedValue({ id: "run-new", status: "finished", result: "done" }),
+				}),
+			);
+			mockCreatedAgent({ agentId: "agent-new", send: newSend });
+			seedResumeHandle(`/tmp/reset-${count}.jsonl`, fingerprint(context), "agent-old", count);
 
-		await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), context, { apiKey: "test-key" }));
+			await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), context, { apiKey: "test-key" }));
 
-		expect(mockedResume).toHaveBeenCalledTimes(1);
-		expect(oldDispose).toHaveBeenCalledTimes(1);
-		expect(mockedCreate).toHaveBeenCalledTimes(1);
-		expect(newSend).toHaveBeenCalledTimes(1);
-		expect(resumeTestUtils.stateFor(`/tmp/reset-${count}.jsonl`)?.pendingPublication).toMatchObject({ agentId: "agent-new" });
-	});
+			expect(mockedResume).toHaveBeenCalledTimes(1);
+			expect(oldDispose).toHaveBeenCalledTimes(1);
+			expect(mockedCreate).toHaveBeenCalledTimes(1);
+			expect(newSend).toHaveBeenCalledTimes(1);
+			expect(resumeTestUtils.stateFor(`/tmp/reset-${count}.jsonl`)?.pendingPublication).toMatchObject({
+				agentId: "agent-new",
+			});
+		},
+	);
 
 	it("does not pass a crafted cloud agent ID to local Agent.resume", async () => {
 		process.env.PI_CURSOR_LOCAL_RESUME = "1";
 		mockCreatedAgent({
 			agentId: "agent-new",
-			send: vi.fn().mockResolvedValue(asMockCursorRun({
-				id: "run-new",
-				agentId: "agent-new",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-new", status: "finished", result: "done" }),
-			})),
+			send: vi.fn().mockResolvedValue(
+				asMockCursorRun({
+					id: "run-new",
+					agentId: "agent-new",
+					status: "finished",
+					wait: vi.fn().mockResolvedValue({ id: "run-new", status: "finished", result: "done" }),
+				}),
+			),
 		});
 		seedResumeHandle("/tmp/reject-cloud-resume-session.jsonl", "{}", "bc-cloud-agent");
 
@@ -166,7 +189,9 @@ describe("streamCursor local resume", () => {
 		seedResumeHandle("/tmp/resume-session.jsonl");
 
 		const events = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
-		const followUpEvents = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
+		const followUpEvents = await collectEvents(
+			streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }),
+		);
 
 		expect(mockedResume).toHaveBeenCalledTimes(1);
 		expect(mockedCreate).toHaveBeenCalledTimes(1);

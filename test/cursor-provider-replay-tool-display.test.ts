@@ -20,6 +20,7 @@ import {
 	asMockCursorRun,
 	textFromToolResultBlock,
 	createExtensionTestContext,
+	toolResultMessage,
 } from "./helpers/cursor-provider-harness.js";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 import { cursorLiveRuns } from "../src/cursor-provider-live-run-drain.js";
@@ -45,77 +46,119 @@ describe("streamCursor native replay tool display", () => {
 		{ disposition: "inactive_trace", debug: false },
 		{ disposition: "queue_replay", debug: true },
 		{ disposition: "inactive_trace", debug: true },
-	])("reads one local preview per completion and none for duplicate steps ($disposition, debug=$debug)", async ({ disposition, debug }) => {
-		const cwd = mkdtempSync(join(tmpdir(), "cursor-read-"));
-		const path = join(cwd, "notes.txt");
-		const preview = vi.spyOn(transcriptUtils, "readFilePreview");
-		const transcript = vi.spyOn(transcriptSpecs, "formatCursorToolTranscriptFromSpec");
-		const recordDisplayDecision = vi.fn();
-		const liveRun = cursorLiveRuns.start({ id: "preview", agent: asMockSdkAgent({ send: vi.fn() }), promptInputTokens: 0 });
-		try {
-			const turn = new CursorSdkTurnCoordinator({
-				stream: createAssistantMessageEventStream(), partial: makeAssistantMessage(""), cwd, liveRun,
-				nativeReplayId: liveRun.id, textDeltas: [], useNativeToolReplay: disposition !== "transcript_trace",
-				registeredToolNames: new Set(["read"]), activeToolNames: new Set(disposition === "inactive_trace" ? [] : ["read"]),
-				debugRecorder: debug ? {
-					recordDisplayDecision, recordLiveRunEvent: vi.fn(), recordBridgeDiagnostic: vi.fn(), recordBridgeRaw: vi.fn(),
-					recordCoordinatorEvent: vi.fn(), recordDrainEvent: vi.fn(), recordFinalPartial: vi.fn(), finalize: vi.fn(),
-				} : undefined,
+	])(
+		"reads one local preview per completion and none for duplicate steps ($disposition, debug=$debug)",
+		async ({ disposition, debug }) => {
+			const cwd = mkdtempSync(join(tmpdir(), "cursor-read-"));
+			const path = join(cwd, "notes.txt");
+			const preview = vi.spyOn(transcriptUtils, "readFilePreview");
+			const transcript = vi.spyOn(transcriptSpecs, "formatCursorToolTranscriptFromSpec");
+			const recordDisplayDecision = vi.fn();
+			const liveRun = cursorLiveRuns.start({
+				id: "preview",
+				agent: asMockSdkAgent({ send: vi.fn() }),
+				promptInputTokens: 0,
 			});
-			const toolCall = {
-				type: "read", args: { path },
-				result: { status: "success", value: { content: "", totalLines: 25, fileSize: 200 } },
-			} as const;
-			const complete = (callId: string) => turn.handleDelta({ type: "tool-call-completed", callId, toolCall, modelCallId: "m1" });
-			writeFileSync(path, Array.from({ length: 25 }, (_, i) => `line ${i + 1}`).join("\n"));
-			complete("a");
-			expect(preview).toHaveBeenCalledTimes(1);
-			expect(transcript).toHaveBeenCalledTimes(debug || disposition === "transcript_trace" ? 1 : 0);
-			const first = liveRun.pendingEvents[0];
-			const transcriptEnd = "line 11\n... (13 more lines truncated)";
-			if (disposition === "queue_replay") {
-				expect(first).toMatchObject({
-					type: "tool",
-					tool: {
-						id: "preview-tool-1", modelCall: { id: "m1" },
-						result: { content: [{ text: expect.stringContaining("line 19\n\n[5 more lines in file. Use offset=21 to continue.]") }] },
-					},
+			try {
+				const turn = new CursorSdkTurnCoordinator({
+					stream: createAssistantMessageEventStream(),
+					partial: makeAssistantMessage(""),
+					cwd,
+					liveRun,
+					nativeReplayId: liveRun.id,
+					textDeltas: [],
+					useNativeToolReplay: disposition !== "transcript_trace",
+					registeredToolNames: new Set(["read"]),
+					activeToolNames: new Set(disposition === "inactive_trace" ? [] : ["read"]),
+					debugRecorder: debug
+						? {
+								recordDisplayDecision,
+								recordLiveRunEvent: vi.fn(),
+								recordBridgeDiagnostic: vi.fn(),
+								recordBridgeRaw: vi.fn(),
+								recordCoordinatorEvent: vi.fn(),
+								recordDrainEvent: vi.fn(),
+								recordFinalPartial: vi.fn(),
+								finalize: vi.fn(),
+							}
+						: undefined,
 				});
-			} else {
-				const expected = disposition === "inactive_trace" ? "Cursor read: " : transcriptEnd;
-				expect(first).toMatchObject({ type: "thinking-delta", text: expect.stringContaining(expected) });
-			}
-			if (debug) expect(recordDisplayDecision).toHaveBeenCalledWith(expect.objectContaining({
-				disposition, transcript: expect.stringContaining(transcriptEnd),
-			}));
+				const toolCall = {
+					type: "read",
+					args: { path },
+					result: { status: "success", value: { content: "", totalLines: 25, fileSize: 200 } },
+				} as const;
+				const complete = (callId: string) =>
+					turn.handleDelta({ type: "tool-call-completed", callId, toolCall, modelCallId: "m1" });
+				writeFileSync(path, Array.from({ length: 25 }, (_, i) => `line ${i + 1}`).join("\n"));
+				complete("a");
+				expect(preview).toHaveBeenCalledTimes(1);
+				expect(transcript).toHaveBeenCalledTimes(debug || disposition === "transcript_trace" ? 1 : 0);
+				const first = liveRun.pendingEvents[0];
+				const transcriptEnd = "line 11\n... (13 more lines truncated)";
+				if (disposition === "queue_replay") {
+					expect(first).toMatchObject({
+						type: "tool",
+						tool: {
+							id: "preview-tool-1",
+							modelCall: { id: "m1" },
+							result: {
+								content: [
+									{ text: expect.stringContaining("line 19\n\n[5 more lines in file. Use offset=21 to continue.]") },
+								],
+							},
+						},
+					});
+				} else {
+					const expected = disposition === "inactive_trace" ? "Cursor read: " : transcriptEnd;
+					expect(first).toMatchObject({ type: "thinking-delta", text: expect.stringContaining(expected) });
+				}
+				if (debug) {
+					expect(recordDisplayDecision).toHaveBeenCalledWith(
+						expect.objectContaining({
+							disposition,
+							transcript: expect.stringContaining(transcriptEnd),
+						}),
+					);
+				}
 
-			const count = liveRun.pendingEvents.length;
-			writeFileSync(path, "updated notes");
-			turn.handleStep({ type: "toolCall", id: "a", message: toolCall });
-			expect(preview).toHaveBeenCalledTimes(1);
-			expect(liveRun.pendingEvents).toHaveLength(count);
-			complete("b");
-			expect(preview).toHaveBeenCalledTimes(2);
-			const second = liveRun.pendingEvents[count];
-			const text = second.type === "tool" ? second.tool.result.content[0].text : second.type === "thinking-delta" ? second.text : undefined;
-			expect(text).toContain("updated notes");
+				const count = liveRun.pendingEvents.length;
+				writeFileSync(path, "updated notes");
+				turn.handleStep({ type: "toolCall", id: "a", message: toolCall });
+				expect(preview).toHaveBeenCalledTimes(1);
+				expect(liveRun.pendingEvents).toHaveLength(count);
+				complete("b");
+				expect(preview).toHaveBeenCalledTimes(2);
+				const second = liveRun.pendingEvents[count];
+				const text =
+					second?.type === "tool"
+						? second.tool.result.content[0]?.text
+						: second?.type === "thinking-delta"
+							? second.text
+							: undefined;
+				expect(text).toContain("updated notes");
 
-			if (debug) {
-				const shell = { type: "toolCall", id: "shell", message: { name: "shell", args: { command: "pwd" } } };
-				turn.handleStep(shell);
-				turn.handleStep(shell);
-				expect(recordDisplayDecision).toHaveBeenLastCalledWith(expect.objectContaining({
-					action: "skip-duplicate", reason: "identity-already-completed", toolName: "bash",
-				}));
+				if (debug) {
+					const shell = { type: "toolCall", id: "shell", message: { name: "shell", args: { command: "pwd" } } };
+					turn.handleStep(shell);
+					turn.handleStep(shell);
+					expect(recordDisplayDecision).toHaveBeenLastCalledWith(
+						expect.objectContaining({
+							action: "skip-duplicate",
+							reason: "identity-already-completed",
+							toolName: "bash",
+						}),
+					);
+				}
+			} finally {
+				preview.mockRestore();
+				transcript.mockRestore();
+				rmSync(cwd, { recursive: true, force: true });
+				cursorLiveRuns.settle(liveRun, { kind: "finished", finalText: "" });
+				await cursorLiveRuns.release(liveRun);
 			}
-		} finally {
-			preview.mockRestore();
-			transcript.mockRestore();
-			rmSync(cwd, { recursive: true, force: true });
-			cursorLiveRuns.settle(liveRun, { kind: "finished", finalText: "" });
-			await cursorLiveRuns.release(liveRun);
-		}
-	});
+		},
+	);
 
 	it("replays Cursor grep activity through native grep display", async () => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
@@ -185,7 +228,13 @@ describe("streamCursor native replay tool display", () => {
 		expect(trace).not.toContain("src/tools/reindex.ts");
 
 		const grepTool = registeredTools.find((tool) => tool.name === "grep");
-		const toolResult = await grepTool!.execute(toolCall!.id, toolCall!.arguments, undefined, undefined, createExtensionTestContext());
+		const toolResult = await grepTool!.execute(
+			toolCall!.id,
+			toolCall!.arguments,
+			undefined,
+			undefined,
+			createExtensionTestContext(),
+		);
 		expect(textFromToolResultBlock(toolResult.content[0])).toContain("src/tools/reindex.ts");
 
 		resolveRun({ id: "run-1", status: "finished", result: "Done." });
@@ -194,15 +243,7 @@ describe("streamCursor native replay tool display", () => {
 		replayContext.messages = [
 			...replayContext.messages,
 			firstDone.message,
-			{
-				role: "toolResult",
-				toolCallId: toolCall!.id,
-				toolName: "grep",
-				content: toolResult.content,
-				details: toolResult.details,
-				isError: false,
-				timestamp: 2,
-			},
+			toolResultMessage(toolCall!, toolResult, 2),
 		];
 		await collectEvents(streamCursor(makeModel(), replayContext, { apiKey: "test-key" }));
 	});
@@ -235,7 +276,10 @@ describe("streamCursor native replay tool display", () => {
 						args: { toolName: "WebSearch", args: { search_term: "pi mathematics" } },
 						result: {
 							status: "success",
-							value: { content: [{ text: { text: "Pi - Wikipedia\nhttps://en.wikipedia.org/wiki/Pi" } }], isError: false },
+							value: {
+								content: [{ text: { text: "Pi - Wikipedia\nhttps://en.wikipedia.org/wiki/Pi" } }],
+								isError: false,
+							},
 						},
 					},
 					callId: "web-1",
@@ -272,7 +316,13 @@ describe("streamCursor native replay tool display", () => {
 		expect(trace).not.toContain("Wikipedia");
 
 		const cursorTool = registeredTools.find((tool) => tool.name === "cursor");
-		const toolResult = await cursorTool!.execute(toolCall!.id, toolCall!.arguments, undefined, undefined, createExtensionTestContext());
+		const toolResult = await cursorTool!.execute(
+			toolCall!.id,
+			toolCall!.arguments,
+			undefined,
+			undefined,
+			createExtensionTestContext(),
+		);
 		expect(textFromToolResultBlock(toolResult.content[0])).toContain("Pi - Wikipedia");
 
 		resolveRun({ id: "run-1", status: "finished", result: "Done." });
@@ -281,15 +331,7 @@ describe("streamCursor native replay tool display", () => {
 		replayContext.messages = [
 			...replayContext.messages,
 			firstDone.message,
-			{
-				role: "toolResult",
-				toolCallId: toolCall!.id,
-				toolName: "cursor",
-				content: toolResult.content,
-				details: toolResult.details,
-				isError: false,
-				timestamp: 2,
-			},
+			toolResultMessage(toolCall!, toolResult, 2),
 		];
 		await collectEvents(streamCursor(makeModel(), replayContext, { apiKey: "test-key" }));
 		expect(cursorProviderTestUtils.pendingCursorNativeRunCount()).toBe(0);
@@ -301,7 +343,9 @@ describe("streamCursor native replay tool display", () => {
 		await registerNativeToolDisplayForTest(registeredTools);
 
 		mockedMessagesList.mockImplementation(async (_agentId, options) => {
-			if (options?.offset === undefined) return [];
+			if (options?.offset === undefined) {
+				return [];
+			}
 			return [
 				{
 					type: "user",
@@ -366,22 +410,20 @@ describe("streamCursor native replay tool display", () => {
 		});
 
 		const cursorTool = registeredTools.find((tool) => tool.name === "cursor");
-		const toolResult = await cursorTool!.execute(toolCall!.id, toolCall!.arguments, undefined, undefined, createExtensionTestContext());
+		const toolResult = await cursorTool!.execute(
+			toolCall!.id,
+			toolCall!.arguments,
+			undefined,
+			undefined,
+			createExtensionTestContext(),
+		);
 		expect(textFromToolResultBlock(toolResult.content[0])).toContain("Cursor — Build Software with AI Agents");
 
 		const replayContext = makeContext();
 		replayContext.messages = [
 			...replayContext.messages,
 			firstDone.message,
-			{
-				role: "toolResult",
-				toolCallId: toolCall!.id,
-				toolName: "cursor",
-				content: toolResult.content,
-				details: toolResult.details,
-				isError: false,
-				timestamp: 2,
-			},
+			toolResultMessage(toolCall!, toolResult, 2),
 		];
 		await collectEvents(streamCursor(makeModel(), replayContext, { apiKey: "test-key" }));
 		expect(cursorProviderTestUtils.pendingCursorNativeRunCount()).toBe(0);
@@ -405,7 +447,9 @@ describe("streamCursor native replay tool display", () => {
 					}),
 			);
 			const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-				opts.onDelta({ update: { type: "tool-call-started", toolCall: { type: "edit", args: { path: targetPath } }, callId: "c1" } });
+				opts.onDelta({
+					update: { type: "tool-call-started", toolCall: { type: "edit", args: { path: targetPath } }, callId: "c1" },
+				});
 				opts.onDelta({
 					update: {
 						type: "tool-call-completed",
@@ -445,13 +489,24 @@ describe("streamCursor native replay tool display", () => {
 			expect(toolCall!.arguments).not.toHaveProperty("edits");
 			const cursorTool = registeredTools.find((tool) => tool.name === "cursor");
 			expect(cursorTool).toBeDefined();
-			const toolResult = await cursorTool!.execute(toolCall!.id, toolCall!.arguments, undefined, undefined, createExtensionTestContext());
+			const toolResult = await cursorTool!.execute(
+				toolCall!.id,
+				toolCall!.arguments,
+				undefined,
+				undefined,
+				createExtensionTestContext(),
+			);
 			expect(toolResult).toMatchObject({
 				content: [{ type: "text", text: expect.stringContaining(`edit ${displayTargetPath}`) }],
-				details: { variant: "activity", sourceToolName: "edit", title: "Cursor edit", summary: expect.stringContaining(displayTargetPath) },
+				details: {
+					variant: "activity",
+					sourceToolName: "edit",
+					title: "Cursor edit",
+					summary: expect.stringContaining(displayTargetPath),
+				},
 				terminate: false,
 			});
-			expect(textFromToolResultBlock(toolResult.content[0])).not.toContain("Validation failed for tool \"edit\"");
+			expect(textFromToolResultBlock(toolResult.content[0])).not.toContain('Validation failed for tool "edit"');
 			expect(readFileSync(targetPath, "utf-8")).toBe("old\n");
 
 			const editTool = registeredTools.find((tool) => tool.name === "edit");
@@ -473,15 +528,7 @@ describe("streamCursor native replay tool display", () => {
 			replayContext.messages = [
 				...replayContext.messages,
 				firstDone.message,
-				{
-					role: "toolResult",
-					toolCallId: toolCall!.id,
-					toolName: "cursor",
-					content: toolResult.content,
-					details: toolResult.details,
-					isError: false,
-					timestamp: 2,
-				},
+				toolResultMessage(toolCall!, toolResult, 2),
 			];
 			const replayEvents = await collectEvents(streamCursor(makeModel(), replayContext, { apiKey: "test-key" }));
 			const replayText = collectTextDeltas(replayEvents);
@@ -548,17 +595,27 @@ describe("streamCursor native replay tool display", () => {
 			const toolCall = firstDone.message.content.find(isToolCallBlock);
 
 			expect(toolCall!.name).toBe("cursor");
-			expect(toolCall!.arguments).toMatchObject({ path: displayTargetPath, activityTitle: "Cursor write", activitySummary: displayTargetPath });
+			expect(toolCall!.arguments).toMatchObject({
+				path: displayTargetPath,
+				activityTitle: "Cursor write",
+				activitySummary: displayTargetPath,
+			});
 			expect(toolCall!.arguments).not.toHaveProperty("content");
 			const cursorTool = registeredTools.find((tool) => tool.name === "cursor");
 			expect(cursorTool).toBeDefined();
-			const toolResult = await cursorTool!.execute(toolCall!.id, toolCall!.arguments, undefined, undefined, createExtensionTestContext());
+			const toolResult = await cursorTool!.execute(
+				toolCall!.id,
+				toolCall!.arguments,
+				undefined,
+				undefined,
+				createExtensionTestContext(),
+			);
 			expect(toolResult).toMatchObject({
 				content: [{ type: "text", text: expect.stringContaining(`write ${displayTargetPath}`) }],
 				details: { variant: "activity", sourceToolName: "write", title: "Cursor write", path: displayTargetPath },
 				terminate: false,
 			});
-			expect(textFromToolResultBlock(toolResult.content[0])).not.toContain("Validation failed for tool \"write\"");
+			expect(textFromToolResultBlock(toolResult.content[0])).not.toContain('Validation failed for tool "write"');
 			expect(readFileSync(targetPath, "utf-8")).toBe("old\n");
 
 			resolveRun({ id: "run-1", status: "finished", result: "Done." });
@@ -567,15 +624,7 @@ describe("streamCursor native replay tool display", () => {
 			replayContext.messages = [
 				...replayContext.messages,
 				firstDone.message,
-				{
-					role: "toolResult",
-					toolCallId: toolCall!.id,
-					toolName: "cursor",
-					content: toolResult.content,
-					details: toolResult.details,
-					isError: false,
-					timestamp: 2,
-				},
+				toolResultMessage(toolCall!, toolResult, 2),
 			];
 			const replayEvents = await collectEvents(streamCursor(makeModel(), replayContext, { apiKey: "test-key" }));
 			const replayText = collectTextDeltas(replayEvents);
@@ -619,7 +668,11 @@ describe("streamCursor native replay tool display", () => {
 							args: { path: targetPath, old_string: "old\n", new_string: "new\n" },
 							result: {
 								status: "success",
-								value: { linesAdded: 1, linesRemoved: 1, diffString: `--- a/${targetPath}\n+++ b/${targetPath}\n@@ -1 +1 @@\n-old\n+new` },
+								value: {
+									linesAdded: 1,
+									linesRemoved: 1,
+									diffString: `--- a/${targetPath}\n+++ b/${targetPath}\n@@ -1 +1 @@\n-old\n+new`,
+								},
 							},
 						},
 						callId: "c1",
@@ -649,7 +702,13 @@ describe("streamCursor native replay tool display", () => {
 			expect(toolCall!.arguments).toEqual({ path: displayTargetPath, edits: [{ oldText: "old\n", newText: "new\n" }] });
 			const editTool = registeredTools.find((tool) => tool.name === "edit");
 			expect(editTool).toBeDefined();
-			const toolResult = await editTool!.execute(toolCall!.id, toolCall!.arguments, undefined, undefined, createExtensionTestContext());
+			const toolResult = await editTool!.execute(
+				toolCall!.id,
+				toolCall!.arguments,
+				undefined,
+				undefined,
+				createExtensionTestContext(),
+			);
 			expect(toolResult).toMatchObject({
 				content: [{ type: "text", text: expect.stringContaining(`edit ${displayTargetPath}`) }],
 				details: { variant: "nativeEdit", diff: expect.stringContaining("-old") },
@@ -663,15 +722,7 @@ describe("streamCursor native replay tool display", () => {
 			replayContext.messages = [
 				...replayContext.messages,
 				firstDone.message,
-				{
-					role: "toolResult",
-					toolCallId: toolCall!.id,
-					toolName: "edit",
-					content: toolResult.content,
-					details: toolResult.details,
-					isError: false,
-					timestamp: 2,
-				},
+				toolResultMessage(toolCall!, toolResult, 2),
 			];
 			const replayEvents = await collectEvents(streamCursor(makeModel(), replayContext, { apiKey: "test-key" }));
 			const replayText = collectTextDeltas(replayEvents);
@@ -701,7 +752,11 @@ describe("streamCursor native replay tool display", () => {
 			);
 			const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
 				opts.onDelta({
-					update: { type: "tool-call-started", toolCall: { type: "write", args: { path: targetPath, content: "new\n" } }, callId: "c1" },
+					update: {
+						type: "tool-call-started",
+						toolCall: { type: "write", args: { path: targetPath, content: "new\n" } },
+						callId: "c1",
+					},
 				});
 				opts.onDelta({
 					update: {
@@ -742,7 +797,13 @@ describe("streamCursor native replay tool display", () => {
 			expect(toolCall!.arguments).toEqual({ path: displayTargetPath, content: "new\n" });
 			const writeTool = registeredTools.find((tool) => tool.name === "write");
 			expect(writeTool).toBeDefined();
-			const toolResult = await writeTool!.execute(toolCall!.id, toolCall!.arguments, undefined, undefined, createExtensionTestContext());
+			const toolResult = await writeTool!.execute(
+				toolCall!.id,
+				toolCall!.arguments,
+				undefined,
+				undefined,
+				createExtensionTestContext(),
+			);
 			expect(toolResult).toMatchObject({
 				content: [{ type: "text", text: expect.stringContaining(`write ${displayTargetPath}`) }],
 				details: { variant: "nativeWrite", fileContentAfterWrite: "new\n" },
@@ -751,7 +812,13 @@ describe("streamCursor native replay tool display", () => {
 			expect(readFileSync(targetPath, "utf-8")).toBe("old\n");
 
 			await expect(
-				writeTool!.execute("cursor-replay-1-1-tool-998", { path: targetPath, content: "mutated\n" }, undefined, undefined, createExtensionTestContext()),
+				writeTool!.execute(
+					"cursor-replay-1-1-tool-998",
+					{ path: targetPath, content: "mutated\n" },
+					undefined,
+					undefined,
+					createExtensionTestContext(),
+				),
 			).rejects.toThrow("replay-only call does not execute work");
 			expect(readFileSync(targetPath, "utf-8")).toBe("old\n");
 
@@ -761,15 +828,7 @@ describe("streamCursor native replay tool display", () => {
 			replayContext.messages = [
 				...replayContext.messages,
 				firstDone.message,
-				{
-					role: "toolResult",
-					toolCallId: toolCall!.id,
-					toolName: "write",
-					content: toolResult.content,
-					details: toolResult.details,
-					isError: false,
-					timestamp: 2,
-				},
+				toolResultMessage(toolCall!, toolResult, 2),
 			];
 			const replayEvents = await collectEvents(streamCursor(makeModel(), replayContext, { apiKey: "test-key" }));
 			const replayText = collectTextDeltas(replayEvents);

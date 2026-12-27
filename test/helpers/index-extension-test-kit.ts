@@ -30,7 +30,9 @@ export function createExtensionPi(
 }
 
 /** Option-based fixtures share the same failure-safe suite teardown tracking. */
-export function createExtensionPiWithOptions(options: PiHarnessOptions = {}): PiHarness & CursorExtensionRegistrationPi {
+export function createExtensionPiWithOptions(
+	options: PiHarnessOptions = {},
+): PiHarness & CursorExtensionRegistrationPi {
 	const pi = createExtensionRegistrationPi(options);
 	bindings.push(pi);
 	return pi;
@@ -38,8 +40,12 @@ export function createExtensionPiWithOptions(options: PiHarnessOptions = {}): Pi
 
 export async function resetIndexExtensionTestState(): Promise<void> {
 	try {
-		for (const pi of bindings.splice(0)) await pi.runSessionShutdown({ reason: "quit" });
-	} finally { cursorSdkOutputFilterTestUtils.resetProcessOutputFilter(); }
+		for (const pi of bindings.splice(0)) {
+			await pi.runSessionShutdown({ reason: "quit" });
+		}
+	} finally {
+		cursorSdkOutputFilterTestUtils.resetProcessOutputFilter();
+	}
 	vi.clearAllMocks();
 	installCursorSessionStoreMock();
 	delete process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY;

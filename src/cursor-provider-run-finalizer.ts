@@ -33,22 +33,32 @@ export type CursorTurnTerminalEvent =
 			kind: "direct";
 			prepared: StartedCursorProviderTurn;
 			outcome: CursorRunOutcome;
-			displayOnlyTraceBlock?: string;
+			displayOnlyTraceBlock?: string | undefined;
 	  }
-	| { kind: "error"; prepared: CursorProviderTurnPrepareResult | StartedCursorProviderTurn | undefined; error: unknown; continuingRun?: boolean };
+	| {
+			kind: "error";
+			prepared: CursorProviderTurnPrepareResult | StartedCursorProviderTurn | undefined;
+			error: unknown;
+			continuingRun?: boolean;
+	  };
 
 function applyLiveRunOutcome(
 	outcome: CursorRunOutcome,
-	prepared: StartedCursorProviderTurn & LocalCursorProviderTurnPrepareResult & { runtime: LiveCursorProviderTurnRuntime },
+	prepared: StartedCursorProviderTurn &
+		LocalCursorProviderTurnPrepareResult & { runtime: LiveCursorProviderTurnRuntime },
 	context: CursorProviderTurnRunnerParams["context"],
 ): void {
 	const { liveRun } = prepared.runtime;
 	// A run released before the SDK settled was abandoned; its late outcome must not commit send state.
-	if (liveRun.resources.kind !== "open") return;
+	if (liveRun.resources.kind !== "open") {
+		return;
+	}
 	if (outcome.kind === "finished") {
 		// The SDK run can finish inside an earlier replay turn; the drain publishes at its terminal delivery.
 		liveRun.resumePublication = prepared.lifecycle.commitSend(context, prepared.meta.bootstrap);
-		if (prepared.meta.resumeNotice) liveRun.resumeNotice = prepared.meta.resumeNotice;
+		if (prepared.meta.resumeNotice) {
+			liveRun.resumeNotice = prepared.meta.resumeNotice;
+		}
 	}
 	cursorLiveRuns.settle(liveRun, outcome);
 }
@@ -63,7 +73,8 @@ export interface CursorRunFinalizerParams {
 
 export interface StartCursorLiveRunCompletionParams {
 	send: CursorProviderTurnSend;
-	prepared: StartedCursorProviderTurn & LocalCursorProviderTurnPrepareResult & { runtime: LiveCursorProviderTurnRuntime };
+	prepared: StartedCursorProviderTurn &
+		LocalCursorProviderTurnPrepareResult & { runtime: LiveCursorProviderTurnRuntime };
 	modelId: string;
 	discardIncompleteTools: (outcome: IncompleteCursorToolRunOutcomeInput) => void;
 }
@@ -71,7 +82,10 @@ export interface StartCursorLiveRunCompletionParams {
 export class CursorRunFinalizer {
 	private terminalApplied = false;
 
-	constructor(private readonly params: CursorRunFinalizerParams) {}
+	private readonly params: CursorRunFinalizerParams;
+	constructor(params: CursorRunFinalizerParams) {
+		this.params = params;
+	}
 
 	/** Starts SDK completion handling; the runner hands live-turn cleanup to the returned completion. */
 	startLiveRunCompletion(startParams: StartCursorLiveRunCompletionParams): Promise<void> {
@@ -96,18 +110,32 @@ export class CursorRunFinalizer {
 		})
 			.then(async (finalized) => {
 				const synchronized = finalized.outcome.kind === "finished" ? await liveRun.steering.finish() : undefined;
-				applyLiveRunOutcome(finalized.outcome, prepared, synchronized ?? cursorHistoryContext(runnerParams.context, runnerParams.request));
+				applyLiveRunOutcome(
+					finalized.outcome,
+					prepared,
+					synchronized ?? cursorHistoryContext(runnerParams.context, runnerParams.request),
+				);
 			})
 			.catch((error: unknown) => {
 				const aborted = error instanceof CursorLiveRunAbortError || runnerParams.options?.signal?.aborted === true;
 				this.safeCleanup(() => discardIncompleteTools({ status: aborted ? "cancelled" : "error" }));
-				cursorLiveRuns.settle(liveRun, aborted
-					? { kind: "cancelled", abortMessage: this.abortMessage() }
-					: {
-						kind: "error",
-						errorMessage: sanitizeCursorProviderError(error, this.params.resolvedApiKey() ?? runnerParams.options?.apiKey, "local", "possibly-sent"),
-					});
-				this.safeCleanup(() => sdkEventDebug?.recordWaitResult({ status: aborted ? "cancelled" : "error", error: String(error) }));
+				cursorLiveRuns.settle(
+					liveRun,
+					aborted
+						? { kind: "cancelled", abortMessage: this.abortMessage() }
+						: {
+								kind: "error",
+								errorMessage: sanitizeCursorProviderError(
+									error,
+									this.params.resolvedApiKey() ?? runnerParams.options?.apiKey,
+									"local",
+									"possibly-sent",
+								),
+							},
+				);
+				this.safeCleanup(() =>
+					sdkEventDebug?.recordWaitResult({ status: aborted ? "cancelled" : "error", error: String(error) }),
+				);
 				this.safeCleanup(() => sdkEventDebug?.recordError("run_wait", error));
 			});
 		// Mark the pooled local agent busy as soon as the SDK run exists so auto-compaction summarization
@@ -117,7 +145,9 @@ export class CursorRunFinalizer {
 	}
 
 	async applyTerminalEvent(event: CursorTurnTerminalEvent): Promise<void> {
-		if (this.terminalApplied) return;
+		if (this.terminalApplied) {
+			return;
+		}
 		if (event.kind === "direct") {
 			await this.applyDirectOutcome(event.prepared, event.outcome, event.displayOnlyTraceBlock);
 			this.terminalApplied = true;
@@ -137,7 +167,9 @@ export class CursorRunFinalizer {
 			case "started":
 			case "sent":
 				this.safeCleanup(() => phase.prepared.restoreCursorSdkOutputFilter());
-				if (phase.kind === "sent") this.safeCleanup(() => phase.abortRegistration?.release());
+				if (phase.kind === "sent") {
+					this.safeCleanup(() => phase.abortRegistration?.release());
+				}
 				await phase.prepared.lifecycle.dispose().catch(() => {});
 				break;
 			case "liveCompletionOwnsCleanup":
@@ -166,43 +198,61 @@ export class CursorRunFinalizer {
 	): Promise<void> {
 		const { stream, partial, model, context } = this.params.runnerParams;
 		// Native summaries return at terminal emission, so release their temporary resources first.
-		if (prepared.execution === "summary") await prepared.lifecycle.dispose().catch(() => {});
+		if (prepared.execution === "summary") {
+			await prepared.lifecycle.dispose().catch(() => {});
+		}
 		const { turnCoordinator } = prepared.runtime;
 		switch (outcome.kind) {
 			case "cancelled":
 			case "error":
 				turnCoordinator.closeOutput();
 				await prepared.lifecycle.abandon();
-				if (outcome.kind === "cancelled") this.pushTerminalError(partial, "aborted", outcome.abortMessage);
-				else this.pushTerminalError(partial, "error", outcome.errorMessage);
+				if (outcome.kind === "cancelled") {
+					this.pushTerminalError(partial, "aborted", outcome.abortMessage);
+				} else {
+					this.pushTerminalError(partial, "error", outcome.errorMessage);
+				}
 				break;
 			case "finished":
 				turnCoordinator.closeTraceBlock();
-				prepared.lifecycle.commitSend(cursorHistoryContext(context, this.params.runnerParams.request), prepared.meta.bootstrap)?.publish();
+				prepared.lifecycle
+					.commitSend(cursorHistoryContext(context, this.params.runnerParams.request), prepared.meta.bootstrap)
+					?.publish();
 				turnCoordinator.flushText(hasUsableText(outcome.finalText) ? [outcome.finalText] : []);
 				applyCursorUsage(partial, model, context, prepared.meta.promptInputTokens, {
 					runtime: prepared.runtimeTarget,
 					turn: prepared.runtime.turnCoordinator.lastSdkTurnUsage,
 					occupancyFloor: this.params.runnerParams.request.occupancyFloor,
 				});
-				if (prepared.meta.resumeNotice) emitDisplayOnlyTraceBlock(stream, partial, prepared.meta.resumeNotice);
-				if (displayOnlyTraceBlock) emitDisplayOnlyTraceBlock(stream, partial, displayOnlyTraceBlock);
+				if (prepared.meta.resumeNotice) {
+					emitDisplayOnlyTraceBlock(stream, partial, prepared.meta.resumeNotice);
+				}
+				if (displayOnlyTraceBlock) {
+					emitDisplayOnlyTraceBlock(stream, partial, displayOnlyTraceBlock);
+				}
 				stream.push({ type: "done", reason: "stop", message: partial });
 				break;
 		}
 	}
 
-	private async applyErrorOutcome({ prepared, error, continuingRun }: Extract<CursorTurnTerminalEvent, { kind: "error" }>): Promise<void> {
-		const aborted = error instanceof CursorLiveRunAbortError || this.params.runnerParams.options?.signal?.aborted === true;
+	private async applyErrorOutcome({
+		prepared,
+		error,
+		continuingRun,
+	}: Extract<CursorTurnTerminalEvent, { kind: "error" }>): Promise<void> {
+		const aborted =
+			error instanceof CursorLiveRunAbortError || this.params.runnerParams.options?.signal?.aborted === true;
 		if (prepared && "usage" in prepared && (!prepared.runtime.sdkRun || prepared.runtime.kind !== "live")) {
 			await recordCursorProviderTerminalUsage(prepared, aborted ? "abort" : "error");
 		}
-		this.safeCleanup(() => prepared?.runtime.turnCoordinator.discardIncompleteStartedToolCalls(
-			buildIncompleteCursorToolRunOutcome({
-				status: aborted ? "cancelled" : "error",
-				signalAborted: aborted,
-			}),
-		));
+		this.safeCleanup(() =>
+			prepared?.runtime.turnCoordinator.discardIncompleteStartedToolCalls(
+				buildIncompleteCursorToolRunOutcome({
+					status: aborted ? "cancelled" : "error",
+					signalAborted: aborted,
+				}),
+			),
+		);
 		prepared?.runtime.turnCoordinator.closeOutput();
 		const activeLiveRun = prepared?.runtime.liveRun;
 		if (activeLiveRun?.resources.kind === "open") {

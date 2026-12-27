@@ -1,10 +1,21 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync, utimesSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+	chmodSync,
+	utimesSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter } from "node:path";
 import { dirname, join } from "node:path";
 
 function assertSelfTest(condition, message) {
-	if (!condition) throw new Error(`self-test failed: ${message}`);
+	if (!condition) {
+		throw new Error(`self-test failed: ${message}`);
+	}
 }
 
 function envMap(assignments) {
@@ -23,8 +34,25 @@ function parseEnvCapture(path) {
 	);
 }
 
-export function runVisualSmokeSelfTest(deps) {
-	const { ROOT, DEFAULT_MODE, DEFAULT_MODEL, DEFAULT_SETTING_SOURCES, DEBUG_ENV_NAMES, shellQuote, parseArgs, snapshotJsonlMtimes, findLatestJsonl, sealedNodePath, resolveCommand, requireNode, requireCommand, buildLaunchPlan, run, runVisualSmoke } = deps;
+export async function runVisualSmokeSelfTest(deps) {
+	const {
+		ROOT,
+		DEFAULT_MODE,
+		DEFAULT_MODEL,
+		DEFAULT_SETTING_SOURCES,
+		DEBUG_ENV_NAMES,
+		shellQuote,
+		parseArgs,
+		snapshotJsonlMtimes,
+		findLatestJsonl,
+		sealedNodePath,
+		resolveCommand,
+		requireNode,
+		requireCommand,
+		buildLaunchPlan,
+		run,
+		runVisualSmoke,
+	} = deps;
 	const tempDir = mkdtempSync(join(tmpdir(), "pi-cursor-sdk-visual-self-test-"));
 	try {
 		const binDir = join(tempDir, "bin");
@@ -44,9 +72,20 @@ export function runVisualSmokeSelfTest(deps) {
 
 		const promptFile = join(tempDir, "prompt.txt");
 		writeFileSync(promptFile, "file prompt", "utf8");
-		assertSelfTest(parseArgs(["--label", "prompt-order", "--prompt-file", promptFile, "--prompt", "inline prompt"]).prompt === "inline prompt", "--prompt should override an earlier --prompt-file");
-		assertSelfTest(parseArgs(["--label", "prompt-dash", "--prompt", "--starts-with-dash"]).prompt === "--starts-with-dash", "--prompt should accept dash-prefixed free-form text");
-		assertSelfTest(parseArgs(["--label", "prompt-order", "--prompt", "inline prompt", "--prompt-file", promptFile]).prompt === "file prompt", "--prompt-file should override an earlier --prompt");
+		assertSelfTest(
+			parseArgs(["--label", "prompt-order", "--prompt-file", promptFile, "--prompt", "inline prompt"]).prompt ===
+				"inline prompt",
+			"--prompt should override an earlier --prompt-file",
+		);
+		assertSelfTest(
+			parseArgs(["--label", "prompt-dash", "--prompt", "--starts-with-dash"]).prompt === "--starts-with-dash",
+			"--prompt should accept dash-prefixed free-form text",
+		);
+		assertSelfTest(
+			parseArgs(["--label", "prompt-order", "--prompt", "inline prompt", "--prompt-file", promptFile]).prompt ===
+				"file prompt",
+			"--prompt-file should override an earlier --prompt",
+		);
 
 		const jsonlDir = join(tempDir, "jsonl-filter");
 		mkdirSync(jsonlDir, { recursive: true });
@@ -57,15 +96,27 @@ export function runVisualSmokeSelfTest(deps) {
 		const previousJsonlMtimes = snapshotJsonlMtimes(jsonlDir);
 		writeFileSync(freshJsonl, "{}\n", "utf8");
 		utimesSync(freshJsonl, new Date(3_000), new Date(3_000));
-		assertSelfTest(findLatestJsonl(jsonlDir, { sinceMs: 2_000, previousMtimes: previousJsonlMtimes }) === freshJsonl, "JSONL discovery should ignore unchanged stale files before run start");
-		assertSelfTest(findLatestJsonl(jsonlDir, { sinceMs: 4_000, previousMtimes: snapshotJsonlMtimes(jsonlDir) }) === undefined, "JSONL discovery should not return stale evidence when current run has no changed JSONL");
+		assertSelfTest(
+			findLatestJsonl(jsonlDir, { sinceMs: 2_000, previousMtimes: previousJsonlMtimes }) === freshJsonl,
+			"JSONL discovery should ignore unchanged stale files before run start",
+		);
+		assertSelfTest(
+			findLatestJsonl(jsonlDir, { sinceMs: 4_000, previousMtimes: snapshotJsonlMtimes(jsonlDir) }) === undefined,
+			"JSONL discovery should not return stale evidence when current run has no changed JSONL",
+		);
 
-		assertSelfTest(!sealedNodePath(process.execPath, "").includes(delimiter), "empty inherited PATH must not leave an empty PATH segment");
+		assertSelfTest(
+			!sealedNodePath(process.execPath, "").includes(delimiter),
+			"empty inherited PATH must not leave an empty PATH segment",
+		);
 		const hostilePath = `${binDir}${delimiter}${process.env.PATH ?? ""}`;
 		const sealedHostilePath = sealedNodePath(process.execPath, hostilePath);
 		assertSelfTest(resolveCommand("pi", hostilePath) === fakePi, "direct PATH resolver did not prefer fake PATH head");
 		assertSelfTest(requireNode() === process.execPath, "node resolver must use process.execPath");
-		assertSelfTest(requireCommand("pi", { envPath: hostilePath, env: { ...process.env, PATH: sealedHostilePath } }) === fakePi, "pi prereq should use sealed PATH when executing the shim");
+		assertSelfTest(
+			requireCommand("pi", { envPath: hostilePath, env: { ...process.env, PATH: sealedHostilePath } }) === fakePi,
+			"pi prereq should use sealed PATH when executing the shim",
+		);
 		assertSelfTest(!existsSync(fakeNodeMarker), "pi prereq should not use hostile fake node");
 
 		const baseOptions = {
@@ -82,14 +133,24 @@ export function runVisualSmokeSelfTest(deps) {
 			exposeBuiltinTools: false,
 			eventDebug: false,
 		};
-		const plan = buildLaunchPlan(baseOptions, { pi: fakePi, node: process.execPath, sealedPath: sealedHostilePath }, "/bin/sh");
+		const plan = buildLaunchPlan(
+			baseOptions,
+			{ pi: fakePi, node: process.execPath, sealedPath: sealedHostilePath },
+			"/bin/sh",
+		);
 		const defaults = envMap(plan.envAssignments);
 		assertSelfTest(defaults.get("PI_CURSOR_NATIVE_TOOL_DISPLAY") === "1", "native display must be forced on");
-		assertSelfTest(defaults.get("PI_CURSOR_REGISTER_NATIVE_TOOLS") === "1", "native tool registration must be forced on");
+		assertSelfTest(
+			defaults.get("PI_CURSOR_REGISTER_NATIVE_TOOLS") === "1",
+			"native tool registration must be forced on",
+		);
 		assertSelfTest(defaults.get("PI_CURSOR_SETTING_SOURCES") === "none", "setting sources must default to none");
 		assertSelfTest(defaults.get("PI_CURSOR_PI_TOOL_BRIDGE") === "0", "bridge must default off");
 		assertSelfTest(defaults.get("PI_CURSOR_EXPOSE_BUILTIN_TOOLS") === "0", "built-in exposure must default off");
-		assertSelfTest(defaults.get("PI_CODING_AGENT_DIR") === join(tempDir, "pi-agent"), "agent dir must be isolated under out-dir");
+		assertSelfTest(
+			defaults.get("PI_CODING_AGENT_DIR") === join(tempDir, "pi-agent"),
+			"agent dir must be isolated under out-dir",
+		);
 		assertSelfTest(defaults.get("PI_OFFLINE") === "1", "startup network operations must be off");
 		assertSelfTest(defaults.get("PI_SKIP_VERSION_CHECK") === "1", "pi.dev version check must be off");
 		for (const name of DEBUG_ENV_NAMES) {
@@ -110,12 +171,24 @@ export function runVisualSmokeSelfTest(deps) {
 		assertSelfTest(probe.status === 0, `fake-pi env capture exited ${probe.status}: ${probe.stderr?.toString() ?? ""}`);
 		const capturedEnv = parseEnvCapture(envCapture);
 		assertSelfTest(!existsSync(fakeNodeMarker), "launch PATH should force the resolved node before hostile fake node");
-		assertSelfTest((capturedEnv.get("PATH") ?? "").split(delimiter)[0] === dirname(process.execPath), "captured PATH should start with resolved node directory");
-		assertSelfTest(capturedEnv.get("PI_CURSOR_NATIVE_TOOL_DISPLAY") === "1", "captured env should force native display on");
-		assertSelfTest(capturedEnv.get("PI_CURSOR_REGISTER_NATIVE_TOOLS") === "1", "captured env should force native registration on");
+		assertSelfTest(
+			(capturedEnv.get("PATH") ?? "").split(delimiter)[0] === dirname(process.execPath),
+			"captured PATH should start with resolved node directory",
+		);
+		assertSelfTest(
+			capturedEnv.get("PI_CURSOR_NATIVE_TOOL_DISPLAY") === "1",
+			"captured env should force native display on",
+		);
+		assertSelfTest(
+			capturedEnv.get("PI_CURSOR_REGISTER_NATIVE_TOOLS") === "1",
+			"captured env should force native registration on",
+		);
 		assertSelfTest(capturedEnv.get("PI_CURSOR_SETTING_SOURCES") === "none", "captured env should force settings off");
 		assertSelfTest(capturedEnv.get("PI_CURSOR_PI_TOOL_BRIDGE") === "0", "captured env should force bridge off");
-		assertSelfTest(capturedEnv.get("PI_CURSOR_EXPOSE_BUILTIN_TOOLS") === "0", "captured env should force built-in exposure off");
+		assertSelfTest(
+			capturedEnv.get("PI_CURSOR_EXPOSE_BUILTIN_TOOLS") === "0",
+			"captured env should force built-in exposure off",
+		);
 		for (const name of DEBUG_ENV_NAMES) {
 			assertSelfTest(!capturedEnv.has(name), `${name} should be absent from captured env by default`);
 		}
@@ -130,18 +203,42 @@ export function runVisualSmokeSelfTest(deps) {
 		assertSelfTest(optIns.get("PI_CURSOR_PI_TOOL_BRIDGE") === "1", "bridge opt-in must be reflected");
 		assertSelfTest(optIns.get("PI_CURSOR_EXPOSE_BUILTIN_TOOLS") === "1", "built-in exposure opt-in must be reflected");
 		assertSelfTest(optIns.get("PI_CURSOR_SDK_EVENT_DEBUG") === "1", "event debug opt-in must be reflected");
-		assertSelfTest(optIns.get("PI_CURSOR_SDK_EVENT_DEBUG_DIR") === join(tempDir, "self-test.cursor-sdk-events"), "event debug dir must be deterministic under out-dir");
+		assertSelfTest(
+			optIns.get("PI_CURSOR_SDK_EVENT_DEBUG_DIR") === join(tempDir, "self-test.cursor-sdk-events"),
+			"event debug dir must be deterministic under out-dir",
+		);
 		for (const name of DEBUG_ENV_NAMES) {
-			assertSelfTest(optInPlan.clearEnvNames.includes(name), `${name} must be cleared even when event debug is explicit`);
+			assertSelfTest(
+				optInPlan.clearEnvNames.includes(name),
+				`${name} must be cleared even when event debug is explicit`,
+			);
 		}
 		const eventDebugProbe = run("/bin/sh", ["-c", optInPlan.script], { env: hostileEnv });
-		assertSelfTest(eventDebugProbe.status === 0, `fake-pi event-debug env capture exited ${eventDebugProbe.status}: ${eventDebugProbe.stderr?.toString() ?? ""}`);
+		assertSelfTest(
+			eventDebugProbe.status === 0,
+			`fake-pi event-debug env capture exited ${eventDebugProbe.status}: ${eventDebugProbe.stderr?.toString() ?? ""}`,
+		);
 		const capturedEventDebugEnv = parseEnvCapture(envCapture);
-		assertSelfTest(capturedEventDebugEnv.get("PI_CURSOR_SDK_EVENT_DEBUG") === "1", "event debug should be explicitly enabled");
-		assertSelfTest(capturedEventDebugEnv.get("PI_CURSOR_SDK_EVENT_DEBUG_DIR") === join(tempDir, "self-test.cursor-sdk-events"), "event debug dir should be deterministic under out-dir");
-		assertSelfTest(!capturedEventDebugEnv.has("PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"), "stale event debug run dir should be cleared");
-		assertSelfTest(!capturedEventDebugEnv.has("PI_CURSOR_SDK_EVENT_DEBUG_SESSION_DIR"), "stale event debug session dir should be cleared");
-		assertSelfTest(!capturedEventDebugEnv.has("PI_CURSOR_SDK_EVENT_DEBUG_STDERR"), "stale event debug stderr flag should be cleared");
+		assertSelfTest(
+			capturedEventDebugEnv.get("PI_CURSOR_SDK_EVENT_DEBUG") === "1",
+			"event debug should be explicitly enabled",
+		);
+		assertSelfTest(
+			capturedEventDebugEnv.get("PI_CURSOR_SDK_EVENT_DEBUG_DIR") === join(tempDir, "self-test.cursor-sdk-events"),
+			"event debug dir should be deterministic under out-dir",
+		);
+		assertSelfTest(
+			!capturedEventDebugEnv.has("PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"),
+			"stale event debug run dir should be cleared",
+		);
+		assertSelfTest(
+			!capturedEventDebugEnv.has("PI_CURSOR_SDK_EVENT_DEBUG_SESSION_DIR"),
+			"stale event debug session dir should be cleared",
+		);
+		assertSelfTest(
+			!capturedEventDebugEnv.has("PI_CURSOR_SDK_EVENT_DEBUG_STDERR"),
+			"stale event debug stderr flag should be cleared",
+		);
 
 		const fakeTmux = join(binDir, "tmux");
 		const deleteBufferMarker = join(tempDir, "delete-buffer-called");
@@ -156,7 +253,7 @@ export function runVisualSmokeSelfTest(deps) {
 			process.env.PATH = hostilePath;
 			let pasteFailed = false;
 			try {
-				runVisualSmoke({
+				await runVisualSmoke({
 					...baseOptions,
 					prompt: "buffer cleanup prompt",
 					startupMs: 1,
@@ -171,8 +268,11 @@ export function runVisualSmokeSelfTest(deps) {
 			assertSelfTest(pasteFailed, "fake tmux paste failure should exercise prompt-buffer cleanup path");
 			assertSelfTest(existsSync(deleteBufferMarker), "prompt tmux buffer should be deleted when paste/send fails");
 		} finally {
-			if (originalPath === undefined) delete process.env.PATH;
-			else process.env.PATH = originalPath;
+			if (originalPath === undefined) {
+				delete process.env.PATH;
+			} else {
+				process.env.PATH = originalPath;
+			}
 		}
 
 		writeFileSync(
@@ -200,7 +300,7 @@ esac
 			let missingJsonlFailed = false;
 			let missingJsonlError = "";
 			try {
-				runVisualSmoke({
+				await runVisualSmoke({
 					...baseOptions,
 					label: "self-test-jsonl-missing",
 					safeLabel: "self-test-jsonl-missing",
@@ -216,15 +316,30 @@ esac
 				missingJsonlError = error instanceof Error ? error.message : String(error);
 				missingJsonlFailed = /no current-run persisted \.jsonl/.test(missingJsonlError);
 			}
-			assertSelfTest(missingJsonlFailed, `missing JSONL should fail after partial visual artifacts are written: ${missingJsonlError || "no error"}`);
+			assertSelfTest(
+				missingJsonlFailed,
+				`missing JSONL should fail after partial visual artifacts are written: ${missingJsonlError || "no error"}`,
+			);
 			assertSelfTest(existsSync(noJsonlManifest), "missing JSONL should still write a failure manifest");
 			const manifest = JSON.parse(readFileSync(noJsonlManifest, "utf8"));
-			assertSelfTest(manifest.failure?.message?.includes("no current-run persisted .jsonl"), "failure manifest should record the missing JSONL reason");
-			assertSelfTest(manifest.paths?.html?.endsWith("self-test-jsonl-missing.html"), "failure manifest should point at partial HTML evidence");
-			assertSelfTest(manifest.pi?.kind === "running" && manifest.pi?.pid === 4242, "failure manifest should record pi's pane state at capture");
+			assertSelfTest(
+				manifest.failure?.message?.includes("no current-run persisted .jsonl"),
+				"failure manifest should record the missing JSONL reason",
+			);
+			assertSelfTest(
+				manifest.paths?.html?.endsWith("self-test-jsonl-missing.html"),
+				"failure manifest should point at partial HTML evidence",
+			);
+			assertSelfTest(
+				manifest.pi?.kind === "running" && manifest.pi?.pid === 4242,
+				"failure manifest should record pi's pane state at capture",
+			);
 		} finally {
-			if (originalPath === undefined) delete process.env.PATH;
-			else process.env.PATH = originalPath;
+			if (originalPath === undefined) {
+				delete process.env.PATH;
+			} else {
+				process.env.PATH = originalPath;
+			}
 		}
 
 		// Like tmux: once pi exits, its session is gone unless new-session asked for remain-on-exit.
@@ -252,7 +367,7 @@ esac
 			process.env.PATH = hostilePath;
 			let piExitError = "";
 			try {
-				runVisualSmoke({
+				await runVisualSmoke({
 					...baseOptions,
 					label: "self-test-pi-exited",
 					safeLabel: "self-test-pi-exited",
@@ -267,18 +382,29 @@ esac
 			} catch (error) {
 				piExitError = error instanceof Error ? error.message : String(error);
 			}
-			assertSelfTest(piExitError.startsWith("pi exited (exit code 3) before the prompt was pasted"), `an exited pi should fail the run with its own status: ${piExitError || "no error"}`);
-			assertSelfTest(readFileSync(join(tempDir, "self-test-pi-exited.txt"), "utf8").includes("fake pi crashed during startup"), "the exited pi's pane output should be kept as the capture");
+			assertSelfTest(
+				piExitError.startsWith("pi exited (exit code 3) before the prompt was pasted"),
+				`an exited pi should fail the run with its own status: ${piExitError || "no error"}`,
+			);
+			assertSelfTest(
+				readFileSync(join(tempDir, "self-test-pi-exited.txt"), "utf8").includes("fake pi crashed during startup"),
+				"the exited pi's pane output should be kept as the capture",
+			);
 			const manifest = JSON.parse(readFileSync(join(tempDir, "self-test-pi-exited.manifest.json"), "utf8"));
-			assertSelfTest(manifest.pi?.kind === "exited" && manifest.pi?.status === 3, "failure manifest should record pi's exit status");
+			assertSelfTest(
+				manifest.pi?.kind === "exited" && manifest.pi?.status === 3,
+				"failure manifest should record pi's exit status",
+			);
 			assertSelfTest(manifest.failure?.message === piExitError, "failure manifest should carry the pi exit failure");
 		} finally {
-			if (originalPath === undefined) delete process.env.PATH;
-			else process.env.PATH = originalPath;
+			if (originalPath === undefined) {
+				delete process.env.PATH;
+			} else {
+				process.env.PATH = originalPath;
+			}
 		}
 		console.log("[visual-smoke] self-test PASS");
 	} finally {
 		rmSync(tempDir, { recursive: true, force: true });
 	}
 }
-

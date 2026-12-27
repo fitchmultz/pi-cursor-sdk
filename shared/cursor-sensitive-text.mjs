@@ -16,7 +16,9 @@ export function hasCredentialUrlMarkers(text) {
 }
 
 function scrubUrlUserInfo(text) {
-	if (!hasCredentialUrlMarkers(text)) return text;
+	if (!hasCredentialUrlMarkers(text)) {
+		return text;
+	}
 	return text
 		.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#]*@(?=[^\s/?#]+)/gi, "$1[redacted]@")
 		.replace(/\b[^\s/:@]+:[^\s/]+@(?=[A-Za-z0-9.-]+(?::|\/|\s|$))/g, "[redacted]@");

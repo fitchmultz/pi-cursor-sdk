@@ -12,11 +12,7 @@ import {
 	mockedResume,
 	resetCursorProviderTestState,
 } from "./helpers/cursor-provider-harness.js";
-import {
-	createTrustIsolatedRunRoot,
-	inspectNativeTrust,
-	makeRunPi,
-} from "./helpers/project-trust-contract-fixture.js";
+import { createTrustIsolatedRunRoot, inspectNativeTrust, makeRunPi } from "./helpers/project-trust-contract-fixture.js";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 import { __testUtils as cursorSessionScopeTestUtils } from "../src/cursor-session-scope.js";
 
@@ -46,25 +42,29 @@ describe("non-interactive project trust CLI/provider contract", () => {
 		["print", false],
 		["json", false],
 		["rpc", true],
-	] as const)("requires trust for ancestor Agent Skills even with --no-skills in %s mode", async (mode, hasUI) => {
-		// Reproduce the original contamination intentionally, inside this test's
-		// own ancestry. Disabling skill loading does not bypass Pi's trust gate.
-		mkdirSync(join(runRoot, ".agents", "skills"), { recursive: true });
-		expect(inspectNativeTrust(projectDir, homeDir, agentDir)).toEqual({ requiresTrust: true, decision: null });
-		const { output, events } = await runPi(mode);
+	] as const)(
+		"requires trust for ancestor Agent Skills even with --no-skills in %s mode",
+		async (mode, hasUI) => {
+			// Reproduce the original contamination intentionally, inside this test's
+			// own ancestry. Disabling skill loading does not bypass Pi's trust gate.
+			mkdirSync(join(runRoot, ".agents", "skills"), { recursive: true });
+			expect(inspectNativeTrust(projectDir, homeDir, agentDir)).toEqual({ requiresTrust: true, decision: null });
+			const { output, events } = await runPi(mode);
 
-		expect(events.some((event) => event.event === "project_trust")).toBe(true);
-		expect(events).toContainEqual({ event: "session_start", mode, hasUI, trusted: false });
-		expect(events).toContainEqual({
-			event: "provider_config",
-			runtime: "local",
-			runtimeSource: "builtin",
-			acknowledged: false,
-			acknowledgementSource: "builtin",
-		});
-		expect(events.some((event) => event.event === "ui_confirm")).toBe(false);
-		expect(output).toContain("Cursor SDK runs require a Cursor SDK API key");
-	}, 90_000);
+			expect(events.some((event) => event.event === "project_trust")).toBe(true);
+			expect(events).toContainEqual({ event: "session_start", mode, hasUI, trusted: false });
+			expect(events).toContainEqual({
+				event: "provider_config",
+				runtime: "local",
+				runtimeSource: "builtin",
+				acknowledged: false,
+				acknowledgementSource: "builtin",
+			});
+			expect(events.some((event) => event.event === "ui_confirm")).toBe(false);
+			expect(output).toContain("Cursor SDK runs require a Cursor SDK API key");
+		},
+		90_000,
+	);
 
 	it.each([
 		[undefined, "local", "builtin"],
@@ -72,21 +72,20 @@ describe("non-interactive project trust CLI/provider contract", () => {
 	] as const)(
 		"requires explicit --approve=%s for project-local package config",
 		async (trusted, runtime, runtimeSource) => {
-			writeFileSync(
-				join(projectDir, ".pi", "settings.json"),
-				JSON.stringify({ packages: [packedPackageRoot] }),
-			);
+			writeFileSync(join(projectDir, ".pi", "settings.json"), JSON.stringify({ packages: [packedPackageRoot] }));
 			new ProjectTrustStore(agentDir).set(projectDir, true);
 
 			const { events } = await runPi("print", trusted, false, true);
 
 			expect(events).not.toEqual(expect.arrayContaining([expect.objectContaining({ event: "project_trust" })]));
 			expect(events).toContainEqual({ event: "session_start", mode: "print", hasUI: false, trusted: true });
-			expect(events).toContainEqual(expect.objectContaining({
-				event: "provider_config",
-				runtime,
-				runtimeSource,
-			}));
+			expect(events).toContainEqual(
+				expect.objectContaining({
+					event: "provider_config",
+					runtime,
+					runtimeSource,
+				}),
+			);
 		},
 		90_000,
 	);
@@ -99,7 +98,9 @@ describe("non-interactive project trust CLI/provider contract", () => {
 
 		const events = await collectEvents(streamCursor(makeModel("composer-2.5"), makeContext(), { apiKey: "test-key" }));
 
-		expect(getErrorEvent(events).error.errorMessage).toContain("Cursor cloud runtime requires first-use acknowledgement");
+		expect(getErrorEvent(events).error.errorMessage).toContain(
+			"Cursor cloud runtime requires first-use acknowledgement",
+		);
 		expect(mockedCreate).not.toHaveBeenCalled();
 		expect(mockedResume).not.toHaveBeenCalled();
 		expect(send).not.toHaveBeenCalled();

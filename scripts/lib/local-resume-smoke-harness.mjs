@@ -13,10 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-	CHILD_PROCESS_TREE_SPAWN_OPTIONS,
-	terminateChild,
-} from "./cursor-child-process.mjs";
+import { CHILD_PROCESS_TREE_SPAWN_OPTIONS, terminateChild } from "./cursor-child-process.mjs";
 import { createPiRpcChannel } from "./cursor-pi-rpc.mjs";
 import { buildCursorSmokeEnv } from "./cursor-smoke-env.mjs";
 import { scrubSensitiveText } from "../../shared/cursor-sensitive-text.mjs";
@@ -53,40 +50,25 @@ export function fail(message, details = "") {
 }
 
 export function reportFailure(error) {
-	console.error(
-		scrubSmokeText(`[local-resume-smoke] FAIL: ${error instanceof Error ? error.message : String(error)}`),
-	);
-	if (error instanceof SmokeFailure && error.details)
+	console.error(scrubSmokeText(`[local-resume-smoke] FAIL: ${error instanceof Error ? error.message : String(error)}`));
+	if (error instanceof SmokeFailure && error.details) {
 		console.error(scrubSmokeText(error.details));
+	}
 }
 
 export function assertExactStringArray(label, actual, expected) {
-	const normalizedActual = [...(actual ?? [])].sort((a, b) =>
-		a.localeCompare(b),
-	);
+	const normalizedActual = [...(actual ?? [])].sort((a, b) => a.localeCompare(b));
 	const normalizedExpected = [...expected].sort((a, b) => a.localeCompare(b));
 	if (JSON.stringify(normalizedActual) !== JSON.stringify(normalizedExpected)) {
-		fail(
-			`${label} mismatch`,
-			JSON.stringify(
-				{ expected: normalizedExpected, actual: normalizedActual },
-				null,
-				2,
-			),
-		);
+		fail(`${label} mismatch`, JSON.stringify({ expected: normalizedExpected, actual: normalizedActual }, null, 2));
 	}
 }
 
 function findPiCommand() {
-	const cli = join(
-		root,
-		"node_modules",
-		"@earendil-works",
-		"pi-coding-agent",
-		"dist",
-		"cli.js",
-	);
-	if (existsSync(cli)) return { command: process.execPath, argsPrefix: [cli] };
+	const cli = join(root, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli.js");
+	if (existsSync(cli)) {
+		return { command: process.execPath, argsPrefix: [cli] };
+	}
 	const local = join(root, "node_modules", ".bin", "pi");
 	return {
 		command: existsSync(local) ? local : "pi",
@@ -96,12 +78,7 @@ function findPiCommand() {
 
 export function buildLocalResumeSmokeEnv(
 	artifactDir,
-	{
-		baseEnv = process.env,
-		bridge = false,
-		exposeBuiltinTools = false,
-		localResumeEnv = "on",
-	} = {},
+	{ baseEnv = process.env, bridge = false, exposeBuiltinTools = false, localResumeEnv = "on" } = {},
 ) {
 	const agentDir = join(artifactDir, "agent");
 	mkdirSync(agentDir, { recursive: true });
@@ -114,18 +91,18 @@ export function buildLocalResumeSmokeEnv(
 		exposeBuiltinTools,
 		eventDebugDir: join(artifactDir, "debug"),
 	});
-	const resumeMode =
-		localResumeEnv === true
-			? "on"
-			: localResumeEnv === false
-				? "unset"
-				: localResumeEnv;
-	for (const name of CLOUD_RUNTIME_ENV_NAMES) delete env[name];
+	const resumeMode = localResumeEnv === true ? "on" : localResumeEnv === false ? "unset" : localResumeEnv;
+	for (const name of CLOUD_RUNTIME_ENV_NAMES) {
+		delete env[name];
+	}
 	delete env.PI_CURSOR_LOCAL_RESUME;
-	if (resumeMode === "on") env.PI_CURSOR_LOCAL_RESUME = "1";
-	else if (resumeMode === "off") env.PI_CURSOR_LOCAL_RESUME = "0";
-	else if (resumeMode !== "unset")
+	if (resumeMode === "on") {
+		env.PI_CURSOR_LOCAL_RESUME = "1";
+	} else if (resumeMode === "off") {
+		env.PI_CURSOR_LOCAL_RESUME = "0";
+	} else if (resumeMode !== "unset") {
 		fail(`unknown localResumeEnv mode: ${String(localResumeEnv)}`);
+	}
 	return {
 		...env,
 		PI_CODING_AGENT_DIR: agentDir,
@@ -143,20 +120,24 @@ export function startRpc({
 	localResumeEnv = "on",
 	baseEnv = process.env,
 }) {
-	const model =
-		process.env.CURSOR_LOCAL_RESUME_SMOKE_MODEL || "cursor/grok-4.6:slow";
+	const model = process.env.CURSOR_LOCAL_RESUME_SMOKE_MODEL || "cursor/grok-4.6:slow";
 	const workspaceDir = join(artifactDir, "workspace");
 	mkdirSync(workspaceDir, { recursive: true });
 	const pi = findPiCommand();
 	const extensionPath = resolve(process.env.CURSOR_LOCAL_RESUME_SMOKE_EXTENSION_PATH || root);
-	if (!existsSync(extensionPath)) fail(`local resume extension path does not exist: ${extensionPath}`);
-	appendFileSync(join(artifactDir, "runtime-launches.jsonl"), `${JSON.stringify({
-		command: pi.command,
-		extensionPath,
-		workspaceDir,
-		sessionDir,
-		sessionId,
-	})}\n`);
+	if (!existsSync(extensionPath)) {
+		fail(`local resume extension path does not exist: ${extensionPath}`);
+	}
+	appendFileSync(
+		join(artifactDir, "runtime-launches.jsonl"),
+		`${JSON.stringify({
+			command: pi.command,
+			extensionPath,
+			workspaceDir,
+			sessionDir,
+			sessionId,
+		})}\n`,
+	);
 	const child = spawn(
 		pi.command,
 		[
@@ -223,8 +204,9 @@ export async function withRpc(options, run) {
 async function waitForAgentSettled(rpc, fromIndex, timeoutMs) {
 	const started = Date.now();
 	while (Date.now() - started < timeoutMs) {
-		if (rpc.events.slice(fromIndex).some((event) => event.type === "agent_settled"))
+		if (rpc.events.slice(fromIndex).some((event) => event.type === "agent_settled")) {
 			return;
+		}
 		await new Promise((resolveWait) => setTimeout(resolveWait, 250));
 	}
 	throw new Error(`timeout waiting for agent_settled. Stderr: ${rpc.stderr}`);
@@ -233,9 +215,12 @@ async function waitForAgentSettled(rpc, fromIndex, timeoutMs) {
 async function waitForFile(path, timeoutMs, rpc) {
 	const started = Date.now();
 	while (Date.now() - started < timeoutMs) {
-		if (existsSync(path)) return;
-		if (rpc?.events.some((event) => event.type === "agent_settled"))
+		if (existsSync(path)) {
+			return;
+		}
+		if (rpc?.events.some((event) => event.type === "agent_settled")) {
 			fail(`agent settled before ${path} existed`, rpc.stderr);
+		}
 		await new Promise((resolveWait) => setTimeout(resolveWait, 250));
 	}
 	fail(`timeout waiting for ${path}`, rpc?.stderr ?? "");
@@ -249,8 +234,11 @@ function metadataFiles(artifactDir) {
 		try {
 			for (const entry of readdirSync(current, { withFileTypes: true })) {
 				const path = join(current, entry.name);
-				if (entry.isDirectory()) stack.push(path);
-				else if (entry.name === "metadata.json") files.push(path);
+				if (entry.isDirectory()) {
+					stack.push(path);
+				} else if (entry.name === "metadata.json") {
+					files.push(path);
+				}
 			}
 		} catch {}
 	}
@@ -271,22 +259,23 @@ async function readLastAssistantText(rpc) {
 	let lastResponse;
 	while (Date.now() - started < 10000) {
 		lastResponse = await rpc.send("get_last_assistant_text", {}, 120000);
-		if (!lastResponse.success)
+		if (!lastResponse.success) {
 			fail("failed to read last assistant text", lastResponse.error);
-		const text =
-			typeof lastResponse.data?.text === "string" ? lastResponse.data.text : "";
-		if (text.trim().length > 0) return text;
+		}
+		const text = typeof lastResponse.data?.text === "string" ? lastResponse.data.text : "";
+		if (text.trim().length > 0) {
+			return text;
+		}
 		await new Promise((resolveWait) => setTimeout(resolveWait, 250));
 	}
-	return typeof lastResponse?.data?.text === "string"
-		? lastResponse.data.text
-		: "";
+	return typeof lastResponse?.data?.text === "string" ? lastResponse.data.text : "";
 }
 
 export async function rpcData(rpc, type, extra = {}, timeoutMs = 120000) {
 	const response = await rpc.send(type, extra, timeoutMs);
-	if (!response.success)
+	if (!response.success) {
 		fail(`${type} RPC failed`, response.error ?? JSON.stringify(response));
+	}
 	return response.data ?? {};
 }
 
@@ -300,9 +289,7 @@ export async function getEntries(rpc) {
 
 export function resumeEntries(entries) {
 	return (entries.entries ?? []).filter(
-		(entry) =>
-			entry?.type === "custom" &&
-			entry.customType === "cursor-sdk-agent-resume",
+		(entry) => entry?.type === "custom" && entry.customType === "cursor-sdk-agent-resume",
 	);
 }
 
@@ -312,9 +299,7 @@ export function latestResumeEntry(entries) {
 
 function cleanupEntries(entries) {
 	return (entries.entries ?? []).filter(
-		(entry) =>
-			entry?.type === "custom" &&
-			entry.customType === "cursor-sdk-agent-cleanup",
+		(entry) => entry?.type === "custom" && entry.customType === "cursor-sdk-agent-cleanup",
 	);
 }
 
@@ -323,7 +308,9 @@ export async function waitForCleanupEntryCount(rpc, count, timeoutMs) {
 	while (Date.now() - started < timeoutMs) {
 		const entries = await getEntries(rpc);
 		const cleanups = cleanupEntries(entries);
-		if (cleanups.length >= count) return cleanups;
+		if (cleanups.length >= count) {
+			return cleanups;
+		}
 		await new Promise((resolveWait) => setTimeout(resolveWait, 250));
 	}
 	fail(`timeout waiting for ${count} cleanup entries`, rpc.stderr);
@@ -334,35 +321,29 @@ export function resumeEntryCount(entries) {
 }
 
 export function compactionEntryCount(entries) {
-	return (entries.entries ?? []).filter((entry) => entry?.type === "compaction")
-		.length;
+	return (entries.entries ?? []).filter((entry) => entry?.type === "compaction").length;
 }
 
 function entryText(entry) {
 	const content = entry?.message?.content;
-	if (typeof content === "string") return content;
-	if (Array.isArray(content))
-		return content
-			.map((part) => (typeof part === "string" ? part : (part?.text ?? "")))
-			.join("\n");
+	if (typeof content === "string") {
+		return content;
+	}
+	if (Array.isArray(content)) {
+		return content.map((part) => (typeof part === "string" ? part : (part?.text ?? ""))).join("\n");
+	}
 	return "";
 }
 
 export function userEntryContaining(entries, text) {
 	return (entries.entries ?? []).find(
-		(entry) =>
-			entry?.type === "message" &&
-			entry.message?.role === "user" &&
-			entryText(entry).includes(text),
+		(entry) => entry?.type === "message" && entry.message?.role === "user" && entryText(entry).includes(text),
 	);
 }
 
 export function assistantEntryContaining(entries, text) {
 	return (entries.entries ?? []).find(
-		(entry) =>
-			entry?.type === "message" &&
-			entry.message?.role === "assistant" &&
-			entryText(entry).includes(text),
+		(entry) => entry?.type === "message" && entry.message?.role === "assistant" && entryText(entry).includes(text),
 	);
 }
 
@@ -377,22 +358,20 @@ export function writeTreeCommandExtension(artifactRoot) {
 
 function takeLatestMetadata(artifactDir, seenMetadata) {
 	const metadata = readMetadataSince(artifactDir, seenMetadata);
-	for (const item of metadata) seenMetadata.add(item.metadataPath);
+	for (const item of metadata) {
+		seenMetadata.add(item.metadataPath);
+	}
 	const latest = metadata.at(-1);
-	if (!latest) fail("no new metadata was written", artifactDir);
+	if (!latest) {
+		fail("no new metadata was written", artifactDir);
+	}
 	return {
 		metadataPath: latest.metadataPath,
 		metadata: latest.metadata,
 	};
 }
 
-export async function promptAndRead({
-	rpc,
-	artifactDir,
-	message,
-	timeoutMs,
-	seenMetadata,
-}) {
+export async function promptAndRead({ rpc, artifactDir, message, timeoutMs, seenMetadata }) {
 	const eventStart = rpc.events.length;
 	await rpc.send("prompt", { message }, timeoutMs);
 	await waitForAgentSettled(rpc, eventStart, timeoutMs);
@@ -404,14 +383,7 @@ export async function promptAndRead({
 	};
 }
 
-export async function promptAbortAndRead({
-	rpc,
-	artifactDir,
-	message,
-	markerPath,
-	timeoutMs,
-	seenMetadata,
-}) {
+export async function promptAbortAndRead({ rpc, artifactDir, message, markerPath, timeoutMs, seenMetadata }) {
 	const eventStart = rpc.events.length;
 	await rpc.send("prompt", { message }, timeoutMs);
 	await waitForFile(markerPath, timeoutMs, rpc);
@@ -422,10 +394,12 @@ export async function promptAbortAndRead({
 
 export function assertTurnMetadata(label, turn, expected) {
 	const meta = turn.metadata.providerMeta ?? {};
-	if (meta.runtime === "cloud")
+	if (meta.runtime === "cloud") {
 		fail(`${label} unexpectedly recorded cloud runtime`, turn.metadataPath);
-	if (meta.localResume !== true)
+	}
+	if (meta.localResume !== true) {
 		fail(`${label} did not record localResume=true`, turn.metadataPath);
+	}
 	if (meta.resumedAgent !== expected.resumedAgent) {
 		fail(
 			`${label} resumedAgent mismatch`,
@@ -440,21 +414,19 @@ export function assertTurnMetadata(label, turn, expected) {
 			),
 		);
 	}
-	if (!turn.metadata.run?.agentId?.startsWith?.("agent-"))
+	if (!turn.metadata.run?.agentId?.startsWith?.("agent-")) {
 		fail(`${label} did not record local agent id`, turn.metadataPath);
+	}
 }
 
 export function assertNotResumedFrom(label, turn, agentId) {
 	assertTurnMetadata(label, turn, { resumedAgent: false });
-	if (turn.metadata.run.agentId === agentId)
+	if (turn.metadata.run.agentId === agentId) {
 		fail(
 			`${label} reused original local SDK agent`,
-			JSON.stringify(
-				{ original: agentId, actual: turn.metadata.run.agentId },
-				null,
-				2,
-			),
+			JSON.stringify({ original: agentId, actual: turn.metadata.run.agentId }, null, 2),
 		);
+	}
 }
 
 export function createRunContext(prefix) {
@@ -470,16 +442,17 @@ export function createRunContext(prefix) {
 }
 
 export function parseTimeout() {
-	const timeoutMs = Number(
-		process.env.CURSOR_LOCAL_RESUME_SMOKE_TIMEOUT_MS || 300000,
-	);
-	if (!Number.isFinite(timeoutMs) || timeoutMs <= 0)
+	const timeoutMs = Number(process.env.CURSOR_LOCAL_RESUME_SMOKE_TIMEOUT_MS || 300000);
+	if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
 		fail("CURSOR_LOCAL_RESUME_SMOKE_TIMEOUT_MS must be a positive number");
+	}
 	return timeoutMs;
 }
 
 export function cleanupArtifactRoot(artifactRoot) {
-	if (process.env.CURSOR_LOCAL_RESUME_SMOKE_KEEP_ARTIFACTS === "1") return;
+	if (process.env.CURSOR_LOCAL_RESUME_SMOKE_KEEP_ARTIFACTS === "1") {
+		return;
+	}
 	try {
 		rmSync(artifactRoot, {
 			recursive: true,
@@ -489,7 +462,9 @@ export function cleanupArtifactRoot(artifactRoot) {
 		});
 	} catch (error) {
 		console.error(
-			scrubSmokeText(`[local-resume-smoke] warning: failed to remove temp artifacts: ${error instanceof Error ? error.message : String(error)}`),
+			scrubSmokeText(
+				`[local-resume-smoke] warning: failed to remove temp artifacts: ${error instanceof Error ? error.message : String(error)}`,
+			),
 		);
 	}
 }

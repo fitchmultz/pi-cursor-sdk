@@ -14,7 +14,10 @@ type CursorModelSelectEvent = { model: ExtensionContext["model"] };
 
 type CursorModelLifecycleSyncHandler = (ctx: CursorModelLifecycleContext) => Promise<void> | void;
 type CursorModelSessionStartHandler = ExtensionHandler<SessionStartEvent>;
-type CursorModelSelectHandler = (event: CursorModelSelectEvent, ctx: CursorModelLifecycleContext) => Promise<void> | void;
+type CursorModelSelectHandler = (
+	event: CursorModelSelectEvent,
+	ctx: CursorModelLifecycleContext,
+) => Promise<void> | void;
 type CursorModelTurnStartHandler = ExtensionHandler<TurnStartEvent>;
 type CursorModelBeforeAgentStartHandler = ExtensionHandler<BeforeAgentStartEvent, BeforeAgentStartEventResult>;
 
@@ -28,7 +31,10 @@ export function canEditSystemPromptOptions(
 export interface CursorModelLifecycleExtensionApi {
 	on(event: "session_start", handler: ExtensionHandler<SessionStartEvent>): void;
 	on(event: "before_agent_start", handler: CursorModelBeforeAgentStartHandler): void;
-	on(event: "model_select", handler: (event: CursorModelSelectEvent, ctx: ExtensionContext) => Promise<void> | void): void;
+	on(
+		event: "model_select",
+		handler: (event: CursorModelSelectEvent, ctx: ExtensionContext) => Promise<void> | void,
+	): void;
 	on(event: "turn_start", handler: ExtensionHandler<TurnStartEvent>): void;
 }
 

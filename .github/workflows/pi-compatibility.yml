@@ -7,19 +7,19 @@ on:
     inputs:
       automation-ref:
         type: string
-        default: ''
+        default: ""
       fork-artifact:
         description: Fork host prepared in this release run
         type: string
-        default: ''
+        default: ""
       official-version:
         description: Official stable version resolved for this run; blank resolves latest
         type: string
-        default: ''
+        default: ""
       fork-ref:
         description: Maintained fork commit resolved for this run; blank resolves main
         type: string
-        default: ''
+        default: ""
 
 permissions:
   actions: read

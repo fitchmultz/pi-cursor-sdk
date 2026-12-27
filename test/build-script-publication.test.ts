@@ -1,11 +1,20 @@
 import { execFile as execFileCallback, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	readdirSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { afterAll, describe, expect, it } from "vitest";
+import { assert, afterAll, describe, expect, it } from "vitest";
 
 const execFile = promisify(execFileCallback);
 const buildScript = fileURLToPath(new URL("../scripts/build.mjs", import.meta.url));
@@ -61,14 +70,18 @@ function writePreviousDist(cwd: string): void {
 async function waitForFile(path: string): Promise<void> {
 	const deadline = Date.now() + 20_000;
 	while (!existsSync(path)) {
-		if (Date.now() > deadline) throw new Error(`timed out waiting for ${path}`);
+		if (Date.now() > deadline) {
+			throw new Error(`timed out waiting for ${path}`);
+		}
 		await new Promise((resolve) => setTimeout(resolve, 5));
 	}
 }
 
 const fixtures: string[] = [];
 afterAll(() => {
-	for (const dir of fixtures) rmSync(dir, { force: true, recursive: true });
+	for (const dir of fixtures) {
+		rmSync(dir, { force: true, recursive: true });
+	}
 });
 
 describe("build.mjs publication", () => {
@@ -121,11 +134,7 @@ describe("build.mjs publication", () => {
 		const lockedName = `dist.staging.${deadPid}`;
 		mkdirSync(join(dir, lockedName, "partial"), { recursive: true });
 
-		const result = await runBuild(
-			dir,
-			{ BUILD_SWAP_FAULT: "stale-rm", LOCKED_STAGING_NAME: lockedName },
-			faultArgs(),
-		);
+		const result = await runBuild(dir, { BUILD_SWAP_FAULT: "stale-rm", LOCKED_STAGING_NAME: lockedName }, faultArgs());
 
 		expect(result.code).toBe(0);
 		expect(result.stderr).toContain("could not remove staging");
@@ -184,6 +193,7 @@ describe("build.mjs publication", () => {
 		expect(result.stderr).toContain("the previous build is retained at");
 		expect(readFileSync(join(dir, "dist", "winner.txt"), "utf8")).toBe("published");
 		expect(retained).toHaveLength(1);
+		assert.isDefined(retained[0]);
 		expect(readFileSync(join(dir, retained[0], "sentinel.txt"), "utf8")).toBe("previous build");
 		expect(stagingDirs(dir)).toEqual([]);
 	}, 10_000);
@@ -223,6 +233,7 @@ describe("build.mjs publication", () => {
 		const retained = previousDirs(dir);
 		expect(result.code).not.toBe(0);
 		expect(retained).toHaveLength(1);
+		assert.isDefined(retained[0]);
 		expect(readFileSync(join(dir, retained[0], "sentinel.txt"), "utf8")).toBe("previous build");
 		expect(result.stderr).toContain("the previous build is retained at");
 		expect(result.stderr).toContain(retained[0]);
@@ -239,12 +250,16 @@ describe("build.mjs publication", () => {
 		fixtures.push(barriers);
 		const env = { BUILD_SWAP_FAULT: "serialized-publication", BUILD_SWAP_BARRIER_DIR: barriers };
 
-		const [holder, healthy, failing] = await Promise.all(
-			["holder", "healthy", "failing"].map((role) => runBuild(dir, { ...env, BUILD_SWAP_ROLE: role }, faultArgs())),
-		);
+		const run = (role: string) => runBuild(dir, { ...env, BUILD_SWAP_ROLE: role }, faultArgs());
+		const [holder, healthy, failing] = await Promise.all([run("holder"), run("healthy"), run("failing")]);
 
 		// Both other builds waited for the lock while the holder failed and restored dist/.
-		expect(readdirSync(barriers).sort()).toEqual(["failing-waiting", "healthy-locked", "healthy-waiting", "holder-moved-dist"]);
+		expect(readdirSync(barriers).sort()).toEqual([
+			"failing-waiting",
+			"healthy-locked",
+			"healthy-waiting",
+			"holder-moved-dist",
+		]);
 		expect(healthy).toEqual({ code: 0, stderr: "" });
 		expect(readdirSync(join(dir, "dist"))).toEqual(["index.js"]);
 		for (const failed of [holder, failing]) {
@@ -281,6 +296,7 @@ describe("build.mjs publication", () => {
 		// The killed build's backup stays where it moved it; no build deletes it.
 		const stranded = previousDirs(dir);
 		expect(stranded).toHaveLength(1);
+		assert.isDefined(stranded[0]);
 		expect(readFileSync(join(dir, stranded[0], "sentinel.txt"), "utf8")).toBe("previous build");
 	}, 30_000);
 

@@ -39,8 +39,14 @@ describe("CursorToolCompletionLedger", () => {
 	it("does not reconcile shell starts with differently named completions", () => {
 		const ledger = new CursorToolCompletionLedger();
 		ledger.registerStartedToolCall("shell-a", { name: "shell", args: { command: "echo one" } });
-		expect(ledger.removeStartedToolCallForStep({ name: "bash", args: { command: "echo one" } }, "other")).toBeUndefined();
-		expect(ledger.removeStartedToolCallForStep({ name: "pi__bash", args: { command: "echo one" } }, "other")).toBeUndefined();
-		expect(ledger.removeStartedToolCallForStep({ type: "shell", args: { command: "echo one" } }, "other")).toBe("shell-a");
+		expect(
+			ledger.removeStartedToolCallForStep({ name: "bash", args: { command: "echo one" } }, "other"),
+		).toBeUndefined();
+		expect(
+			ledger.removeStartedToolCallForStep({ name: "pi__bash", args: { command: "echo one" } }, "other"),
+		).toBeUndefined();
+		expect(ledger.removeStartedToolCallForStep({ type: "shell", args: { command: "echo one" } }, "other")).toBe(
+			"shell-a",
+		);
 	});
 });

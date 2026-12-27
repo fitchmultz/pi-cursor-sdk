@@ -30,114 +30,128 @@ describe("streamCursor native replay live run: tool coalescing", () => {
 	beforeEach(resetCursorProviderTestState);
 	installCursorProviderVirtualTime();
 
-	it.each([false, true])("streams shell progress and waits past the usage deadline for the last call's sibling (mixed batch: %s)", async (mixedBatch) => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
-		const registeredTools: RegisteredTool[] = [];
-		await registerNativeToolDisplayForTest(registeredTools);
+	it.each([false, true])(
+		"streams shell progress and waits past the usage deadline for the last call's sibling (mixed batch: %s)",
+		async (mixedBatch) => {
+			process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+			const registeredTools: RegisteredTool[] = [];
+			await registerNativeToolDisplayForTest(registeredTools);
 
-		const run = deferredRunWait();
-		let siblingFinished = false;
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			if (mixedBatch) {
-				emitCompletedSdkToolCall(opts.onDelta, {
-					callId: "earlier", modelCallId: "model-call-earlier", name: "read", args: { path: "first.md" }, value: { content: "# First" },
-				});
-				opts.onDelta({ update: {
-					type: "model-call-completed", modelCallId: "model-call-earlier",
-					usage: { inputTokens: 10_000, outputTokens: 50, cacheReadTokens: 9_000, cacheWriteTokens: 0 },
-				} });
-			}
-			opts.onDelta({
-				update: {
-					type: "tool-call-started",
-					callId: "c1",
-					modelCallId: "model-call-parallel",
-					toolCall: { name: "read", args: { path: "size.md" } },
-				},
-			});
-			opts.onDelta({
-				update: {
-					type: "tool-call-started",
-					callId: "c2",
-					modelCallId: "model-call-parallel",
-					toolCall: { name: "bash", args: { command: "az keyvault show" } },
-				},
-			});
-			opts.onDelta({
-				update: {
-					type: "tool-call-completed",
-					callId: "c1",
-					modelCallId: "model-call-parallel",
-					toolCall: { name: "read", args: { path: "size.md" }, result: { status: "success", value: { content: "# Size" } } },
-				},
-			});
-			setTimeout(() => {
+			const run = deferredRunWait();
+			let siblingFinished = false;
+			const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+				if (mixedBatch) {
+					emitCompletedSdkToolCall(opts.onDelta, {
+						callId: "earlier",
+						modelCallId: "model-call-earlier",
+						name: "read",
+						args: { path: "first.md" },
+						value: { content: "# First" },
+					});
+					opts.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: "model-call-earlier",
+							usage: { inputTokens: 10_000, outputTokens: 50, cacheReadTokens: 9_000, cacheWriteTokens: 0 },
+						},
+					});
+				}
 				opts.onDelta({
 					update: {
-						type: "shell-output-delta",
-						event: { case: "stdout", value: { data: "{\"softDelete\":true}\n" } },
+						type: "tool-call-started",
+						callId: "c1",
+						modelCallId: "model-call-parallel",
+						toolCall: { name: "read", args: { path: "size.md" } },
 					},
 				});
-			}, 300);
-			setTimeout(() => {
-				siblingFinished = true;
+				opts.onDelta({
+					update: {
+						type: "tool-call-started",
+						callId: "c2",
+						modelCallId: "model-call-parallel",
+						toolCall: { name: "bash", args: { command: "az keyvault show" } },
+					},
+				});
 				opts.onDelta({
 					update: {
 						type: "tool-call-completed",
-						callId: "c2",
+						callId: "c1",
 						modelCallId: "model-call-parallel",
 						toolCall: {
-							name: "bash",
-							args: { command: "az keyvault show" },
-							result: { status: "success", value: { stdout: "{\"softDelete\":true}\n", stderr: "", exitCode: 0 } },
+							name: "read",
+							args: { path: "size.md" },
+							result: { status: "success", value: { content: "# Size" } },
 						},
 					},
 				});
-				opts.onDelta({
-					update: {
-						type: "model-call-completed",
-						modelCallId: "model-call-parallel",
-						usage: { inputTokens: 51_047, outputTokens: 612, cacheReadTokens: 47_234, cacheWriteTokens: 0 },
-					},
-				});
-			}, 900);
-			return asMockCursorRun({ id: "run-parallel", agentId: "agent-1", status: "running", wait: run.wait });
-		});
-		mockCreatedAgent({ send: mockSend });
-
-		try {
-			const streamed: Awaited<ReturnType<typeof collectEvents>> = [];
-			const consumePromise = (async () => {
-				for await (const event of streamCursor(makeModel(), makeContext(), { apiKey: "test-key" })) {
-					streamed.push(event);
-				}
-			})();
-
-			await vi.advanceTimersByTimeAsync(400);
-			expect(hasEventType(streamed, "done")).toBe(false);
-			expect(siblingFinished).toBe(false);
-			expect(collectThinkingDeltas(streamed)).toContain("Cursor shell stdout: {\"softDelete\":true}");
-
-			await vi.advanceTimersByTimeAsync(700);
-			await consumePromise;
-			const firstDone = getDoneEvent(streamed);
-
-			expect(firstDone.reason).toBe("toolUse");
-			expect(firstDone.message.content.filter(isToolCallBlock).map((block) => block.name)).toEqual(
-				mixedBatch ? ["read", "read", "bash"] : ["read", "bash"],
-			);
-			expect(firstDone.message.usage).toMatchObject({
-				input: 3_813,
-				output: 612,
-				cacheRead: 47_234,
-				cacheWrite: 0,
-				totalTokens: 51_659,
+				setTimeout(() => {
+					opts.onDelta({
+						update: {
+							type: "shell-output-delta",
+							event: { case: "stdout", value: { data: '{"softDelete":true}\n' } },
+						},
+					});
+				}, 300);
+				setTimeout(() => {
+					siblingFinished = true;
+					opts.onDelta({
+						update: {
+							type: "tool-call-completed",
+							callId: "c2",
+							modelCallId: "model-call-parallel",
+							toolCall: {
+								name: "bash",
+								args: { command: "az keyvault show" },
+								result: { status: "success", value: { stdout: '{"softDelete":true}\n', stderr: "", exitCode: 0 } },
+							},
+						},
+					});
+					opts.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: "model-call-parallel",
+							usage: { inputTokens: 51_047, outputTokens: 612, cacheReadTokens: 47_234, cacheWriteTokens: 0 },
+						},
+					});
+				}, 900);
+				return asMockCursorRun({ id: "run-parallel", agentId: "agent-1", status: "running", wait: run.wait });
 			});
-		} finally {
-			run.settle({ id: "run-parallel", status: "finished", result: "" });
-			await cursorProviderTestUtils.releaseAllPendingCursorLiveRunsForTests();
-		}
-	});
+			mockCreatedAgent({ send: mockSend });
+
+			try {
+				const streamed: Awaited<ReturnType<typeof collectEvents>> = [];
+				const consumePromise = (async () => {
+					for await (const event of streamCursor(makeModel(), makeContext(), { apiKey: "test-key" })) {
+						streamed.push(event);
+					}
+				})();
+
+				await vi.advanceTimersByTimeAsync(400);
+				expect(hasEventType(streamed, "done")).toBe(false);
+				expect(siblingFinished).toBe(false);
+				expect(collectThinkingDeltas(streamed)).toContain('Cursor shell stdout: {"softDelete":true}');
+
+				await vi.advanceTimersByTimeAsync(700);
+				await consumePromise;
+				const firstDone = getDoneEvent(streamed);
+
+				expect(firstDone.reason).toBe("toolUse");
+				expect(firstDone.message.content.filter(isToolCallBlock).map((block) => block.name)).toEqual(
+					mixedBatch ? ["read", "read", "bash"] : ["read", "bash"],
+				);
+				expect(firstDone.message.usage).toMatchObject({
+					input: 3_813,
+					output: 612,
+					cacheRead: 47_234,
+					cacheWrite: 0,
+					totalTokens: 51_659,
+				});
+			} finally {
+				run.settle({ id: "run-parallel", status: "finished", result: "" });
+				await cursorProviderTestUtils.releaseAllPendingCursorLiveRunsForTests();
+			}
+		},
+	);
 
 	it("releases a partial batch immediately if model-call-completed arrives before an orphaned started sibling finishes", async () => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
@@ -167,7 +181,11 @@ describe("streamCursor native replay live run: tool coalescing", () => {
 					type: "tool-call-completed",
 					callId: "c1",
 					modelCallId: "model-orphan",
-					toolCall: { name: "read", args: { path: "README.md" }, result: { status: "success", value: { content: "ok" } } },
+					toolCall: {
+						name: "read",
+						args: { path: "README.md" },
+						result: { status: "success", value: { content: "ok" } },
+					},
 				},
 			});
 			setTimeout(() => {
@@ -315,11 +333,19 @@ describe("streamCursor native replay live run: tool coalescing", () => {
 				});
 				controller.abort();
 			}, 250);
-			return asMockCursorRun({ id: "run-abort-race", agentId: "agent-1", status: "running", wait: run.wait, cancel: cancelRun });
+			return asMockCursorRun({
+				id: "run-abort-race",
+				agentId: "agent-1",
+				status: "running",
+				wait: run.wait,
+				cancel: cancelRun,
+			});
 		});
 		mockCreatedAgent({ send: mockSend });
 
-		const eventsPromise = collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key", signal: controller.signal }));
+		const eventsPromise = collectEvents(
+			streamCursor(makeModel(), makeContext(), { apiKey: "test-key", signal: controller.signal }),
+		);
 		await vi.advanceTimersByTimeAsync(260);
 		const events = await eventsPromise;
 
@@ -360,7 +386,9 @@ describe("streamCursor native replay live run: tool coalescing", () => {
 
 		try {
 			const startAt = Date.now();
-			const fastDone = getDoneEvent(await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" })));
+			const fastDone = getDoneEvent(
+				await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" })),
+			);
 			expect(Date.now() - startAt).toBe(157);
 			expect(fastDone.message.usage.cacheRead).toBe(19_000);
 		} finally {
@@ -414,7 +442,14 @@ describe("streamCursor native replay live run: tool coalescing", () => {
 			const bridgeStartAt = Date.now();
 			const bridgeStream = createAssistantMessageEventStream();
 			const bridgePartial = makeAssistantMessage();
-			const drainResult = await drainCursorLiveRunTurn(bridgeStream, bridgePartial, makeModel(), makeContext(), bridgeLiveRun, 0);
+			const drainResult = await drainCursorLiveRunTurn(
+				bridgeStream,
+				bridgePartial,
+				makeModel(),
+				makeContext(),
+				bridgeLiveRun,
+				0,
+			);
 			expect(drainResult).toBe("toolUse");
 			expect(Date.now() - bridgeStartAt).toBe(82);
 			expect(bridgePartial.usage.cacheRead).toBe(17_000);
@@ -464,7 +499,12 @@ describe("streamCursor native replay live run: tool coalescing", () => {
 						},
 					});
 				}, 420);
-				return asMockCursorRun({ id: "run-midwait-sibling", agentId: "agent-1", status: "running", wait: siblingRun.wait });
+				return asMockCursorRun({
+					id: "run-midwait-sibling",
+					agentId: "agent-1",
+					status: "running",
+					wait: siblingRun.wait,
+				});
 			}),
 		});
 

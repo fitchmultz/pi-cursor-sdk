@@ -26,11 +26,7 @@ export {
 	makeAssistantMessage,
 	makeContext,
 } from "./context-fixtures.js";
-export {
-	makeHarnessModel,
-	makeModel,
-	makeProviderModelConfig,
-} from "./model-fixtures.js";
+export { makeHarnessModel, makeModel, makeProviderModelConfig } from "./model-fixtures.js";
 export {
 	DEFAULT_ACTIVE_TOOL_NAMES,
 	DEFAULT_BUILTIN_TOOL_NAMES,

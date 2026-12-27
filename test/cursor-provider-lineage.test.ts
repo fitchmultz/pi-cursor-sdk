@@ -21,12 +21,14 @@ import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 function successfulAgent(agentId: string) {
 	return asMockSdkAgent({
 		agentId,
-		send: vi.fn().mockResolvedValue(asMockCursorRun({
-			id: `run-${agentId}`,
-			agentId,
-			status: "finished",
-			wait: vi.fn().mockResolvedValue({ id: `run-${agentId}`, status: "finished", result: "done" }),
-		})),
+		send: vi.fn().mockResolvedValue(
+			asMockCursorRun({
+				id: `run-${agentId}`,
+				agentId,
+				status: "finished",
+				wait: vi.fn().mockResolvedValue({ id: `run-${agentId}`, status: "finished", result: "done" }),
+			}),
+		),
 	});
 }
 
@@ -48,9 +50,7 @@ describe("cursor provider lineage", () => {
 				getEntries: vi.fn(() => []),
 			},
 		});
-		mockedCreate
-			.mockResolvedValueOnce(successfulAgent("agent-1"))
-			.mockResolvedValueOnce(successfulAgent("agent-2"));
+		mockedCreate.mockResolvedValueOnce(successfulAgent("agent-1")).mockResolvedValueOnce(successfulAgent("agent-2"));
 
 		await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 		await sessionAgentTestUtils.resetSessionCursorAgent();

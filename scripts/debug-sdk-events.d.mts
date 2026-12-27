@@ -45,10 +45,7 @@ export interface CursorSdkEventTimingSnapshot {
 	maxGapMs?: number;
 }
 
-export declare function parseDebugSdkEventsArgs(
-	argv: string[],
-	env?: NodeJS.ProcessEnv,
-): CursorDebugSdkEventsArgs;
+export declare function parseDebugSdkEventsArgs(argv: string[], env?: NodeJS.ProcessEnv): CursorDebugSdkEventsArgs;
 
 export declare function createTimingTracker(): {
 	eventCount: number;

@@ -57,26 +57,24 @@ import { __testUtils as cursorStateTestUtils } from "../../src/cursor-state.js";
 import { __testUtils as cursorHttp1TestUtils } from "../../src/cursor-http1.js";
 import { CURSOR_HTTP1_ENV } from "../../src/cursor-config.js";
 import { streamCursor, __testUtils as cursorProviderTestUtils } from "../../src/cursor-provider.js";
-import { registerCursorPiToolBridge, __testUtils as cursorPiToolBridgeTestUtils } from "../../src/cursor-pi-tool-bridge.js";
+import {
+	registerCursorPiToolBridge,
+	__testUtils as cursorPiToolBridgeTestUtils,
+} from "../../src/cursor-pi-tool-bridge.js";
 import { __testUtils as modelDiscoveryTestUtils } from "../../src/model-discovery.js";
 import { __testUtils as nativeToolDisplayTestUtils } from "../../src/cursor-native-tool-display-state.js";
 import { registerCursorNativeToolDisplay } from "../../src/cursor-native-tool-display-registration.js";
 import type { CursorNativeToolDisplayExtensionApi } from "../../src/cursor-native-tool-display-registration.js";
-import type { ModelListItem, Run, RunResult, SDKAgent, SendOptions } from "@cursor/sdk";
+import type { ModelListItem, Run, RunResult } from "@cursor/sdk";
 import type { AssistantMessage, AssistantMessageEvent, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
-import type { ExtensionAPI, ToolInfo } from "@earendil-works/pi-coding-agent";
+import { defineTool, type ExtensionAPI, type ToolInfo } from "@earendil-works/pi-coding-agent";
 import { installCursorSessionStoreMock } from "./cursor-session-store.js";
 import {
 	collectAssistantEvents,
 	createBridgePiHarness,
 	createBuiltinToolInfo,
-	createExtensionCommandContext,
-	createExtensionTestContext,
 	createPiHarness,
 	getCursorPiBridgeMcpUrl,
-	makeAssistantMessage,
-	makeContext,
-	makeModel,
 	type ExtensionContextOverrides,
 	type RegisteredTool,
 } from "./pi-harness.js";
@@ -106,9 +104,7 @@ export const mockedCreateAgentPlatform = vi.mocked(createAgentPlatform, { partia
 
 export type MockSdkAgent = Awaited<ReturnType<typeof Agent.create>>;
 
-export function asMockSdkAgent(
-	agent: Pick<MockSdkAgent, "send"> & Partial<Omit<MockSdkAgent, "send">>,
-): MockSdkAgent {
+export function asMockSdkAgent(agent: Pick<MockSdkAgent, "send"> & Partial<Omit<MockSdkAgent, "send">>): MockSdkAgent {
 	return {
 		agentId: "agent-1",
 		[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
@@ -117,15 +113,11 @@ export function asMockSdkAgent(
 	} as MockSdkAgent;
 }
 
-export function mockCreatedAgent(
-	agent: Pick<MockSdkAgent, "send"> & Partial<Omit<MockSdkAgent, "send">>,
-): void {
+export function mockCreatedAgent(agent: Pick<MockSdkAgent, "send"> & Partial<Omit<MockSdkAgent, "send">>): void {
 	mockedCreate.mockResolvedValue(asMockSdkAgent(agent));
 }
 
-export function asMockCursorRun(
-	run: Pick<Run, "id" | "agentId" | "status" | "wait"> & Partial<Run>,
-): Run {
+export function asMockCursorRun(run: Pick<Run, "id" | "agentId" | "status" | "wait"> & Partial<Run>): Run {
 	return {
 		cancel: vi.fn(),
 		supports: () => true,
@@ -148,17 +140,39 @@ export function emitCompletedSdkToolCall(
 	onDelta: CursorDeltaHandler,
 	call: { callId: string; name: string; args: unknown; value: unknown; modelCallId?: string },
 ): void {
-	onDelta({ update: { type: "tool-call-started", toolCall: { name: call.name, args: call.args }, callId: call.callId, modelCallId: call.modelCallId } });
-	onDelta({ update: { type: "tool-call-completed", toolCall: { name: call.name, result: { status: "success", value: call.value } }, callId: call.callId, modelCallId: call.modelCallId } });
+	onDelta({
+		update: {
+			type: "tool-call-started",
+			toolCall: { name: call.name, args: call.args },
+			callId: call.callId,
+			modelCallId: call.modelCallId,
+		},
+	});
+	onDelta({
+		update: {
+			type: "tool-call-completed",
+			toolCall: { name: call.name, result: { status: "success", value: call.value } },
+			callId: call.callId,
+			modelCallId: call.modelCallId,
+		},
+	});
 }
 
 /** Pi's toolResult message for a native tool call Pi executed successfully. */
 export function toolResultMessage(
 	toolCall: ToolCall,
-	result: Pick<ToolResultMessage, "content" | "details">,
+	result: { content: ToolResultMessage["content"]; details?: ToolResultMessage["details"] },
 	timestamp: number,
 ): ToolResultMessage {
-	return { role: "toolResult", toolCallId: toolCall.id, toolName: toolCall.name, content: result.content, details: result.details, isError: false, timestamp };
+	return {
+		role: "toolResult",
+		toolCallId: toolCall.id,
+		toolName: toolCall.name,
+		content: result.content,
+		...(result.details !== undefined && { details: result.details }),
+		isError: false,
+		timestamp,
+	};
 }
 
 export function getPiToolsMcpUrlFromAgentCreateOptions(options: CursorAgentCreateOptions): string {
@@ -190,12 +204,19 @@ export async function collectEvents(stream: ReturnType<typeof streamCursor>): Pr
 }
 
 export type AssistantStreamEventType = AssistantMessageEvent["type"];
-export type AssistantStreamEvent<TType extends AssistantStreamEventType> = Extract<AssistantMessageEvent, { type: TType }>;
+export type AssistantStreamEvent<TType extends AssistantStreamEventType> = Extract<
+	AssistantMessageEvent,
+	{ type: TType }
+>;
 export type CursorDeltaHandler = (event: { update: unknown }) => void;
 export type CursorStepHandler = (event: { step: unknown }) => void;
 export type CursorToolStreamEventType = "toolcall_start" | "toolcall_delta" | "toolcall_end";
 
-export const CURSOR_TOOL_STREAM_EVENT_TYPES = new Set<AssistantStreamEventType>(["toolcall_start", "toolcall_delta", "toolcall_end"]);
+export const CURSOR_TOOL_STREAM_EVENT_TYPES = new Set<AssistantStreamEventType>([
+	"toolcall_start",
+	"toolcall_delta",
+	"toolcall_end",
+]);
 
 export function isEventType<TType extends AssistantStreamEventType>(
 	event: AssistantMessageEvent,
@@ -205,11 +226,17 @@ export function isEventType<TType extends AssistantStreamEventType>(
 }
 
 export function collectTextDeltas(events: readonly AssistantMessageEvent[]): string {
-	return events.filter((event): event is AssistantStreamEvent<"text_delta"> => isEventType(event, "text_delta")).map((event) => event.delta).join("");
+	return events
+		.filter((event): event is AssistantStreamEvent<"text_delta"> => isEventType(event, "text_delta"))
+		.map((event) => event.delta)
+		.join("");
 }
 
 export function collectThinkingDeltas(events: readonly AssistantMessageEvent[]): string {
-	return events.filter((event): event is AssistantStreamEvent<"thinking_delta"> => isEventType(event, "thinking_delta")).map((event) => event.delta).join("");
+	return events
+		.filter((event): event is AssistantStreamEvent<"thinking_delta"> => isEventType(event, "thinking_delta"))
+		.map((event) => event.delta)
+		.join("");
 }
 
 export function getRequiredEvent<TType extends AssistantStreamEventType>(
@@ -217,7 +244,9 @@ export function getRequiredEvent<TType extends AssistantStreamEventType>(
 	type: TType,
 ): AssistantStreamEvent<TType> {
 	const event = events.find((candidate): candidate is AssistantStreamEvent<TType> => isEventType(candidate, type));
-	if (!event) throw new Error(`Expected ${type} event`);
+	if (!event) {
+		throw new Error(`Expected ${type} event`);
+	}
 	return event;
 }
 
@@ -232,7 +261,9 @@ export function hasEventType(events: readonly AssistantMessageEvent[], type: Ass
 	return events.some((event) => event.type === type);
 }
 
-export function isCursorToolStreamEvent(event: AssistantMessageEvent): event is AssistantStreamEvent<CursorToolStreamEventType> {
+export function isCursorToolStreamEvent(
+	event: AssistantMessageEvent,
+): event is AssistantStreamEvent<CursorToolStreamEventType> {
 	return CURSOR_TOOL_STREAM_EVENT_TYPES.has(event.type);
 }
 
@@ -259,7 +290,9 @@ export type CursorAgentPlatformForTest = Partial<Awaited<ReturnType<typeof creat
 
 export function getCreatedAgentOptions(callIndex = 0): CursorAgentCreateOptions {
 	const options = mockedCreate.mock.calls[callIndex]?.[0];
-	if (!options) throw new Error(`Expected Agent.create call ${callIndex}`);
+	if (!options) {
+		throw new Error(`Expected Agent.create call ${callIndex}`);
+	}
 	return options;
 }
 
@@ -282,7 +315,9 @@ export interface NativeToolDisplayTestPi {
 	runTurnStart: (ctxOverrides?: ExtensionContextOverrides) => Promise<void>;
 }
 
-export async function createNativeToolDisplayPiForTest(registeredTools: RegisteredTool[] = []): Promise<NativeToolDisplayTestPi> {
+export async function createNativeToolDisplayPiForTest(
+	registeredTools: RegisteredTool[] = [],
+): Promise<NativeToolDisplayTestPi> {
 	const pi = createPiHarness({
 		initialTools: ["read", "bash", "grep", "find", "ls", "edit", "write", "cursor"].map((name) =>
 			createBuiltinToolInfo(name),
@@ -291,8 +326,8 @@ export async function createNativeToolDisplayPiForTest(registeredTools: Register
 	const nativePi: CursorNativeToolDisplayExtensionApi = {
 		on: pi.on as CursorNativeToolDisplayExtensionApi["on"],
 		registerTool: (tool) => {
-			registeredTools.push(tool as RegisteredTool);
-			pi.registerTool(tool as RegisteredTool);
+			registeredTools.push(defineTool(tool));
+			pi.registerTool(tool);
 		},
 		getAllTools: pi.getAllTools,
 		getSettings: pi.getSettings,
@@ -323,13 +358,7 @@ export const cursorModelItems: ModelListItem[] = [
 			{
 				id: "reasoning",
 				displayName: "Reasoning",
-				values: [
-					{ value: "none" },
-					{ value: "low" },
-					{ value: "medium" },
-					{ value: "high" },
-					{ value: "extra-high" },
-				],
+				values: [{ value: "none" }, { value: "low" }, { value: "medium" }, { value: "high" }, { value: "extra-high" }],
 			},
 			{ id: "fast", displayName: "Fast", values: [{ value: "false" }, { value: "true" }] },
 		],
@@ -350,7 +379,11 @@ export const cursorModelItems: ModelListItem[] = [
 		displayName: "Opus 4.7",
 		parameters: [
 			{ id: "context", displayName: "Context", values: [{ value: "1m" }] },
-			{ id: "effort", displayName: "Effort", values: [{ value: "low" }, { value: "medium" }, { value: "high" }, { value: "xhigh" }] },
+			{
+				id: "effort",
+				displayName: "Effort",
+				values: [{ value: "low" }, { value: "medium" }, { value: "high" }, { value: "xhigh" }],
+			},
 			{ id: "thinking", displayName: "Thinking", values: [{ value: "false" }, { value: "true" }] },
 		],
 		variants: [
@@ -370,7 +403,11 @@ export const cursorModelItems: ModelListItem[] = [
 		displayName: "Sonnet 4.6",
 		parameters: [
 			{ id: "context", displayName: "Context", values: [{ value: "1m" }] },
-			{ id: "effort", displayName: "Effort", values: [{ value: "low" }, { value: "medium" }, { value: "high" }, { value: "xhigh" }] },
+			{
+				id: "effort",
+				displayName: "Effort",
+				values: [{ value: "low" }, { value: "medium" }, { value: "high" }, { value: "xhigh" }],
+			},
 			{ id: "thinking", displayName: "Thinking", values: [{ value: "false" }, { value: "true" }] },
 		],
 		variants: [
@@ -389,13 +426,16 @@ export const cursorModelItems: ModelListItem[] = [
 
 export async function resetCursorProviderTestState(): Promise<void> {
 	// The SDK mock does not cover direct REST reporting; only the real loopback bridge needs transport.
-	vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input, init) => {
-		const url = new URL(input instanceof Request ? input.url : String(input));
-		if (url.hostname !== "127.0.0.1") {
-			throw new Error("External fetch is disabled in offline provider tests");
-		}
-		return originalFetch(input, init);
-	}));
+	vi.stubGlobal(
+		"fetch",
+		vi.fn<typeof fetch>(async (input, init) => {
+			const url = new URL(input instanceof Request ? input.url : String(input));
+			if (url.hostname !== "127.0.0.1") {
+				throw new Error("External fetch is disabled in offline provider tests");
+			}
+			return originalFetch(input, init);
+		}),
+	);
 	vi.useRealTimers();
 	installCursorSessionStoreMock();
 	cloudLifecycleTestUtils.reset();

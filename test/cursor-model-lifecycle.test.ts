@@ -74,19 +74,12 @@ describe("registerCursorModelLifecycle", () => {
 			},
 		};
 		// Old hosts cannot emit this shape; new hosts must validate the complete event.
-		customEvent satisfies (
-			BeforeAgentStartEvent extends { messageType: string }
-				? BeforeAgentStartEvent
-				: Omit<BeforeAgentStartEvent, "prompt" | "images">
-		);
+		customEvent satisfies BeforeAgentStartEvent extends { messageType: string }
+			? BeforeAgentStartEvent
+			: Omit<BeforeAgentStartEvent, "prompt" | "images">;
 		const result = await beforeAgentStart(messageType === "user" ? userEvent : customEvent, ctx);
 
-		expect(calls).toEqual([
-			"session:cursor-model",
-			"sync:cursor-model",
-			"sync:cursor-model",
-			"before:cursor-model:",
-		]);
+		expect(calls).toEqual(["session:cursor-model", "sync:cursor-model", "sync:cursor-model", "before:cursor-model:"]);
 		expect(result).toEqual({ systemPrompt: " updated" });
 	});
 

@@ -11,7 +11,9 @@ function packageRoot(entry, name) {
 	let directory = dirname(realpathSync(entry));
 	while (true) {
 		const manifest = join(directory, "package.json");
-		if (existsSync(manifest) && json(manifest).name === name) return directory;
+		if (existsSync(manifest) && json(manifest).name === name) {
+			return directory;
+		}
 		const parent = dirname(directory);
 		assert.notEqual(parent, directory, `Could not find ${name} for ${entry}`);
 		directory = parent;
@@ -32,9 +34,13 @@ for (const name of JSON.parse(process.argv[1])) {
 	entries[name] = entry;
 }
 console.log(JSON.stringify(entries));`;
-	const result = spawnSync(process.execPath, ["--input-type=module", "--eval", code, JSON.stringify(specifiers)],
-		{ cwd: directory, encoding: "utf8" });
-	if (result.error) throw result.error;
+	const result = spawnSync(process.execPath, ["--input-type=module", "--eval", code, JSON.stringify(specifiers)], {
+		cwd: directory,
+		encoding: "utf8",
+	});
+	if (result.error) {
+		throw result.error;
+	}
 	assert.equal(result.status, 0, `ESM imports from ${directory} failed: ${result.stderr}`);
 	return JSON.parse(result.stdout);
 }
@@ -43,12 +49,30 @@ function checkBounded(z) {
 	const cases = [
 		[z.array(z.number()), z.maxLength(2), [1, "a", "b"], [1, 2], [1, "a"]],
 		[z.set(z.number()), z.maxSize(2), new Set([1, "a", "b"]), new Set([1, 2]), new Set([1, "a"])],
-		[z.map(z.string(), z.number()), z.maxSize(2), new Map([["a", 1], ["b", "x"], ["c", "y"]]),
-			new Map([["a", 1], ["b", 2]]), new Map([["a", 1], ["b", "x"]])],
+		[
+			z.map(z.string(), z.number()),
+			z.maxSize(2),
+			new Map([
+				["a", 1],
+				["b", "x"],
+				["c", "y"],
+			]),
+			new Map([
+				["a", 1],
+				["b", 2],
+			]),
+			new Map([
+				["a", 1],
+				["b", "x"],
+			]),
+		],
 	];
 	for (const [unbounded, limit, oversized, valid, invalid] of cases) {
 		const bounded = unbounded.check(limit);
-		assert.deepEqual(bounded.safeParse(oversized).error?.issues.map((issue) => issue.code), ["too_big"]);
+		assert.deepEqual(
+			bounded.safeParse(oversized).error?.issues.map((issue) => issue.code),
+			["too_big"],
+		);
 		assert.equal(bounded.safeParse(valid).success, true);
 		assert.equal(bounded.safeParse(invalid).error?.issues[0]?.code, "invalid_type");
 		assert.ok(unbounded.safeParse(oversized).error?.issues.some((issue) => issue.code === "invalid_type"));
@@ -74,15 +98,20 @@ for (const [specifier, url] of Object.entries(zodImports)) {
 	const version = versionFor(entry, "zod");
 	assert.equal(version, candidate.dependencies.zod, `SDK resolved the wrong ${specifier}`);
 	const module = await import(url);
-	if (specifier === "zod/v4" || specifier === "zod/v4-mini") checkBounded(module);
+	if (specifier === "zod/v4" || specifier === "zod/v4-mini") {
+		checkBounded(module);
+	}
 	resolved[specifier] = { entry, version };
 }
 for (const name of ["@modelcontextprotocol/server", "@modelcontextprotocol/core"]) {
 	const root = packageRoot(extensionRequire.resolve(name), name);
 	const url = importFrom(root, ["zod/v4"])["zod/v4"];
 	const entry = fileURLToPath(url);
-	assert.equal(packageRoot(entry, "zod"), realpathSync(join(root, "node_modules/zod")),
-		`${name} did not resolve its bundled Zod`);
+	assert.equal(
+		packageRoot(entry, "zod"),
+		realpathSync(join(root, "node_modules/zod")),
+		`${name} did not resolve its bundled Zod`,
+	);
 	const version = versionFor(entry, "zod");
 	const expected = json(join(candidatePath, "node_modules", name, "node_modules/zod/package.json")).version;
 	assert.equal(version, expected, `${name} resolved the wrong bundled Zod`);
@@ -91,7 +120,9 @@ for (const name of ["@modelcontextprotocol/server", "@modelcontextprotocol/core"
 }
 const runtime = globalThis.Bun ? "bun" : "import";
 const exports = ["@cursor/sdk", "@cursor/sdk/agent", "@cursor/sdk/sqlite"];
-if (runtime === "bun") exports.push("@cursor/sdk/bundled", "@cursor/sdk/bundled/sqlite");
+if (runtime === "bun") {
+	exports.push("@cursor/sdk/bundled", "@cursor/sdk/bundled/sqlite");
+}
 for (const url of Object.values(importFrom(realpathSync(installedPath), exports))) {
 	assert.equal(packageRoot(fileURLToPath(url), "@cursor/sdk"), sdkRoot);
 }

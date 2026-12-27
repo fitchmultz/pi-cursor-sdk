@@ -23,15 +23,15 @@ Review the changes in this checkout and tell me which tests I should run before 
 
 Use `/model` to switch models. When a model supports it, you can choose a context window, thinking level or speed at startup, for example `pi --model cursor/gpt-6.3-astra@1m --thinking medium`.
 
-| Command | What it does |
-| --- | --- |
-| `/cursor-mode plan` | Ask Cursor to plan first. Switch back with `/cursor-mode agent`. |
-| `/cursor-fast` | Toggle fast mode for a supported model. Select the model without `:fast` or `:slow` to change its saved preference. |
-| `/cursor-tools` | Check which Pi tools are eligible for sharing with Cursor. |
-| `/cursor-refresh-config` | Reload settings from disk. |
-| `/cursor-usage` | View Cursor billing estimates separately from Pi's context usage. |
-| `/cursor-abort` | Stop this session's active or pending local Cursor run. This doesn't undo completed work. |
-| `/cursor-local-resume-cleanup --dry-run` | Preview old local agents you can remove. Replace `--dry-run` with `--yes` to remove them. |
+| Command                                  | What it does                                                                                                        |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `/cursor-mode plan`                      | Ask Cursor to plan first. Switch back with `/cursor-mode agent`.                                                    |
+| `/cursor-fast`                           | Toggle fast mode for a supported model. Select the model without `:fast` or `:slow` to change its saved preference. |
+| `/cursor-tools`                          | Check which Pi tools are eligible for sharing with Cursor.                                                          |
+| `/cursor-refresh-config`                 | Reload settings from disk.                                                                                          |
+| `/cursor-usage`                          | View Cursor billing estimates separately from Pi's context usage.                                                   |
+| `/cursor-abort`                          | Stop this session's active or pending local Cursor run. This doesn't undo completed work.                           |
+| `/cursor-local-resume-cleanup --dry-run` | Preview old local agents you can remove. Replace `--dry-run` with `--yes` to remove them.                           |
 
 When you reopen a saved Pi session, the extension tries to reconnect to the local agent. If that fails, it starts a new one from the transcript and lets you know. Reattach images when you need Cursor to see them again. See [resume and storage](https://github.com/fitchmultz/pi-cursor-sdk/blob/main/docs/reference.md#resume-and-storage).
 

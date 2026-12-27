@@ -21,7 +21,12 @@ export type CursorSessionSendPlan =
 	| { mode: "bootstrap"; resetAgent: true; reason: "incremental_threshold" | "context_divergence" }
 	| { mode: "incremental"; resetAgent: false; reason: "incremental" };
 
-export function planCursorSessionSend(sendState: SessionCursorAgentSendState, context: CursorHistoryContext, nativeSourceRoles?: readonly string[], pendingBackground?: ReadonlySet<number>): CursorSessionSendPlan {
+export function planCursorSessionSend(
+	sendState: SessionCursorAgentSendState,
+	context: CursorHistoryContext,
+	nativeSourceRoles?: readonly string[],
+	pendingBackground?: ReadonlySet<number>,
+): CursorSessionSendPlan {
 	if (!sendState.bootstrapped) {
 		return { mode: "bootstrap", resetAgent: false, reason: "initial" };
 	}
@@ -41,7 +46,10 @@ export function buildCursorSessionSendPrompt(
 	followUp?: CursorBackgroundFollowUp,
 ): CursorPrompt {
 	const build = plan.mode === "bootstrap" ? buildCursorPrompt : buildCursorIncrementalPrompt;
-	if (!followUp) return build(context, options);
+	const first = followUp?.messages[0];
+	if (!followUp || !first) {
+		return build(context, options);
+	}
 	// Only the notices are new. A replacement agent also needs the history,
 	// without the same notices appearing twice in its bootstrap.
 	const background = buildCursorBackgroundPrompt(followUp.messages);
@@ -49,16 +57,18 @@ export function buildCursorSessionSendPrompt(
 	const roles = messages.map((message, index) => options.nativeSourceRoles?.[index] ?? message.role);
 	const keep = (_: unknown, index: number) => !followUp.persistedIndexes.has(index);
 	const imageTokenReserve = background.images.length * (options.imageTokenEstimate ?? 0);
-	const maxInputTokens = options.maxInputTokens === undefined
-		? undefined
-		: Math.max(1, options.maxInputTokens - imageTokenReserve);
-	const prompt = build({
-		...resolveCursorPiContext(context),
-		messages: [...messages.filter(keep), { role: "user", content: background.text, timestamp: followUp.messages[0].timestamp }],
-	}, {
-		...options,
-		...(maxInputTokens === undefined ? {} : { maxInputTokens }),
-		nativeSourceRoles: [...roles.filter(keep), "custom"],
-	});
+	const maxInputTokens =
+		options.maxInputTokens === undefined ? undefined : Math.max(1, options.maxInputTokens - imageTokenReserve);
+	const prompt = build(
+		{
+			...resolveCursorPiContext(context),
+			messages: [...messages.filter(keep), { role: "user", content: background.text, timestamp: first.timestamp }],
+		},
+		{
+			...options,
+			...(maxInputTokens === undefined ? {} : { maxInputTokens }),
+			nativeSourceRoles: [...roles.filter(keep), "custom"],
+		},
+	);
 	return { text: prompt.text, images: background.images };
 }

@@ -12,11 +12,11 @@
 - docs: refresh Cursor model examples for GPT-6.3 Astra and Claude Opus 5.5 (#612) ([12d72c6](https://github.com/fitchmultz/pi-cursor-sdk/commit/12d72c6bd5ccf201cdb15f51574e0ee3856a5bed))
 
 ### What's Changed
-* docs: refresh model examples to gpt-6.3-astra and claude-opus-5-5 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/612
-* docs: update fallback model count and verified official Pi 1.11.0 refresh race evidence by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/613
-* Test the Cursor provider against Pi 1.12.0 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/614
-* Remove the Z.ai release review and keep Cursor and Zod checks (PIF-448) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/615
 
+- docs: refresh model examples to gpt-6.3-astra and claude-opus-5-5 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/612
+- docs: update fallback model count and verified official Pi 1.11.0 refresh race evidence by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/613
+- Test the Cursor provider against Pi 1.12.0 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/614
+- Remove the Z.ai release review and keep Cursor and Zod checks (PIF-448) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/615
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.71...v0.5.72
 
@@ -28,8 +28,8 @@
 - Test the Cursor provider against Pi 1.11.0 (#610) ([fbe29d0](https://github.com/fitchmultz/pi-cursor-sdk/commit/fbe29d087ccc94c059376ed13bced36b9ccb09c6))
 
 ### What's Changed
-* Test the Cursor provider against Pi 1.11.0 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/610
 
+- Test the Cursor provider against Pi 1.11.0 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/610
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.70...v0.5.71
 
@@ -41,46 +41,53 @@
 - chore(catalog): refresh Cursor fallback model snapshots (#606) ([038d4ba](https://github.com/fitchmultz/pi-cursor-sdk/commit/038d4ba2fa3188c139f397db9f746fc0f527cf45))
 
 ### What's Changed
-* chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/606
 
+- chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/606
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.69...v0.5.70
 
 ## 0.5.69 - 2026-12-19
 
 <!-- npm-release:unreleased:start -->
+
 - Cursor conversation transcripts mark omitted audio, video and documents, and bridged Pi tools return their metadata instead of raw attachment data.
+
 <!-- npm-release:unreleased:end -->
 
 - Preserve omitted media in Cursor transcripts without sending Pi tool payloads (#608) ([931ab19](https://github.com/fitchmultz/pi-cursor-sdk/commit/931ab1922a807bc72b5225fee533164d26479774))
 
 ### What's Changed
-* Keep audio, video and document placeholders without sending raw Pi tool payloads by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/608
 
+- Keep audio, video and document placeholders without sending raw Pi tool payloads by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/608
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.68...v0.5.69
 
 ## 0.5.68 - 2026-12-18
 
 <!-- npm-release:unreleased:start -->
+
 - Cursor background messages keep text and images in order without sending audio, documents or videos as images.
+
 <!-- npm-release:unreleased:end -->
 
 - Handle Pi media attachments in Cursor prompts and release reviews (#607) ([5e24b73](https://github.com/fitchmultz/pi-cursor-sdk/commit/5e24b73b3dfbafe69c8c6e127eea95094280c590))
 
 ### What's Changed
-* Handle Pi media attachments in Cursor prompts and release reviews by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/607
 
+- Handle Pi media attachments in Cursor prompts and release reviews by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/607
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.67...v0.5.68
 
 ## 0.5.67 - 2026-12-17
 
 <!-- npm-release:unreleased:start -->
+
 - Fix terminal cleanup errors when two extension versions share Pi. Keep side calls from running twice or using the wrong session’s billing settings when an older host handles a request.
+
 <!-- npm-release:unreleased:end -->
 
 <!-- npm-release:carried:start -->
+
 - When Cursor omits read content, Pi reads the local preview once per completion and skips repeat reads for duplicate events with the same ID (#388).
 - Keep the local Cursor agent and its context when extensions such as pi-lens or pi-subagents add background messages after tool results. If Cursor can’t accept a notice mid-run, it receives it as a follow-up (#392).
 - Fix “ownership is unavailable” errors when sessions share a `ModelRuntime` in hosts such as Pendant for VS Code. Each live session keeps its own tools, preferences and usage journal, and shutting down the registering session hands Cursor provider registration to a surviving live sibling so model refresh and auth keep working without a reload (#513).
@@ -91,6 +98,7 @@
 - Select the Cursor billing team with `PI_CURSOR_TEAM_ID` or personal `teamId`. Model catalogs, agent reuse and resume respect team changes; usage refresh and Cloud cleanup retain the original team (#449). Older releases cannot resume sends in sessions with team-tagged usage records; stay on a team-aware version or start a new session after downgrading.
 
 - Fix model refresh failures when an older host shares its Cursor provider with a newer session. `/cursor-refresh-models` now explains when the host cannot confirm a live catalog.
+
 <!-- npm-release:carried:end -->
 
 - Supersedes unpublished 0.5.66 from 145ed2dfacae22097c06f42d29180c45afcc93a7. Includes all changes since v0.5.62; the original release records remain unchanged.
@@ -98,38 +106,43 @@
 - fix: share output filters and preserve request ownership across Cursor updates (#605) ([9fe4d3b](https://github.com/fitchmultz/pi-cursor-sdk/commit/9fe4d3b51673b60414a5bd09d0409509cfc59a5f))
 
 ### What's Changed
-* docs: clarify local and Cloud Cursor README and map architecture in AGENTS.md by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/591
-* Fix Cursor prompt sanitization when Pi inserts model guidance by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/592
-* Reuse verified Pi compatibility checks and retire outdated Cursor fallbacks by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/593
-* Use native Node entry and exit handling and refresh workflow pins by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/594
-* chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/573
-* fix: count local messages with one transcript snapshot by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/595
-* fix(tui): filter Cursor SDK console output on Bun by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/597
-* fix: honor MCP tool timeout with Cursor SDK 1.5+ and document setting-source troubleshooting by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/596
-* feat: expose Cursor Router modes as saved Pi model variants by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/598
-* fix: preserve model-call cache splits across parallel tools and stop turns by @wuhaoyujerry in https://github.com/fitchmultz/pi-cursor-sdk/pull/577
-* fix: read each native fallback preview once per completion by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/600
-* feat: select Cursor billing team for SDK runs by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/599
-* fix: keep local Cursor runs alive for background notices after tools by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/601
-* Serve receipt-less side calls from the sole live session by @komapa in https://github.com/fitchmultz/pi-cursor-sdk/pull/587
-* fix: delegate shared Cursor runtime requests to the live receipt owner by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/602
-* Verify long Cursor transcripts and keep replay and session tests focused by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/603
-* Fix model refresh when a shared Pi host runs an older Cursor extension by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/604
-* Keep output and request ownership intact when Pi loads different Cursor versions by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/605
+
+- docs: clarify local and Cloud Cursor README and map architecture in AGENTS.md by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/591
+- Fix Cursor prompt sanitization when Pi inserts model guidance by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/592
+- Reuse verified Pi compatibility checks and retire outdated Cursor fallbacks by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/593
+- Use native Node entry and exit handling and refresh workflow pins by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/594
+- chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/573
+- fix: count local messages with one transcript snapshot by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/595
+- fix(tui): filter Cursor SDK console output on Bun by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/597
+- fix: honor MCP tool timeout with Cursor SDK 1.5+ and document setting-source troubleshooting by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/596
+- feat: expose Cursor Router modes as saved Pi model variants by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/598
+- fix: preserve model-call cache splits across parallel tools and stop turns by @wuhaoyujerry in https://github.com/fitchmultz/pi-cursor-sdk/pull/577
+- fix: read each native fallback preview once per completion by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/600
+- feat: select Cursor billing team for SDK runs by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/599
+- fix: keep local Cursor runs alive for background notices after tools by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/601
+- Serve receipt-less side calls from the sole live session by @komapa in https://github.com/fitchmultz/pi-cursor-sdk/pull/587
+- fix: delegate shared Cursor runtime requests to the live receipt owner by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/602
+- Verify long Cursor transcripts and keep replay and session tests focused by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/603
+- Fix model refresh when a shared Pi host runs an older Cursor extension by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/604
+- Keep output and request ownership intact when Pi loads different Cursor versions by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/605
 
 ### New Contributors
-* @wuhaoyujerry made their first contribution in https://github.com/fitchmultz/pi-cursor-sdk/pull/577
-* @komapa made their first contribution in https://github.com/fitchmultz/pi-cursor-sdk/pull/587
+
+- @wuhaoyujerry made their first contribution in https://github.com/fitchmultz/pi-cursor-sdk/pull/577
+- @komapa made their first contribution in https://github.com/fitchmultz/pi-cursor-sdk/pull/587
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.62...v0.5.67
 
 ## 0.5.66 - 2026-12-17
 
 <!-- npm-release:unreleased:start -->
+
 - Fix model refresh failures when an older host shares its Cursor provider with a newer session. `/cursor-refresh-models` now explains when the host cannot confirm a live catalog.
+
 <!-- npm-release:unreleased:end -->
 
 <!-- npm-release:carried:start -->
+
 - When Cursor omits read content, Pi reads the local preview once per completion and skips repeat reads for duplicate events with the same ID (#388).
 - Keep the local Cursor agent and its context when extensions such as pi-lens or pi-subagents add background messages after tool results. If Cursor can’t accept a notice mid-run, it receives it as a follow-up (#392).
 - Fix “ownership is unavailable” errors when sessions share a `ModelRuntime` in hosts such as Pendant for VS Code. Each live session keeps its own tools, preferences and usage journal, and shutting down the registering session hands Cursor provider registration to a surviving live sibling so model refresh and auth keep working without a reload (#513).
@@ -138,6 +151,7 @@
 - Choose Auto Cost, Auto Balance or Auto Intelligence in Pi and save a Cursor Router mode as your default. Bare `cursor/auto-smart` still follows Cursor's default; unavailable modes report an error instead of switching policies (#531).
 - Preserve real Cursor `model-call-completed` cache splits across parallel native tool batches and post-tool `stop` turns, and ignore `system` message position in context fingerprints so pre-system custom messages do not recreate the pooled agent on turn 2.
 - Select the Cursor billing team with `PI_CURSOR_TEAM_ID` or personal `teamId`. Model catalogs, agent reuse and resume respect team changes; usage refresh and Cloud cleanup retain the original team (#449). Older releases cannot resume sends in sessions with team-tagged usage records; stay on a team-aware version or start a new session after downgrading.
+
 <!-- npm-release:carried:end -->
 
 - Supersedes unpublished 0.5.65 from 31c8f62cc45b5f4dce4545f3f238e92cd2c85dc8. Includes all changes since v0.5.62; the original release records remain unchanged.
@@ -145,27 +159,29 @@
 - Fix model refresh when a shared Pi host runs an older Cursor extension (#604) ([81f703f](https://github.com/fitchmultz/pi-cursor-sdk/commit/81f703f752801ab1d333ae6040be22b0c2d1d250))
 
 ### What's Changed
-* docs: clarify local and Cloud Cursor README and map architecture in AGENTS.md by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/591
-* Fix Cursor prompt sanitization when Pi inserts model guidance by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/592
-* Reuse verified Pi compatibility checks and retire outdated Cursor fallbacks by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/593
-* Use native Node entry and exit handling and refresh workflow pins by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/594
-* chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/573
-* fix: count local messages with one transcript snapshot by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/595
-* fix(tui): filter Cursor SDK console output on Bun by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/597
-* fix: honor MCP tool timeout with Cursor SDK 1.5+ and document setting-source troubleshooting by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/596
-* feat: expose Cursor Router modes as saved Pi model variants by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/598
-* fix: preserve model-call cache splits across parallel tools and stop turns by @wuhaoyujerry in https://github.com/fitchmultz/pi-cursor-sdk/pull/577
-* fix: read each native fallback preview once per completion by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/600
-* feat: select Cursor billing team for SDK runs by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/599
-* fix: keep local Cursor runs alive for background notices after tools by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/601
-* Serve receipt-less side calls from the sole live session by @komapa in https://github.com/fitchmultz/pi-cursor-sdk/pull/587
-* fix: delegate shared Cursor runtime requests to the live receipt owner by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/602
-* Verify long Cursor transcripts and keep replay and session tests focused by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/603
-* Fix model refresh when a shared Pi host runs an older Cursor extension by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/604
+
+- docs: clarify local and Cloud Cursor README and map architecture in AGENTS.md by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/591
+- Fix Cursor prompt sanitization when Pi inserts model guidance by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/592
+- Reuse verified Pi compatibility checks and retire outdated Cursor fallbacks by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/593
+- Use native Node entry and exit handling and refresh workflow pins by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/594
+- chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/573
+- fix: count local messages with one transcript snapshot by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/595
+- fix(tui): filter Cursor SDK console output on Bun by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/597
+- fix: honor MCP tool timeout with Cursor SDK 1.5+ and document setting-source troubleshooting by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/596
+- feat: expose Cursor Router modes as saved Pi model variants by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/598
+- fix: preserve model-call cache splits across parallel tools and stop turns by @wuhaoyujerry in https://github.com/fitchmultz/pi-cursor-sdk/pull/577
+- fix: read each native fallback preview once per completion by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/600
+- feat: select Cursor billing team for SDK runs by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/599
+- fix: keep local Cursor runs alive for background notices after tools by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/601
+- Serve receipt-less side calls from the sole live session by @komapa in https://github.com/fitchmultz/pi-cursor-sdk/pull/587
+- fix: delegate shared Cursor runtime requests to the live receipt owner by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/602
+- Verify long Cursor transcripts and keep replay and session tests focused by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/603
+- Fix model refresh when a shared Pi host runs an older Cursor extension by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/604
 
 ### New Contributors
-* @wuhaoyujerry made their first contribution in https://github.com/fitchmultz/pi-cursor-sdk/pull/577
-* @komapa made their first contribution in https://github.com/fitchmultz/pi-cursor-sdk/pull/587
+
+- @wuhaoyujerry made their first contribution in https://github.com/fitchmultz/pi-cursor-sdk/pull/577
+- @komapa made their first contribution in https://github.com/fitchmultz/pi-cursor-sdk/pull/587
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.62...v0.5.66
 
@@ -175,6 +191,7 @@
 <!-- npm-release:unreleased:end -->
 
 <!-- npm-release:carried:start -->
+
 - When Cursor omits read content, Pi reads the local preview once per completion and skips repeat reads for duplicate events with the same ID (#388).
 - Keep the local Cursor agent and its context when extensions such as pi-lens or pi-subagents add background messages after tool results. If Cursor can’t accept a notice mid-run, it receives it as a follow-up (#392).
 - Fix “ownership is unavailable” errors when sessions share a `ModelRuntime` in hosts such as Pendant for VS Code. Each live session keeps its own tools, preferences and usage journal, and shutting down the registering session hands Cursor provider registration to a surviving live sibling so model refresh and auth keep working without a reload (#513).
@@ -183,6 +200,7 @@
 - Choose Auto Cost, Auto Balance or Auto Intelligence in Pi and save a Cursor Router mode as your default. Bare `cursor/auto-smart` still follows Cursor's default; unavailable modes report an error instead of switching policies (#531).
 - Preserve real Cursor `model-call-completed` cache splits across parallel native tool batches and post-tool `stop` turns, and ignore `system` message position in context fingerprints so pre-system custom messages do not recreate the pooled agent on turn 2.
 - Select the Cursor billing team with `PI_CURSOR_TEAM_ID` or personal `teamId`. Model catalogs, agent reuse and resume respect team changes; usage refresh and Cloud cleanup retain the original team (#449). Older releases cannot resume sends in sessions with team-tagged usage records; stay on a team-aware version or start a new session after downgrading.
+
 <!-- npm-release:carried:end -->
 
 - Supersedes unpublished 0.5.64 from 33560d145a4ef86243070c46111998bdb485ff22. Includes all changes since v0.5.62; the original release records remain unchanged.
@@ -190,32 +208,35 @@
 - Qualify Cursor transcript counts and separate replay and ownership tests (#603) ([5def539](https://github.com/fitchmultz/pi-cursor-sdk/commit/5def5399e00e07be47724e68fcdaf564e4164500))
 
 ### What's Changed
-* docs: clarify local and Cloud Cursor README and map architecture in AGENTS.md by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/591
-* Fix Cursor prompt sanitization when Pi inserts model guidance by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/592
-* Reuse verified Pi compatibility checks and retire outdated Cursor fallbacks by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/593
-* Use native Node entry and exit handling and refresh workflow pins by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/594
-* chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/573
-* fix: count local messages with one transcript snapshot by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/595
-* fix(tui): filter Cursor SDK console output on Bun by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/597
-* fix: honor MCP tool timeout with Cursor SDK 1.5+ and document setting-source troubleshooting by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/596
-* feat: expose Cursor Router modes as saved Pi model variants by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/598
-* fix: preserve model-call cache splits across parallel tools and stop turns by @wuhaoyujerry in https://github.com/fitchmultz/pi-cursor-sdk/pull/577
-* fix: read each native fallback preview once per completion by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/600
-* feat: select Cursor billing team for SDK runs by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/599
-* fix: keep local Cursor runs alive for background notices after tools by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/601
-* Serve receipt-less side calls from the sole live session by @komapa in https://github.com/fitchmultz/pi-cursor-sdk/pull/587
-* fix: delegate shared Cursor runtime requests to the live receipt owner by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/602
-* Verify long Cursor transcripts and keep replay and session tests focused by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/603
+
+- docs: clarify local and Cloud Cursor README and map architecture in AGENTS.md by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/591
+- Fix Cursor prompt sanitization when Pi inserts model guidance by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/592
+- Reuse verified Pi compatibility checks and retire outdated Cursor fallbacks by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/593
+- Use native Node entry and exit handling and refresh workflow pins by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/594
+- chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/573
+- fix: count local messages with one transcript snapshot by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/595
+- fix(tui): filter Cursor SDK console output on Bun by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/597
+- fix: honor MCP tool timeout with Cursor SDK 1.5+ and document setting-source troubleshooting by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/596
+- feat: expose Cursor Router modes as saved Pi model variants by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/598
+- fix: preserve model-call cache splits across parallel tools and stop turns by @wuhaoyujerry in https://github.com/fitchmultz/pi-cursor-sdk/pull/577
+- fix: read each native fallback preview once per completion by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/600
+- feat: select Cursor billing team for SDK runs by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/599
+- fix: keep local Cursor runs alive for background notices after tools by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/601
+- Serve receipt-less side calls from the sole live session by @komapa in https://github.com/fitchmultz/pi-cursor-sdk/pull/587
+- fix: delegate shared Cursor runtime requests to the live receipt owner by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/602
+- Verify long Cursor transcripts and keep replay and session tests focused by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/603
 
 ### New Contributors
-* @wuhaoyujerry made their first contribution in https://github.com/fitchmultz/pi-cursor-sdk/pull/577
-* @komapa made their first contribution in https://github.com/fitchmultz/pi-cursor-sdk/pull/587
+
+- @wuhaoyujerry made their first contribution in https://github.com/fitchmultz/pi-cursor-sdk/pull/577
+- @komapa made their first contribution in https://github.com/fitchmultz/pi-cursor-sdk/pull/587
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.62...v0.5.65
 
 ## 0.5.64 - 2026-12-17
 
 <!-- npm-release:unreleased:start -->
+
 - When Cursor omits read content, Pi reads the local preview once per completion and skips repeat reads for duplicate events with the same ID (#388).
 - Keep the local Cursor agent and its context when extensions such as pi-lens or pi-subagents add background messages after tool results. If Cursor can’t accept a notice mid-run, it receives it as a follow-up (#392).
 - Fix “ownership is unavailable” errors when sessions share a `ModelRuntime` in hosts such as Pendant for VS Code. Each live session keeps its own tools, preferences and usage journal, and shutting down the registering session hands Cursor provider registration to a surviving live sibling so model refresh and auth keep working without a reload (#513).
@@ -224,6 +245,7 @@
 - Choose Auto Cost, Auto Balance or Auto Intelligence in Pi and save a Cursor Router mode as your default. Bare `cursor/auto-smart` still follows Cursor's default; unavailable modes report an error instead of switching policies (#531).
 - Preserve real Cursor `model-call-completed` cache splits across parallel native tool batches and post-tool `stop` turns, and ignore `system` message position in context fingerprints so pre-system custom messages do not recreate the pooled agent on turn 2.
 - Select the Cursor billing team with `PI_CURSOR_TEAM_ID` or personal `teamId`. Model catalogs, agent reuse and resume respect team changes; usage refresh and Cloud cleanup retain the original team (#449). Older releases cannot resume sends in sessions with team-tagged usage records; stay on a team-aware version or start a new session after downgrading.
+
 <!-- npm-release:unreleased:end -->
 
 - Supersedes unpublished 0.5.63 from fba645e3090132663c7a53ac3de139ce26ebff6e. Includes all changes since v0.5.62; the original release records remain unchanged.
@@ -231,25 +253,27 @@
 - fix: delegate shared Cursor runtime requests to the live receipt owner (#602) ([77b017f](https://github.com/fitchmultz/pi-cursor-sdk/commit/77b017f23471d3ae339f3385fd0442b4703eed0d))
 
 ### What's Changed
-* docs: clarify local and Cloud Cursor README and map architecture in AGENTS.md by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/591
-* Fix Cursor prompt sanitization when Pi inserts model guidance by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/592
-* Reuse verified Pi compatibility checks and retire outdated Cursor fallbacks by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/593
-* Use native Node entry and exit handling and refresh workflow pins by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/594
-* chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/573
-* fix: count local messages with one transcript snapshot by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/595
-* fix(tui): filter Cursor SDK console output on Bun by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/597
-* fix: honor MCP tool timeout with Cursor SDK 1.5+ and document setting-source troubleshooting by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/596
-* feat: expose Cursor Router modes as saved Pi model variants by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/598
-* fix: preserve model-call cache splits across parallel tools and stop turns by @wuhaoyujerry in https://github.com/fitchmultz/pi-cursor-sdk/pull/577
-* fix: read each native fallback preview once per completion by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/600
-* feat: select Cursor billing team for SDK runs by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/599
-* fix: keep local Cursor runs alive for background notices after tools by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/601
-* Serve receipt-less side calls from the sole live session by @komapa in https://github.com/fitchmultz/pi-cursor-sdk/pull/587
-* fix: delegate shared Cursor runtime requests to the live receipt owner by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/602
+
+- docs: clarify local and Cloud Cursor README and map architecture in AGENTS.md by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/591
+- Fix Cursor prompt sanitization when Pi inserts model guidance by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/592
+- Reuse verified Pi compatibility checks and retire outdated Cursor fallbacks by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/593
+- Use native Node entry and exit handling and refresh workflow pins by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/594
+- chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/573
+- fix: count local messages with one transcript snapshot by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/595
+- fix(tui): filter Cursor SDK console output on Bun by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/597
+- fix: honor MCP tool timeout with Cursor SDK 1.5+ and document setting-source troubleshooting by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/596
+- feat: expose Cursor Router modes as saved Pi model variants by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/598
+- fix: preserve model-call cache splits across parallel tools and stop turns by @wuhaoyujerry in https://github.com/fitchmultz/pi-cursor-sdk/pull/577
+- fix: read each native fallback preview once per completion by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/600
+- feat: select Cursor billing team for SDK runs by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/599
+- fix: keep local Cursor runs alive for background notices after tools by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/601
+- Serve receipt-less side calls from the sole live session by @komapa in https://github.com/fitchmultz/pi-cursor-sdk/pull/587
+- fix: delegate shared Cursor runtime requests to the live receipt owner by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/602
 
 ### New Contributors
-* @wuhaoyujerry made their first contribution in https://github.com/fitchmultz/pi-cursor-sdk/pull/577
-* @komapa made their first contribution in https://github.com/fitchmultz/pi-cursor-sdk/pull/587
+
+- @wuhaoyujerry made their first contribution in https://github.com/fitchmultz/pi-cursor-sdk/pull/577
+- @komapa made their first contribution in https://github.com/fitchmultz/pi-cursor-sdk/pull/587
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.62...v0.5.64
 
@@ -261,8 +285,8 @@
 - docs: explain local and cloud Cursor workflows and map provider internals (#591) ([e07a566](https://github.com/fitchmultz/pi-cursor-sdk/commit/e07a566b3646b0d96f48a98677e9fedef99c5fbb))
 
 ### What's Changed
-* docs: clarify local and Cloud Cursor README and map architecture in AGENTS.md by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/591
 
+- docs: clarify local and Cloud Cursor README and map architecture in AGENTS.md by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/591
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.62...v0.5.63
 
@@ -272,7 +296,9 @@
 <!-- npm-release:unreleased:end -->
 
 <!-- npm-release:carried:start -->
+
 - On Fitch Pi with flag reset support, restarting no longer repeats a consumed `--cursor-local-force` or brings back an invalid `--cursor-mode` after you correct it (PIF-362).
+
 <!-- npm-release:carried:end -->
 
 - Supersedes unpublished 0.5.61 from 403b0bfb06fa87cd6708d9ce8c1178fd2c780b6e. Includes all changes since v0.5.60; the original release records remain unchanged.
@@ -280,51 +306,57 @@
 - Isolate native Cursor fixture state and preserve test failure output (PIF-362) (#590) ([4c122c9](https://github.com/fitchmultz/pi-cursor-sdk/commit/4c122c9482705627ed8c1768b76531ccbc370768))
 
 ### What's Changed
-* Keep consumed Cursor force and corrected mode overrides cleared across restart by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/589
-* Isolate native Cursor fixture state and preserve test failure output by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/590
 
+- Keep consumed Cursor force and corrected mode overrides cleared across restart by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/589
+- Isolate native Cursor fixture state and preserve test failure output by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/590
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.60...v0.5.62
 
 ## 0.5.61 - 2026-12-14
 
 <!-- npm-release:unreleased:start -->
+
 - On Fitch Pi with flag reset support, restarting no longer repeats a consumed `--cursor-local-force` or brings back an invalid `--cursor-mode` after you correct it (PIF-362).
+
 <!-- npm-release:unreleased:end -->
 
 - Keep consumed Cursor force and corrected mode overrides cleared across restart (PIF-362) (#589) ([f0a5d7b](https://github.com/fitchmultz/pi-cursor-sdk/commit/f0a5d7b8c2c632c6f18c2169ac18d8541b538614))
 
 ### What's Changed
-* Keep consumed Cursor force and corrected mode overrides cleared across restart by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/589
 
+- Keep consumed Cursor force and corrected mode overrides cleared across restart by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/589
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.60...v0.5.61
 
 ## 0.5.60 - 2026-12-14
 
 <!-- npm-release:unreleased:start -->
+
 - Local agents now honor an explicit sandbox opt-out in your personal Cursor SDK settings or environment, even when Cursor has a sandbox policy. Remove the opt-out to inherit that policy. Project settings can request sandboxing but cannot disable it (PIF-362).
+
 <!-- npm-release:unreleased:end -->
 
 - Honor explicit local Cursor sandbox settings without weakening inherited policy (PIF-362) (#588) ([86f1a36](https://github.com/fitchmultz/pi-cursor-sdk/commit/86f1a3675a2a8eff60623c8390394bd6dd3606a8))
 
 ### What's Changed
-* Honor explicit Cursor sandbox opt-outs and preserve inherited policy by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/588
 
+- Honor explicit Cursor sandbox opt-outs and preserve inherited policy by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/588
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.59...v0.5.60
 
 ## 0.5.59 - 2026-12-12
 
 <!-- npm-release:unreleased:start -->
+
 - On Windows, Cursor keeps its own shell choice so local commands work even when Pi finds Git Bash outside `PATH` (PEA-248).
+
 <!-- npm-release:unreleased:end -->
 
 - Keep Cursor’s Windows shell selection and stabilize RPC shutdown checks (#586) ([022ee3f](https://github.com/fitchmultz/pi-cursor-sdk/commit/022ee3f50f3ff295df9c39cbd1429fbfe70fdc03))
 
 ### What's Changed
-* Keep Cursor’s Windows shell selection and stabilize RPC shutdown checks by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/586
 
+- Keep Cursor’s Windows shell selection and stabilize RPC shutdown checks by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/586
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.58...v0.5.59
 
@@ -334,6 +366,7 @@
 <!-- npm-release:unreleased:end -->
 
 <!-- npm-release:carried:start -->
+
 - Require Pi 1.9.0 or later. When aliases are enabled, `--list-models` lists canonical Cursor models before aliases, and `/model` search favors them on close matches (PEA-243).
 - Windows support is best-effort, without a CI lane (PEA-243).
 
@@ -341,6 +374,7 @@
 
 - Cursor streams now finish open text and thinking blocks before reporting cancellation or failure, including after a tool call.
 - Recording usage alone no longer prevents resuming a Cursor session or makes it eligible for cleanup.
+
 <!-- npm-release:carried:end -->
 
 - Supersedes unpublished 0.5.57 from 3c3291eda8464674eb3d5e9879f818c1555af5e7. Includes all changes since v0.5.54; the original release records remain unchanged.
@@ -348,52 +382,56 @@
 - Give each Cursor run its own usage ledger and verify the minimum Pi host (#585) ([aaeb779](https://github.com/fitchmultz/pi-cursor-sdk/commit/aaeb7796e73a5553e036beff416570d1e44250bb))
 
 ### What's Changed
-* Use the secrets helper for isolated Cursor smoke auth by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/554
-* Rank canonical Cursor models ahead of aliases on Pi 1.9.0 (PEA-243) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/555
-* Declare supported OS targets and provide agentDir on context fixtures (PEA-243) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/556
-* chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/543
-* Tighten Cursor bridge schemas and remove Windows test shims by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/557
-* Remove remaining Windows assumptions and document Termux behavior by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/559
-* Preserve literal backslashes in POSIX paths by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/560
-* Normalize Pi agent directory paths for context deduplication by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/561
-* Fix Cursor context deduplication for relative Pi agent paths by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/562
-* Restore best-effort Windows support by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/563
-* Remove the npm OS allowlist by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/564
-* chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/558
-* Fix Cursor journal persistence and bridged shell settings by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/566
-* Attribute Cursor tool-turn usage to the matching model call by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/567
-* Normalize Cursor skill aliases before Pi validation by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/565
-* Preserve Pi system prompt sections on Cursor models by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/568
-* Upgrade Cursor SDK to 1.5.6 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/570
-* Honor Pi tool settings, validate usage records, and retry Cursor SDK stalls by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/569
-* Recognize Windows SDK stacks and cancel cloud Git preflight by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/571
-* chore: upgrade Pi devDependencies to 1.9.1 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/572
-* fix: prevent retry resends after dispatch, preserve active tools, bound skills/AGENTS filters, fix live accounting, and kill git trees by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/574
-* chore: upgrade dependencies and remove dead exports by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/575
-* docs: align PR remediation subagent rule with lane reuse by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/576
-* chore: sync Pi development dependencies to 1.10.0 (PEA-246) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/579
-* Correct Cursor project context and carried Windows support notes by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/581
-* Read a deleted file from the review baseline when a directory replaces it by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/580
-* Close interrupted Cursor output and keep usage-only entries resumable by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/582
-* Keep native Cursor test dependencies out of CI evidence by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/583
-* Review oversized release diffs in verified groups by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/584
-* Give each Cursor run its own usage ledger and verify the minimum Pi host by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/585
 
+- Use the secrets helper for isolated Cursor smoke auth by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/554
+- Rank canonical Cursor models ahead of aliases on Pi 1.9.0 (PEA-243) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/555
+- Declare supported OS targets and provide agentDir on context fixtures (PEA-243) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/556
+- chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/543
+- Tighten Cursor bridge schemas and remove Windows test shims by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/557
+- Remove remaining Windows assumptions and document Termux behavior by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/559
+- Preserve literal backslashes in POSIX paths by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/560
+- Normalize Pi agent directory paths for context deduplication by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/561
+- Fix Cursor context deduplication for relative Pi agent paths by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/562
+- Restore best-effort Windows support by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/563
+- Remove the npm OS allowlist by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/564
+- chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/558
+- Fix Cursor journal persistence and bridged shell settings by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/566
+- Attribute Cursor tool-turn usage to the matching model call by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/567
+- Normalize Cursor skill aliases before Pi validation by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/565
+- Preserve Pi system prompt sections on Cursor models by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/568
+- Upgrade Cursor SDK to 1.5.6 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/570
+- Honor Pi tool settings, validate usage records, and retry Cursor SDK stalls by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/569
+- Recognize Windows SDK stacks and cancel cloud Git preflight by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/571
+- chore: upgrade Pi devDependencies to 1.9.1 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/572
+- fix: prevent retry resends after dispatch, preserve active tools, bound skills/AGENTS filters, fix live accounting, and kill git trees by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/574
+- chore: upgrade dependencies and remove dead exports by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/575
+- docs: align PR remediation subagent rule with lane reuse by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/576
+- chore: sync Pi development dependencies to 1.10.0 (PEA-246) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/579
+- Correct Cursor project context and carried Windows support notes by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/581
+- Read a deleted file from the review baseline when a directory replaces it by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/580
+- Close interrupted Cursor output and keep usage-only entries resumable by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/582
+- Keep native Cursor test dependencies out of CI evidence by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/583
+- Review oversized release diffs in verified groups by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/584
+- Give each Cursor run its own usage ledger and verify the minimum Pi host by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/585
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.54...v0.5.58
 
 ## 0.5.57 - 2026-12-12
 
 <!-- npm-release:unreleased:start -->
+
 - Cursor streams now finish open text and thinking blocks before reporting cancellation or failure, including after a tool call.
 - Recording usage alone no longer prevents resuming a Cursor session or makes it eligible for cleanup.
+
 <!-- npm-release:unreleased:end -->
 
 <!-- npm-release:carried:start -->
+
 - Require Pi 1.9.0 or later. When aliases are enabled, `--list-models` lists canonical Cursor models before aliases, and `/model` search favors them on close matches (PEA-243).
 - Remove the remaining Windows-specific runtime workarounds. Windows support is best-effort, without a CI lane (PEA-243).
 
 - Upgrade to Cursor SDK 1.5.6. Local runs honor Cursor's commit and PR attribution settings. If the connection stalls after dispatch, Pi reports an interrupted run instead of automatically sending the request again.
+
 <!-- npm-release:carried:end -->
 
 - Supersedes unpublished 0.5.56 from 6e2c5d714abd23360f1ec6aa9afca0e1984cb345. Includes all changes since v0.5.54; the original release records remain unchanged.
@@ -401,48 +439,52 @@
 - Review oversized release diffs in verified groups (#584) ([a55c493](https://github.com/fitchmultz/pi-cursor-sdk/commit/a55c493c313960d30f3f1f9a6e2208fc13574f55))
 
 ### What's Changed
-* Use the secrets helper for isolated Cursor smoke auth by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/554
-* Rank canonical Cursor models ahead of aliases on Pi 1.9.0 (PEA-243) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/555
-* Declare supported OS targets and provide agentDir on context fixtures (PEA-243) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/556
-* chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/543
-* Tighten Cursor bridge schemas and remove Windows test shims by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/557
-* Remove remaining Windows assumptions and document Termux behavior by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/559
-* Preserve literal backslashes in POSIX paths by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/560
-* Normalize Pi agent directory paths for context deduplication by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/561
-* Fix Cursor context deduplication for relative Pi agent paths by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/562
-* Restore best-effort Windows support by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/563
-* Remove the npm OS allowlist by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/564
-* chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/558
-* Fix Cursor journal persistence and bridged shell settings by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/566
-* Attribute Cursor tool-turn usage to the matching model call by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/567
-* Normalize Cursor skill aliases before Pi validation by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/565
-* Preserve Pi system prompt sections on Cursor models by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/568
-* Upgrade Cursor SDK to 1.5.6 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/570
-* Honor Pi tool settings, validate usage records, and retry Cursor SDK stalls by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/569
-* Recognize Windows SDK stacks and cancel cloud Git preflight by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/571
-* chore: upgrade Pi devDependencies to 1.9.1 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/572
-* fix: prevent retry resends after dispatch, preserve active tools, bound skills/AGENTS filters, fix live accounting, and kill git trees by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/574
-* chore: upgrade dependencies and remove dead exports by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/575
-* docs: align PR remediation subagent rule with lane reuse by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/576
-* chore: sync Pi development dependencies to 1.10.0 (PEA-246) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/579
-* Correct Cursor project context and carried Windows support notes by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/581
-* Read a deleted file from the review baseline when a directory replaces it by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/580
-* Close interrupted Cursor output and keep usage-only entries resumable by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/582
-* Keep native Cursor test dependencies out of CI evidence by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/583
-* Review oversized release diffs in verified groups by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/584
 
+- Use the secrets helper for isolated Cursor smoke auth by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/554
+- Rank canonical Cursor models ahead of aliases on Pi 1.9.0 (PEA-243) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/555
+- Declare supported OS targets and provide agentDir on context fixtures (PEA-243) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/556
+- chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/543
+- Tighten Cursor bridge schemas and remove Windows test shims by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/557
+- Remove remaining Windows assumptions and document Termux behavior by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/559
+- Preserve literal backslashes in POSIX paths by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/560
+- Normalize Pi agent directory paths for context deduplication by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/561
+- Fix Cursor context deduplication for relative Pi agent paths by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/562
+- Restore best-effort Windows support by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/563
+- Remove the npm OS allowlist by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/564
+- chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/558
+- Fix Cursor journal persistence and bridged shell settings by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/566
+- Attribute Cursor tool-turn usage to the matching model call by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/567
+- Normalize Cursor skill aliases before Pi validation by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/565
+- Preserve Pi system prompt sections on Cursor models by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/568
+- Upgrade Cursor SDK to 1.5.6 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/570
+- Honor Pi tool settings, validate usage records, and retry Cursor SDK stalls by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/569
+- Recognize Windows SDK stacks and cancel cloud Git preflight by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/571
+- chore: upgrade Pi devDependencies to 1.9.1 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/572
+- fix: prevent retry resends after dispatch, preserve active tools, bound skills/AGENTS filters, fix live accounting, and kill git trees by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/574
+- chore: upgrade dependencies and remove dead exports by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/575
+- docs: align PR remediation subagent rule with lane reuse by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/576
+- chore: sync Pi development dependencies to 1.10.0 (PEA-246) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/579
+- Correct Cursor project context and carried Windows support notes by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/581
+- Read a deleted file from the review baseline when a directory replaces it by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/580
+- Close interrupted Cursor output and keep usage-only entries resumable by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/582
+- Keep native Cursor test dependencies out of CI evidence by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/583
+- Review oversized release diffs in verified groups by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/584
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.54...v0.5.57
 
 ## 0.5.56 - 2026-12-12
 
 <!-- npm-release:unreleased:start -->
+
 - Upgrade to Cursor SDK 1.5.6. Local runs honor Cursor's commit and PR attribution settings, and Pi continues to report SDK connection stalls as retryable network errors.
+
 <!-- npm-release:unreleased:end -->
 
 <!-- npm-release:carried:start -->
+
 - Require Pi 1.9.0 or later. When aliases are enabled, `--list-models` lists canonical Cursor models before aliases, and `/model` search favors them on close matches (PEA-243).
 - Remove the remaining Windows-specific runtime workarounds. Windows support is best-effort, without a CI lane (PEA-243).
+
 <!-- npm-release:carried:end -->
 
 - Supersedes unpublished 0.5.55 from 67db1810623801b2930602be751a7487f61e82e8. Includes all changes since v0.5.54; the original release records remain unchanged.
@@ -450,47 +492,49 @@
 - chore: sync Pi development dependencies to 1.10.0 (PEA-246) (#579) ([2fed6a7](https://github.com/fitchmultz/pi-cursor-sdk/commit/2fed6a71ff72af86c7ee1ede21c1db096939b969))
 
 ### What's Changed
-* Use the secrets helper for isolated Cursor smoke auth by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/554
-* Rank canonical Cursor models ahead of aliases on Pi 1.9.0 (PEA-243) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/555
-* Declare supported OS targets and provide agentDir on context fixtures (PEA-243) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/556
-* chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/543
-* Tighten Cursor bridge schemas and remove Windows test shims by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/557
-* Remove remaining Windows assumptions and document Termux behavior by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/559
-* Preserve literal backslashes in POSIX paths by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/560
-* Normalize Pi agent directory paths for context deduplication by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/561
-* Fix Cursor context deduplication for relative Pi agent paths by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/562
-* Restore best-effort Windows support by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/563
-* Remove the npm OS allowlist by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/564
-* chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/558
-* Fix Cursor journal persistence and bridged shell settings by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/566
-* Attribute Cursor tool-turn usage to the matching model call by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/567
-* Normalize Cursor skill aliases before Pi validation by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/565
-* Preserve Pi system prompt sections on Cursor models by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/568
-* Upgrade Cursor SDK to 1.5.6 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/570
-* Honor Pi tool settings, validate usage records, and retry Cursor SDK stalls by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/569
-* Recognize Windows SDK stacks and cancel cloud Git preflight by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/571
-* chore: upgrade Pi devDependencies to 1.9.1 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/572
-* fix: prevent retry resends after dispatch, preserve active tools, bound skills/AGENTS filters, fix live accounting, and kill git trees by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/574
-* chore: upgrade dependencies and remove dead exports by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/575
-* docs: align PR remediation subagent rule with lane reuse by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/576
-* chore: sync Pi development dependencies to 1.10.0 (PEA-246) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/579
 
+- Use the secrets helper for isolated Cursor smoke auth by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/554
+- Rank canonical Cursor models ahead of aliases on Pi 1.9.0 (PEA-243) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/555
+- Declare supported OS targets and provide agentDir on context fixtures (PEA-243) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/556
+- chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/543
+- Tighten Cursor bridge schemas and remove Windows test shims by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/557
+- Remove remaining Windows assumptions and document Termux behavior by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/559
+- Preserve literal backslashes in POSIX paths by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/560
+- Normalize Pi agent directory paths for context deduplication by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/561
+- Fix Cursor context deduplication for relative Pi agent paths by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/562
+- Restore best-effort Windows support by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/563
+- Remove the npm OS allowlist by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/564
+- chore(catalog): refresh Cursor fallback model snapshots by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/558
+- Fix Cursor journal persistence and bridged shell settings by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/566
+- Attribute Cursor tool-turn usage to the matching model call by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/567
+- Normalize Cursor skill aliases before Pi validation by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/565
+- Preserve Pi system prompt sections on Cursor models by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/568
+- Upgrade Cursor SDK to 1.5.6 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/570
+- Honor Pi tool settings, validate usage records, and retry Cursor SDK stalls by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/569
+- Recognize Windows SDK stacks and cancel cloud Git preflight by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/571
+- chore: upgrade Pi devDependencies to 1.9.1 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/572
+- fix: prevent retry resends after dispatch, preserve active tools, bound skills/AGENTS filters, fix live accounting, and kill git trees by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/574
+- chore: upgrade dependencies and remove dead exports by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/575
+- docs: align PR remediation subagent rule with lane reuse by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/576
+- chore: sync Pi development dependencies to 1.10.0 (PEA-246) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/579
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.54...v0.5.56
 
 ## 0.5.55 - 2026-12-09
 
 <!-- npm-release:unreleased:start -->
+
 - Require Pi 1.9.0 or later. When aliases are enabled, `--list-models` lists canonical Cursor models before aliases, and `/model` search favors them on close matches (PEA-243).
 - Remove the remaining Windows-specific runtime workarounds. Windows is not supported (PEA-243).
+
 <!-- npm-release:unreleased:end -->
 
 - Use the secrets helper for isolated Cursor smoke auth (#554) ([6650434](https://github.com/fitchmultz/pi-cursor-sdk/commit/66504348016d3371bc05433baf6804c989619572))
 
 ### What's Changed
-* Use the secrets helper for isolated Cursor smoke auth by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/554
-* Rank canonical Cursor models ahead of aliases on Pi 1.9.0 (PEA-243) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/555
 
+- Use the secrets helper for isolated Cursor smoke auth by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/554
+- Rank canonical Cursor models ahead of aliases on Pi 1.9.0 (PEA-243) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/555
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.54...v0.5.55
 
@@ -502,9 +546,9 @@
 - chore(deps-dev): bump cross-spawn from 7.0.6 to 7.1.2 (#546) ([3e79a3a](https://github.com/fitchmultz/pi-cursor-sdk/commit/3e79a3a31ddbc6e73c86f41c767cd2cd581326cc))
 
 ### What's Changed
-* chore(deps-dev): bump cross-spawn from 7.0.6 to 7.1.2 by @dependabot[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/546
-* chore(deps): override transitive minimatch to 11.0.10 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/553
 
+- chore(deps-dev): bump cross-spawn from 7.0.6 to 7.1.2 by @dependabot[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/546
+- chore(deps): override transitive minimatch to 11.0.10 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/553
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.53...v0.5.54
 
@@ -516,8 +560,8 @@
 - chore(docs): audit, enforce, and ablate unstructured agent docs (#552) ([dff1504](https://github.com/fitchmultz/pi-cursor-sdk/commit/dff150475c3d0346a2b740a6c63dfa972b0c6d37))
 
 ### What's Changed
-* chore(docs): audit, enforce, and ablate unstructured agent docs by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/552
 
+- chore(docs): audit, enforce, and ablate unstructured agent docs by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/552
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.52...v0.5.53
 
@@ -529,8 +573,8 @@
 - fix: preserve consumed --cursor-local-force across persisted session replacements (PCS-203) (#551) ([cda95a9](https://github.com/fitchmultz/pi-cursor-sdk/commit/cda95a9ed5c741655c69bdfc0d3ee4f79a97a1cf))
 
 ### What's Changed
-* fix: preserve consumed --cursor-local-force across persisted session replacements (PCS-203) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/551
 
+- fix: preserve consumed --cursor-local-force across persisted session replacements (PCS-203) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/551
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.51...v0.5.52
 
@@ -540,7 +584,9 @@
 <!-- npm-release:unreleased:end -->
 
 <!-- npm-release:carried:start -->
+
 - Preserve consumed one-shot `--cursor-local-force` and `PI_CURSOR_LOCAL_FORCE` state across extension module re-evaluation during `/reload`.
+
 <!-- npm-release:carried:end -->
 
 - Supersedes unpublished 0.5.50 from 52dd497db558b550bd3de43152cd7215cc6876c6. Includes all changes since v0.5.49; the original release records remain unchanged.
@@ -548,73 +594,81 @@
 - refactor: extract shared processState helper for reload-safe state (PCS-202) (#550) ([3e8fc8d](https://github.com/fitchmultz/pi-cursor-sdk/commit/3e8fc8dfb25cf6155d2d6b332d49196465eaee30))
 
 ### What's Changed
-* Fix getBranch mock typing for fork SessionManager overload by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/547
-* ci: standardize fleet automation refs on @main by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/548
-* fix: preserve one-shot local force across reload module re-evaluation (PCS-202) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/549
-* refactor: extract shared processState helper for reload-safe state (PCS-202) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/550
 
+- Fix getBranch mock typing for fork SessionManager overload by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/547
+- ci: standardize fleet automation refs on @main by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/548
+- fix: preserve one-shot local force across reload module re-evaluation (PCS-202) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/549
+- refactor: extract shared processState helper for reload-safe state (PCS-202) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/550
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.49...v0.5.51
 
 ## 0.5.50 - 2026-12-05
 
 <!-- npm-release:unreleased:start -->
+
 - Preserve consumed one-shot `--cursor-local-force` and `PI_CURSOR_LOCAL_FORCE` state across extension module re-evaluation during `/reload`.
+
 <!-- npm-release:unreleased:end -->
 
 - test: drop redundant getBranch generic on vi.fn for overloaded fork API (#547) ([280b09c](https://github.com/fitchmultz/pi-cursor-sdk/commit/280b09c37b14c83167322c2c66d63c45d1b684e0))
 
 ### What's Changed
-* Fix getBranch mock typing for fork SessionManager overload by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/547
-* ci: standardize fleet automation refs on @main by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/548
-* fix: preserve one-shot local force across reload module re-evaluation (PCS-202) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/549
 
+- Fix getBranch mock typing for fork SessionManager overload by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/547
+- ci: standardize fleet automation refs on @main by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/548
+- fix: preserve one-shot local force across reload module re-evaluation (PCS-202) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/549
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.49...v0.5.50
 
 ## 0.5.49 - 2026-12-03
 
 <!-- npm-release:unreleased:start -->
+
 - Raise the minimum supported Pi version and the locked development Pi packages to 1.8.0.
+
 <!-- npm-release:unreleased:end -->
 
 - chore: bump Pi floor to 1.8.0 (PEA-241) (#545) ([ff78f04](https://github.com/fitchmultz/pi-cursor-sdk/commit/ff78f0484ac515f0df10b295a0489a9e556e6489))
 
 ### What's Changed
-* chore: bump Pi floor to 1.8.0 (PEA-241) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/545
 
+- chore: bump Pi floor to 1.8.0 (PEA-241) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/545
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.48...v0.5.49
 
 ## 0.5.48 - 2026-11-27
 
 <!-- npm-release:unreleased:start -->
+
 - Raise the minimum supported Pi version and the locked development Pi packages to 1.7.0.
+
 <!-- npm-release:unreleased:end -->
 
 - chore: raise Pi floor to 1.7.0 (PEA-240) (#540) ([8733647](https://github.com/fitchmultz/pi-cursor-sdk/commit/873364751b53dee1a0d54b6d06e036fd6100c1d2))
 
 ### What's Changed
-* chore: raise Pi floor to 1.7.0 (PEA-240) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/540
 
+- chore: raise Pi floor to 1.7.0 (PEA-240) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/540
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.47...v0.5.48
 
 ## 0.5.47 - 2026-11-25
 
 <!-- npm-release:unreleased:start -->
+
 - Add argument auto-completion (`getArgumentCompletions`) for fixed-option slash commands: `/cursor-http`, `/cursor-mode`, `/cursor-runtime`, `/cursor-cloud`, `/cursor-local-resume-cleanup`, and `/cursor-usage`.
 - Update the Pi compatibility floor and locked development Pi packages (`@earendil-works/pi-ai`, `@earendil-works/pi-coding-agent`, `@earendil-works/pi-tui`) from 1.6.0 to 1.6.1.
+
 <!-- npm-release:unreleased:end -->
 
 - ci: refresh shared automation pin to 788061a and wire release tag secret (#530) ([8c749c3](https://github.com/fitchmultz/pi-cursor-sdk/commit/8c749c31c04bc1ad16102562d58eed6f27e95a1e))
 
 ### What's Changed
-* ci: refresh shared automation pin to 788061a and wire release tag secret by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/530
-* fix(test): support Z.ai openai-responses in native-release-review fixture by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/535
-* chore: enforce 2-day npm min-release-age cooldown by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/534
-* chore: bump Pi to 1.6.1 and add slash-command argument completions by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/536
 
+- ci: refresh shared automation pin to 788061a and wire release tag secret by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/530
+- fix(test): support Z.ai openai-responses in native-release-review fixture by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/535
+- chore: enforce 2-day npm min-release-age cooldown by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/534
+- chore: bump Pi to 1.6.1 and add slash-command argument completions by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/536
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.46...v0.5.47
 
@@ -626,26 +680,28 @@
 - ci(catalog): warn on release catalog drift and refresh daily by PR (PCS-201) (#529) ([4c39121](https://github.com/fitchmultz/pi-cursor-sdk/commit/4c39121bb2e3ebb502a7118fdfaa969b5c69b840))
 
 ### What's Changed
-* ci(catalog): warn on release catalog drift and refresh daily by PR (PCS-201) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/529
 
+- ci(catalog): warn on release catalog drift and refresh daily by PR (PCS-201) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/529
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.45...v0.5.46
 
 ## 0.5.45 - 2026-11-20
 
 <!-- npm-release:unreleased:start -->
+
 - Upgrade the exact `@cursor/sdk` dependency from 1.0.40 to 1.4.2. The fallback model snapshot is regenerated with the new SDK and lists the same 51 models.
 - After this upgrade, a Cursor team MCP allowlist rule with a wildcard inside the port number, such as `http://localhost:800*/mcp`, no longer admits the Pi tool bridge, and `pi__*` tools show as blocked by team policy. Cursor SDK 1.4 matches a rule by its scheme, host, port, and path. The team admin changes the rule to `http://localhost:*/*/mcp`, which works before and after the upgrade; until then, stay on pi-cursor-sdk 0.5.44. A `localhost` rule admits the bridge only when the user sets `PI_CURSOR_PI_TOOL_BRIDGE_HOST=localhost`, because the bridge URL host defaults to `127.0.0.1`.
 - A failed local run whose SDK error has a code now shows that code: Pi reports the SDK's recorded text, which SDK 1.4.2 writes as `[code] message`. The code is also visible to the authentication check and to Pi's retry check, so a rate-limit code can trigger Pi's automatic retry. A coded failure whose message is only generic text such as `Error` is shown as `[code] Error` and does not use the retryable fallback text.
 - Under Node, SDK 1.4.2 locates its native Bash parsers from its own installed location and loads them on the first local send. The extension still supplies the parser directory, which the SDK's Bun build requires.
+
 <!-- npm-release:unreleased:end -->
 
 - ci: refresh the shared automation pin to 1f78bd6 (PEA-225) (#527) ([43ddecb](https://github.com/fitchmultz/pi-cursor-sdk/commit/43ddecb9ed47fec98eaa194adaacbc7fa7a415b6))
 
 ### What's Changed
-* ci: refresh the shared automation pin to 1f78bd6 (PEA-225) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/527
-* chore(deps): upgrade @cursor/sdk to 1.4.2 (PEA-231) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/528
 
+- ci: refresh the shared automation pin to 1f78bd6 (PEA-225) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/527
+- chore(deps): upgrade @cursor/sdk to 1.4.2 (PEA-231) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/528
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.44...v0.5.45
 
@@ -659,11 +715,11 @@
 - chore(catalog): refresh Cursor fallback model snapshots (#526) ([c19d298](https://github.com/fitchmultz/pi-cursor-sdk/commit/c19d298c987ca223d5ffdbbd374485b43d2cfb3d))
 
 ### What's Changed
-* ci: release through direct signed version commits (1/1) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/521
-* test: use Pi’s component type for native tool render calls (PIF-212) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/524
-* chore: bump Pi floor to 1.6.0 and adopt imageUnsupportedByModel (PEA-222) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/525
-* chore(catalog): refresh Cursor fallback model snapshots by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/526
 
+- ci: release through direct signed version commits (1/1) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/521
+- test: use Pi’s component type for native tool render calls (PIF-212) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/524
+- chore: bump Pi floor to 1.6.0 and adopt imageUnsupportedByModel (PEA-222) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/525
+- chore(catalog): refresh Cursor fallback model snapshots by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/526
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.42...v0.5.44
 
@@ -675,10 +731,10 @@
 - ci: release through direct signed version commits (PEA-211) (#521) ([202c72a](https://github.com/fitchmultz/pi-cursor-sdk/commit/202c72acfde5cb663c2236503717b0f32a8bc1de))
 
 ### What's Changed
-* ci: release through direct signed version commits (1/1) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/521
-* test: use Pi’s component type for native tool render calls (PIF-212) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/524
-* chore: bump Pi floor to 1.6.0 and adopt imageUnsupportedByModel (PEA-222) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/525
 
+- ci: release through direct signed version commits (1/1) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/521
+- test: use Pi’s component type for native tool render calls (PIF-212) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/524
+- chore: bump Pi floor to 1.6.0 and adopt imageUnsupportedByModel (PEA-222) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/525
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.42...v0.5.43
 
@@ -690,8 +746,8 @@
 - Use String.prototype.toWellFormed in the display sanitizer (#518) ([2dd371a](https://github.com/fitchmultz/pi-cursor-sdk/commit/2dd371a60f76af068f11af972106f1329776dba7))
 
 ### What's Changed
-* Use String.prototype.toWellFormed in the display sanitizer by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/518
 
+- Use String.prototype.toWellFormed in the display sanitizer by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/518
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.41...v0.5.42
 
@@ -703,25 +759,29 @@
 - Raise the Pi floor to 1.5.2 and use native crypto.hash (#515) ([da8829b](https://github.com/fitchmultz/pi-cursor-sdk/commit/da8829b8b9b7beb22605dad04a127e7fa131932a))
 
 ### What's Changed
-* Raise the Pi floor to 1.5.2 and use native crypto.hash by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/515
-* chore: bump root dev typebox to 1.4.7 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/516
 
+- Raise the Pi floor to 1.5.2 and use native crypto.hash by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/515
+- chore: bump root dev typebox to 1.4.7 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/516
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.40...v0.5.41
 
 ## 0.5.40 - 2026-11-14
 
 <!-- npm-release:unreleased:start -->
+
 - Apply Pi's `shellPath` as Cursor's `SHELL` on macOS and Linux so Cursor selects its bash executor instead of the zsh one, which kills the process group when a background command leaves the pipes open. Windows is left unchanged. Cursor's Bash executor there resolves `bash.exe` through `PATH`, and Pi's unset `shellPath` is Git Bash under Program Files, so writing it throws "Can't find Bash" when that executable is not on PATH. The value is read on `session_start` rather than during extension load, and it resolves the way Pi's own setting does, including a leading `~`. `npm run smoke:shell-path` prints the `SHELL` a real `session_start` sees for an explicit bash `shellPath`, for an unset `shellPath`, and without the extension, each from an isolated Pi agent directory.
+
 <!-- npm-release:unreleased:end -->
 
 - fix(shell): apply Pi's shellPath as Cursor's SHELL (#509) ([e0db4a3](https://github.com/fitchmultz/pi-cursor-sdk/commit/e0db4a3480f83a6c7a0ad97f705e2d9f74c79b8c))
 
 ### What's Changed
-* fix(shell): apply Pi's shellPath as Cursor's SHELL by @bittopaz in https://github.com/fitchmultz/pi-cursor-sdk/pull/509
+
+- fix(shell): apply Pi's shellPath as Cursor's SHELL by @bittopaz in https://github.com/fitchmultz/pi-cursor-sdk/pull/509
 
 ### New Contributors
-* @bittopaz made their first contribution in https://github.com/fitchmultz/pi-cursor-sdk/pull/509
+
+- @bittopaz made their first contribution in https://github.com/fitchmultz/pi-cursor-sdk/pull/509
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.39...v0.5.40
 
@@ -733,8 +793,8 @@
 - feat: hide duplicate Cursor SDK alias rows in picker by default (#506) ([b77afdc](https://github.com/fitchmultz/pi-cursor-sdk/commit/b77afdcdee692c9cd356cee7e705aed52ced0e7b))
 
 ### What's Changed
-* feat: hide duplicate Cursor SDK alias rows in picker by default by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/506
 
+- feat: hide duplicate Cursor SDK alias rows in picker by default by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/506
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.38...v0.5.39
 
@@ -746,8 +806,8 @@
 - chore(deps): bump hono to 4.13.18 and @hono/node-server to 2.1.8 (#504) ([ea03b6e](https://github.com/fitchmultz/pi-cursor-sdk/commit/ea03b6e2f9adc32fe6c622235372ba40aab35779))
 
 ### What's Changed
-* chore(deps): bump hono to 4.13.18 and @hono/node-server to 2.1.8 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/504
 
+- chore(deps): bump hono to 4.13.18 and @hono/node-server to 2.1.8 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/504
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.37...v0.5.38
 
@@ -761,19 +821,19 @@
 - fix: accept unfenced trailing JSON verdicts in release review (#501) ([6227c52](https://github.com/fitchmultz/pi-cursor-sdk/commit/6227c5214ca687fc01ee5e2afb28b5d17bb12af9))
 
 ### What's Changed
-* chore: remove unsupported platform qualification by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/488
-* chore: remove Windows-only smoke remnants by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/492
-* chore: remove Windows/PowerShell line from native smoke prompt by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/493
-* chore(release): 0.5.35 by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/491
-* chore: fix release-review leftovers from the platform removal by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/494
-* chore(release): 0.5.36 by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/495
-* chore: align smoke docs with platform removal (1/4) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/496
-* fix: gate release qualification on material findings (2/4) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/497
-* chore: unpublish maintainer smoke suite from npm (3/4) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/498
-* chore: remove remaining Windows branches from maintainer scripts (4/4) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/499
-* fix: accept unfenced trailing JSON verdicts in release review by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/501
-* chore: drop redundant self-reported file lists from release review by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/503
 
+- chore: remove unsupported platform qualification by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/488
+- chore: remove Windows-only smoke remnants by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/492
+- chore: remove Windows/PowerShell line from native smoke prompt by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/493
+- chore(release): 0.5.35 by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/491
+- chore: fix release-review leftovers from the platform removal by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/494
+- chore(release): 0.5.36 by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/495
+- chore: align smoke docs with platform removal (1/4) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/496
+- fix: gate release qualification on material findings (2/4) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/497
+- chore: unpublish maintainer smoke suite from npm (3/4) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/498
+- chore: remove remaining Windows branches from maintainer scripts (4/4) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/499
+- fix: accept unfenced trailing JSON verdicts in release review by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/501
+- chore: drop redundant self-reported file lists from release review by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/503
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.34...v0.5.37
 
@@ -787,12 +847,12 @@
 - chore: fix release-review leftovers from the platform removal (#494) ([5858b33](https://github.com/fitchmultz/pi-cursor-sdk/commit/5858b339a5a75d77bcf9e1d70887ce1cdb6e1d2c))
 
 ### What's Changed
-* chore: remove unsupported platform qualification by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/488
-* chore: remove Windows-only smoke remnants by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/492
-* chore: remove Windows/PowerShell line from native smoke prompt by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/493
-* chore(release): 0.5.35 by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/491
-* chore: fix release-review leftovers from the platform removal by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/494
 
+- chore: remove unsupported platform qualification by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/488
+- chore: remove Windows-only smoke remnants by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/492
+- chore: remove Windows/PowerShell line from native smoke prompt by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/493
+- chore(release): 0.5.35 by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/491
+- chore: fix release-review leftovers from the platform removal by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/494
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.34...v0.5.36
 
@@ -804,10 +864,10 @@
 - chore: remove unsupported platform qualification (#488) ([4d39383](https://github.com/fitchmultz/pi-cursor-sdk/commit/4d39383b15bd377348c19d6510d7b095c424fe48))
 
 ### What's Changed
-* chore: remove unsupported platform qualification by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/488
-* chore: remove Windows-only smoke remnants by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/492
-* chore: remove Windows/PowerShell line from native smoke prompt by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/493
 
+- chore: remove unsupported platform qualification by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/488
+- chore: remove Windows-only smoke remnants by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/492
+- chore: remove Windows/PowerShell line from native smoke prompt by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/493
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.34...v0.5.35
 
@@ -821,11 +881,11 @@
 - docs: use consistent apostrophe in platform requirements (#485) ([6f05520](https://github.com/fitchmultz/pi-cursor-sdk/commit/6f0552078a6c3042e197d60cac257fb916f25fe7))
 
 ### What's Changed
-* fix: require patched Node security releases by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/483
-* chore(release): 0.5.33 by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/484
-* docs: use consistent apostrophe in platform requirements by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/485
-* fix: refresh bundled Cursor catalog for release qualification by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/487
 
+- fix: require patched Node security releases by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/483
+- chore(release): 0.5.33 by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/484
+- docs: use consistent apostrophe in platform requirements by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/485
+- fix: refresh bundled Cursor catalog for release qualification by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/487
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.32...v0.5.34
 
@@ -837,14 +897,15 @@
 - fix: require patched Node security releases (#483) ([3c8b6e2](https://github.com/fitchmultz/pi-cursor-sdk/commit/3c8b6e2c5a680c60be5f1f5af14c15cb902b510b))
 
 ### What's Changed
-* fix: require patched Node security releases by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/483
 
+- fix: require patched Node security releases by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/483
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.32...v0.5.33
 
 ## 0.5.32 - 2026-11-12
 
 <!-- npm-release:unreleased:start -->
+
 ### Changed
 
 - Debug capture: in `drain-events.jsonl`, `pre_send_continuation` replaces `pre_send_iteration` and records whether a pending run is replayed (`replay`) or superseded by user input sent after its tool results (`replaceWithUserInput`). `pre_send_end` reports `toolUse`, `terminal` or `continueSend` instead of `stream_ended` or `continue_send`. `aborted` and `error` outcomes are unchanged. A superseded run no longer records a `chain_user_input` drain turn, `turn_start` drops `mode`, and `turn_end` reports `toolUse` instead of `tool_use`.
@@ -860,27 +921,28 @@
 - Report platform-smoke artifact extraction outcomes truthfully. The native extractor previously exited with the same status whether it created nothing, removed every entry it created, or could not remove an entry it created, and the host reported each case as the same `ok: false`. `extractPlatformArtifactBundle()` now also returns `extraction` (`committed`, `rejected`, `rolled-back`, `rollback-incomplete` or `unknown`), and the suite's bundle-extraction check records it in `failures.md`, so a failed suite says whether partial bundle files may remain. Rollback still removes only entries whose identity is unchanged, and Windows controllers still reject nonempty bundles before writing.
 - Always stop the Crabbox lease that a single-suite platform smoke run (`node scripts/platform-smoke.mjs run --target <target> --suite <suite>`) warms, including when the suite throws after warmup, such as on an artifact write failure. The lease previously stayed running. The suite's error is still the reported error; if the stop also fails, the report includes both failures. If the stop's output files can't be written, the report still gives the stop's exit code. Whole-target runs still warm, sync and stop their shared lease once, and now record that stop in `lease-cleanup/` and report a failed stop with the suite's error, also when a suite throws.
 - Make the smoke helpers report what actually happened to pi, keeping "evidence seen" apart from "pi exited". The platform live-suite runner previously passed `cursor-http1-live` when pi never exited after `/quit`, EOF, Ctrl+C and kill, and reported an early pi exit as a marker timeout after a 60-second wait. `live-status.json` now records what ended the wait (`observation`) separately from node-pty's exit (`ptyExit`: `exited` or `not-observed`). A missing exit fails the run and the new host `pi-exit` check. `smoke:steering` now fails at once when pi exits before a phase, instead of polling for 300 seconds. `smoke:visual` keeps an exited pi's pane, fails with pi's exit status, and records pi's pane state in the manifest. `smoke:live`'s TUI check now also requires the persisted assistant answer in the session JSONL, and fails at once with pi's status when pi exits. The shared shell timeout now kills a command that ignores TERM after the kill grace, and its fallback no longer leaves the watcher's `sleep` running.
+
 <!-- npm-release:unreleased:end -->
 
 - refactor: centralize Cursor tool completion identities (#467) ([616f885](https://github.com/fitchmultz/pi-cursor-sdk/commit/616f8855638e1746436692dacaaf40577327a9a6))
 
 ### What's Changed
-* refactor: centralize Cursor tool completion identities (1/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/467
-* refactor: make deferred Cursor tool lifecycle state explicit (2/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/468
-* refactor: retain typed open Cursor content blocks (3/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/470
-* refactor: model bridge listener ownership explicitly (4/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/471
-* refactor: keep verified Cloud smoke cleanup evidence (5/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/472
-* refactor: make usage terminal attempts and billing folds explicit (6/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/473
-* refactor: own SDK usage observation in live-run accounting (7/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/474
-* fix: settle Cursor bridge requests before abort callbacks (8/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/475
-* fix: keep completed Cloud operations final across clock changes (9/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/476
-* fix: report served catalog provenance truthfully (10/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/477
-* fix: keep partial preference saves and CLI local-force state in their owning session (11/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/478
-* fix: settle smoke RPC requests on shutdown (12/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/479
-* refactor: model live-run drain continuation and branch disposition explicitly (13/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/480
-* fix: report artifact extraction and rollback outcomes (14/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/438
-* fix: stop owned smoke leases and separate smoke observations from pi exit (15/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/481
 
+- refactor: centralize Cursor tool completion identities (1/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/467
+- refactor: make deferred Cursor tool lifecycle state explicit (2/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/468
+- refactor: retain typed open Cursor content blocks (3/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/470
+- refactor: model bridge listener ownership explicitly (4/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/471
+- refactor: keep verified Cloud smoke cleanup evidence (5/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/472
+- refactor: make usage terminal attempts and billing folds explicit (6/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/473
+- refactor: own SDK usage observation in live-run accounting (7/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/474
+- fix: settle Cursor bridge requests before abort callbacks (8/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/475
+- fix: keep completed Cloud operations final across clock changes (9/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/476
+- fix: report served catalog provenance truthfully (10/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/477
+- fix: keep partial preference saves and CLI local-force state in their owning session (11/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/478
+- fix: settle smoke RPC requests on shutdown (12/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/479
+- refactor: model live-run drain continuation and branch disposition explicitly (13/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/480
+- fix: report artifact extraction and rollback outcomes (14/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/438
+- fix: stop owned smoke leases and separate smoke observations from pi exit (15/15) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/481
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.31...v0.5.32
 
@@ -892,9 +954,9 @@
 - refactor: keep replay results with their owners (#416) ([f0d5c8a](https://github.com/fitchmultz/pi-cursor-sdk/commit/f0d5c8a3961644d36ea1fade102392f244218a71))
 
 ### What's Changed
-* refactor: keep replay results with their owners by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/416
-* refactor: make SDK output frame ownership explicit by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/439
 
+- refactor: keep replay results with their owners by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/416
+- refactor: make SDK output frame ownership explicit by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/439
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.30...v0.5.31
 
@@ -906,33 +968,36 @@
 - ci: align shared automation pins (#461) ([d2da088](https://github.com/fitchmultz/pi-cursor-sdk/commit/d2da0883f75cf1a6deb0b3a0e1569798e920e578))
 
 ### What's Changed
-* ci: align shared automation pins by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/461
-* test: mark intentional resume publication discards by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/462
-* ci: pin shared automation at 508d2e2 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/463
-* refactor: make Cursor provider binding state explicit by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/464
 
+- ci: align shared automation pins by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/461
+- test: mark intentional resume publication discards by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/462
+- ci: pin shared automation at 508d2e2 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/463
+- refactor: make Cursor provider binding state explicit by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/464
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.29...v0.5.30
 
 ## 0.5.29 - 2026-11-11
 
 <!-- npm-release:unreleased:start -->
+
 ### Changed
 
 - A local run's resume handle is now recorded at the end of the Pi turn that delivers its result. That is the final answer, or the last replayed tool when the run has no final text. A run that finished while Pi was still replaying its native tools previously recorded the handle before its final answer. A restart then could not resume that agent and bootstrapped a new one from the transcript. A finished run whose result never reaches Pi, for example after an abort, records no handle. When new user input continues the agent, only the continuing send records one. Tree navigation, compaction and session replacement before delivery cancel the handle, so it cannot land on a branch selected afterwards. The entry format is unchanged.
+
 <!-- npm-release:unreleased:end -->
 
 - Fix durable resume publication at delivered turn boundaries (#459) ([c56a3f3](https://github.com/fitchmultz/pi-cursor-sdk/commit/c56a3f32a7ba9f75bafc99617ba0a80b6be80377))
 
 ### What's Changed
-* fix: resume local agents after replayed tool runs by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/459
 
+- fix: resume local agents after replayed tool runs by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/459
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.28...v0.5.29
 
 ## 0.5.28 - 2026-11-09
 
 <!-- npm-release:unreleased:start -->
+
 ### Changed
 
 - Maintainer reviews receive exact missing-read paths and ranges before native Pi settles, so they can finish the same review without restarting. Complete-read and zero-finding release gates remain unchanged.
@@ -948,12 +1013,15 @@
 - The authenticated SDK 1.0.40 catalog-only observation on 2026-11-09 returned 50 models.
   It added Claude Fable 5.2 (`claude-fable-5-2`) and aliases `fable-5-2` and `fable-5.2`, preserving the prior 49 model records and 33 bundled checkpoint-derived entries.
   That refresh started no Agent/model turn or Cloud run and established no new checkpoint limit.
+
 <!-- npm-release:unreleased:end -->
 
 <!-- npm-release:carried:start -->
+
 ### Changed
 
 - Event-debug `metadata.json` represents a pooled agent that has not bootstrapped as `providerMeta.sendState: { "bootstrapped": false }`. Fingerprint and incremental-send count fields appear only after a successful bootstrap. Persisted resume entries keep their existing format.
+
 <!-- npm-release:carried:end -->
 
 - Supersedes unpublished 0.5.27 from d6f45b5ee72e9410a74f3252edbca4b70be8da53. Includes all changes since v0.5.26; the original release records remain unchanged.
@@ -961,32 +1029,34 @@
 - ci: adopt unpublished release recovery (#450) ([4afa039](https://github.com/fitchmultz/pi-cursor-sdk/commit/4afa039e5c59a64b89ab320f25e0ad601b1561a3))
 
 ### What's Changed
-* Refactor pooled agent and send-state ownership by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/446
-* chore(release): 0.5.27 by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/447
-* Inline pooled agent bridge callback binding by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/448
-* ci: adopt unpublished release recovery by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/450
-* fix: refresh Cursor fallback catalog by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/452
-* fix: refresh current Cursor fallback catalog by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/454
-* fix: adopt release reconciliation diagnostics by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/456
-* Wake the version workflow only for release events by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/457
-* fix: finish missing evidence reads in native reviews by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/458
 
+- Refactor pooled agent and send-state ownership by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/446
+- chore(release): 0.5.27 by @pi-durable[bot] in https://github.com/fitchmultz/pi-cursor-sdk/pull/447
+- Inline pooled agent bridge callback binding by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/448
+- ci: adopt unpublished release recovery by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/450
+- fix: refresh Cursor fallback catalog by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/452
+- fix: refresh current Cursor fallback catalog by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/454
+- fix: adopt release reconciliation diagnostics by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/456
+- Wake the version workflow only for release events by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/457
+- fix: finish missing evidence reads in native reviews by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/458
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.26...v0.5.28
 
 ## 0.5.27 - 2026-11-09
 
 <!-- npm-release:unreleased:start -->
+
 ### Changed
 
 - Event-debug `metadata.json` represents a pooled agent that has not bootstrapped as `providerMeta.sendState: { "bootstrapped": false }`. Fingerprint and incremental-send count fields appear only after a successful bootstrap. Persisted resume entries keep their existing format.
+
 <!-- npm-release:unreleased:end -->
 
 - Refactor pooled agent and send-state ownership (#446) ([9959087](https://github.com/fitchmultz/pi-cursor-sdk/commit/99590875cf3a52aea96633720550c95cced3e22b))
 
 ### What's Changed
-* Refactor pooled agent and send-state ownership by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/446
 
+- Refactor pooled agent and send-state ownership by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/446
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.26...v0.5.27
 
@@ -998,8 +1068,8 @@
 - refactor: make Cursor turn cleanup ownership explicit (#444) ([ae27d81](https://github.com/fitchmultz/pi-cursor-sdk/commit/ae27d81186733974b5e326486bdc28cb17ed6b8f))
 
 ### What's Changed
-* refactor: make Cursor turn cleanup ownership explicit by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/444
 
+- refactor: make Cursor turn cleanup ownership explicit by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/444
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.25...v0.5.26
 
@@ -1011,24 +1081,26 @@
 - test: pin the Cursor turn queue cancellation contract (#442) ([a605799](https://github.com/fitchmultz/pi-cursor-sdk/commit/a605799cdd767e0a38a7541bae17ed714c105c0b))
 
 ### What's Changed
-* test: pin Cursor turn queue cancellation ownership by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/442
 
+- test: pin Cursor turn queue cancellation ownership by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/442
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.24...v0.5.25
 
 ## 0.5.24 - 2026-11-09
 
 <!-- npm-release:unreleased:start -->
+
 ### Changed
 
 - Debug capture: `drain-events.jsonl` `turn_start` and `turn_end` records now report the live run's SDK result as `sdkOutcome` (`running`, `finished`, `cancelled` or `error`) instead of `done`. `done: true` used to mean finished, cancelled or failed.
+
 <!-- npm-release:unreleased:end -->
 
 - refactor: separate live run outcomes from resource release (#419) ([0d95be9](https://github.com/fitchmultz/pi-cursor-sdk/commit/0d95be9b5d4c68f18bb2ef90a975b4a06e74d3cf))
 
 ### What's Changed
-* refactor: separate live run outcomes from resource release by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/419
 
+- refactor: separate live run outcomes from resource release by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/419
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.23...v0.5.24
 
@@ -1040,8 +1112,8 @@
 - refactor: fold local cleanup outcomes per agent (#418) ([c4a873e](https://github.com/fitchmultz/pi-cursor-sdk/commit/c4a873e0f47c754e07fcc30b86b13cb3d9c758ca))
 
 ### What's Changed
-* refactor: fold local cleanup outcomes per agent by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/418
 
+- refactor: fold local cleanup outcomes per agent by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/418
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.22...v0.5.23
 
@@ -1053,24 +1125,26 @@
 - fix: share each session store close outcome (#413) ([727e6e5](https://github.com/fitchmultz/pi-cursor-sdk/commit/727e6e51ff676dc11188213919c3b7e393a1484e))
 
 ### What's Changed
-* fix: share each session-store close outcome by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/413
 
+- fix: share each session-store close outcome by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/413
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.21...v0.5.22
 
 ## 0.5.21 - 2026-11-08
 
 <!-- npm-release:unreleased:start -->
+
 ### Fixed
 
 - Close a pending `cursor_ask_question` dialog when its turn is aborted. The tool now passes its abort signal to every pi select and text-input dialog, so an RPC `abort`, an extension's `ctx.abort()`, or the bridge's own abort (call deadline, Cursor-side cancellation, session shutdown) records the open question as cancelled, asks no later question and clears `pi-cursor-sdk:ask-question:blocked`. Previously the abort waited until someone answered the dialog. A listed option named exactly `Type a custom answer` now selects that option: the custom-answer entry is then shown as `Type a custom answer (2)`, and with `allowCustom: false` the option no longer opens text input. Answer details keep their existing fields.
+
 <!-- npm-release:unreleased:end -->
 
 - fix: cancel Cursor questions with their owning tool (#414) ([af0697e](https://github.com/fitchmultz/pi-cursor-sdk/commit/af0697e4fd3a387fff156b81e0c4e8cf0995226d))
 
 ### What's Changed
-* fix: cancel Cursor questions with their owning tool by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/414
 
+- fix: cancel Cursor questions with their owning tool by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/414
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.20...v0.5.21
 
@@ -1082,41 +1156,45 @@
 - fix: restore only the owned MCP timeout wrapper (#417) ([aeadc9e](https://github.com/fitchmultz/pi-cursor-sdk/commit/aeadc9e79c91189e6aad00289d01201844a9da02))
 
 ### What's Changed
-* fix: restore only the owned MCP timeout wrapper by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/417
 
+- fix: restore only the owned MCP timeout wrapper by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/417
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.19...v0.5.20
 
 ## 0.5.19 - 2026-11-07
 
 <!-- npm-release:unreleased:start -->
+
 ### Fixed
 
 - Keep the last working `dist/` when a build cannot publish its output. `npm run build` and the install-time `prepare` build now move the previous `dist/` aside, rename the new output into place, and delete the previous build only after `dist/` holds the new output. If the new output cannot be renamed into place, the previous build is restored and the build still fails with the original error; previously this failure left no `dist/` at all. If the restore also fails, the build reports the retained `dist.previous.*` directory instead of deleting it. The two renames are not an atomic swap: `dist/` is briefly absent between them. A build killed between the two renames leaves `dist/` absent until the next successful build and keeps the previous build in its uniquely named `dist.previous.*` directory, which is not restored or removed automatically.
 - Publish concurrent builds of one checkout one at a time, so one build's rollback can never put an older build over another build's output. Builds still compile in parallel, then take an OS file lock on `dist.lock` (an exclusive `node:sqlite` transaction) only to publish; the OS releases it if a build crashes, so a dead build never blocks the next one. A successful build now always publishes its own output and no longer prints "dist/ was published by a concurrent build". On Node 24 releases before 24.15, loading `node:sqlite` prints Node's ExperimentalWarning.
+
 <!-- npm-release:unreleased:end -->
 
 - Preserve build output across failed concurrent publication (#431) ([760cea4](https://github.com/fitchmultz/pi-cursor-sdk/commit/760cea470f76c2aa5bb4ca50e7f48e13ba41054f))
 
 ### What's Changed
-* Preserve build output across failed concurrent publication by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/431
 
+- Preserve build output across failed concurrent publication by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/431
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.18...v0.5.19
 
 ## 0.5.18 - 2026-11-07
 
 <!-- npm-release:unreleased:start -->
+
 ### Fixed
 
 - Report Cursor SDK event-debug wait results and finalization truthfully. `summary.json` reports `waitResultRecorded: true` only when `wait-result.json` was actually written; a failed write is listed in `errors.jsonl` as `wait_result` and is not replaced by a later fallback result. Finalization still waits for the run's stream capture, then stops recording: later records no longer write artifacts or change counts, and a failed finalization keeps its original error without retrying. Provider results are unchanged.
+
 <!-- npm-release:unreleased:end -->
 
 - fix: keep SDK debug finalization truthful and stable (#424) ([6102de6](https://github.com/fitchmultz/pi-cursor-sdk/commit/6102de6308a36b363144697b1c0d08a603412686))
 
 ### What's Changed
-* fix: keep SDK debug finalization truthful and stable by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/424
 
+- fix: keep SDK debug finalization truthful and stable by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/424
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.17...v0.5.18
 
@@ -1128,24 +1206,26 @@
 - docs: clarify the shared HTTP transport record contract (#427) ([2a35e79](https://github.com/fitchmultz/pi-cursor-sdk/commit/2a35e79eca96ce7a2ac80ed1c26d3dc82c2fa4e0))
 
 ### What's Changed
-* docs: explain shared Cursor transport ownership by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/427
 
+- docs: explain shared Cursor transport ownership by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/427
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.16...v0.5.17
 
 ## 0.5.16 - 2026-11-07
 
 <!-- npm-release:unreleased:start -->
+
 ### Fixed
 
 - Wait for bridge cleanup to finish when disposal and session shutdown overlap. All callers now wait for the loopback endpoint and listener to close.
+
 <!-- npm-release:unreleased:end -->
 
 - fix: await shared bridge disposal completion (#415) ([48866be](https://github.com/fitchmultz/pi-cursor-sdk/commit/48866be20e20f904165fd858d0bcdb6a2f1c46d0))
 
 ### What's Changed
-* fix: await shared bridge disposal completion by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/415
 
+- fix: await shared bridge disposal completion by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/415
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.15...v0.5.16
 
@@ -1157,8 +1237,8 @@
 - docs: focus verification on changed behavior (#423) ([de6c3ed](https://github.com/fitchmultz/pi-cursor-sdk/commit/de6c3ed859768871a86ee51e94d41df09a76da50))
 
 ### What's Changed
-* docs: adopt focused verification and meaningful tests by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/423
 
+- docs: adopt focused verification and meaningful tests by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/423
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.14...v0.5.15
 
@@ -1170,8 +1250,8 @@
 - refactor: keep invalid-mode notice receipts with the session manager (#411) ([152cae7](https://github.com/fitchmultz/pi-cursor-sdk/commit/152cae70cd05e216d1ba030615a35a050ae90626))
 
 ### What's Changed
-* refactor: keep invalid-mode notice receipts with the session manager by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/411
 
+- refactor: keep invalid-mode notice receipts with the session manager by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/411
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.13...v0.5.14
 
@@ -1183,8 +1263,8 @@
 - refactor: group shell-output state by call (#412) ([74804c7](https://github.com/fitchmultz/pi-cursor-sdk/commit/74804c764694433a1bfc0615d6ae08642da2c54b))
 
 ### What's Changed
-* refactor: keep shell-output attribution in per-call records by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/412
 
+- refactor: keep shell-output attribution in per-call records by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/412
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.12...v0.5.13
 
@@ -1196,26 +1276,30 @@
 - test: compare native replay renders by visible text (#420) ([650d89f](https://github.com/fitchmultz/pi-cursor-sdk/commit/650d89f1c6c34518f47a0407f682c677bd74f31c))
 
 ### What's Changed
-* test: compare native replay renders by visible text by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/420
 
+- test: compare native replay renders by visible text by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/420
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.11...v0.5.12
 
 ## 0.5.11 - 2026-11-04
 
 <!-- npm-release:unreleased:start -->
+
 ### Fixed
 
 - Serve Cursor requests in hosts that share one ModelRuntime and register providers only from a session-less bootstrap load, such as PI WEB. Every request previously failed with "Cursor provider binding is not active" because the only accepted registration belonged to an extension instance that never started. A registration whose session never started now serves the bound, active session that issued the request receipt, with that session's scope, compaction/tree purpose, bridge, replay state and cloud recorder. Receipts are shared process-wide because Pi evaluates each extension instance with its own module graph. Unbound or shut-down sessions, receipt-less calls and shut-down registrations still fail closed, and a started registration still rejects sibling receipts. The turn runs in the session's own module, so its agent pool, settings and lifecycle stay with that session. Such sessions follow the native provider's catalog issue and model metadata, including after a composed wrapper or a later registration replaces the provider, so a live catalog refresh clears their startup "missing API key" fallback warning instead of repeating it. Live LOCAL agent claims and HTTP/1 override ownership are process-wide across module copies. Same-file sessions cannot resume each other's live agents, and shutdown resets the transport only when no started live session remains, ignoring siblings marked stale by direct disposal. An unstarted registration does not keep the override alive, and its offline refresh does not replace a live catalog with a missing-key fallback when composed auth is not on the refresh credential. Catalog subscriptions use weak references so they do not retain disposed extension copies. The next catalog publication removes stale subscriptions without notifying disposed sessions.
+
 <!-- npm-release:unreleased:end -->
 
 - Merge pull request #390 from rickycabugawan/fix/shared-runtime-provider-binding ([85f4c5a](https://github.com/fitchmultz/pi-cursor-sdk/commit/85f4c5a18dbc311c4e66c3b78084dfb0398e2e00))
 
 ### What's Changed
-* Fix shared-runtime Cursor provider ownership by @rickycabugawan in https://github.com/fitchmultz/pi-cursor-sdk/pull/390
+
+- Fix shared-runtime Cursor provider ownership by @rickycabugawan in https://github.com/fitchmultz/pi-cursor-sdk/pull/390
 
 ### New Contributors
-* @rickycabugawan made their first contribution in https://github.com/fitchmultz/pi-cursor-sdk/pull/390
+
+- @rickycabugawan made their first contribution in https://github.com/fitchmultz/pi-cursor-sdk/pull/390
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.10...v0.5.11
 
@@ -1227,10 +1311,10 @@
 - Merge pull request #404 from fitchmultz/npm-version-queue-1 ([e9d8b51](https://github.com/fitchmultz/pi-cursor-sdk/commit/e9d8b513bd7e6ecb6ced66ff56b0b4e9a4bd4bf1))
 
 ### What's Changed
-* Coalesce queued npm version runs by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/404
-* Restore queue: max and the final newline in npm-version.yml by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/405
-* Skip no-op releases and restate malformed remediation dispositions by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/407
 
+- Coalesce queued npm version runs by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/404
+- Restore queue: max and the final newline in npm-version.yml by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/405
+- Skip no-op releases and restate malformed remediation dispositions by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/407
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.9...v0.5.10
 
@@ -1242,8 +1326,8 @@
 - Recheck unreported Cursor reviews in automatic releases (#402) ([c587ba6](https://github.com/fitchmultz/pi-cursor-sdk/commit/c587ba6594b8a63c49486c206a5349bdf0d9f5bc))
 
 ### What's Changed
-* Recheck unreported Cursor reviews in automatic releases by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/402
 
+- Recheck unreported Cursor reviews in automatic releases by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/402
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.8...v0.5.9
 
@@ -1255,8 +1339,8 @@
 - Raise the Pi floor to 1.5.0 (#400) ([10d8523](https://github.com/fitchmultz/pi-cursor-sdk/commit/10d85236a00a59b8422e17a530412aff6c715236))
 
 ### What's Changed
-* Raise the Pi floor to 1.5.0 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/400
 
+- Raise the Pi floor to 1.5.0 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/400
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.7...v0.5.8
 
@@ -1292,10 +1376,10 @@
 Cursor runtime behavior and runtime dependency versions are unchanged.
 
 ### What's Changed
-* Qualify exact review scopes before release (1/3) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/393
-* Bind prospective release reviews to the open PR (2/3) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/394
-* Gate automatic Cursor releases on exact-candidate review (3/3) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/395
 
+- Qualify exact review scopes before release (1/3) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/393
+- Bind prospective release reviews to the open PR (2/3) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/394
+- Gate automatic Cursor releases on exact-candidate review (3/3) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/395
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.5...v0.5.6
 
@@ -2301,26 +2385,29 @@ These changes are carried into 0.5.2; this section does not record a successful 
 ## 0.1.14 - 2026-05-18
 
 ### Changed
+
 - Refreshed the Cursor fallback model snapshot and bundled default/non-Max context-window cache from the current `@cursor/sdk` 1.0.13 catalog, including Composer 2.5 (`composer-2.5` and `composer-2-5`) with default fast-mode support.
 - Updated README, demo, and maintainer model UX docs to use Composer 2.5 as the primary Composer example.
 
 ## 0.1.13 - 2026-05-18
 
 ### Fixed
+
 - Restored lightweight GitHub pi install behavior by removing bundled dependency metadata from the published package. The package already uses the latest `@cursor/sdk` `1.0.13`; local and GitHub installs continue to use the repo-level audited lockfile and overrides.
 
 ## 0.1.12 - 2026-05-18
 
 ### Fixed
+
 - Bundle the audited `@cursor/sdk` dependency tree so `pi install npm:pi-cursor-sdk` preserves patched `sqlite3`, `tar`, and `undici` transitive versions even though npm package-level `overrides` are not applied when the package is installed as a dependency.
 
 ## 0.1.11 - 2026-05-18
 
 ### Changed
+
 - Updated the local pi package baseline to `@earendil-works/*` `0.75.3`, including the Node.js `>=22.19.0` runtime floor and refreshed npm lockfile.
 - Added prompt metadata for the non-mutating Cursor replay tools so pi can describe `cursor_edit` and `cursor_write` more clearly in tool guidance.
 - Removed tracked CueLoop runtime state from the repository and ignored local `.cueloop/` artifacts.
-
 
 ## 0.1.10 - 2026-05-15
 

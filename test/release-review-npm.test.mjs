@@ -12,10 +12,14 @@ const integrity = "sha512-7HFR2ICqcVIoIla/xndbZyIef2l1s98vdTxVFAFhk/LkfENDV8rVms
 function runPack(t, archive) {
 	const root = mkdtempSync(join(tmpdir(), "cursor release npm-"));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
-	const bin = join(root, "bin"), evidence = join(root, "evidence");
-	mkdirSync(bin); mkdirSync(evidence);
+	const bin = join(root, "bin"),
+		evidence = join(root, "evidence");
+	mkdirSync(bin);
+	mkdirSync(evidence);
 	const npm = join(bin, "npm");
-	writeFileSync(npm, `#!/usr/bin/env node
+	writeFileSync(
+		npm,
+		`#!/usr/bin/env node
 const fs = require("node:fs"), path = require("node:path");
 const args = process.argv.slice(2);
 if (args[0] !== "pack" || args[1] !== "pi-cursor-sdk@0.5.5" || !args.includes("--min-release-age=0")) process.exit(2);
@@ -23,7 +27,8 @@ const destination = args[args.indexOf("--pack-destination") + 1];
 const filename = "pi-cursor-sdk-0.5.5.tgz";
 fs.writeFileSync(path.join(destination, filename), ${JSON.stringify(archive)});
 console.log(JSON.stringify([{ name: "pi-cursor-sdk", version: "0.5.5", filename, integrity: ${JSON.stringify(integrity)} }]));
-`);
+`,
+	);
 	chmodSync(npm, 0o755);
 	const program = `
 process.execPath = ${JSON.stringify(join(bin, "node"))};

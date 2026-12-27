@@ -22,7 +22,9 @@ export function sealedNodePath(nodePath = process.execPath, envPath = process.en
 }
 
 export function clearCursorSdkEventDebugEnv(env) {
-	for (const name of CURSOR_SDK_EVENT_DEBUG_ENV_NAMES) delete env[name];
+	for (const name of CURSOR_SDK_EVENT_DEBUG_ENV_NAMES) {
+		delete env[name];
+	}
 	return env;
 }
 
@@ -31,7 +33,9 @@ function boolEnv(value) {
 }
 
 function pushIfDefined(entries, name, value) {
-	if (value !== undefined) entries.push([name, value]);
+	if (value !== undefined) {
+		entries.push([name, value]);
+	}
 }
 
 export function buildCursorSmokeEnv({
@@ -47,13 +51,26 @@ export function buildCursorSmokeEnv({
 } = {}) {
 	const env = clearCursorSdkEventDebugEnv({ ...baseEnv });
 	env.PATH = sealedNodePath(nodePath, baseEnv.PATH ?? "");
-	if (settingSources === null) delete env.PI_CURSOR_SETTING_SOURCES;
-	else if (settingSources !== undefined) env.PI_CURSOR_SETTING_SOURCES = settingSources;
-	if (nativeToolDisplay !== undefined) env.PI_CURSOR_NATIVE_TOOL_DISPLAY = boolEnv(nativeToolDisplay);
-	if (registerNativeTools !== undefined) env.PI_CURSOR_REGISTER_NATIVE_TOOLS = boolEnv(registerNativeTools);
-	if (bridge !== undefined) env.PI_CURSOR_PI_TOOL_BRIDGE = boolEnv(bridge);
-	if (exposeBuiltinTools !== undefined) env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = boolEnv(exposeBuiltinTools);
-	if (term !== undefined) env.TERM = term;
+	if (settingSources === null) {
+		delete env.PI_CURSOR_SETTING_SOURCES;
+	} else if (settingSources !== undefined) {
+		env.PI_CURSOR_SETTING_SOURCES = settingSources;
+	}
+	if (nativeToolDisplay !== undefined) {
+		env.PI_CURSOR_NATIVE_TOOL_DISPLAY = boolEnv(nativeToolDisplay);
+	}
+	if (registerNativeTools !== undefined) {
+		env.PI_CURSOR_REGISTER_NATIVE_TOOLS = boolEnv(registerNativeTools);
+	}
+	if (bridge !== undefined) {
+		env.PI_CURSOR_PI_TOOL_BRIDGE = boolEnv(bridge);
+	}
+	if (exposeBuiltinTools !== undefined) {
+		env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = boolEnv(exposeBuiltinTools);
+	}
+	if (term !== undefined) {
+		env.TERM = term;
+	}
 	if (eventDebugDir !== undefined) {
 		env[CURSOR_SDK_EVENT_DEBUG_ENV] = "1";
 		env[CURSOR_SDK_EVENT_DEBUG_DIR_ENV] = eventDebugDir;
@@ -64,11 +81,31 @@ export function buildCursorSmokeEnv({
 export function buildCursorSmokeEnvPlan(options = {}) {
 	const env = buildCursorSmokeEnv(options);
 	const envEntries = [];
-	pushIfDefined(envEntries, "PI_CURSOR_SETTING_SOURCES", options.settingSources === null ? undefined : options.settingSources);
-	pushIfDefined(envEntries, "PI_CURSOR_NATIVE_TOOL_DISPLAY", options.nativeToolDisplay === undefined ? undefined : boolEnv(options.nativeToolDisplay));
-	pushIfDefined(envEntries, "PI_CURSOR_REGISTER_NATIVE_TOOLS", options.registerNativeTools === undefined ? undefined : boolEnv(options.registerNativeTools));
-	pushIfDefined(envEntries, "PI_CURSOR_PI_TOOL_BRIDGE", options.bridge === undefined ? undefined : boolEnv(options.bridge));
-	pushIfDefined(envEntries, "PI_CURSOR_EXPOSE_BUILTIN_TOOLS", options.exposeBuiltinTools === undefined ? undefined : boolEnv(options.exposeBuiltinTools));
+	pushIfDefined(
+		envEntries,
+		"PI_CURSOR_SETTING_SOURCES",
+		options.settingSources === null ? undefined : options.settingSources,
+	);
+	pushIfDefined(
+		envEntries,
+		"PI_CURSOR_NATIVE_TOOL_DISPLAY",
+		options.nativeToolDisplay === undefined ? undefined : boolEnv(options.nativeToolDisplay),
+	);
+	pushIfDefined(
+		envEntries,
+		"PI_CURSOR_REGISTER_NATIVE_TOOLS",
+		options.registerNativeTools === undefined ? undefined : boolEnv(options.registerNativeTools),
+	);
+	pushIfDefined(
+		envEntries,
+		"PI_CURSOR_PI_TOOL_BRIDGE",
+		options.bridge === undefined ? undefined : boolEnv(options.bridge),
+	);
+	pushIfDefined(
+		envEntries,
+		"PI_CURSOR_EXPOSE_BUILTIN_TOOLS",
+		options.exposeBuiltinTools === undefined ? undefined : boolEnv(options.exposeBuiltinTools),
+	);
 	pushIfDefined(envEntries, "TERM", options.term);
 	pushIfDefined(envEntries, CURSOR_SDK_EVENT_DEBUG_ENV, options.eventDebugDir === undefined ? undefined : "1");
 	pushIfDefined(envEntries, CURSOR_SDK_EVENT_DEBUG_DIR_ENV, options.eventDebugDir);

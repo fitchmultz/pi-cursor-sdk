@@ -11,9 +11,9 @@ export interface CursorToolVisibility {
 	displayName: string;
 	normalizedName: string;
 	normalizedKey: string;
-	activityTitle?: string;
-	incompleteTitle?: string;
-	lifecycleTitle?: string;
+	activityTitle?: string | undefined;
+	incompleteTitle?: string | undefined;
+	lifecycleTitle?: string | undefined;
 	lifecycleEligible: boolean;
 	fastLocalDiscovery: boolean;
 }

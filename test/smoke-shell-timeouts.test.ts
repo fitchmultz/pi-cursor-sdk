@@ -34,22 +34,37 @@ describe("smoke shell timeouts", () => {
 		try {
 			// The watcher runs our shim; exec preserves its PID. Don't inspect other processes.
 			writeFileSync(join(bin, "sleep"), '#!/bin/sh\necho $$ > "$PID_FILE"\nexec "$REAL_SLEEP" "$@"\n', { mode: 0o755 });
-			const result = spawnSync("/bin/bash", ["-c", `
+			const result = spawnSync(
+				"/bin/bash",
+				[
+					"-c",
+					`
 				. scripts/lib/cursor-smoke-shell.sh
 				command_under_test() {
 					while [[ ! -s "$PID_FILE" ]]; do "$REAL_SLEEP" 0.01; done
 					return 5
 				}
 				smoke_run_with_timeout 15 command_under_test
-			`], { env: { PATH: bin, PID_FILE: pidFile, REAL_SLEEP: sleep }, timeout: 5_000 });
+			`,
+				],
+				{ env: { PATH: bin, PID_FILE: pidFile, REAL_SLEEP: sleep }, timeout: 5_000 },
+			);
 			const pid = Number(readFileSync(pidFile, "utf8"));
 			leftoverPid = pid;
 			expect(result.status).toBe(5);
-			await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" })), { timeout: 2_000 });
+			await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" })), {
+				timeout: 2_000,
+			});
 			leftoverPid = undefined;
 		} finally {
 			if (leftoverPid) {
-				try { process.kill(leftoverPid, "SIGKILL"); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; }
+				try {
+					process.kill(leftoverPid, "SIGKILL");
+				} catch (error) {
+					if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
+						throw error;
+					}
+				}
 			}
 			rmSync(bin, { recursive: true, force: true });
 		}

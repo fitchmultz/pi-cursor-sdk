@@ -1,5 +1,5 @@
 import { Type } from "typebox";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	resetCursorProviderTestState,
 	mockedCreate,
@@ -44,11 +44,13 @@ describe("streamCursor session agent", () => {
 				unsupportedReason: () => undefined,
 			});
 		});
-		mockedCreate.mockImplementation(async () => asMockSdkAgent({
-			agentId: `agent-${mockedCreate.mock.calls.length + 1}`,
-			send: mockSend,
-			[Symbol.asyncDispose]: mockDispose,
-		}));
+		mockedCreate.mockImplementation(async () =>
+			asMockSdkAgent({
+				agentId: `agent-${mockedCreate.mock.calls.length + 1}`,
+				send: mockSend,
+				[Symbol.asyncDispose]: mockDispose,
+			}),
+		);
 
 		const errorEvents = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 		expect(getErrorEvent(errorEvents).reason).toBe("error");
@@ -67,22 +69,31 @@ describe("streamCursor session agent", () => {
 		// Owner-deployment registry fixtures, not official Pi builtins or a claim
 		// about native delegation schemas. The bridge must retain supplied metadata.
 		const tools = [
-			createTestToolInfo("delegate", Type.Object({ task: Type.String() }), "Delegate work through Pi", ["Use the registered delegation contract."]),
-			createTestToolInfo("agent_runs", Type.Object({ runId: Type.String() }), "Inspect Pi agent runs", ["Inspect the existing run before requesting more work."]),
+			createTestToolInfo("delegate", Type.Object({ task: Type.String() }), "Delegate work through Pi", [
+				"Use the registered delegation contract.",
+			]),
+			createTestToolInfo("agent_runs", Type.Object({ runId: Type.String() }), "Inspect Pi agent runs", [
+				"Inspect the existing run before requesting more work.",
+			]),
 		];
 		registerBridgeForProviderTest({ active: tools.map((tool) => tool.name), tools });
 		let catalogChecked = false;
 		const mockSend = vi.fn().mockImplementation(async (message: { text?: string }) => {
 			if (!catalogChecked) {
-				const { client, transport } = await connectMcpClient(getPiToolsMcpUrlFromAgentCreateOptions(getCreatedAgentOptions()));
+				const { client, transport } = await connectMcpClient(
+					getPiToolsMcpUrlFromAgentCreateOptions(getCreatedAgentOptions()),
+				);
 				try {
 					const listed = await client.listTools();
 					expect(listed.tools.map((tool) => tool.name)).toEqual(["pi__delegate", "pi__agent_runs"]);
 					for (const [index, tool] of tools.entries()) {
+						assert.isDefined(listed.tools[index]);
 						expect(listed.tools[index].inputSchema).toEqual(tool.parameters);
 						expect(listed.tools[index].description).toContain(tool.description);
 						expect(listed.tools[index].description).toContain(tool.promptGuidelines![0]);
-						expect(listed.tools[index].description).toContain(`Call MCP name ${listed.tools[index].name} (pi tool: ${tool.name}).`);
+						expect(listed.tools[index].description).toContain(
+							`Call MCP name ${listed.tools[index].name} (pi tool: ${tool.name}).`,
+						);
 					}
 					catalogChecked = true;
 				} finally {
@@ -90,7 +101,9 @@ describe("streamCursor session agent", () => {
 					await transport.close();
 				}
 			}
-			expect(message.text).toContain("For MCP work and delegation, prefer matching exposed pi__* tools using their listed names, schemas, and prompt guidelines");
+			expect(message.text).toContain(
+				"For MCP work and delegation, prefer matching exposed pi__* tools using their listed names, schemas, and prompt guidelines",
+			);
 			expect(message.text).not.toMatch(/pi__subagent|pi__mcp\b/);
 			return asMockCursorRun({
 				id: "run-1",
@@ -116,7 +129,23 @@ describe("streamCursor session agent", () => {
 		const followUpContext = makeContext();
 		followUpContext.messages = [
 			...firstContext.messages,
-			{ role: "assistant", content: [{ type: "text", text: "Hi there." }], api: "cursor-sdk", provider: "cursor", model: "test-model", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: "stop", timestamp: 2 },
+			{
+				role: "assistant",
+				content: [{ type: "text", text: "Hi there." }],
+				api: "cursor-sdk",
+				provider: "cursor",
+				model: "test-model",
+				usage: {
+					input: 0,
+					output: 0,
+					cacheRead: 0,
+					cacheWrite: 0,
+					totalTokens: 0,
+					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+				},
+				stopReason: "stop",
+				timestamp: 2,
+			},
 			{ role: "user", content: "Follow up", timestamp: 3 },
 		];
 		const followUpEvents = await collectEvents(streamCursor(makeModel(), followUpContext, { apiKey: "test-key" }));
@@ -146,11 +175,13 @@ describe("streamCursor session agent", () => {
 			supports: () => true,
 			unsupportedReason: () => undefined,
 		}));
-		mockedCreate.mockImplementation(async () => asMockSdkAgent({
-			agentId: `agent-${mockedCreate.mock.calls.length + 1}`,
-			send: mockSend,
-			[Symbol.asyncDispose]: mockDispose,
-		}));
+		mockedCreate.mockImplementation(async () =>
+			asMockSdkAgent({
+				agentId: `agent-${mockedCreate.mock.calls.length + 1}`,
+				send: mockSend,
+				[Symbol.asyncDispose]: mockDispose,
+			}),
+		);
 
 		await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 		expect(mockDispose).not.toHaveBeenCalled();
@@ -177,11 +208,13 @@ describe("streamCursor session agent", () => {
 			supports: () => true,
 			unsupportedReason: () => undefined,
 		}));
-		mockedCreate.mockImplementation(async () => asMockSdkAgent({
-			agentId: `agent-${mockedCreate.mock.calls.length + 1}`,
-			send: mockSend,
-			[Symbol.asyncDispose]: mockDispose,
-		}));
+		mockedCreate.mockImplementation(async () =>
+			asMockSdkAgent({
+				agentId: `agent-${mockedCreate.mock.calls.length + 1}`,
+				send: mockSend,
+				[Symbol.asyncDispose]: mockDispose,
+			}),
+		);
 
 		const firstContext = makeContext();
 		await collectEvents(streamCursor(makeModel(), firstContext, { apiKey: "test-key" }));
@@ -195,7 +228,14 @@ describe("streamCursor session agent", () => {
 				api: "cursor-sdk",
 				provider: "cursor",
 				model: "test-model",
-				usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+				usage: {
+					input: 0,
+					output: 0,
+					cacheRead: 0,
+					cacheWrite: 0,
+					totalTokens: 0,
+					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+				},
 				stopReason: "stop",
 				timestamp: 2,
 			},
@@ -246,37 +286,39 @@ describe("streamCursor session agent", () => {
 		let turn2OnDelta: CursorDeltaHandler | undefined;
 		let resolveTurn2Run: (result: { id: string; status: "finished"; result: string }) => void = () => {};
 		let sendCallCount = 0;
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler; onStep: CursorStepHandler }) => {
-			sendCallCount += 1;
-			if (sendCallCount === 1) {
-				opts.onDelta({ update: { type: "text-delta", text: "Hello" } });
+		const mockSend = vi
+			.fn()
+			.mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler; onStep: CursorStepHandler }) => {
+				sendCallCount += 1;
+				if (sendCallCount === 1) {
+					opts.onDelta({ update: { type: "text-delta", text: "Hello" } });
+					return asMockCursorRun({
+						id: "run-1",
+						agentId: "agent-1",
+						status: "finished",
+						wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "Hello" }),
+						cancel: vi.fn(),
+						supports: () => true,
+						unsupportedReason: () => undefined,
+					});
+				}
+
+				turn2OnDelta = opts.onDelta;
 				return asMockCursorRun({
-					id: "run-1",
+					id: "run-2",
 					agentId: "agent-1",
-					status: "finished",
-					wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "Hello" }),
+					status: "running",
+					wait: vi.fn(
+						() =>
+							new Promise<{ id: string; status: "finished"; result: string }>((resolve) => {
+								resolveTurn2Run = resolve;
+							}),
+					),
 					cancel: vi.fn(),
 					supports: () => true,
 					unsupportedReason: () => undefined,
 				});
-			}
-
-			turn2OnDelta = opts.onDelta;
-			return asMockCursorRun({
-				id: "run-2",
-				agentId: "agent-1",
-				status: "running",
-				wait: vi.fn(
-					() =>
-						new Promise<{ id: string; status: "finished"; result: string }>((resolve) => {
-							resolveTurn2Run = resolve;
-						}),
-				),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
 			});
-		});
 		mockCreatedAgent({
 			agentId: "agent-1",
 			send: mockSend,
@@ -289,18 +331,42 @@ describe("streamCursor session agent", () => {
 		const followUpContext = makeContext();
 		followUpContext.messages = [
 			...firstContext.messages,
-			{ role: "assistant", content: [{ type: "text", text: "Hello" }], api: "cursor-sdk", provider: "cursor", model: "test-model", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: "stop", timestamp: 2 },
+			{
+				role: "assistant",
+				content: [{ type: "text", text: "Hello" }],
+				api: "cursor-sdk",
+				provider: "cursor",
+				model: "test-model",
+				usage: {
+					input: 0,
+					output: 0,
+					cacheRead: 0,
+					cacheWrite: 0,
+					totalTokens: 0,
+					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+				},
+				stopReason: "stop",
+				timestamp: 2,
+			},
 			{ role: "user", content: "Read README", timestamp: 3 },
 		];
 
-		const secondEventsPromise = collectEvents(streamCursor(makeModel("composer-2"), followUpContext, { apiKey: "test-key" }));
+		const secondEventsPromise = collectEvents(
+			streamCursor(makeModel("composer-2"), followUpContext, { apiKey: "test-key" }),
+		);
 		await vi.waitFor(() => expect(mockSend).toHaveBeenCalledTimes(2));
 
 		const createOptions = getCreatedAgentOptions();
 		const { client, transport } = await connectMcpClient(getPiToolsMcpUrlFromAgentCreateOptions(createOptions));
 		try {
 			const readCallPromise = client.callTool({ name: "pi__read", arguments: { path: "README.md" } });
-			turn2OnDelta?.({ update: { type: "tool-call-started", callId: "mcp-read", toolCall: { name: "mcp", args: { toolName: "pi__read" } } } });
+			turn2OnDelta?.({
+				update: {
+					type: "tool-call-started",
+					callId: "mcp-read",
+					toolCall: { name: "mcp", args: { toolName: "pi__read" } },
+				},
+			});
 
 			const secondEvents = await secondEventsPromise;
 			const secondDone = getDoneEvent(secondEvents);
@@ -322,7 +388,9 @@ describe("streamCursor session agent", () => {
 			};
 			const replayContext = makeContext();
 			replayContext.messages = [...followUpContext.messages, secondDone.message, readToolResultMessage];
-			const replayEventsPromise = collectEvents(streamCursor(makeModel("composer-2"), replayContext, { apiKey: "test-key" }));
+			const replayEventsPromise = collectEvents(
+				streamCursor(makeModel("composer-2"), replayContext, { apiKey: "test-key" }),
+			);
 			await expect(readCallPromise).resolves.toMatchObject({ content: [{ type: "text", text: "file contents" }] });
 			resolveTurn2Run({ id: "run-2", status: "finished", result: "Done reading." });
 			const replayEvents = await replayEventsPromise;

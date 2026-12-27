@@ -1,3 +1,7 @@
+import type { SpawnSyncReturns } from "node:child_process";
+
+export function compileArtifactExtractor(args: readonly string[]): SpawnSyncReturns<string> | undefined;
+
 type AnchoredArtifactFile = {
 	path: string;
 	content: Uint8Array;

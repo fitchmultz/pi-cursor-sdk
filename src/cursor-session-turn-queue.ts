@@ -7,16 +7,20 @@ async function waitForPreviousTurn(previous: Promise<void>, signal?: AbortSignal
 		await previous.catch(() => undefined);
 		return;
 	}
-	if (signal.aborted) throw new CursorLiveRunAbortError();
+	if (signal.aborted) {
+		throw new CursorLiveRunAbortError();
+	}
 	await new Promise<void>((resolve, reject) => {
 		const onAbort = (): void => {
 			reject(new CursorLiveRunAbortError());
 		};
 		signal.addEventListener("abort", onAbort, { once: true });
-		previous.catch(() => undefined).then(() => {
-			signal.removeEventListener("abort", onAbort);
-			resolve();
-		});
+		previous
+			.catch(() => undefined)
+			.then(() => {
+				signal.removeEventListener("abort", onAbort);
+				resolve();
+			});
 	});
 }
 
@@ -34,7 +38,11 @@ async function waitForPreviousTurn(previous: Promise<void>, signal?: AbortSignal
  * Each call's slot settles only after its predecessor's slot, so an aborted waiter cannot let a later
  * call overtake an earlier one. A settled slot removes the scope entry only while it is still the latest.
  */
-export async function runExclusiveCursorSessionTurn<T>(scopeKey: string, body: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+export async function runExclusiveCursorSessionTurn<T>(
+	scopeKey: string,
+	body: () => Promise<T>,
+	signal?: AbortSignal,
+): Promise<T> {
 	const previous = turnQueuesByScope.get(scopeKey);
 	let releaseCurrent!: () => void;
 	const current = new Promise<void>((resolve) => {
@@ -49,7 +57,9 @@ export async function runExclusiveCursorSessionTurn<T>(scopeKey: string, body: (
 	});
 
 	try {
-		if (previous) await waitForPreviousTurn(previous, signal);
+		if (previous) {
+			await waitForPreviousTurn(previous, signal);
+		}
 		return await body();
 	} finally {
 		releaseCurrent();

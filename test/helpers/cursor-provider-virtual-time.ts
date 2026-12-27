@@ -29,7 +29,9 @@ export function installCursorProviderVirtualTime(): void {
 			return combined;
 		});
 		const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((delay) => {
-			if (!vi.isFakeTimers()) return nativeTimeout(delay);
+			if (!vi.isFakeTimers()) {
+				return nativeTimeout(delay);
+			}
 			const controller = new AbortController();
 			const timer = setTimeout(() => {
 				controller.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
@@ -38,7 +40,9 @@ export function installCursorProviderVirtualTime(): void {
 				void (async () => {
 					while (vi.isFakeTimers() && !controller.signal.aborted) {
 						const observed = compositeByTimeoutSignal.get(controller.signal) ?? controller.signal;
-						if (observed.aborted || getEventListeners(observed, "abort").length === 0) break;
+						if (observed.aborted || getEventListeners(observed, "abort").length === 0) {
+							break;
+						}
 						await vi.advanceTimersToNextTimerAsync();
 					}
 					if (vi.isFakeTimers() && !controller.signal.aborted) {

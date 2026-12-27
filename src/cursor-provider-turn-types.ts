@@ -26,8 +26,8 @@ import type { CursorTurnScope } from "./cursor-session-scope.js";
 
 export interface CursorProviderTurnRunnerParams {
 	scope: CursorTurnScope;
-	bridge?: CursorPiToolBridge;
-	nativeDisplay?: CursorNativeToolDisplayState;
+	bridge?: CursorPiToolBridge | undefined;
+	nativeDisplay?: CursorNativeToolDisplayState | undefined;
 	recordCloudLifecycle: CursorCloudLifecycleRecorder;
 	request: CursorRequestProvenance;
 	usageRecorder: CursorUsageRecorder;
@@ -35,8 +35,8 @@ export interface CursorProviderTurnRunnerParams {
 	context: Context;
 	stream: AssistantMessageEventStream;
 	partial: AssistantMessage;
-	options?: SimpleStreamOptions;
-	sdkEventDebugRef: { current?: CursorSdkEventDebugSink };
+	options?: SimpleStreamOptions | undefined;
+	sdkEventDebugRef: { current?: CursorSdkEventDebugSink | undefined };
 }
 
 export interface CursorProviderTurnSendPayload {
@@ -134,7 +134,7 @@ export interface CloudCursorProviderTurnPrepareResult extends CursorProviderTurn
 	execution: "conversation";
 	recordCloudLifecycle: CursorCloudLifecycleRecorder;
 	runtimeTarget: "cloud";
-	teamId?: number;
+	teamId?: number | undefined;
 	runtime: DirectCursorProviderTurnRuntime;
 	sessionAgentScopeKey?: undefined;
 	sessionAgentLease?: undefined;
@@ -179,7 +179,11 @@ export type CursorProviderTurnPhase =
 	| { kind: "prepared"; prepared: CursorProviderTurnPrepareResult }
 	/** The usage origin is claimed, so every later failure owes a terminal fact. */
 	| { kind: "started"; prepared: StartedCursorProviderTurn }
-	| { kind: "sent"; prepared: StartedCursorProviderTurn; abortRegistration: CursorProviderTurnAbortRegistration | undefined }
+	| {
+			kind: "sent";
+			prepared: StartedCursorProviderTurn;
+			abortRegistration: CursorProviderTurnAbortRegistration | undefined;
+	  }
 	/**
 	 * The SDK run can outlive this Pi turn (`toolUse` ends the turn, not the run),
 	 * so its completion releases the output filter, abort registration and observers.

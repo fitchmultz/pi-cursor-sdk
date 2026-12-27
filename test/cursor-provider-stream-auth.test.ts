@@ -82,30 +82,33 @@ describe("streamCursor auth and abort", () => {
 		expect(mockDispose).toHaveBeenCalledTimes(1);
 	});
 
-	it.each([undefined, "CURSOR_API_KEY", "$CURSOR_API_KEY", "${CURSOR_API_KEY}", "pi-cursor-sdk-cursor-api-key-placeholder"])(
-		"rejects missing credentials or unresolved provider placeholder %s before Agent.create",
-		async (placeholder) => {
-			const originalKey = process.env.CURSOR_API_KEY;
-			delete process.env.CURSOR_API_KEY;
-			try {
-				const stream = streamCursor(makeModel(), makeContext(), { apiKey: placeholder });
-				const events = await collectEvents(stream);
+	it.each([
+		undefined,
+		"CURSOR_API_KEY",
+		"$CURSOR_API_KEY",
+		"${CURSOR_API_KEY}",
+		"pi-cursor-sdk-cursor-api-key-placeholder",
+	])("rejects missing credentials or unresolved provider placeholder %s before Agent.create", async (placeholder) => {
+		const originalKey = process.env.CURSOR_API_KEY;
+		delete process.env.CURSOR_API_KEY;
+		try {
+			const stream = streamCursor(makeModel(), makeContext(), placeholder === undefined ? {} : { apiKey: placeholder });
+			const events = await collectEvents(stream);
 
-				const error = getErrorEvent(events);
-				expect(error).toBeDefined();
-				expect(error.error.errorMessage).toBe(
-					"Cursor SDK runs require a Cursor SDK API key. Cursor Agent CLI/Desktop login is not reused. Run /login -> Use an API key -> Cursor, set CURSOR_API_KEY before starting pi, or restart pi with --api-key.",
-				);
-				expect(mockedCreate).not.toHaveBeenCalled();
-			} finally {
-				if (originalKey === undefined) {
-					delete process.env.CURSOR_API_KEY;
-				} else {
-					process.env.CURSOR_API_KEY = originalKey;
-				}
+			const error = getErrorEvent(events);
+			expect(error).toBeDefined();
+			expect(error.error.errorMessage).toBe(
+				"Cursor SDK runs require a Cursor SDK API key. Cursor Agent CLI/Desktop login is not reused. Run /login -> Use an API key -> Cursor, set CURSOR_API_KEY before starting pi, or restart pi with --api-key.",
+			);
+			expect(mockedCreate).not.toHaveBeenCalled();
+		} finally {
+			if (originalKey === undefined) {
+				delete process.env.CURSOR_API_KEY;
+			} else {
+				process.env.CURSOR_API_KEY = originalKey;
 			}
-		},
-	);
+		}
+	});
 
 	it.each(["CURSOR_API_KEY", "$CURSOR_API_KEY", "${CURSOR_API_KEY}", "pi-cursor-sdk-cursor-api-key-placeholder"])(
 		"resolves %s provider placeholders through the env var when present",
@@ -155,7 +158,8 @@ describe("streamCursor auth and abort", () => {
 
 	it("preserves structured loader failures through the provider stream", async () => {
 		mockedCreate.mockRejectedValueOnce({
-			name: "ResolveMessage", code: "ERR_MODULE_NOT_FOUND",
+			name: "ResolveMessage",
+			code: "ERR_MODULE_NOT_FOUND",
 			message: "Cannot find module '@cursor/sdk'",
 			cause: { name: "SyntaxError", message: "Missing protoBase64 export Bearer super-secret-key-12345" },
 		});
@@ -247,7 +251,7 @@ describe("streamCursor auth and abort", () => {
 
 			const errors = getEventsOfType(events, "error");
 			expect(errors).toHaveLength(1);
-			expect(errors[0].error.errorMessage).toContain("Cursor SDK authentication failed");
+			expect(errors[0]?.error.errorMessage).toContain("Cursor SDK authentication failed");
 			expect(processListenerCalled).toBe(false);
 			expect(cursorSdkProcessGuardTestUtils.activeProviderTurnCount()).toBe(0);
 		} finally {
@@ -263,7 +267,9 @@ describe("streamCursor auth and abort", () => {
 		const bridgeCancelSpy = vi.spyOn(CursorPiToolBridgeRunImpl.prototype, "cancel");
 		const removeListenerSpy = vi.spyOn(AbortSignal.prototype, "removeEventListener");
 		let messagesListStarted!: () => void;
-		const counting = new Promise<void>((resolve) => { messagesListStarted = resolve; });
+		const counting = new Promise<void>((resolve) => {
+			messagesListStarted = resolve;
+		});
 
 		let releaseMessagesList: () => void = () => {};
 		const messagesListGate = new Promise<void>((resolve) => {
@@ -314,7 +320,9 @@ describe("streamCursor auth and abort", () => {
 			const controller = new AbortController();
 			const cancel = vi.fn().mockResolvedValue(undefined);
 			let waitStarted!: () => void;
-			const waiting = new Promise<void>((resolve) => { waitStarted = resolve; });
+			const waiting = new Promise<void>((resolve) => {
+				waitStarted = resolve;
+			});
 			let resolveWait!: (value: { id: string; status: typeof sdkStatus; result?: string }) => void;
 			const waitPromise = new Promise<{ id: string; status: typeof sdkStatus; result?: string }>((resolve) => {
 				resolveWait = resolve;
@@ -324,7 +332,10 @@ describe("streamCursor auth and abort", () => {
 					id: "run-1",
 					agentId: "agent-1",
 					status: "running",
-					wait: vi.fn(() => { waitStarted(); return waitPromise; }),
+					wait: vi.fn(() => {
+						waitStarted();
+						return waitPromise;
+					}),
 					cancel,
 				}),
 			);
@@ -374,20 +385,24 @@ describe("streamCursor auth and abort", () => {
 		const controller = new AbortController();
 		const cancel = vi.fn().mockResolvedValue(undefined);
 		mockCreatedAgent({
-			send: vi.fn().mockResolvedValue(asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
-				cancel,
-			})),
+			send: vi.fn().mockResolvedValue(
+				asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "finished",
+					wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
+					cancel,
+				}),
+			),
 		});
 
-		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key", signal: controller.signal }));
+		const events = await collectEvents(
+			streamCursor(makeModel(), makeContext(), { apiKey: "test-key", signal: controller.signal }),
+		);
 		expect(hasEventType(events, "done")).toBe(true);
 
 		// Pi reuses one signal across an agent run, so a later task's abort must not reach this finished SDK run.
-		await new Promise(resolve => setImmediate(resolve));
+		await new Promise((resolve) => setImmediate(resolve));
 		controller.abort();
 		expect(cancel).not.toHaveBeenCalled();
 	});
@@ -415,10 +430,16 @@ describe("streamCursor auth and abort", () => {
 			expect(cursorSdkProcessGuardTestUtils.activeProviderTurnCount()).toBe(0);
 		} finally {
 			rmSync(invalidRunDirFile, { force: true });
-			if (previousDebug === undefined) delete process.env.PI_CURSOR_SDK_EVENT_DEBUG;
-			else process.env.PI_CURSOR_SDK_EVENT_DEBUG = previousDebug;
-			if (previousRunDir === undefined) delete process.env.PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR;
-			else process.env.PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR = previousRunDir;
+			if (previousDebug === undefined) {
+				delete process.env.PI_CURSOR_SDK_EVENT_DEBUG;
+			} else {
+				process.env.PI_CURSOR_SDK_EVENT_DEBUG = previousDebug;
+			}
+			if (previousRunDir === undefined) {
+				delete process.env.PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR;
+			} else {
+				process.env.PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR = previousRunDir;
+			}
 		}
 	});
 });

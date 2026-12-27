@@ -35,10 +35,14 @@ function buildToolDisplayContext(toolCall: unknown, options: TranscriptOptions):
 	const result = normalizeResult(getToolResult(toolCall));
 	const path = input.args.path;
 	// Snapshot once, before the native display and transcript apply their separate limits.
-	const localReadPreview = input.name === "read" && result.status !== "error" &&
-		typeof path === "string" && path && !getString(asRecord(result.value), "content")
-		? readFilePreview(path, options)
-		: undefined;
+	const localReadPreview =
+		input.name === "read" &&
+		result.status !== "error" &&
+		typeof path === "string" &&
+		path &&
+		!getString(asRecord(result.value), "content")
+			? readFilePreview(path, options)
+			: undefined;
 	return { ...input, result, options, localReadPreview };
 }
 
@@ -61,7 +65,9 @@ export function buildCursorPiToolDisplay(toolCall: unknown, options: TranscriptO
 
 export function getCursorCreatePlanText(toolCall: unknown): string | undefined {
 	const name = normalizeCursorToolName(getToolName(toolCall));
-	if (name !== "createPlan") return undefined;
+	if (name !== "createPlan") {
+		return undefined;
+	}
 	const args = getToolArgs(toolCall);
 	const result = normalizeResult(getToolResult(toolCall));
 	const plan = getString(args, "plan") ?? getString(asRecord(result.value), "plan");

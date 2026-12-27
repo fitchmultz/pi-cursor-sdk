@@ -1,5 +1,10 @@
 import type { AgentModeOption } from "@cursor/sdk";
-import type { ExtensionAPI, ExtensionContext, SessionShutdownEvent, SessionStartEvent } from "@earendil-works/pi-coding-agent";
+import type {
+	ExtensionAPI,
+	ExtensionContext,
+	SessionShutdownEvent,
+	SessionStartEvent,
+} from "@earendil-works/pi-coding-agent";
 import { processState } from "../shared/cursor-process-state.mjs";
 import type { CursorExplicitSdkConfig, CursorRuntime } from "./cursor-config.js";
 import { cursorRuntimeSessionScopeKeyForManager, getCursorSessionProjectTrusted } from "./cursor-session-scope.js";
@@ -22,7 +27,10 @@ export type CursorPreferenceSaveOutcome =
 	| { kind: "failed"; error: unknown };
 
 /** Writes the command's config preference, if any, before its session branch entry. */
-export function saveCursorPreference(writes: { config?: () => void; branch: () => void }): CursorPreferenceSaveOutcome {
+export function saveCursorPreference(writes: {
+	config?: (() => void) | undefined;
+	branch: () => void;
+}): CursorPreferenceSaveOutcome {
 	if (writes.config) {
 		try {
 			writes.config();
@@ -40,7 +48,8 @@ export function saveCursorPreference(writes: { config?: () => void; branch: () =
 
 function createCliSettings() {
 	return {
-		forceFast: false, forceNoFast: false,
+		forceFast: false,
+		forceNoFast: false,
 		mode: { kind: "unset" } as CursorCliModeState,
 		invalidModeNoticeScopes: new Set<string>(),
 		config: {} as CursorExplicitSdkConfig,
@@ -70,23 +79,33 @@ const settings = new Map<string, ReturnType<typeof createSettings>>();
 let cliOwners = new WeakMap<object, ReturnType<typeof createCliSettings>>();
 // Share one-shot force consumption across module copies, keeping other CLI flags isolated per binding.
 type ConsumedCliForceState = { managers: WeakSet<object>; pendingReplacements?: Set<string> };
-const consumedCliForce = processState<ConsumedCliForceState>("pi-cursor-sdk.cli-local-force-consumed.v1", () => ({ managers: new WeakSet() }));
+const consumedCliForce = processState<ConsumedCliForceState>("pi-cursor-sdk.cli-local-force-consumed.v1", () => ({
+	managers: new WeakSet(),
+}));
 const pendingForceReplacements = (consumedCliForce.pendingReplacements ??= new Set());
 let legacySettings = createSettings();
 
-function forceReplacementKey(event: SessionStartEvent | SessionShutdownEvent, ctx: ExtensionContext): string | undefined {
-	if (event.reason !== "new" && event.reason !== "resume" && event.reason !== "fork") return;
+function forceReplacementKey(
+	event: SessionStartEvent | SessionShutdownEvent,
+	ctx: ExtensionContext,
+): string | undefined {
+	if (event.reason !== "new" && event.reason !== "resume" && event.reason !== "fork") {
+		return;
+	}
 	const file = ctx.sessionManager.getSessionFile();
-	const [previous, target] = event.type === "session_start"
-		? [event.previousSessionFile, file]
-		: [file, event.targetSessionFile];
+	const [previous, target] =
+		event.type === "session_start" ? [event.previousSessionFile, file] : [file, event.targetSessionFile];
 	// Require a persisted target session file so pure in-memory replacements cannot collide across runtimes.
-	if (!target) return;
+	if (!target) {
+		return;
+	}
 	return JSON.stringify([event.reason, previous ?? null, target]);
 }
 
 export function getCursorSessionSettings(scopeKey?: string) {
-	if (scopeKey === undefined) return legacySettings;
+	if (scopeKey === undefined) {
+		return legacySettings;
+	}
 	let value = settings.get(scopeKey);
 	if (!value) {
 		value = createSettings();
@@ -95,16 +114,22 @@ export function getCursorSessionSettings(scopeKey?: string) {
 	return value;
 }
 
-export function cursorSettingsScopeForContext(ctx: Partial<Pick<ExtensionContext, "sessionManager">>): string | undefined {
+export function cursorSettingsScopeForContext(
+	ctx: Partial<Pick<ExtensionContext, "sessionManager">>,
+): string | undefined {
 	const manager = ctx.sessionManager;
 	return manager ? cursorRuntimeSessionScopeKeyForManager(manager) : undefined;
 }
 
-export function registerCursorSessionSettings(pi: Pick<ExtensionAPI, "on" | "getFlag"> & { resetFlag?: ResetCursorFlag }): void {
+export function registerCursorSessionSettings(
+	pi: Pick<ExtensionAPI, "on" | "getFlag"> & { resetFlag?: ResetCursorFlag },
+): void {
 	let scopeKey: string | undefined;
 	let cli = createCliSettings();
 	pi.on("session_start", (event, ctx) => {
-		if (scopeKey) settings.delete(scopeKey);
+		if (scopeKey) {
+			settings.delete(scopeKey);
+		}
 		scopeKey = cursorRuntimeSessionScopeKeyForManager(ctx.sessionManager);
 		legacySettings = getCursorSessionSettings(scopeKey);
 		// Reload creates a new ExtensionAPI and may re-evaluate this module while retaining the same
@@ -114,7 +139,9 @@ export function registerCursorSessionSettings(pi: Pick<ExtensionAPI, "on" | "get
 			consumedCliForce.managers.add(ctx.sessionManager);
 		}
 		cli = cliOwners.get(ctx.sessionManager) ?? cli;
-		if (consumedCliForce.managers.has(ctx.sessionManager)) cli.localForce = "consumed";
+		if (consumedCliForce.managers.has(ctx.sessionManager)) {
+			cli.localForce = "consumed";
+		}
 		cliOwners.set(ctx.sessionManager, cli);
 		legacySettings.cli = cli;
 		legacySettings.manager = ctx.sessionManager;
@@ -135,7 +162,9 @@ export function registerCursorSessionSettings(pi: Pick<ExtensionAPI, "on" | "get
 				pendingForceReplacements.delete(replacement);
 			}
 		}
-		if (scopeKey) settings.delete(scopeKey);
+		if (scopeKey) {
+			settings.delete(scopeKey);
+		}
 	});
 }
 
@@ -143,7 +172,9 @@ export function markCursorCliLocalForceConsumed(scopeKey?: string): void {
 	const state = getCursorSessionSettings(scopeKey);
 	state.resetFlag?.("cursor-local-force");
 	state.cli.localForce = "consumed";
-	if (state.manager) consumedCliForce.managers.add(state.manager);
+	if (state.manager) {
+		consumedCliForce.managers.add(state.manager);
+	}
 }
 
 export function isCursorCliLocalForceConsumed(scopeKey?: string): boolean {

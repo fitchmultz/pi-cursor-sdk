@@ -79,7 +79,9 @@ function parseArgs(argv) {
 				names: ["--timeout-ms"],
 				assign: (value) => {
 					const parsed = Number(value);
-					if (!Number.isFinite(parsed) || parsed <= 0) fail(`--timeout-ms must be a positive number: ${value}`);
+					if (!Number.isFinite(parsed) || parsed <= 0) {
+						fail(`--timeout-ms must be a positive number: ${value}`);
+					}
 					return Math.trunc(parsed);
 				},
 			},
@@ -91,7 +93,9 @@ function parseArgs(argv) {
 /** Prefer the repo's own Pi, then the installed shim, then PATH. */
 function findPiCommand() {
 	const cli = join(root, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli.js");
-	if (existsSync(cli)) return { command: process.execPath, argsPrefix: [cli] };
+	if (existsSync(cli)) {
+		return { command: process.execPath, argsPrefix: [cli] };
+	}
 	const local = join(root, "node_modules", ".bin", "pi");
 	return { command: existsSync(local) ? local : "pi", argsPrefix: [] };
 }
@@ -128,10 +132,14 @@ export function formatShellPathProbe(shell, shellPath) {
 /** Read the probe line, or undefined when no complete line is present. */
 export function parseShellPathEvidence(lines) {
 	for (const line of lines) {
-		if (!line.startsWith(PROBE_PREFIX)) continue;
+		if (!line.startsWith(PROBE_PREFIX)) {
+			continue;
+		}
 		try {
 			const parsed = JSON.parse(line.slice(PROBE_PREFIX.length));
-			if (!parsed || typeof parsed !== "object" || !("shell" in parsed) || !("shellPath" in parsed)) continue;
+			if (!parsed || typeof parsed !== "object" || !("shell" in parsed) || !("shellPath" in parsed)) {
+				continue;
+			}
 			return { shell: parsed.shell, shellPath: parsed.shellPath };
 		} catch {
 			// A truncated or foreign line can share the prefix. Keep scanning.
@@ -145,7 +153,9 @@ function seedAgentDir(dir, shellPath) {
 	const settings = {
 		quietStartup: true,
 	};
-	if (shellPath) settings.shellPath = shellPath;
+	if (shellPath) {
+		settings.shellPath = shellPath;
+	}
 	writeFileSync(join(dir, "settings.json"), `${JSON.stringify(settings)}\n`);
 }
 
@@ -185,7 +195,9 @@ function runPi(args, { startingShell, agentDir, timeoutMs }) {
 			clearTimeout(timer);
 			// A descendant can outlive the child; finish group teardown so a
 			// leftover Pi cannot keep this probe from returning.
-			if (timedOut) await terminateChild(child).catch(() => undefined);
+			if (timedOut) {
+				await terminateChild(child).catch(() => undefined);
+			}
 			const evidence = [...stdout.split("\n"), ...stderr.split("\n")].filter(
 				(line) => line.startsWith(PROBE_PREFIX) || line.includes("Failed to load"),
 			);
@@ -254,9 +266,7 @@ async function main(argv = process.argv.slice(2)) {
 		console.log(`starting SHELL: ${startingShell}`);
 		for (const block of blocks) {
 			console.log(`--- ${block.label} ---`);
-			const expectedShell = block.control
-				? startingShell
-				: expectedAppliedShell(block.shellPath, piDefaultShell);
+			const expectedShell = block.control ? startingShell : expectedAppliedShell(block.shellPath, piDefaultShell);
 			const result = await runPi(
 				[
 					// -ne keeps extension discovery out of every block, so an install
@@ -271,10 +281,14 @@ async function main(argv = process.argv.slice(2)) {
 				],
 				{ startingShell, agentDir: block.agentDir, timeoutMs: args.timeoutMs },
 			);
-			for (const line of result.evidence) console.log(line);
+			for (const line of result.evidence) {
+				console.log(line);
+			}
 			// Reaching session_start already answers the question, but say so
 			// rather than let a truncated run read as clean.
-			if (result.timedOut) console.log(`(timeout fired; ${result.detail})`);
+			if (result.timedOut) {
+				console.log(`(timeout fired; ${result.detail})`);
+			}
 
 			const observed = parseShellPathEvidence(result.evidence);
 			if (!observed) {
@@ -294,7 +308,9 @@ async function main(argv = process.argv.slice(2)) {
 		rmSync(workDir, { recursive: true, force: true });
 	}
 
-	if (problems.length > 0) fail(problems.join("; "));
+	if (problems.length > 0) {
+		fail(problems.join("; "));
+	}
 	console.log("OK: explicit and unset shellPath matched the extension, and the control was untouched.");
 }
 

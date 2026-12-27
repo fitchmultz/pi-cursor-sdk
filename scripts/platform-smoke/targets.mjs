@@ -52,18 +52,32 @@ function makeRunId() {
 export function createLeaseCleanupResult(config, targetName, leaseId, stopResult, runId = makeRunId()) {
 	const suiteName = "lease-cleanup";
 	const suiteDir = createSuiteDir(config.artifactRoot, runId, targetName, suiteName);
-	writeFileSync(resolve(suiteDir, "target.json"), JSON.stringify({
-		targetName,
-		platform: "posix",
-		slug: `${config.packageName ?? "pi-cursor-sdk"}-${targetName}`,
-		runId,
-		writtenAt: new Date().toISOString(),
-	}, null, 2));
-	writeFileSync(resolve(suiteDir, "suite.json"), JSON.stringify({
-		suiteName,
-		leaseId,
-		writtenAt: new Date().toISOString(),
-	}, null, 2));
+	writeFileSync(
+		resolve(suiteDir, "target.json"),
+		JSON.stringify(
+			{
+				targetName,
+				platform: "posix",
+				slug: `${config.packageName ?? "pi-cursor-sdk"}-${targetName}`,
+				runId,
+				writtenAt: new Date().toISOString(),
+			},
+			null,
+			2,
+		),
+	);
+	writeFileSync(
+		resolve(suiteDir, "suite.json"),
+		JSON.stringify(
+			{
+				suiteName,
+				leaseId,
+				writtenAt: new Date().toISOString(),
+			},
+			null,
+			2,
+		),
+	);
 	writeCommand(suiteDir, `crabbox stop ${targetName} --id ${leaseId}`);
 	writeExitCode(suiteDir, stopResult.code, stopResult.signal);
 	writeStopLeaseArtifacts(suiteDir, stopResult);
@@ -72,8 +86,15 @@ export function createLeaseCleanupResult(config, targetName, leaseId, stopResult
 		[stopLeaseCheck(stopResult)],
 		{ target: targetName, suite: suiteName, exitCode: stopResult.code, signal: stopResult.signal, elapsedMs: 0 },
 		[
-			"summary.json", "target.json", "suite.json", "command.txt", "exit-code.txt",
-			"crabbox.stop.stdout.txt", "crabbox.stop.stderr.txt", "crabbox.stop.exit-code.txt", "assertions.json",
+			"summary.json",
+			"target.json",
+			"suite.json",
+			"command.txt",
+			"exit-code.txt",
+			"crabbox.stop.stdout.txt",
+			"crabbox.stop.stderr.txt",
+			"crabbox.stop.exit-code.txt",
+			"assertions.json",
 		],
 	);
 	return { ok: assertions.ok, suiteDir, assertions };
@@ -95,16 +116,33 @@ export async function runTargetSuite(config, targetName, suiteName, leaseSession
 	console.log(`  suiteDir: ${suiteDir}`);
 
 	// Write metadata
-	writeFileSync(resolve(suiteDir, "target.json"), JSON.stringify({
-		targetName, platform: "posix", slug, runId,
-		writtenAt: new Date().toISOString(),
-	}, null, 2));
+	writeFileSync(
+		resolve(suiteDir, "target.json"),
+		JSON.stringify(
+			{
+				targetName,
+				platform: "posix",
+				slug,
+				runId,
+				writtenAt: new Date().toISOString(),
+			},
+			null,
+			2,
+		),
+	);
 
-	writeFileSync(resolve(suiteDir, "suite.json"), JSON.stringify({
-		suiteName,
-		cursorCalls: scenario?.cursorCalls ?? 0,
-		writtenAt: new Date().toISOString(),
-	}, null, 2));
+	writeFileSync(
+		resolve(suiteDir, "suite.json"),
+		JSON.stringify(
+			{
+				suiteName,
+				cursorCalls: scenario?.cursorCalls ?? 0,
+				writtenAt: new Date().toISOString(),
+			},
+			null,
+			2,
+		),
+	);
 
 	if (!scenario) {
 		const result = failSuite(suiteDir, targetName, suiteName, `unknown suite: ${suiteName}`);
@@ -112,7 +150,9 @@ export async function runTargetSuite(config, targetName, suiteName, leaseSession
 		return result;
 	}
 
-	if (LOCAL_RESUME_SUITE_BY_NAME.has(suiteName)) return await executeLocalResumeSuite(config, targetName, suiteName, suiteDir, slug, leaseSession);
+	if (LOCAL_RESUME_SUITE_BY_NAME.has(suiteName)) {
+		return await executeLocalResumeSuite(config, targetName, suiteName, suiteDir, slug, leaseSession);
+	}
 
 	// Route to suite-specific executor
 	switch (suiteName) {
@@ -143,30 +183,51 @@ export async function runTargetSuites(config, targetName, suiteNames) {
 	if (!warmup.ok) {
 		const suiteName = suiteNames[0] ?? "platform-build";
 		const suiteDir = createSuiteDir(config.artifactRoot, runId, targetName, suiteName);
-		writeFileSync(resolve(suiteDir, "target.json"), JSON.stringify({
-			targetName, platform: "posix", slug, runId,
-			writtenAt: new Date().toISOString(),
-		}, null, 2));
-		writeFileSync(resolve(suiteDir, "suite.json"), JSON.stringify({
-			suiteName,
-			writtenAt: new Date().toISOString(),
-		}, null, 2));
+		writeFileSync(
+			resolve(suiteDir, "target.json"),
+			JSON.stringify(
+				{
+					targetName,
+					platform: "posix",
+					slug,
+					runId,
+					writtenAt: new Date().toISOString(),
+				},
+				null,
+				2,
+			),
+		);
+		writeFileSync(
+			resolve(suiteDir, "suite.json"),
+			JSON.stringify(
+				{
+					suiteName,
+					writtenAt: new Date().toISOString(),
+				},
+				null,
+				2,
+			),
+		);
 		return { ok: false, results: [failWarmup(suiteDir, targetName, suiteName, warmup)] };
 	}
 
 	const results = [];
 	let sync = true;
 	const livePrepDir = `.platform-smoke-runs/live-prep-${Date.now()}-${targetName}`;
-	const stop = () => stopOwnedLease(targetName, warmup.leaseId, config, (stopResult) => {
-		results.push(createLeaseCleanupResult(config, targetName, warmup.leaseId, stopResult, runId));
-	});
+	const stop = () =>
+		stopOwnedLease(targetName, warmup.leaseId, config, (stopResult) => {
+			results.push(createLeaseCleanupResult(config, targetName, warmup.leaseId, stopResult, runId));
+		});
 	try {
 		for (const suiteName of suiteNames) {
+			config.signal?.throwIfAborted();
 			console.log(`  Suite: ${suiteName}`);
 			const result = await runTargetSuite(config, targetName, suiteName, { ...warmup, sync, livePrepDir, runId });
 			results.push(result);
 			sync = false;
-			if (!result.ok) break;
+			if (!result.ok) {
+				break;
+			}
 		}
 	} catch (suiteError) {
 		throw await stopAfterSuiteError(suiteError, warmup.leaseId, stop);
@@ -190,21 +251,29 @@ async function executePlatformBuild(config, targetName, suiteDir, slug, leaseSes
 	const packageName = config.packageName ?? "pi-cursor-sdk";
 	const command = buildPlatformBuildCommand(packageName, config.nodeValidationMajor ?? 24);
 	writeCommand(suiteDir, command);
-	const leased = await withTargetLease({ config, targetName, suiteName: "platform-build", suiteDir, slug, leaseSession }, async (lease) => {
-		console.log(`  executing build shell on ${targetName}...`);
-		const result = await runOnLease(targetName, lease.leaseId, command, {
-			shell: true,
-			timeout: 900_000,
-			sync: leaseSession?.sync,
-			config,
-		});
+	const leased = await withTargetLease(
+		{ config, targetName, suiteName: "platform-build", suiteDir, slug, leaseSession },
+		async (lease) => {
+			console.log(`  executing build shell on ${targetName}...`);
+			const result = await runOnLease(targetName, lease.leaseId, command, {
+				shell: true,
+				timeout: 900_000,
+				sync: leaseSession?.sync,
+				config,
+			});
 
-		const elapsed = Date.now() - startedAt;
-		writeSuiteRunArtifacts(suiteDir, result, startedAt, elapsed);
-		return { result, elapsed };
-	});
-	if (!leased.ok) return leased.warmupFailure;
-	const { value: { result, elapsed }, stopResult } = leased;
+			const elapsed = Date.now() - startedAt;
+			writeSuiteRunArtifacts(suiteDir, result, startedAt, elapsed);
+			return { result, elapsed };
+		},
+	);
+	if (!leased.ok) {
+		return leased.warmupFailure;
+	}
+	const {
+		value: { result, elapsed },
+		stopResult,
+	} = leased;
 
 	writePlatformBuildExtracts(suiteDir, result.stdout);
 
@@ -230,7 +299,10 @@ async function executePlatformBuild(config, targetName, suiteDir, slug, leaseSes
 	const installOk = /PLATFORM_PI_INSTALL_EXIT=0/.test(stdout);
 	const listOutput = section(stdout, "PI_LIST_STDOUT");
 	const packageInstallSegment = `node_modules/${packageName}`;
-	const listOk = /PLATFORM_PI_LIST_EXIT=0/.test(stdout) && listOutput.includes(packageName) && listOutput.includes(packageInstallSegment);
+	const listOk =
+		/PLATFORM_PI_LIST_EXIT=0/.test(stdout) &&
+		listOutput.includes(packageName) &&
+		listOutput.includes(packageInstallSegment);
 	const noPiEDot = !/\bpi\s+-e\s+\./.test(stdout) && !/\bpi\s+--extension\s+\./.test(stdout);
 	const noSecrets = violations.length === 0;
 
@@ -254,31 +326,55 @@ async function executePlatformBuild(config, targetName, suiteDir, slug, leaseSes
 	if (result.code !== 0 && !markerOk) {
 		checks.push({ id: "build-stderr", fn: () => false, error: `exit ${result.code}, check crabbox.stderr.txt` });
 	}
-	if (stopResult) checks.push(stopLeaseCheck(stopResult));
+	if (stopResult) {
+		checks.push(stopLeaseCheck(stopResult));
+	}
 
 	const expectedFiles = [
-		"summary.json", "target.json", "suite.json",
-		"command.txt", "exit-code.txt",
-		"crabbox.stdout.txt", "crabbox.stderr.txt", "crabbox.timing.json",
-		"node-version.txt", "npm-version.txt",
-		"npm-ci.stdout.txt", "npm-ci.stderr.txt",
-		"check-platform-smoke.stdout.txt", "check-platform-smoke.stderr.txt",
-		"npm-test.stdout.txt", "npm-test.stderr.txt",
-		"typecheck.stdout.txt", "typecheck.stderr.txt",
-		"npm-pack.stdout.txt", "npm-pack.stderr.txt",
-		"packed-tarball.txt", "packed-node-install.stdout.txt", "packed-node-install.stderr.txt",
-		"pi-install.stdout.txt", "pi-install.stderr.txt",
-		"pi-list.stdout.txt", "pi-list.stderr.txt",
+		"summary.json",
+		"target.json",
+		"suite.json",
+		"command.txt",
+		"exit-code.txt",
+		"crabbox.stdout.txt",
+		"crabbox.stderr.txt",
+		"crabbox.timing.json",
+		"node-version.txt",
+		"npm-version.txt",
+		"npm-ci.stdout.txt",
+		"npm-ci.stderr.txt",
+		"check-platform-smoke.stdout.txt",
+		"check-platform-smoke.stderr.txt",
+		"npm-test.stdout.txt",
+		"npm-test.stderr.txt",
+		"typecheck.stdout.txt",
+		"typecheck.stderr.txt",
+		"npm-pack.stdout.txt",
+		"npm-pack.stderr.txt",
+		"packed-tarball.txt",
+		"packed-node-install.stdout.txt",
+		"packed-node-install.stderr.txt",
+		"pi-install.stdout.txt",
+		"pi-install.stderr.txt",
+		"pi-list.stdout.txt",
+		"pi-list.stderr.txt",
 		"assertions.json",
 	];
-	if (stopResult) expectedFiles.push("crabbox.stop.stdout.txt", "crabbox.stop.stderr.txt", "crabbox.stop.exit-code.txt");
-	const { assertions } = finalizeSuiteArtifacts(suiteDir, checks, {
-		target: targetName,
-		suite: "platform-build",
-		exitCode: result.code,
-		signal: result.signal,
-		elapsedMs: elapsed,
-	}, expectedFiles);
+	if (stopResult) {
+		expectedFiles.push("crabbox.stop.stdout.txt", "crabbox.stop.stderr.txt", "crabbox.stop.exit-code.txt");
+	}
+	const { assertions } = finalizeSuiteArtifacts(
+		suiteDir,
+		checks,
+		{
+			target: targetName,
+			suite: "platform-build",
+			exitCode: result.code,
+			signal: result.signal,
+			elapsedMs: elapsed,
+		},
+		expectedFiles,
+	);
 
 	console.log(`  ${assertions.ok ? "PASS" : "FAIL"} platform-build on ${targetName} (${elapsed}ms)`);
 
@@ -293,7 +389,9 @@ function section(text, name) {
 	const start = `--- ${name} START ---`;
 	const end = `--- ${name} END ---`;
 	const startIndex = text.indexOf(start);
-	if (startIndex === -1) return "";
+	if (startIndex === -1) {
+		return "";
+	}
 	const contentStart = startIndex + start.length;
 	const endIndex = text.indexOf(end, contentStart);
 	const raw = endIndex === -1 ? text.slice(contentStart) : text.slice(contentStart, endIndex);
@@ -310,8 +408,14 @@ function writePlatformBuildExtracts(suiteDir, stdout) {
 	writeRedactedFile(resolve(suiteDir, "npm-version.txt"), `${markerValue(stdout, "PLATFORM_NPM_VERSION")}\n`);
 	writeRedactedFile(resolve(suiteDir, "npm-ci.stdout.txt"), section(stdout, "NPM_CI_STDOUT"));
 	writeRedactedFile(resolve(suiteDir, "npm-ci.stderr.txt"), section(stdout, "NPM_CI_STDERR"));
-	writeRedactedFile(resolve(suiteDir, "check-platform-smoke.stdout.txt"), section(stdout, "CHECK_PLATFORM_SMOKE_STDOUT"));
-	writeRedactedFile(resolve(suiteDir, "check-platform-smoke.stderr.txt"), section(stdout, "CHECK_PLATFORM_SMOKE_STDERR"));
+	writeRedactedFile(
+		resolve(suiteDir, "check-platform-smoke.stdout.txt"),
+		section(stdout, "CHECK_PLATFORM_SMOKE_STDOUT"),
+	);
+	writeRedactedFile(
+		resolve(suiteDir, "check-platform-smoke.stderr.txt"),
+		section(stdout, "CHECK_PLATFORM_SMOKE_STDERR"),
+	);
 	writeRedactedFile(resolve(suiteDir, "npm-test.stdout.txt"), section(stdout, "NPM_TEST_STDOUT"));
 	writeRedactedFile(resolve(suiteDir, "npm-test.stderr.txt"), section(stdout, "NPM_TEST_STDERR"));
 	writeRedactedFile(resolve(suiteDir, "typecheck.stdout.txt"), section(stdout, "TYPECHECK_STDOUT"));
@@ -328,11 +432,7 @@ function writePlatformBuildExtracts(suiteDir, stdout) {
 }
 
 function posixSection(name, command) {
-	return [
-		`echo "--- ${name} START ---"`,
-		command,
-		`echo "--- ${name} END ---"`,
-	];
+	return [`echo "--- ${name} START ---"`, command, `echo "--- ${name} END ---"`];
 }
 
 /**
@@ -352,10 +452,10 @@ export function buildPlatformBuildCommand(packageName = "pi-cursor-sdk", nodeVal
 	lines.push('echo "PLATFORM_TEST_WORKSPACE=$TEST_WORKSPACE"');
 	lines.push('echo "PLATFORM_PI_PROJECT=$PI_PROJECT"');
 	lines.push("");
-	lines.push('NODE_VERSION=$(node --version)');
-	lines.push('NPM_VERSION=$(npm --version)');
-	lines.push('NODE_MAJOR=${NODE_VERSION#v}');
-	lines.push('NODE_MAJOR=${NODE_MAJOR%%.*}');
+	lines.push("NODE_VERSION=$(node --version)");
+	lines.push("NPM_VERSION=$(npm --version)");
+	lines.push("NODE_MAJOR=${NODE_VERSION#v}");
+	lines.push("NODE_MAJOR=${NODE_MAJOR%%.*}");
 	lines.push('printf "%s\\n" "$NODE_VERSION" > "$PACK_DIR/node-version.txt"');
 	lines.push('printf "%s\\n" "$NPM_VERSION" > "$PACK_DIR/npm-version.txt"');
 	lines.push('echo "PLATFORM_NODE_VERSION=$NODE_VERSION"');
@@ -364,7 +464,7 @@ export function buildPlatformBuildCommand(packageName = "pi-cursor-sdk", nodeVal
 	lines.push('echo "PLATFORM_NODE_VERSION_EXIT=$NODE_VERSION_EXIT"');
 	lines.push(...posixSection("NODE_VERSION_STDOUT", 'cat "$PACK_DIR/node-version.txt"'));
 	lines.push(...posixSection("NPM_VERSION_STDOUT", 'cat "$PACK_DIR/npm-version.txt"'));
-	lines.push('');
+	lines.push("");
 	lines.push('echo "=== npm ci ==="');
 	lines.push('npm ci >"$PACK_DIR/npm-ci.stdout.txt" 2>"$PACK_DIR/npm-ci.stderr.txt"');
 	lines.push("CI_EXIT=$?");
@@ -373,11 +473,23 @@ export function buildPlatformBuildCommand(packageName = "pi-cursor-sdk", nodeVal
 	lines.push(...posixSection("NPM_CI_STDERR", 'cat "$PACK_DIR/npm-ci.stderr.txt" 2>/dev/null || true'));
 	lines.push("");
 	lines.push('echo "=== check:platform-smoke ==="');
-	lines.push('npm run check:platform-smoke >"$PACK_DIR/check-platform-smoke.stdout.txt" 2>"$PACK_DIR/check-platform-smoke.stderr.txt"');
+	lines.push(
+		'npm run check:platform-smoke >"$PACK_DIR/check-platform-smoke.stdout.txt" 2>"$PACK_DIR/check-platform-smoke.stderr.txt"',
+	);
 	lines.push("CHECK_PLATFORM_SMOKE_EXIT=$?");
 	lines.push('echo "PLATFORM_CHECK_PLATFORM_SMOKE_EXIT=$CHECK_PLATFORM_SMOKE_EXIT"');
-	lines.push(...posixSection("CHECK_PLATFORM_SMOKE_STDOUT", 'cat "$PACK_DIR/check-platform-smoke.stdout.txt" 2>/dev/null || true'));
-	lines.push(...posixSection("CHECK_PLATFORM_SMOKE_STDERR", 'cat "$PACK_DIR/check-platform-smoke.stderr.txt" 2>/dev/null || true'));
+	lines.push(
+		...posixSection(
+			"CHECK_PLATFORM_SMOKE_STDOUT",
+			'cat "$PACK_DIR/check-platform-smoke.stdout.txt" 2>/dev/null || true',
+		),
+	);
+	lines.push(
+		...posixSection(
+			"CHECK_PLATFORM_SMOKE_STDERR",
+			'cat "$PACK_DIR/check-platform-smoke.stderr.txt" 2>/dev/null || true',
+		),
+	);
 	lines.push("");
 	lines.push('echo "=== npm test ==="');
 	lines.push('npm test -- --testTimeout=15000 >"$PACK_DIR/npm-test.stdout.txt" 2>"$PACK_DIR/npm-test.stderr.txt"');
@@ -394,21 +506,27 @@ export function buildPlatformBuildCommand(packageName = "pi-cursor-sdk", nodeVal
 	lines.push(...posixSection("TYPECHECK_STDERR", 'cat "$PACK_DIR/typecheck.stderr.txt" 2>/dev/null || true'));
 	lines.push("");
 	lines.push('echo "=== npm pack ==="');
-	lines.push('PACK_TARBALL=$(npm pack --silent >"$PACK_DIR/npm-pack.stdout.txt" 2>"$PACK_DIR/npm-pack.stderr.txt" && cat "$PACK_DIR/npm-pack.stdout.txt")');
+	lines.push(
+		'PACK_TARBALL=$(npm pack --silent >"$PACK_DIR/npm-pack.stdout.txt" 2>"$PACK_DIR/npm-pack.stderr.txt" && cat "$PACK_DIR/npm-pack.stdout.txt")',
+	);
 	lines.push("PACK_EXIT=$?");
 	lines.push('echo "PLATFORM_NPM_PACK_EXIT=$PACK_EXIT"');
 	lines.push(...posixSection("NPM_PACK_STDOUT", 'cat "$PACK_DIR/npm-pack.stdout.txt" 2>/dev/null || true'));
 	lines.push(...posixSection("NPM_PACK_STDERR", 'cat "$PACK_DIR/npm-pack.stderr.txt" 2>/dev/null || true'));
-	lines.push('if [ -n "$PACK_TARBALL" ] && [ -f "$PACK_TARBALL" ]; then mv "$PACK_TARBALL" "$PACK_DIR/$PACK_TARBALL"; fi');
+	lines.push(
+		'if [ -n "$PACK_TARBALL" ] && [ -f "$PACK_TARBALL" ]; then mv "$PACK_TARBALL" "$PACK_DIR/$PACK_TARBALL"; fi',
+	);
 	lines.push('echo "PLATFORM_PACKED_TARBALL=$PACK_TARBALL"');
 	lines.push('printf "%s\\n" "$PACK_TARBALL" > "$PACK_DIR/packed-tarball.txt"');
 	lines.push("");
 	lines.push('echo "=== fixture workspace ==="');
 	lines.push('cp package.json README.md "$TEST_WORKSPACE"/ 2>"$PACK_DIR/fixture.stderr.txt"');
-	lines.push('FIXTURE_COPY_EXIT=$?');
+	lines.push("FIXTURE_COPY_EXIT=$?");
 	lines.push('cp -R src "$TEST_WORKSPACE"/ 2>>"$PACK_DIR/fixture.stderr.txt"');
-	lines.push('SRC_COPY_EXIT=$?');
-	lines.push('if [ "$FIXTURE_COPY_EXIT" -eq 0 ] && [ "$SRC_COPY_EXIT" -eq 0 ]; then FIXTURE_EXIT=0; else FIXTURE_EXIT=1; fi');
+	lines.push("SRC_COPY_EXIT=$?");
+	lines.push(
+		'if [ "$FIXTURE_COPY_EXIT" -eq 0 ] && [ "$SRC_COPY_EXIT" -eq 0 ]; then FIXTURE_EXIT=0; else FIXTURE_EXIT=1; fi',
+	);
 	lines.push('cat "$PACK_DIR/fixture.stderr.txt"');
 	lines.push('echo "PLATFORM_FIXTURE_EXIT=$FIXTURE_EXIT"');
 	lines.push("");
@@ -416,24 +534,40 @@ export function buildPlatformBuildCommand(packageName = "pi-cursor-sdk", nodeVal
 	lines.push('PI_CLI="$(pwd)/node_modules/.bin/pi"');
 	lines.push('if [ ! -x "$PI_CLI" ]; then PI_CLI="$(command -v pi || true)"; fi');
 	lines.push('echo "PLATFORM_PI_CLI=$PI_CLI"');
-	lines.push('if [ -n "$PACK_TARBALL" ] && [ -n "$PI_CLI" ] && [ -f "$PACK_DIR/$PACK_TARBALL" ]; then (cd "$PI_PROJECT" && npm init -y >"$PACK_DIR/packed-node-install.stdout.txt" 2>"$PACK_DIR/packed-node-install.stderr.txt" && npm install --no-save "$PACK_DIR/$PACK_TARBALL" >>"$PACK_DIR/packed-node-install.stdout.txt" 2>>"$PACK_DIR/packed-node-install.stderr.txt"); PACKED_NODE_INSTALL_EXIT=$?; else echo "missing pi cli or tarball" >"$PACK_DIR/packed-node-install.stderr.txt"; PACKED_NODE_INSTALL_EXIT=1; fi');
+	lines.push(
+		'if [ -n "$PACK_TARBALL" ] && [ -n "$PI_CLI" ] && [ -f "$PACK_DIR/$PACK_TARBALL" ]; then (cd "$PI_PROJECT" && npm init -y >"$PACK_DIR/packed-node-install.stdout.txt" 2>"$PACK_DIR/packed-node-install.stderr.txt" && npm install --no-save "$PACK_DIR/$PACK_TARBALL" >>"$PACK_DIR/packed-node-install.stdout.txt" 2>>"$PACK_DIR/packed-node-install.stderr.txt"); PACKED_NODE_INSTALL_EXIT=$?; else echo "missing pi cli or tarball" >"$PACK_DIR/packed-node-install.stderr.txt"; PACKED_NODE_INSTALL_EXIT=1; fi',
+	);
 	lines.push('echo "PLATFORM_PACKED_NODE_INSTALL_EXIT=$PACKED_NODE_INSTALL_EXIT"');
-	lines.push(...posixSection("PACKED_NODE_INSTALL_STDOUT", 'cat "$PACK_DIR/packed-node-install.stdout.txt" 2>/dev/null || true'));
-	lines.push(...posixSection("PACKED_NODE_INSTALL_STDERR", 'cat "$PACK_DIR/packed-node-install.stderr.txt" 2>/dev/null || true'));
-	lines.push(`if [ "$PACKED_NODE_INSTALL_EXIT" -eq 0 ] && [ -n "$PI_CLI" ]; then (cd "$PI_PROJECT" && PI_OFFLINE=1 "$PI_CLI" install --approve -l ./node_modules/${packageName} >"$PACK_DIR/pi-install.stdout.txt" 2>"$PACK_DIR/pi-install.stderr.txt"); PI_INSTALL_EXIT=$?; else echo "packed npm install failed or missing pi cli" >"$PACK_DIR/pi-install.stderr.txt"; PI_INSTALL_EXIT=1; fi`);
+	lines.push(
+		...posixSection("PACKED_NODE_INSTALL_STDOUT", 'cat "$PACK_DIR/packed-node-install.stdout.txt" 2>/dev/null || true'),
+	);
+	lines.push(
+		...posixSection("PACKED_NODE_INSTALL_STDERR", 'cat "$PACK_DIR/packed-node-install.stderr.txt" 2>/dev/null || true'),
+	);
+	lines.push(
+		`if [ "$PACKED_NODE_INSTALL_EXIT" -eq 0 ] && [ -n "$PI_CLI" ]; then (cd "$PI_PROJECT" && PI_OFFLINE=1 "$PI_CLI" install --approve -l ./node_modules/${packageName} >"$PACK_DIR/pi-install.stdout.txt" 2>"$PACK_DIR/pi-install.stderr.txt"); PI_INSTALL_EXIT=$?; else echo "packed npm install failed or missing pi cli" >"$PACK_DIR/pi-install.stderr.txt"; PI_INSTALL_EXIT=1; fi`,
+	);
 	lines.push('echo "PLATFORM_PI_INSTALL_EXIT=$PI_INSTALL_EXIT"');
 	lines.push(...posixSection("PI_INSTALL_STDOUT", 'cat "$PACK_DIR/pi-install.stdout.txt" 2>/dev/null || true'));
 	lines.push(...posixSection("PI_INSTALL_STDERR", 'cat "$PACK_DIR/pi-install.stderr.txt" 2>/dev/null || true'));
 	lines.push("");
 	lines.push('echo "=== pi list ==="');
-	lines.push('if [ -n "$PI_CLI" ]; then (cd "$PI_PROJECT" && PI_OFFLINE=1 "$PI_CLI" list --approve >"$PACK_DIR/pi-list.stdout.txt" 2>"$PACK_DIR/pi-list.stderr.txt"); PI_LIST_EXIT=$?; else echo "missing pi cli" >"$PACK_DIR/pi-list.stderr.txt"; PI_LIST_EXIT=1; fi');
+	lines.push(
+		'if [ -n "$PI_CLI" ]; then (cd "$PI_PROJECT" && PI_OFFLINE=1 "$PI_CLI" list --approve >"$PACK_DIR/pi-list.stdout.txt" 2>"$PACK_DIR/pi-list.stderr.txt"); PI_LIST_EXIT=$?; else echo "missing pi cli" >"$PACK_DIR/pi-list.stderr.txt"; PI_LIST_EXIT=1; fi',
+	);
 	lines.push('echo "PLATFORM_PI_LIST_EXIT=$PI_LIST_EXIT"');
 	lines.push(...posixSection("PI_LIST_STDOUT", 'cat "$PACK_DIR/pi-list.stdout.txt" 2>/dev/null || true'));
 	lines.push(...posixSection("PI_LIST_STDERR", 'cat "$PACK_DIR/pi-list.stderr.txt" 2>/dev/null || true'));
 	lines.push("");
-	lines.push('echo "node=$NODE_VERSION_EXIT ci=$CI_EXIT checkPlatformSmoke=$CHECK_PLATFORM_SMOKE_EXIT test=$TEST_EXIT typecheck=$TC_EXIT pack=$PACK_EXIT fixture=$FIXTURE_EXIT packedNodeInstall=$PACKED_NODE_INSTALL_EXIT install=$PI_INSTALL_EXIT list=$PI_LIST_EXIT"');
-	lines.push('if [ "$NODE_VERSION_EXIT" -ne 0 ] || [ "$CI_EXIT" -ne 0 ] || [ "$CHECK_PLATFORM_SMOKE_EXIT" -ne 0 ] || [ "$TEST_EXIT" -ne 0 ] || [ "$TC_EXIT" -ne 0 ] || [ "$PACK_EXIT" -ne 0 ] || [ "$FIXTURE_EXIT" -ne 0 ] || [ "$PACKED_NODE_INSTALL_EXIT" -ne 0 ] || [ "$PI_INSTALL_EXIT" -ne 0 ] || [ "$PI_LIST_EXIT" -ne 0 ]; then');
-	lines.push('  echo "PLATFORM_BUILD_FAILED: node=$NODE_VERSION_EXIT ci=$CI_EXIT checkPlatformSmoke=$CHECK_PLATFORM_SMOKE_EXIT test=$TEST_EXIT typecheck=$TC_EXIT pack=$PACK_EXIT fixture=$FIXTURE_EXIT packedNodeInstall=$PACKED_NODE_INSTALL_EXIT install=$PI_INSTALL_EXIT list=$PI_LIST_EXIT"');
+	lines.push(
+		'echo "node=$NODE_VERSION_EXIT ci=$CI_EXIT checkPlatformSmoke=$CHECK_PLATFORM_SMOKE_EXIT test=$TEST_EXIT typecheck=$TC_EXIT pack=$PACK_EXIT fixture=$FIXTURE_EXIT packedNodeInstall=$PACKED_NODE_INSTALL_EXIT install=$PI_INSTALL_EXIT list=$PI_LIST_EXIT"',
+	);
+	lines.push(
+		'if [ "$NODE_VERSION_EXIT" -ne 0 ] || [ "$CI_EXIT" -ne 0 ] || [ "$CHECK_PLATFORM_SMOKE_EXIT" -ne 0 ] || [ "$TEST_EXIT" -ne 0 ] || [ "$TC_EXIT" -ne 0 ] || [ "$PACK_EXIT" -ne 0 ] || [ "$FIXTURE_EXIT" -ne 0 ] || [ "$PACKED_NODE_INSTALL_EXIT" -ne 0 ] || [ "$PI_INSTALL_EXIT" -ne 0 ] || [ "$PI_LIST_EXIT" -ne 0 ]; then',
+	);
+	lines.push(
+		'  echo "PLATFORM_BUILD_FAILED: node=$NODE_VERSION_EXIT ci=$CI_EXIT checkPlatformSmoke=$CHECK_PLATFORM_SMOKE_EXIT test=$TEST_EXIT typecheck=$TC_EXIT pack=$PACK_EXIT fixture=$FIXTURE_EXIT packedNodeInstall=$PACKED_NODE_INSTALL_EXIT install=$PI_INSTALL_EXIT list=$PI_LIST_EXIT"',
+	);
 	lines.push("  exit 1");
 	lines.push("fi");
 	lines.push('echo "PLATFORM_BUILD_OK"');
@@ -445,23 +579,33 @@ async function executeLiveSuite(config, targetName, suiteName, suiteDir, slug, l
 	const startedAt = Date.now();
 	const command = buildLiveSuiteCommand(config, targetName, suiteName, leaseSession?.livePrepDir);
 	writeCommand(suiteDir, command);
-	const leased = await withTargetLease({ config, targetName, suiteName, suiteDir, slug, leaseSession }, async (lease) => {
-		console.log(`  executing live suite on ${targetName}...`);
-		const result = await runOnLeaseWithTransientRetry(suiteDir, targetName, lease.leaseId, command, {
-			shell: true,
-			timeout: 900_000,
-			allowEnv: ["CURSOR_API_KEY"],
-			sync: leaseSession?.sync,
-			config,
-		});
-		const bundleTransport = await fetchPlatformArtifactBundle(targetName, lease.leaseId, result.stdout, config);
-		if (!bundleTransport.ok) result.stderr = `${result.stderr}\n[platform-smoke] ${bundleTransport.error}`.trim();
-		const elapsed = Date.now() - startedAt;
-		writeSuiteRunArtifacts(suiteDir, result, startedAt, elapsed);
-		return { result, bundleTransport, elapsed };
-	});
-	if (!leased.ok) return leased.warmupFailure;
-	const { value: { result, bundleTransport, elapsed }, stopResult } = leased;
+	const leased = await withTargetLease(
+		{ config, targetName, suiteName, suiteDir, slug, leaseSession },
+		async (lease) => {
+			console.log(`  executing live suite on ${targetName}...`);
+			const result = await runOnLeaseWithTransientRetry(suiteDir, targetName, lease.leaseId, command, {
+				shell: true,
+				timeout: 900_000,
+				allowEnv: ["CURSOR_API_KEY"],
+				sync: leaseSession?.sync,
+				config,
+			});
+			const bundleTransport = await fetchPlatformArtifactBundle(targetName, lease.leaseId, result.stdout, config);
+			if (!bundleTransport.ok) {
+				result.stderr = `${result.stderr}\n[platform-smoke] ${bundleTransport.error}`.trim();
+			}
+			const elapsed = Date.now() - startedAt;
+			writeSuiteRunArtifacts(suiteDir, result, startedAt, elapsed);
+			return { result, bundleTransport, elapsed };
+		},
+	);
+	if (!leased.ok) {
+		return leased.warmupFailure;
+	}
+	const {
+		value: { result, bundleTransport, elapsed },
+		stopResult,
+	} = leased;
 
 	const bundle = extractPlatformArtifactBundle(suiteDir, bundleTransport.stdout);
 	const liveArtifactDir = resolve(suiteDir, "artifacts");
@@ -497,26 +641,67 @@ async function executeLiveSuite(config, targetName, suiteName, suiteDir, slug, l
 		fn: () => jsonlResults.some((result) => matchesJsonlResult(result, requirement)),
 	}));
 	const expectedJSONLResultToolOrder = scenario?.expectedJSONLResultToolOrder;
-	const jsonlResultOrderChecks = Array.isArray(expectedJSONLResultToolOrder) ? [{
-		id: "jsonl-result-tool-order",
-		fn: () => jsonlResults.map((result) => result.toolName).join("\n") === expectedJSONLResultToolOrder.join("\n"),
-	}] : [];
+	const jsonlResultOrderChecks = Array.isArray(expectedJSONLResultToolOrder)
+		? [
+				{
+					id: "jsonl-result-tool-order",
+					fn: () =>
+						jsonlResults.map((result) => result.toolName).join("\n") === expectedJSONLResultToolOrder.join("\n"),
+				},
+			]
+		: [];
 	const bridgeDiagnostics = [
 		...collectBridgeDiagnostics(terminalText),
 		...collectBridgeDiagnosticFile(resolve(liveArtifactDir, "bridge-diagnostics.jsonl")),
 	];
 	writeFileSync(resolve(liveArtifactDir, "bridge-diagnostics.json"), JSON.stringify(bridgeDiagnostics, null, 2));
-	const bridgeDiagnosticChecks = scenario?.requiredBridgeDiagnostics === "abort" ? [
-		{ id: "bridge-diagnostic-run-created", fn: () => bridgeDiagnostics.some((event) => event.event === "run_created") },
-		{ id: "bridge-diagnostic-tools-exposed", fn: () => bridgeDiagnostics.some((event) => event.event === "tools_exposed") },
-		{ id: "bridge-diagnostic-request-queued", fn: () => bridgeDiagnostics.some((event) => event.event === "request_queued" && event.piToolName === "bash") },
-		{ id: "bridge-diagnostic-run-cancelled", fn: () => bridgeDiagnostics.some((event) => event.event === "run_cancelled") },
-		{ id: "bridge-diagnostic-request-rejected", fn: () => bridgeDiagnostics.some((event) => event.event === "request_rejected" && event.piToolName === "bash" && event.rejectionKind === "cancelled") },
-	] : scenario?.requiredBridgeDiagnostics ? [
-		{ id: "bridge-diagnostic-run-created", fn: () => bridgeDiagnostics.some((event) => event.event === "run_created") },
-		{ id: "bridge-diagnostic-tools-exposed", fn: () => bridgeDiagnostics.some((event) => event.event === "tools_exposed") },
-		{ id: "bridge-diagnostic-request-resolved", fn: () => bridgeDiagnostics.some((event) => event.event === "request_resolved") },
-	] : [];
+	const bridgeDiagnosticChecks =
+		scenario?.requiredBridgeDiagnostics === "abort"
+			? [
+					{
+						id: "bridge-diagnostic-run-created",
+						fn: () => bridgeDiagnostics.some((event) => event.event === "run_created"),
+					},
+					{
+						id: "bridge-diagnostic-tools-exposed",
+						fn: () => bridgeDiagnostics.some((event) => event.event === "tools_exposed"),
+					},
+					{
+						id: "bridge-diagnostic-request-queued",
+						fn: () =>
+							bridgeDiagnostics.some((event) => event.event === "request_queued" && event.piToolName === "bash"),
+					},
+					{
+						id: "bridge-diagnostic-run-cancelled",
+						fn: () => bridgeDiagnostics.some((event) => event.event === "run_cancelled"),
+					},
+					{
+						id: "bridge-diagnostic-request-rejected",
+						fn: () =>
+							bridgeDiagnostics.some(
+								(event) =>
+									event.event === "request_rejected" &&
+									event.piToolName === "bash" &&
+									event.rejectionKind === "cancelled",
+							),
+					},
+				]
+			: scenario?.requiredBridgeDiagnostics
+				? [
+						{
+							id: "bridge-diagnostic-run-created",
+							fn: () => bridgeDiagnostics.some((event) => event.event === "run_created"),
+						},
+						{
+							id: "bridge-diagnostic-tools-exposed",
+							fn: () => bridgeDiagnostics.some((event) => event.event === "tools_exposed"),
+						},
+						{
+							id: "bridge-diagnostic-request-resolved",
+							fn: () => bridgeDiagnostics.some((event) => event.event === "request_resolved"),
+						},
+					]
+				: [];
 	const visualEvidenceSpecs = scenario?.visualEvidence ?? [];
 	const visualEvidence = await collectVisualEvidence({
 		htmlPath: resolve(liveArtifactDir, "terminal.html"),
@@ -531,66 +716,132 @@ async function executeLiveSuite(config, targetName, suiteName, suiteDir, slug, l
 			id: `visual-jsonl-state-${spec.id}`,
 			fn: () => {
 				const visualItem = visualEvidence.items?.find((item) => item.id === spec.id);
-				const resultRequirement = scenario?.requiredJSONLResults?.find((requirement) => requirement.id === spec.jsonlResultId);
-				return visualItem?.ok === true && Boolean(resultRequirement && jsonlResults.some((result) => matchesJsonlResult(result, resultRequirement)));
+				const resultRequirement = scenario?.requiredJSONLResults?.find(
+					(requirement) => requirement.id === spec.jsonlResultId,
+				);
+				return (
+					visualItem?.ok === true &&
+					Boolean(resultRequirement && jsonlResults.some((result) => matchesJsonlResult(result, resultRequirement)))
+				);
 			},
 		}));
 	const violations = [
-		...scanForSecrets(result.stdout + result.stderr + terminalText).map((violation) => ({ file: "process-output", violation })),
+		...scanForSecrets(result.stdout + result.stderr + terminalText).map((violation) => ({
+			file: "process-output",
+			violation,
+		})),
 		...scanArtifactSecrets(jsonlPath, jsonlRaw).map((violation) => ({ file: "artifacts/session.jsonl", violation })),
 		...bundle.violations,
 		...scanArtifacts(suiteDir),
 	];
-	if (violations.length > 0) writeFileSync(resolve(suiteDir, "redaction-violations.json"), JSON.stringify(violations, null, 2));
+	if (violations.length > 0) {
+		writeFileSync(resolve(suiteDir, "redaction-violations.json"), JSON.stringify(violations, null, 2));
+	}
 	const providerDebugFiles = findFiles(resolve(suiteDir, "cursor-sdk-events"));
 
 	const checks = [
 		{ id: "live-exit-zero", fn: () => result.code === 0 },
 		bundleExtractedCheck("bundle-extracted", bundle),
 		{ id: "live-status-ok", fn: () => status?.ok === true },
-		{ id: "cursor-no-fast", fn: () => readJson(resolve(liveArtifactDir, "pi-command.json"))?.args?.includes("--cursor-no-fast") === true },
-		{ id: "cursor-model", fn: () => readJson(resolve(liveArtifactDir, "pi-command.json"))?.args?.includes(config.cursorModel) === true },
+		{
+			id: "cursor-no-fast",
+			fn: () => readJson(resolve(liveArtifactDir, "pi-command.json"))?.args?.includes("--cursor-no-fast") === true,
+		},
+		{
+			id: "cursor-model",
+			fn: () => readJson(resolve(liveArtifactDir, "pi-command.json"))?.args?.includes(config.cursorModel) === true,
+		},
 		{ id: "terminal-ansi", fn: () => existsSync(terminalAnsi) && readFileSync(terminalAnsi).length > 0 },
 		{ id: "terminal-text", fn: () => terminalText.length > 0 },
 		{ id: "terminal-html", fn: () => existsSync(resolve(liveArtifactDir, "terminal.html")) },
-		{ id: "terminal-png", fn: () => renderResult.pngOk && existsSync(resolve(liveArtifactDir, "terminal.final-viewport.png")) },
+		{
+			id: "terminal-png",
+			fn: () => renderResult.pngOk && existsSync(resolve(liveArtifactDir, "terminal.final-viewport.png")),
+		},
 		{ id: "session-jsonl", fn: () => jsonlRaw.length > 0 },
-		{ id: "provider-debug-artifacts", fn: () => providerDebugFiles.some((file) => file.endsWith("session.json")) && providerDebugFiles.length > 1 },
-		...(suiteName !== "cursor-abort-cleanup" ? [
-			{ id: "jsonl-usage-non-negative", fn: () => usageChecks.seen && usageChecks.nonNegative },
-		] : []),
-		{ id: "final-marker", fn: () => scenario?.finalMarker ? status?.observation === "evidence-observed" : status?.ok === true, error: `live-status.json observation: ${status?.observation ?? "not recorded"}` },
-		{ id: "pi-exit", fn: () => status?.ptyExit?.kind === "exited", error: `live-status.json ptyExit: ${JSON.stringify(status?.ptyExit ?? null)}` },
-		...(suiteName === "cursor-abort-cleanup" ? [{ id: "abort-no-successful-answer", fn: () => !hasAbortSuccessClaim(jsonlRaw) }] : []),
+		{
+			id: "provider-debug-artifacts",
+			fn: () => providerDebugFiles.some((file) => file.endsWith("session.json")) && providerDebugFiles.length > 1,
+		},
+		...(suiteName !== "cursor-abort-cleanup"
+			? [{ id: "jsonl-usage-non-negative", fn: () => usageChecks.seen && usageChecks.nonNegative }]
+			: []),
+		{
+			id: "final-marker",
+			fn: () => (scenario?.finalMarker ? status?.observation === "evidence-observed" : status?.ok === true),
+			error: `live-status.json observation: ${status?.observation ?? "not recorded"}`,
+		},
+		{
+			id: "pi-exit",
+			fn: () => status?.ptyExit?.kind === "exited",
+			error: `live-status.json ptyExit: ${JSON.stringify(status?.ptyExit ?? null)}`,
+		},
+		...(suiteName === "cursor-abort-cleanup"
+			? [{ id: "abort-no-successful-answer", fn: () => !hasAbortSuccessClaim(jsonlRaw) }]
+			: []),
 		{ id: "no-secrets", fn: () => violations.length === 0 },
 		...cardChecks.map((check) => ({ id: check.id, fn: () => check.ok })),
 		...jsonlToolChecks,
 		...jsonlResultChecks,
 		...jsonlResultOrderChecks,
 		...bridgeDiagnosticChecks,
-		...(visualEvidence.checks ?? []).map((check) => ({ id: check.id, fn: () => check.ok === true, error: check.error })),
+		...(visualEvidence.checks ?? []).map((check) => ({
+			id: check.id,
+			fn: () => check.ok === true,
+			error: check.error,
+		})),
 		...visualEvidenceResultChecks,
 	];
-	if (stopResult) checks.push(stopLeaseCheck(stopResult));
+	if (stopResult) {
+		checks.push(stopLeaseCheck(stopResult));
+	}
 	const expectedFiles = [
-		"summary.json", "target.json", "suite.json", "command.txt", "exit-code.txt",
-		"crabbox.stdout.txt", "crabbox.stderr.txt", "crabbox.timing.json", "assertions.json",
-		"artifacts/terminal.ansi", "artifacts/terminal.txt", "artifacts/terminal.html",
-		"artifacts/terminal.full.png", "artifacts/terminal.final-viewport.png", "artifacts/session.jsonl",
-		"artifacts/live-status.json", "artifacts/cards/cards.json", "artifacts/cards/index.html",
-		"artifacts/visual-evidence.json", "artifacts/jsonl-tool-results.json", "artifacts/bridge-diagnostics.json", "artifacts/bridge-diagnostics.jsonl",
+		"summary.json",
+		"target.json",
+		"suite.json",
+		"command.txt",
+		"exit-code.txt",
+		"crabbox.stdout.txt",
+		"crabbox.stderr.txt",
+		"crabbox.timing.json",
+		"assertions.json",
+		"artifacts/terminal.ansi",
+		"artifacts/terminal.txt",
+		"artifacts/terminal.html",
+		"artifacts/terminal.full.png",
+		"artifacts/terminal.final-viewport.png",
+		"artifacts/session.jsonl",
+		"artifacts/live-status.json",
+		"artifacts/cards/cards.json",
+		"artifacts/cards/index.html",
+		"artifacts/visual-evidence.json",
+		"artifacts/jsonl-tool-results.json",
+		"artifacts/bridge-diagnostics.json",
+		"artifacts/bridge-diagnostics.jsonl",
 	];
 	if (suiteName === "cursor-abort-cleanup") {
-		expectedFiles.push("artifacts/abort-started.txt", "logs/process-before.stdout.txt", "logs/process-after.stdout.txt", "logs/leftover-process-check.stdout.txt");
+		expectedFiles.push(
+			"artifacts/abort-started.txt",
+			"logs/process-before.stdout.txt",
+			"logs/process-after.stdout.txt",
+			"logs/leftover-process-check.stdout.txt",
+		);
 	}
-	if (stopResult) expectedFiles.push("crabbox.stop.stdout.txt", "crabbox.stop.stderr.txt", "crabbox.stop.exit-code.txt");
-	const { assertions } = finalizeSuiteArtifacts(suiteDir, checks, {
-		target: targetName,
-		suite: suiteName,
-		exitCode: result.code,
-		signal: result.signal,
-		elapsedMs: elapsed,
-	}, expectedFiles);
+	if (stopResult) {
+		expectedFiles.push("crabbox.stop.stdout.txt", "crabbox.stop.stderr.txt", "crabbox.stop.exit-code.txt");
+	}
+	const { assertions } = finalizeSuiteArtifacts(
+		suiteDir,
+		checks,
+		{
+			target: targetName,
+			suite: suiteName,
+			exitCode: result.code,
+			signal: result.signal,
+			elapsedMs: elapsed,
+		},
+		expectedFiles,
+	);
 	console.log(`  ${assertions.ok ? "PASS" : "FAIL"} ${suiteName} on ${targetName} (${elapsed}ms)`);
 	return { ok: assertions.ok, suiteDir, assertions };
 }
@@ -604,18 +855,29 @@ function buildLiveSuiteCommand(config, targetName, suiteName, prepDir) {
 }
 
 function readJson(path) {
-	try { return JSON.parse(readFileSync(path, "utf8")); } catch { return undefined; }
+	try {
+		return JSON.parse(readFileSync(path, "utf8"));
+	} catch {
+		return undefined;
+	}
 }
 
 function findFiles(root) {
 	const files = [];
 	function visit(dir) {
 		let entries;
-		try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+		try {
+			entries = readdirSync(dir, { withFileTypes: true });
+		} catch {
+			return;
+		}
 		for (const entry of entries) {
 			const path = resolve(dir, entry.name);
-			if (entry.isDirectory()) visit(path);
-			else if (entry.isFile()) files.push(path);
+			if (entry.isDirectory()) {
+				visit(path);
+			} else if (entry.isFile()) {
+				files.push(path);
+			}
 		}
 	}
 	visit(root);
@@ -624,11 +886,19 @@ function findFiles(root) {
 
 function collectBridgeDiagnosticFile(path) {
 	let raw;
-	try { raw = readFileSync(path, "utf8"); } catch { return []; }
+	try {
+		raw = readFileSync(path, "utf8");
+	} catch {
+		return [];
+	}
 	const events = [];
 	for (const line of raw.split(/\r?\n/)) {
-		if (!line.trim()) continue;
-		try { events.push(JSON.parse(line)); } catch {}
+		if (!line.trim()) {
+			continue;
+		}
+		try {
+			events.push(JSON.parse(line));
+		} catch {}
 	}
 	return events;
 }
@@ -638,9 +908,13 @@ function collectBridgeDiagnostics(terminalText) {
 	const events = [];
 	for (const line of terminalText.split(/\r?\n/)) {
 		const index = line.indexOf(prefix);
-		if (index === -1) continue;
+		if (index === -1) {
+			continue;
+		}
 		const jsonText = line.slice(index + prefix.length).trim();
-		try { events.push(JSON.parse(jsonText)); } catch {}
+		try {
+			events.push(JSON.parse(jsonText));
+		} catch {}
 	}
 	return events;
 }
@@ -649,30 +923,54 @@ function collectUsageChecks(jsonlRaw) {
 	let seen = false;
 	let nonNegative = true;
 	for (const line of jsonlRaw.split(/\r?\n/)) {
-		if (!line.trim()) continue;
+		if (!line.trim()) {
+			continue;
+		}
 		let event;
-		try { event = JSON.parse(line); } catch { continue; }
+		try {
+			event = JSON.parse(line);
+		} catch {
+			continue;
+		}
 		const usage = event?.message?.usage;
-		if (!usage || typeof usage !== "object") continue;
+		if (!usage || typeof usage !== "object") {
+			continue;
+		}
 		seen = true;
 		for (const value of Object.values(usage)) {
-			if (typeof value === "number" && value < 0) nonNegative = false;
+			if (typeof value === "number" && value < 0) {
+				nonNegative = false;
+			}
 		}
-		if (typeof usage.cacheRead === "number" && usage.cacheRead < 0) nonNegative = false;
-		if (typeof usage.cacheWrite === "number" && usage.cacheWrite < 0) nonNegative = false;
+		if (typeof usage.cacheRead === "number" && usage.cacheRead < 0) {
+			nonNegative = false;
+		}
+		if (typeof usage.cacheWrite === "number" && usage.cacheWrite < 0) {
+			nonNegative = false;
+		}
 	}
 	return { seen, nonNegative };
 }
 
 export function hasAbortSuccessClaim(jsonlRaw) {
 	for (const line of jsonlRaw.split(/\r?\n/)) {
-		if (!line.trim()) continue;
+		if (!line.trim()) {
+			continue;
+		}
 		let event;
-		try { event = JSON.parse(line); } catch { continue; }
+		try {
+			event = JSON.parse(line);
+		} catch {
+			continue;
+		}
 		const message = event?.message;
-		if (message?.role !== "assistant") continue;
+		if (message?.role !== "assistant") {
+			continue;
+		}
 		const text = extractFinalTextContent(message.content);
-		if (/\b(?:done|complete|completed|success|succeeded|finished)\b/i.test(text)) return true;
+		if (/\b(?:done|complete|completed|success|succeeded|finished)\b/i.test(text)) {
+			return true;
+		}
 	}
 	return false;
 }
@@ -680,16 +978,30 @@ export function hasAbortSuccessClaim(jsonlRaw) {
 function collectJsonlToolNames(jsonlRaw) {
 	const names = new Set();
 	for (const line of jsonlRaw.split(/\r?\n/)) {
-		if (!line.trim()) continue;
-		let event;
-		try { event = JSON.parse(line); } catch { continue; }
-		const message = event?.message;
-		if (typeof message?.toolName === "string") names.add(message.toolName);
-		for (const block of message?.content ?? []) {
-			if (typeof block?.name === "string") names.add(block.name);
-			if (typeof block?.details?.sourceToolName === "string") names.add(block.details.sourceToolName);
+		if (!line.trim()) {
+			continue;
 		}
-		if (typeof message?.details?.sourceToolName === "string") names.add(message.details.sourceToolName);
+		let event;
+		try {
+			event = JSON.parse(line);
+		} catch {
+			continue;
+		}
+		const message = event?.message;
+		if (typeof message?.toolName === "string") {
+			names.add(message.toolName);
+		}
+		for (const block of message?.content ?? []) {
+			if (typeof block?.name === "string") {
+				names.add(block.name);
+			}
+			if (typeof block?.details?.sourceToolName === "string") {
+				names.add(block.details.sourceToolName);
+			}
+		}
+		if (typeof message?.details?.sourceToolName === "string") {
+			names.add(message.details.sourceToolName);
+		}
 	}
 	return names;
 }
@@ -697,11 +1009,19 @@ function collectJsonlToolNames(jsonlRaw) {
 function collectJsonlToolResults(jsonlRaw) {
 	const results = [];
 	for (const line of jsonlRaw.split(/\r?\n/)) {
-		if (!line.trim()) continue;
+		if (!line.trim()) {
+			continue;
+		}
 		let event;
-		try { event = JSON.parse(line); } catch { continue; }
+		try {
+			event = JSON.parse(line);
+		} catch {
+			continue;
+		}
 		const message = event?.message;
-		if (message?.role !== "toolResult" || typeof message.toolName !== "string") continue;
+		if (message?.role !== "toolResult" || typeof message.toolName !== "string") {
+			continue;
+		}
 		const contentText = extractContentText(message.content);
 		results.push({
 			toolName: message.toolName,
@@ -715,12 +1035,22 @@ function collectJsonlToolResults(jsonlRaw) {
 }
 
 function matchesJsonlResult(result, requirement) {
-	if (requirement.toolName && result.toolName !== requirement.toolName) return false;
-	if (requirement.sourceToolName && result.sourceToolName !== requirement.sourceToolName) return false;
-	if (typeof requirement.isError === "boolean" && result.isError !== requirement.isError) return false;
+	if (requirement.toolName && result.toolName !== requirement.toolName) {
+		return false;
+	}
+	if (requirement.sourceToolName && result.sourceToolName !== requirement.sourceToolName) {
+		return false;
+	}
+	if (typeof requirement.isError === "boolean" && result.isError !== requirement.isError) {
+		return false;
+	}
 	const haystack = `${result.contentText}\n${result.path ?? ""}`;
-	if (requirement.contains && !haystack.includes(requirement.contains)) return false;
-	if (requirement.pattern && !(new RegExp(requirement.pattern, requirement.flags ?? "i")).test(haystack)) return false;
+	if (requirement.contains && !haystack.includes(requirement.contains)) {
+		return false;
+	}
+	if (requirement.pattern && !new RegExp(requirement.pattern, requirement.flags ?? "i").test(haystack)) {
+		return false;
+	}
 	return true;
 }
 

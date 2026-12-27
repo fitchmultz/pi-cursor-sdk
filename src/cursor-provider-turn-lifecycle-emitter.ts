@@ -12,10 +12,10 @@ import { getNormalizedCursorToolName } from "./cursor-tool-visibility.js";
 import { getStartedToolCallFingerprint } from "./cursor-provider-turn-tool-ledger.js";
 
 export interface CursorToolLifecycleEmitterOptions {
-	liveRun?: CursorLiveRun;
-	resolvedApiKey?: string;
+	liveRun?: CursorLiveRun | undefined;
+	resolvedApiKey?: string | undefined;
 	contentEmitter: CursorPartialContentEmitter;
-	debugRecorder?: CursorSdkEventDebugRecorder;
+	debugRecorder?: CursorSdkEventDebugRecorder | undefined;
 	hasStartedToolCall: (callId: string) => boolean;
 	isBridgeMcpToolCall: (toolCall: unknown) => boolean;
 }
@@ -37,10 +37,10 @@ type LifecycleCall =
 	| { kind: "completed" };
 
 export class CursorToolLifecycleEmitter {
-	private readonly liveRun?: CursorLiveRun;
-	private readonly resolvedApiKey?: string;
+	private readonly liveRun?: CursorLiveRun | undefined;
+	private readonly resolvedApiKey?: string | undefined;
 	private readonly contentEmitter: CursorPartialContentEmitter;
-	private readonly debugRecorder?: CursorSdkEventDebugRecorder;
+	private readonly debugRecorder?: CursorSdkEventDebugRecorder | undefined;
 	private readonly hasStartedToolCall: (callId: string) => boolean;
 	private readonly isBridgeMcpToolCall: (toolCall: unknown) => boolean;
 	private readonly calls = new Map<string, LifecycleCall>();
@@ -57,14 +57,24 @@ export class CursorToolLifecycleEmitter {
 	}
 
 	maybeSchedule(callId: unknown, toolCall: unknown): void {
-		if (typeof callId !== "string") return;
+		if (typeof callId !== "string") {
+			return;
+		}
 		const existing = this.calls.get(callId);
-		if (existing?.kind === "emitted" || existing?.kind === "completed") return;
-		if (this.isBridgeMcpToolCall(toolCall)) return;
-		if (!isCursorToolLifecycleEligible(toolCall)) return;
+		if (existing?.kind === "emitted" || existing?.kind === "completed") {
+			return;
+		}
+		if (this.isBridgeMcpToolCall(toolCall)) {
+			return;
+		}
+		if (!isCursorToolLifecycleEligible(toolCall)) {
+			return;
+		}
 
 		const progressText = formatCursorToolLifecycleProgressText(toolCall, this.resolvedApiKey);
-		if (!progressText) return;
+		if (!progressText) {
+			return;
+		}
 
 		const fingerprint = getStartedToolCallFingerprint(toolCall);
 		const fingerprintOwner = this.findFingerprintOwner(fingerprint);
@@ -79,7 +89,9 @@ export class CursorToolLifecycleEmitter {
 		}
 
 		this.release(callId);
-		if (!this.progressTextOwners.has(progressText)) this.progressTextOwners.set(progressText, callId);
+		if (!this.progressTextOwners.has(progressText)) {
+			this.progressTextOwners.set(progressText, callId);
+		}
 		const timer = setTimeout(() => this.settle(callId, toolCall), CURSOR_TOOL_LIFECYCLE_DEFER_MS);
 		timer.unref?.();
 		this.calls.set(callId, { kind: "deferred", fingerprint, progressText, timer });
@@ -88,12 +100,16 @@ export class CursorToolLifecycleEmitter {
 	cancel(callId: string): void {
 		const emitted = this.calls.get(callId)?.kind === "emitted";
 		this.release(callId);
-		if (emitted) this.calls.set(callId, { kind: "completed" });
+		if (emitted) {
+			this.calls.set(callId, { kind: "completed" });
+		}
 	}
 
 	clear(): void {
 		for (const call of this.calls.values()) {
-			if (call.kind === "deferred") clearTimeout(call.timer);
+			if (call.kind === "deferred") {
+				clearTimeout(call.timer);
+			}
 		}
 		this.calls.clear();
 		this.progressTextOwners.clear();
@@ -101,7 +117,9 @@ export class CursorToolLifecycleEmitter {
 
 	private settle(callId: string, toolCall: unknown): void {
 		const call = this.calls.get(callId);
-		if (call?.kind !== "deferred") return;
+		if (call?.kind !== "deferred") {
+			return;
+		}
 		if (!this.hasStartedToolCall(callId)) {
 			this.release(callId);
 			return;
@@ -127,15 +145,23 @@ export class CursorToolLifecycleEmitter {
 	/** Forgets a deferred, emitted or suppressed call, releasing its timer, fingerprint and label-text claims. */
 	private release(callId: string): void {
 		const call = this.calls.get(callId);
-		if (call === undefined || call.kind === "completed") return;
-		if (call.kind === "deferred") clearTimeout(call.timer);
-		if (this.progressTextOwners.get(call.progressText) === callId) this.progressTextOwners.delete(call.progressText);
+		if (call === undefined || call.kind === "completed") {
+			return;
+		}
+		if (call.kind === "deferred") {
+			clearTimeout(call.timer);
+		}
+		if (this.progressTextOwners.get(call.progressText) === callId) {
+			this.progressTextOwners.delete(call.progressText);
+		}
 		this.calls.delete(callId);
 	}
 
 	private findFingerprintOwner(fingerprint: string): string | undefined {
 		for (const [callId, call] of this.calls) {
-			if (callId && call.kind !== "completed" && call.fingerprint === fingerprint) return callId;
+			if (callId && call.kind !== "completed" && call.fingerprint === fingerprint) {
+				return callId;
+			}
 		}
 		return undefined;
 	}

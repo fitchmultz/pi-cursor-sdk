@@ -58,7 +58,9 @@ function parseRefreshArgs(argv) {
 	}
 	const check = argv.includes("--check");
 	const write = argv.includes("--write");
-	if (check && write) fail("--check and --write cannot be used together");
+	if (check && write) {
+		fail("--check and --write cannot be used together");
+	}
 	const filteredArgv = argv.filter((arg) => arg !== "--check" && arg !== "--write");
 	const args = parseArgv(filteredArgv, {
 		defaults: {
@@ -78,13 +80,17 @@ function parseRefreshArgs(argv) {
 		},
 		fail,
 	});
-	if (!args.apiKey) fail("missing Cursor API key; set CURSOR_API_KEY or pass --api-key");
+	if (!args.apiKey) {
+		fail("missing Cursor API key; set CURSOR_API_KEY or pass --api-key");
+	}
 	return args;
 }
 
 function parsePositiveInteger(value, label) {
 	const parsed = Number(value);
-	if (!Number.isInteger(parsed) || parsed <= 0) fail(`${label} must be a positive integer`);
+	if (!Number.isInteger(parsed) || parsed <= 0) {
+		fail(`${label} must be a positive integer`);
+	}
 	return parsed;
 }
 
@@ -108,7 +114,9 @@ function sanitizeModelItem(item) {
 		variants: Array.isArray(item.variants)
 			? item.variants.map((variant) =>
 					stripUndefined({
-						params: Array.isArray(variant.params) ? variant.params.map((param) => ({ id: param.id, value: param.value })) : [],
+						params: Array.isArray(variant.params)
+							? variant.params.map((param) => ({ id: param.id, value: param.value }))
+							: [],
 						displayName: variant.displayName,
 						description: variant.description,
 						isDefault: variant.isDefault,
@@ -131,7 +139,9 @@ function formatFallbackModels(models, sdkVersion) {
 }
 
 function parseExistingContextWindows() {
-	if (!existsSync(CONTEXT_WINDOWS_PATH)) return new Map();
+	if (!existsSync(CONTEXT_WINDOWS_PATH)) {
+		return new Map();
+	}
 	const source = readFileSync(CONTEXT_WINDOWS_PATH, "utf8");
 	const entries = new Map();
 	const entryPattern = /(?:"([^"]+)"|([A-Za-z_$][\w$]*)):\s*(\d+)/g;
@@ -142,7 +152,9 @@ function parseExistingContextWindows() {
 }
 
 function parseContextWindowsFile(path) {
-	if (!path) return new Map();
+	if (!path) {
+		return new Map();
+	}
 	let parsed;
 	try {
 		parsed = JSON.parse(readFileSync(path, "utf8"));
@@ -152,7 +164,9 @@ function parseContextWindowsFile(path) {
 	const source = parsed.contextWindows && typeof parsed.contextWindows === "object" ? parsed.contextWindows : parsed;
 	const windows = new Map();
 	for (const [modelId, contextWindow] of Object.entries(source)) {
-		if (Number.isInteger(contextWindow) && contextWindow > 0) windows.set(modelId, contextWindow);
+		if (Number.isInteger(contextWindow) && contextWindow > 0) {
+			windows.set(modelId, contextWindow);
+		}
 	}
 	return windows;
 }
@@ -162,23 +176,39 @@ function hasContextParameter(model) {
 }
 
 function formatContextWindows(models, checkpointWindows, fallbackContextWindow) {
-	const merged = normalizeCursorContextWindowEntries(models, parseExistingContextWindows(), "existing bundled context windows");
-	for (const [modelId, contextWindow] of normalizeCursorContextWindowEntries(models, checkpointWindows, "checkpoint context windows")) {
+	const merged = normalizeCursorContextWindowEntries(
+		models,
+		parseExistingContextWindows(),
+		"existing bundled context windows",
+	);
+	for (const [modelId, contextWindow] of normalizeCursorContextWindowEntries(
+		models,
+		checkpointWindows,
+		"checkpoint context windows",
+	)) {
 		merged.set(modelId, contextWindow);
 	}
 	for (const model of models) {
-		if (!hasContextParameter(model) && !merged.has(model.id)) merged.set(model.id, fallbackContextWindow);
+		if (!hasContextParameter(model) && !merged.has(model.id)) {
+			merged.set(model.id, fallbackContextWindow);
+		}
 	}
-	if (!merged.has("default")) merged.set("default", fallbackContextWindow);
+	if (!merged.has("default")) {
+		merged.set("default", fallbackContextWindow);
+	}
 
 	const date = new Date().toISOString().slice(0, 10);
-	const sorted = [...merged.entries()].sort(([a], [b]) => (a === "default" ? -1 : b === "default" ? 1 : a.localeCompare(b)));
+	const sorted = [...merged.entries()].sort(([a], [b]) =>
+		a === "default" ? -1 : b === "default" ? 1 : a.localeCompare(b),
+	);
 	const lines = sorted.map(([modelId, contextWindow]) => `\t${JSON.stringify(modelId)}: ${contextWindow},`);
 	return `// Generated from Cursor SDK checkpoint tokenDetails.maxTokens on ${date}.\n// Refresh with: npm run refresh:cursor-snapshots -- --write --context-windows ~/.pi/agent/cursor-sdk-context-windows.json\n// Keys are recorded model IDs. Current-catalog normalization drops IDs absent\n// from that catalog. Equivalent default :fast/:slow selections collapse to one\n// key; stale and ambiguous aliases are omitted. Values are observed or\n// conservative default/non-Max-mode limits and may override a catalog context\n// label when the completed SDK checkpoint reports a different effective limit.\nexport const BUNDLED_CONTEXT_WINDOWS = {\n${lines.join("\n")}\n} as const satisfies Record<string, number>;\n`;
 }
 
 const args = parseRefreshArgs(process.argv.slice(2));
-const sdkVersion = JSON.parse(readFileSync(new URL("../node_modules/@cursor/sdk/package.json", import.meta.url), "utf8")).version;
+const sdkVersion = JSON.parse(
+	readFileSync(new URL("../node_modules/@cursor/sdk/package.json", import.meta.url), "utf8"),
+).version;
 let rawModels;
 try {
 	rawModels = await Cursor.models.list({ apiKey: args.apiKey });
@@ -186,26 +216,39 @@ try {
 	const rawMessage = error instanceof Error ? error.message : String(error);
 	fail(`Cursor.models.list() failed: ${scrubSensitiveText(rawMessage, args.apiKey)}`);
 }
-if (!Array.isArray(rawModels) || rawModels.length === 0) fail("Cursor.models.list() returned no models");
+if (!Array.isArray(rawModels) || rawModels.length === 0) {
+	fail("Cursor.models.list() returned no models");
+}
 
 const models = rawModels.map(sanitizeModelItem).sort((a, b) => a.id.localeCompare(b.id));
 const checkpointWindows = parseContextWindowsFile(args.contextWindowsPath);
 const fallbackSource = formatFallbackModels(models, sdkVersion);
 let contextWindowSource;
 try {
-	contextWindowSource = args.contextWindowsPath ? formatContextWindows(models, checkpointWindows, args.fallbackContextWindow) : undefined;
+	contextWindowSource = args.contextWindowsPath
+		? formatContextWindows(models, checkpointWindows, args.fallbackContextWindow)
+		: undefined;
 } catch (error) {
 	fail(error instanceof Error ? error.message : String(error));
 }
 const existingContextWindowCount = parseExistingContextWindows().size;
 
 console.log(`Fetched ${models.length} Cursor models with @cursor/sdk@${sdkVersion}.`);
-console.log(`Context windows: ${checkpointWindows.size} checkpoint input(s), ${existingContextWindowCount} existing bundled entr${existingContextWindowCount === 1 ? "y" : "ies"}.`);
-console.log(`First models: ${models.slice(0, 8).map((model) => model.id).join(", ")}${models.length > 8 ? ", ..." : ""}`);
+console.log(
+	`Context windows: ${checkpointWindows.size} checkpoint input(s), ${existingContextWindowCount} existing bundled entr${existingContextWindowCount === 1 ? "y" : "ies"}.`,
+);
+console.log(
+	`First models: ${models
+		.slice(0, 8)
+		.map((model) => model.id)
+		.join(", ")}${models.length > 8 ? ", ..." : ""}`,
+);
 
 if (args.check) {
 	if (!existsSync(FALLBACK_MODELS_PATH) || !readFileSync(FALLBACK_MODELS_PATH).equals(Buffer.from(fallbackSource))) {
-		console.error(`refresh-cursor-snapshots: ${FALLBACK_MODELS_PATH} is stale; refresh it with: npm run refresh:cursor-snapshots -- --write`);
+		console.error(
+			`refresh-cursor-snapshots: ${FALLBACK_MODELS_PATH} is stale; refresh it with: npm run refresh:cursor-snapshots -- --write`,
+		);
 		process.exit(CATALOG_STALE_EXIT_CODE);
 	}
 	console.log(`${FALLBACK_MODELS_PATH} is current (${models.length} models, @cursor/sdk@${sdkVersion}).`);
@@ -216,7 +259,9 @@ if (args.check) {
 		writeFileSync(CONTEXT_WINDOWS_PATH, contextWindowSource);
 		console.log(`Wrote ${CONTEXT_WINDOWS_PATH}`);
 	} else {
-		console.log(`Skipped ${CONTEXT_WINDOWS_PATH}; pass --context-windows to refresh checkpoint-derived context windows.`);
+		console.log(
+			`Skipped ${CONTEXT_WINDOWS_PATH}; pass --context-windows to refresh checkpoint-derived context windows.`,
+		);
 	}
 } else {
 	console.log("Dry run only. Re-run with --write to update snapshots.");

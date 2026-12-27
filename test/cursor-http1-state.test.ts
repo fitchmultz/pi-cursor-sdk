@@ -3,12 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelListItem } from "@cursor/sdk";
-import type { ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { CURSOR_HTTP1_ENV, getCursorSdkUserConfigPath } from "../src/cursor-config.js";
-import {
-	CURSOR_HTTP1_ENTRY_TYPE,
-	getStoredCursorHttp1Enabled,
-} from "../src/cursor-http1.js";
+import { CURSOR_HTTP1_ENTRY_TYPE, getStoredCursorHttp1Enabled } from "../src/cursor-http1.js";
 import { __testUtils, registerCursorRuntimeControls } from "../src/cursor-state.js";
 import { __testUtils as modelDiscoveryTestUtils } from "../src/model-discovery.js";
 import {
@@ -25,14 +22,16 @@ const modelItem: ModelListItem = {
 		{ id: "context", displayName: "Context", values: [{ value: "1m" }] },
 		{ id: "fast", displayName: "Fast", values: [{ value: "false" }, { value: "true" }] },
 	],
-	variants: [{
-		params: [
-			{ id: "context", value: "1m" },
-			{ id: "fast", value: "false" },
-		],
-		displayName: "GPT-5.5",
-		isDefault: true,
-	}],
+	variants: [
+		{
+			params: [
+				{ id: "context", value: "1m" },
+				{ id: "fast", value: "false" },
+			],
+			displayName: "GPT-5.5",
+			isDefault: true,
+		},
+	],
 };
 
 function customEntry(id: string, customType: string, data: Record<string, unknown>): SessionEntry {
@@ -77,8 +76,11 @@ describe("Cursor HTTP/1.1 state", () => {
 	});
 
 	afterEach(() => {
-		if (originalAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-		else process.env.PI_CODING_AGENT_DIR = originalAgentDir;
+		if (originalAgentDir === undefined) {
+			delete process.env.PI_CODING_AGENT_DIR;
+		} else {
+			process.env.PI_CODING_AGENT_DIR = originalAgentDir;
+		}
 		delete process.env[CURSOR_HTTP1_ENV];
 		rmSync(agentDir, { recursive: true, force: true });
 		vi.clearAllMocks();
@@ -150,21 +152,23 @@ describe("Cursor HTTP/1.1 state", () => {
 		const blockedAgentDir = join(agentDir, "not-a-directory");
 		writeFileSync(blockedAgentDir, "x");
 		process.env.PI_CODING_AGENT_DIR = blockedAgentDir;
-		const { pi, ctx, commandCtx, commands } = createHarness([customEntry("http-on", CURSOR_HTTP1_ENTRY_TYPE, { enabled: true })]);
+		const { pi, ctx, commandCtx, commands } = createHarness([
+			customEntry("http-on", CURSOR_HTTP1_ENTRY_TYPE, { enabled: true }),
+		]);
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
 		await commands.get("cursor-http")!.handler("off", commandCtx);
 
-		expect(ctx.ui.notify).toHaveBeenCalledWith(expect.stringContaining("Failed to save Cursor HTTP/1.1 preference"), "error");
+		expect(ctx.ui.notify).toHaveBeenCalledWith(
+			expect.stringContaining("Failed to save Cursor HTTP/1.1 preference"),
+			"error",
+		);
 		expect(pi.appendEntry).not.toHaveBeenCalled();
 		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off · http1");
 	});
 
 	it("restores the global preference from cursor-sdk.json", async () => {
-		writeFileSync(
-			getCursorSdkUserConfigPath(),
-			JSON.stringify({ local: { useHttp1ForAgent: true } }),
-		);
+		writeFileSync(getCursorSdkUserConfigPath(), JSON.stringify({ local: { useHttp1ForAgent: true } }));
 		const { pi, ctx } = createHarness();
 
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);

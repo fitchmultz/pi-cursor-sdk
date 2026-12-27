@@ -28,13 +28,19 @@ import {
 export const CURSOR_SESSION_AGENT_CLEANUP_ENTRY_TYPE = "cursor-sdk-agent-cleanup";
 
 const CURSOR_LOCAL_RESUME_CLEANUP_COMPLETIONS: AutocompleteItem[] = [
-	{ value: "--dry-run", label: "--dry-run", description: "Preview cleanup-eligible superseded local agents without deleting" },
+	{
+		value: "--dry-run",
+		label: "--dry-run",
+		description: "Preview cleanup-eligible superseded local agents without deleting",
+	},
 	{ value: "--yes", label: "--yes", description: "Delete recorded superseded local agents eligible for cleanup" },
 ];
 
 export function getCursorSessionAgentCleanupArgumentCompletions(prefix: string): AutocompleteItem[] | null {
 	const query = prefix.trimStart();
-	if (/\s/.test(query)) return null;
+	if (/\s/.test(query)) {
+		return null;
+	}
 	const matches = fuzzyFilter(CURSOR_LOCAL_RESUME_CLEANUP_COMPLETIONS, query, (item) => item.label);
 	return matches.length > 0 ? matches : null;
 }
@@ -72,7 +78,10 @@ type RecordedCleanupAgentOutcome = Exclude<CleanupAgentOutcome, "protected">;
 
 type LocalResumeCleanupApi = Pick<ExtensionAPI, "appendEntry">;
 type LocalResumeCleanupCommandContext = Pick<ExtensionCommandContext, "cwd"> & {
-	sessionManager: Pick<ExtensionCommandContext["sessionManager"], "getEntries" | "getBranch" | "getSessionFile" | "getSessionId">;
+	sessionManager: Pick<
+		ExtensionCommandContext["sessionManager"],
+		"getEntries" | "getBranch" | "getSessionFile" | "getSessionId"
+	>;
 	ui: Pick<ExtensionCommandContext["ui"], "notify">;
 };
 type LocalResumeCleanupSdkOperations = {
@@ -96,9 +105,13 @@ function uniqueSorted(values: Iterable<string>): string[] {
 function readResumeEntries(entries: readonly SessionEntry[]): CursorSessionAgentResumeEntryData[] {
 	const records: CursorSessionAgentResumeEntryData[] = [];
 	for (const entry of entries) {
-		if (entry.type !== "custom" || entry.customType !== CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE) continue;
+		if (entry.type !== "custom" || entry.customType !== CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE) {
+			continue;
+		}
 		const data = parseCursorSessionAgentResumeEntryData(entry.data);
-		if (data) records.push(data);
+		if (data) {
+			records.push(data);
+		}
 	}
 	return records;
 }
@@ -118,29 +131,52 @@ function getCurrentCleanupScope(ctx: LocalResumeCleanupCommandContext): CursorSe
 
 function parseCleanupEntryData(value: unknown): CursorSessionAgentCleanupEntryData | undefined {
 	const record = asRecord(value);
-	if (!record || (record.action !== "dry-run" && record.action !== "delete") || record.runtime !== "local") return undefined;
-	if (typeof record.timestamp !== "string") return undefined;
-	if (record.phase !== undefined && record.phase !== "intent" && record.phase !== "result") return undefined;
-	if (record.action === "dry-run" && record.phase !== undefined) return undefined;
-	const candidateAgentIds = Array.isArray(record.candidateAgentIds) ? record.candidateAgentIds.filter((id): id is string => typeof id === "string") : [];
-	const protectedAgentIds = Array.isArray(record.protectedAgentIds) ? record.protectedAgentIds.filter((id): id is string => typeof id === "string") : undefined;
-	const deletedAgentIds = Array.isArray(record.deletedAgentIds) ? record.deletedAgentIds.filter((id): id is string => typeof id === "string") : undefined;
-	// Only a recorded result can change retry eligibility. Deletions are always final.
-	const failedAgentIds = record.phase === "result" && Array.isArray(record.failedAgentIds)
-		? record.failedAgentIds.flatMap((item): CursorSessionAgentCleanupFailure[] => {
-			const failure = asRecord(item);
-			return isCursorLocalAgentId(failure?.agentId) && typeof failure.error === "string"
-				? [{ agentId: failure.agentId, error: failure.error, ...(failure.retryable === false ? { retryable: false } : {}) }]
-				: [];
-		})
+	if (!record || (record.action !== "dry-run" && record.action !== "delete") || record.runtime !== "local") {
+		return undefined;
+	}
+	if (typeof record.timestamp !== "string") {
+		return undefined;
+	}
+	if (record.phase !== undefined && record.phase !== "intent" && record.phase !== "result") {
+		return undefined;
+	}
+	if (record.action === "dry-run" && record.phase !== undefined) {
+		return undefined;
+	}
+	const candidateAgentIds = Array.isArray(record.candidateAgentIds)
+		? record.candidateAgentIds.filter((id): id is string => typeof id === "string")
+		: [];
+	const protectedAgentIds = Array.isArray(record.protectedAgentIds)
+		? record.protectedAgentIds.filter((id): id is string => typeof id === "string")
 		: undefined;
+	const deletedAgentIds = Array.isArray(record.deletedAgentIds)
+		? record.deletedAgentIds.filter((id): id is string => typeof id === "string")
+		: undefined;
+	// Only a recorded result can change retry eligibility. Deletions are always final.
+	const failedAgentIds =
+		record.phase === "result" && Array.isArray(record.failedAgentIds)
+			? record.failedAgentIds.flatMap((item): CursorSessionAgentCleanupFailure[] => {
+					const failure = asRecord(item);
+					return isCursorLocalAgentId(failure?.agentId) && typeof failure.error === "string"
+						? [
+								{
+									agentId: failure.agentId,
+									error: failure.error,
+									...(failure.retryable === false ? { retryable: false } : {}),
+								},
+							]
+						: [];
+				})
+			: undefined;
 	return {
 		action: record.action,
 		...(record.phase ? { phase: record.phase } : {}),
 		runtime: "local",
 		timestamp: record.timestamp,
 		candidateAgentIds: uniqueSorted(candidateAgentIds.filter(isCursorLocalAgentId)),
-		...(protectedAgentIds?.length ? { protectedAgentIds: uniqueSorted(protectedAgentIds.filter(isCursorLocalAgentId)) } : {}),
+		...(protectedAgentIds?.length
+			? { protectedAgentIds: uniqueSorted(protectedAgentIds.filter(isCursorLocalAgentId)) }
+			: {}),
 		...(deletedAgentIds?.length ? { deletedAgentIds: uniqueSorted(deletedAgentIds.filter(isCursorLocalAgentId)) } : {}),
 		...(failedAgentIds?.length ? { failedAgentIds } : {}),
 	};
@@ -151,27 +187,46 @@ function readRecordedCleanupAgentOutcomes(entries: readonly SessionEntry[]): Map
 	const record = (agentId: string, outcome: RecordedCleanupAgentOutcome) => {
 		const previous = outcomes.get(agentId);
 		// Deletion and rejection are final; later records cannot revive the agent.
-		if (previous !== "deleted" && previous !== "rejected") outcomes.set(agentId, outcome);
+		if (previous !== "deleted" && previous !== "rejected") {
+			outcomes.set(agentId, outcome);
+		}
 	};
 	for (const entry of entries) {
-		if (entry.type !== "custom" || entry.customType !== CURSOR_SESSION_AGENT_CLEANUP_ENTRY_TYPE) continue;
-		const data = parseCleanupEntryData(entry.data);
-		if (data?.action !== "delete") continue;
-		if (data.phase === "intent") {
-			for (const agentId of data.candidateAgentIds) record(agentId, "pending");
+		if (entry.type !== "custom" || entry.customType !== CURSOR_SESSION_AGENT_CLEANUP_ENTRY_TYPE) {
 			continue;
 		}
-		for (const agentId of data.deletedAgentIds ?? []) record(agentId, "deleted");
-		for (const failure of data.failedAgentIds ?? []) record(failure.agentId, failure.retryable === false ? "rejected" : "eligible");
+		const data = parseCleanupEntryData(entry.data);
+		if (data?.action !== "delete") {
+			continue;
+		}
+		if (data.phase === "intent") {
+			for (const agentId of data.candidateAgentIds) {
+				record(agentId, "pending");
+			}
+			continue;
+		}
+		for (const agentId of data.deletedAgentIds ?? []) {
+			record(agentId, "deleted");
+		}
+		for (const failure of data.failedAgentIds ?? []) {
+			record(failure.agentId, failure.retryable === false ? "rejected" : "eligible");
+		}
 	}
 	// Nondurable results keep agents pending despite earlier durable retryable failures.
 	// Deleted and rejected outcomes remain final.
-	for (const agentId of nondurableCleanupResultAgentIds) record(agentId, "pending");
+	for (const agentId of nondurableCleanupResultAgentIds) {
+		record(agentId, "pending");
+	}
 	return outcomes;
 }
 
-function readLatestBranchAgentId(branch: readonly SessionEntry[], scope: CursorSessionAgentCleanupScope): string | undefined {
-	return readResumeEntries(branch).filter((entry) => matchesResumeScope(entry, scope)).at(-1)?.agentId;
+function readLatestBranchAgentId(
+	branch: readonly SessionEntry[],
+	scope: CursorSessionAgentCleanupScope,
+): string | undefined {
+	return readResumeEntries(branch)
+		.filter((entry) => matchesResumeScope(entry, scope))
+		.at(-1)?.agentId;
 }
 
 function readCursorSessionAgentCleanupPlanDetails(
@@ -182,16 +237,24 @@ function readCursorSessionAgentCleanupPlanDetails(
 	const recordedOutcomes = readRecordedCleanupAgentOutcomes(entries);
 	const latestBranchAgentId = readLatestBranchAgentId(branch, scope);
 	const protectedAgentIds = new Set(readResumableCursorSessionAgentIds(entries, scope));
-	if (latestBranchAgentId && isCursorLocalAgentId(latestBranchAgentId)) protectedAgentIds.add(latestBranchAgentId);
+	if (latestBranchAgentId && isCursorLocalAgentId(latestBranchAgentId)) {
+		protectedAgentIds.add(latestBranchAgentId);
+	}
 	const outcomeOf = (agentId: string): CleanupAgentOutcome =>
-		protectedAgentIds.has(agentId) ? "protected" : recordedOutcomes.get(agentId) ?? "eligible";
+		protectedAgentIds.has(agentId) ? "protected" : (recordedOutcomes.get(agentId) ?? "eligible");
 	const candidates = new Map<string, CursorSessionAgentCleanupCandidate>();
 	for (const resume of readResumeEntries(entries)) {
-		if (!matchesResumeScope(resume, scope)) continue;
+		if (!matchesResumeScope(resume, scope)) {
+			continue;
+		}
 		for (const candidate of resume.cleanupCandidates ?? []) {
-			if (!isCursorLocalAgentId(candidate.agentId) || outcomeOf(candidate.agentId) !== "eligible") continue;
+			if (!isCursorLocalAgentId(candidate.agentId) || outcomeOf(candidate.agentId) !== "eligible") {
+				continue;
+			}
 			const existing = candidates.get(candidate.agentId);
-			if (!existing?.storeIdentity || candidate.storeIdentity) candidates.set(candidate.agentId, candidate);
+			if (!existing?.storeIdentity || candidate.storeIdentity) {
+				candidates.set(candidate.agentId, candidate);
+			}
 		}
 	}
 	return {
@@ -211,7 +274,9 @@ export function readCursorSessionAgentCleanupPlan(
 }
 
 function formatCleanupPlan(plan: CursorSessionAgentCleanupPlan): string {
-	if (plan.candidateAgentIds.length === 0) return "No recorded superseded local Cursor SDK agents are cleanup-eligible.";
+	if (plan.candidateAgentIds.length === 0) {
+		return "No recorded superseded local Cursor SDK agents are cleanup-eligible.";
+	}
 	return [
 		"Recorded superseded local Cursor SDK agents eligible for cleanup:",
 		...plan.candidateAgentIds.map((agentId) => `- ${agentId}`),
@@ -220,7 +285,9 @@ function formatCleanupPlan(plan: CursorSessionAgentCleanupPlan): string {
 }
 
 async function getSdkOperations(): Promise<LocalResumeCleanupSdkOperations> {
-	if (sdkOperationsForTests) return sdkOperationsForTests;
+	if (sdkOperationsForTests) {
+		return sdkOperationsForTests;
+	}
 	const { Agent } = await loadCursorSdk();
 	return {
 		delete: (agentId, options) => Agent.delete(agentId, options),
@@ -240,7 +307,10 @@ function cleanupEntryVerificationKey(data: CursorSessionAgentCleanupEntryData): 
 	});
 }
 
-function cleanupEntriesMatch(left: CursorSessionAgentCleanupEntryData, right: CursorSessionAgentCleanupEntryData): boolean {
+function cleanupEntriesMatch(
+	left: CursorSessionAgentCleanupEntryData,
+	right: CursorSessionAgentCleanupEntryData,
+): boolean {
 	return cleanupEntryVerificationKey(left) === cleanupEntryVerificationKey(right);
 }
 
@@ -260,18 +330,28 @@ function appendDurableCleanupEntry(
 	} catch {
 		return false;
 	}
-	if (appendDurabilityForTests) return appendDurabilityForTests(data);
+	if (appendDurabilityForTests) {
+		return appendDurabilityForTests(data);
+	}
 	const anchor = ctx.sessionManager.getBranch().at(-1);
-	const persisted = anchor?.type === "custom" &&
+	const persisted =
+		anchor?.type === "custom" &&
 		anchor.customType === CURSOR_SESSION_AGENT_CLEANUP_ENTRY_TYPE &&
 		anchor.id !== previousEntryId
-		? parseCleanupEntryData(anchor.data)
-		: undefined;
-	if (!sessionFile || !persisted || !cleanupEntriesMatch(persisted, data)) return false;
+			? parseCleanupEntryData(anchor.data)
+			: undefined;
+	if (!sessionFile || !persisted || !cleanupEntriesMatch(persisted, data)) {
+		return false;
+	}
 	return fsyncExistingRegularFile(sessionFile);
 }
 
-export async function runCursorSessionAgentCleanupCommand(pi: LocalResumeCleanupApi, args: string, ctx: LocalResumeCleanupCommandContext, storeRoot?: string): Promise<void> {
+export async function runCursorSessionAgentCleanupCommand(
+	pi: LocalResumeCleanupApi,
+	args: string,
+	ctx: LocalResumeCleanupCommandContext,
+	storeRoot?: string,
+): Promise<void> {
 	const usage = "Usage: /cursor-local-resume-cleanup [--dry-run|--yes]";
 	const tokens = args.trim().split(/\s+/).filter(Boolean);
 	const dryRun = tokens.length === 0 || (tokens.length === 1 && tokens[0] === "--dry-run");
@@ -326,20 +406,36 @@ export async function runCursorSessionAgentCleanupCommand(pi: LocalResumeCleanup
 				const { agentId } = candidate;
 				try {
 					const identity = await resolveCursorSessionStoreIdentity({
-						cwd: ctx.cwd, scopeKey: scope.scopeKey,
-						identities, recordedIdentity: candidate.storeIdentity, agentId,
+						cwd: ctx.cwd,
+						scopeKey: scope.scopeKey,
+						identities,
+						recordedIdentity: candidate.storeIdentity,
+						agentId,
 					});
-					if (!identity) throw new InvalidCursorSessionStoreIdentityError("Recorded Cursor local store identity is not valid for this pi session");
+					if (!identity) {
+						throw new InvalidCursorSessionStoreIdentityError(
+							"Recorded Cursor local store identity is not valid for this pi session",
+						);
+					}
 					let openedStore = openedStores.get(identity.stateRoot);
 					if (!openedStore) {
-						openedStore = await openCursorSessionStore(ctx.cwd, identity, identities.workspaceRoot, identities.storeRoot);
+						openedStore = await openCursorSessionStore(
+							ctx.cwd,
+							identity,
+							identities.workspaceRoot,
+							identities.storeRoot,
+						);
 						openedStores.set(identity.stateRoot, openedStore);
 					}
 					const release = claimCursorLocalAgent(identity, agentId);
-					if (!release) throw new Error("Cursor local agent is still owned by an active runtime");
+					if (!release) {
+						throw new Error("Cursor local agent is still owned by an active runtime");
+					}
 					try {
 						await operations.delete(agentId, { cwd: ctx.cwd, store: openedStore.store, ...team });
-					} finally { release(); }
+					} finally {
+						release();
+					}
 					deletedAgentIds.push(agentId);
 				} catch (error) {
 					failedAgentIds.push({
@@ -356,14 +452,18 @@ export async function runCursorSessionAgentCleanupCommand(pi: LocalResumeCleanup
 	} finally {
 		await Promise.all([...openedStores.values()].map((store) => store.dispose().catch(() => undefined)));
 	}
-	if (!appendDurableCleanupEntry(pi, ctx, {
-		action: "delete",
-		phase: "result",
-		...baseEntry,
-		deletedAgentIds,
-		...(failedAgentIds.length ? { failedAgentIds } : {}),
-	})) {
-		for (const agentId of plan.candidateAgentIds) nondurableCleanupResultAgentIds.add(agentId);
+	if (
+		!appendDurableCleanupEntry(pi, ctx, {
+			action: "delete",
+			phase: "result",
+			...baseEntry,
+			deletedAgentIds,
+			...(failedAgentIds.length ? { failedAgentIds } : {}),
+		})
+	) {
+		for (const agentId of plan.candidateAgentIds) {
+			nondurableCleanupResultAgentIds.add(agentId);
+		}
 		ctx.ui.notify(
 			`Deleted ${deletedAgentIds.length} recorded local Cursor SDK agent(s). The cleanup ledger is partial because its result could not be durably recorded; the durable intent blocks automatic retries.`,
 			"error",

@@ -23,22 +23,21 @@ import { prepareCursorSessionForCompaction } from "./cursor-session-compaction-p
 import { registerCursorUsageLedger } from "./cursor-usage-ledger.js";
 import { registerCursorUsageCommand } from "./cursor-usage-command.js";
 
-type CursorExtensionApi =
-	& Pick<ExtensionAPI, "registerProvider" | "registerCommand" | "on" | "getSettings">
-	& Parameters<typeof registerCursorSessionScope>[0]
-	& Parameters<typeof registerCursorSessionAgentLifecycle>[0]
-	& Parameters<typeof registerCursorSessionAgentLineage>[0]
-	& Parameters<typeof registerCursorSessionAgentResume>[0]
-	& Parameters<typeof registerCursorRuntimeControls>[0]
-	& Parameters<typeof registerCursorNativeToolDisplay>[0]
-	& Parameters<typeof registerCursorQuestionTool>[0]
-	& Parameters<typeof registerCursorSkillTool>[0]
-	& Parameters<typeof registerCursorPiToolBridge>[0]
-	& Parameters<typeof registerCursorFallbackIssueWarning>[0]
-	& Parameters<typeof registerCursorAgentsContextDedup>[0]
-	& Parameters<typeof registerCursorOverflowNormalization>[0]
-	& Parameters<typeof registerCursorSdkSessionProcessErrorGuard>[0]
-	& Parameters<typeof registerCursorUsageLedger>[0];
+type CursorExtensionApi = Pick<ExtensionAPI, "registerProvider" | "registerCommand" | "on" | "getSettings"> &
+	Parameters<typeof registerCursorSessionScope>[0] &
+	Parameters<typeof registerCursorSessionAgentLifecycle>[0] &
+	Parameters<typeof registerCursorSessionAgentLineage>[0] &
+	Parameters<typeof registerCursorSessionAgentResume>[0] &
+	Parameters<typeof registerCursorRuntimeControls>[0] &
+	Parameters<typeof registerCursorNativeToolDisplay>[0] &
+	Parameters<typeof registerCursorQuestionTool>[0] &
+	Parameters<typeof registerCursorSkillTool>[0] &
+	Parameters<typeof registerCursorPiToolBridge>[0] &
+	Parameters<typeof registerCursorFallbackIssueWarning>[0] &
+	Parameters<typeof registerCursorAgentsContextDedup>[0] &
+	Parameters<typeof registerCursorOverflowNormalization>[0] &
+	Parameters<typeof registerCursorSdkSessionProcessErrorGuard>[0] &
+	Parameters<typeof registerCursorUsageLedger>[0];
 
 export default async function (pi: CursorExtensionApi) {
 	installCursorSdkProcessOutputFilter();
@@ -52,14 +51,19 @@ export default async function (pi: CursorExtensionApi) {
 		handler: async (_args, ctx) => {
 			const run = cursorLiveRuns.getActiveForScope(getCursorSessionScopeSnapshot(pi).scopeKey);
 			if (run) {
-				if (!ctx.isIdle() && ctx.model?.provider === "cursor") ctx.abort();
+				if (!ctx.isIdle() && ctx.model?.provider === "cursor") {
+					ctx.abort();
+				}
 				await cursorLiveRuns.release(run);
 			}
 			const message = run
 				? "Pending local Cursor run released. Retry under the current policy; already-executed work was not undone."
 				: "No pending local Cursor run in this session.";
-			if (ctx.hasUI) ctx.ui.notify(message, "info");
-			else process.stderr.write(`${message}\n`);
+			if (ctx.hasUI) {
+				ctx.ui.notify(message, "info");
+			} else {
+				process.stderr.write(`${message}\n`);
+			}
 		},
 	});
 	let catalog: CursorServedCatalog | undefined;
@@ -94,8 +98,15 @@ export default async function (pi: CursorExtensionApi) {
 	pi.registerCommand("cursor-refresh-models", {
 		description: "Refresh the live Cursor model catalog without restarting pi",
 		handler: async (_args, ctx) => {
-			const result = await ctx.modelRegistry.refresh({ providers: ["cursor"], allowNetwork: true, force: true, signal: ctx.signal });
-			if (!ctx.hasUI) return;
+			const result = await ctx.modelRegistry.refresh({
+				providers: ["cursor"],
+				allowNetwork: true,
+				force: true,
+				...(ctx.signal ? { signal: ctx.signal } : {}),
+			});
+			if (!ctx.hasUI) {
+				return;
+			}
 			if (result.aborted) {
 				ctx.ui.notify("Cursor model catalog refresh was cancelled.", "warning");
 			} else if (result.errors.has("cursor")) {
@@ -103,10 +114,16 @@ export default async function (pi: CursorExtensionApi) {
 			} else if (catalog?.issue) {
 				ctx.ui.notify(`Cursor model catalog refresh did not use a live catalog: ${catalog.issue.message}`, "warning");
 			} else if (catalog?.source === "unknown") {
-				ctx.ui.notify("Cursor model catalog freshness is unknown. Update and reload pi-cursor-sdk in the host, then reload this session.", "warning");
+				ctx.ui.notify(
+					"Cursor model catalog freshness is unknown. Update and reload pi-cursor-sdk in the host, then reload this session.",
+					"warning",
+				);
 			} else if (catalog?.source !== "live") {
 				// Another refresh can supersede this one and leave the matching cache published.
-				ctx.ui.notify("Cursor model catalog refresh did not confirm a live catalog. Run /cursor-refresh-models to retry.", "warning");
+				ctx.ui.notify(
+					"Cursor model catalog refresh did not confirm a live catalog. Run /cursor-refresh-models to retry.",
+					"warning",
+				);
 			} else {
 				const count = ctx.modelRegistry.getAvailable().filter((model) => model.provider === "cursor").length;
 				ctx.ui.notify(`Cursor model catalog refreshed with ${count} model${count === 1 ? "" : "s"}.`, "info");
@@ -114,10 +131,14 @@ export default async function (pi: CursorExtensionApi) {
 		},
 	});
 
-	registerCursorProvider(models, (provenance) => {
-		catalog = provenance;
-		setFallbackWarning(provenance.issue);
-	}, initialMetadata);
+	registerCursorProvider(
+		models,
+		(provenance) => {
+			catalog = provenance;
+			setFallbackWarning(provenance.issue);
+		},
+		initialMetadata,
+	);
 	// Register last so session_shutdown cleanup remains protected until other Cursor handlers finish.
 	registerCursorSdkSessionProcessErrorGuard(pi);
 }

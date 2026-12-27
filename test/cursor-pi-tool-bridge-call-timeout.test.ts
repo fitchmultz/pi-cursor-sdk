@@ -10,16 +10,14 @@ import {
 	type CursorPiToolBridgeRun,
 	type CursorPiBridgeToolRequest,
 } from "../src/cursor-pi-tool-bridge.js";
-import {
-	createBridgePiHarness,
-	createBuiltinToolInfo,
-	getCursorPiBridgeMcpUrl,
-} from "./helpers/pi-harness.js";
+import { createBridgePiHarness, createBuiltinToolInfo, getCursorPiBridgeMcpUrl } from "./helpers/pi-harness.js";
 
 async function waitForQueuedRequest(run: CursorPiToolBridgeRun) {
 	for (let attempt = 0; attempt < 100; attempt += 1) {
 		const [request] = run.takeQueuedToolRequests();
-		if (request) return request;
+		if (request) {
+			return request;
+		}
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	}
 	throw new Error("Timed out waiting for queued bridge request");
@@ -38,22 +36,38 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 		expect(resolveCursorPiToolBridgeCallTimeoutMs({ PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS: "120000" })).toBe(120_000);
 		expect(resolveCursorPiToolBridgeCallTimeoutMs({ PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS: "7200000" })).toBe(3_600_000);
 		expect(resolveCursorPiToolBridgeCallTimeoutMs({ PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS: "invalid" })).toBe(3_600_000);
-		expect(resolveCursorPiToolBridgeCallTimeoutMs({
-			PI_CURSOR_MCP_TOOL_TIMEOUT_MS: "60000",
-			PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS: "120000",
-		})).toBe(60_000);
+		expect(
+			resolveCursorPiToolBridgeCallTimeoutMs({
+				PI_CURSOR_MCP_TOOL_TIMEOUT_MS: "60000",
+				PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS: "120000",
+			}),
+		).toBe(60_000);
 	});
 
 	it("protects a real pending MCP call from idle cleanup and re-arms cleanup after its result", async () => {
 		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
-		const pi = createBridgePiHarness({ active: ["bash"], tools: [createBuiltinToolInfo("bash", Type.Object({ command: Type.String() }))] });
+		const pi = createBridgePiHarness({
+			active: ["bash"],
+			tools: [createBuiltinToolInfo("bash", Type.Object({ command: Type.String() }))],
+		});
 		const bridge = await registerCursorPiToolBridge(pi).createRun();
-		bridge.onPendingToolCallsChanged(() => { throw new Error("observer failed"); });
+		bridge.onPendingToolCallsChanged(() => {
+			throw new Error("observer failed");
+		});
 		const transitions: boolean[] = [];
 		const unsubscribe = bridge.onPendingToolCallsChanged(() => transitions.push(bridge.hasPendingToolCalls()));
-		const coordinator = createCursorLiveRunCoordinator({ getScopeKey: () => "owner", getIdleDisposeMs: () => 25,
-			deleteNativeToolDisplay: () => {}, abandonSessionAgent: async () => {} });
-		const run = coordinator.start({ id: "question-run", agent: { agentId: "agent" } as SDKAgent, sessionBridgeRun: bridge, promptInputTokens: 0 });
+		const coordinator = createCursorLiveRunCoordinator({
+			getScopeKey: () => "owner",
+			getIdleDisposeMs: () => 25,
+			deleteNativeToolDisplay: () => {},
+			abandonSessionAgent: async () => {},
+		});
+		const run = coordinator.start({
+			id: "question-run",
+			agent: { agentId: "agent" } as SDKAgent,
+			sessionBridgeRun: bridge,
+			promptInputTokens: 0,
+		});
 		const cancel = vi.fn().mockResolvedValue(undefined);
 		coordinator.attachSdkRun(run, { cancel });
 		const client = new Client({ name: "idle-contract", version: "1.0.0" });
@@ -68,8 +82,16 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 			expect(run.resources.kind).toBe("open");
 			expect(cancel).not.toHaveBeenCalled();
 			vi.useRealTimers();
-			await bridge.resolveToolResults([{ role: "toolResult", toolCallId: request.piToolCallId, toolName: "bash",
-				content: [{ type: "text", text: "answer" }], isError: false, timestamp: Date.now() }]);
+			await bridge.resolveToolResults([
+				{
+					role: "toolResult",
+					toolCallId: request.piToolCallId,
+					toolName: "bash",
+					content: [{ type: "text", text: "answer" }],
+					isError: false,
+					timestamp: Date.now(),
+				},
+			]);
 			expect(await call).toMatchObject({ content: [{ type: "text", text: "answer" }] });
 			expect(transitions).toEqual([true, false]);
 			await vi.waitFor(() => expect(run.resources.kind).toBe("released"));
@@ -103,7 +125,9 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 		run.setOnToolRequest(queued.resolve);
 		try {
 			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-			const callResult = client.callTool({ name: "pi__bash", arguments: { command: "sleep 30" } }).catch((error: unknown) => error);
+			const callResult = client
+				.callTool({ name: "pi__bash", arguments: { command: "sleep 30" } })
+				.catch((error: unknown) => error);
 			const request = await queued.promise;
 			const abort = vi.fn();
 			await pi.runToolCall(
@@ -143,10 +167,9 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 		await client.connect(transport);
 		try {
 			const clientAbort = new AbortController();
-			const callResult = client.callTool(
-				{ name: "pi__bash", arguments: { command: "sleep 30" } },
-				{ signal: clientAbort.signal },
-			).catch((error: unknown) => error);
+			const callResult = client
+				.callTool({ name: "pi__bash", arguments: { command: "sleep 30" } }, { signal: clientAbort.signal })
+				.catch((error: unknown) => error);
 			const request = await waitForQueuedRequest(run);
 			const abort = vi.fn();
 			await pi.runToolCall(
@@ -182,7 +205,9 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 		run.setOnToolRequest(queued.resolve);
 		try {
 			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-			const callResult = client.callTool({ name: "pi__bash", arguments: { command: "sleep 30" } }).catch((error: unknown) => error);
+			const callResult = client
+				.callTool({ name: "pi__bash", arguments: { command: "sleep 30" } })
+				.catch((error: unknown) => error);
 			const request = await queued.promise;
 			await vi.advanceTimersByTimeAsync(500);
 			vi.useRealTimers();
@@ -269,7 +294,9 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 		const transport = new StreamableHTTPClientTransport(new URL(getCursorPiBridgeMcpUrl(run)));
 		await client.connect(transport);
 		try {
-			const callResult = client.callTool({ name: "pi__bash", arguments: { command: "sleep 30" } }).catch((error: unknown) => error);
+			const callResult = client
+				.callTool({ name: "pi__bash", arguments: { command: "sleep 30" } })
+				.catch((error: unknown) => error);
 			const request = await waitForQueuedRequest(run);
 			const abort = vi.fn();
 			await pi.runToolCall(

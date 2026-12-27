@@ -60,22 +60,33 @@ export function getTodoItems(args: Record<string, unknown>, result: CursorToolRe
 	for (const todo of rawTodos) {
 		const record = asRecord(todo);
 		const content = getString(record, "content");
-		if (!content) continue;
+		if (!content) {
+			continue;
+		}
 		const status = getString(record, "status");
 		todos.push(status ? { content, status } : { content });
 	}
 	return todos;
 }
 
-export function getTodoTotalCount(args: Record<string, unknown>, result: CursorToolResultLike, todos: CursorTodoItem[]): number {
+export function getTodoTotalCount(
+	args: Record<string, unknown>,
+	result: CursorToolResultLike,
+	todos: CursorTodoItem[],
+): number {
 	return getNumber(asRecord(result.value), "totalCount") ?? getNumber(args, "totalCount") ?? todos.length;
 }
 
-function getNestedRecord(record: Record<string, unknown> | undefined, ...keys: string[]): Record<string, unknown> | undefined {
+function getNestedRecord(
+	record: Record<string, unknown> | undefined,
+	...keys: string[]
+): Record<string, unknown> | undefined {
 	let current = record;
 	for (const key of keys) {
 		current = getRecord(current, key);
-		if (!current) return undefined;
+		if (!current) {
+			return undefined;
+		}
 	}
 	return current;
 }
@@ -83,8 +94,12 @@ function getNestedRecord(record: Record<string, unknown> | undefined, ...keys: s
 function readConversationStepAssistantText(step: unknown): string | undefined {
 	const record = asRecord(step);
 	const legacyText = getString(getRecord(record, "assistantMessage"), "text");
-	if (legacyText) return legacyText;
-	if (getString(record, "type") !== "assistantMessage") return undefined;
+	if (legacyText) {
+		return legacyText;
+	}
+	if (getString(record, "type") !== "assistantMessage") {
+		return undefined;
+	}
 	return getString(getRecord(record, "message"), "text");
 }
 
@@ -97,7 +112,9 @@ export function collectTaskText(result: CursorToolResultLike, options: CursorToo
 	const conversationParts = (getArray(value, "conversationSteps") ?? [])
 		.map((step) => summarizeCursorCompactConversationToolCall(step, options) ?? readConversationStepAssistantText(step))
 		.filter((entry): entry is string => Boolean(entry));
-	const parts = [command ? `$ ${command}` : undefined, stdout || interleavedOutput, ...conversationParts].filter((part): part is string => Boolean(part));
+	const parts = [command ? `$ ${command}` : undefined, stdout || interleavedOutput, ...conversationParts].filter(
+		(part): part is string => Boolean(part),
+	);
 	return parts.join("\n");
 }
 
@@ -117,18 +134,30 @@ export function getGenerateImageDisplayPath(
 
 export function inferImageMimeType(path: string | undefined): string | undefined {
 	const lower = path?.toLowerCase();
-	if (!lower) return undefined;
-	if (lower.endsWith(".png")) return "image/png";
-	if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
-	if (lower.endsWith(".gif")) return "image/gif";
-	if (lower.endsWith(".webp")) return "image/webp";
+	if (!lower) {
+		return undefined;
+	}
+	if (lower.endsWith(".png")) {
+		return "image/png";
+	}
+	if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
+		return "image/jpeg";
+	}
+	if (lower.endsWith(".gif")) {
+		return "image/gif";
+	}
+	if (lower.endsWith(".webp")) {
+		return "image/webp";
+	}
 	return undefined;
 }
 
 function getMcpContentText(entry: unknown): string | undefined {
 	const record = asRecord(entry);
 	const directText = getString(record, "text");
-	if (directText) return directText;
+	if (directText) {
+		return directText;
+	}
 	const nestedText = getRecord(record, "text");
 	return getString(nestedText, "text");
 }
@@ -140,8 +169,12 @@ function describeNonTextMcpContent(entry: unknown): string {
 		const mimeType = getString(record, "mimeType") ?? getString(record, "mime") ?? getString(record, "mediaType");
 		return `[image${mimeType ? ` ${mimeType}` : ""} omitted]`;
 	}
-	if (type === "audio") return "[audio omitted]";
-	if (type === "resource") return "[resource omitted]";
+	if (type === "audio") {
+		return "[audio omitted]";
+	}
+	if (type === "resource") {
+		return "[resource omitted]";
+	}
 	return `[${type} omitted]`;
 }
 
@@ -170,13 +203,17 @@ export function readMcpDisplayResult(result: CursorToolResultLike): McpDisplayRe
 		if (text) {
 			textParts.push(text);
 			const line = firstNonEmptyLine(text);
-			if (!preview && line) preview = truncateArg(scrubSensitiveText(line), 120);
+			if (!preview && line) {
+				preview = truncateArg(scrubSensitiveText(line), 120);
+			}
 			continue;
 		}
 		nonTextParts.push(describeNonTextMcpContent(entry));
 	}
 
-	if (!preview) preview = nonTextParts[0];
+	if (!preview) {
+		preview = nonTextParts[0];
+	}
 	const text = textParts.join("\n");
 	const nonTextSummary = nonTextParts.join("\n");
 	const body = text || nonTextSummary || scrubSensitiveText(stringifyUnknown(result.value), undefined);

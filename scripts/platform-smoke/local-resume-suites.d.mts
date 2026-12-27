@@ -9,7 +9,4 @@ export const LOCAL_RESUME_SUITES: readonly {
 	cursorCalls: number;
 }[];
 export const LOCAL_RESUME_SUITE_NAMES: string[];
-export const LOCAL_RESUME_SUITE_BY_NAME: Map<
-	string,
-	(typeof LOCAL_RESUME_SUITES)[number]
->;
+export const LOCAL_RESUME_SUITE_BY_NAME: Map<string, (typeof LOCAL_RESUME_SUITES)[number]>;

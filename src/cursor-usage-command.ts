@@ -30,19 +30,33 @@ export function renderCursorUsageView(view: CursorUsageView): string {
 		`Cursor usage — ${view.durability}; persistence ${view.persistenceStatus}; current branch telemetry`,
 		view.nativeConfiguredEstimates,
 		`Recorded corrected LOCAL raw tokens: ${view.correctedRawTotal.totalTokens} (input ${view.correctedRawTotal.inputTokens}, cache read ${view.correctedRawTotal.cacheReadTokens}, cache write ${view.correctedRawTotal.cacheWriteTokens}, output ${view.correctedRawTotal.outputTokens}).`,
-		`Original telemetry: ${view.records.filter(record => record.kind === "raw").length} raw turns; normalization unavailable/invalid: ${view.records.filter(record => record.kind === "raw" && !record.corrected).length}; ${view.records.filter(record => record.kind === "terminal").length} terminal facts (not added to raw).`,
+		`Original telemetry: ${view.records.filter((record) => record.kind === "raw").length} raw turns; normalization unavailable/invalid: ${view.records.filter((record) => record.kind === "raw" && !record.corrected).length}; ${view.records.filter((record) => record.kind === "terminal").length} terminal facts (not added to raw).`,
 		`Other-branch journal records: ${view.otherBranchRecords.length}; unclaimed records: ${view.unclaimedRecords.length}; inherited records with unknown claim ownership: ${view.inheritedUnclaimedRecords.length}; inherited journal gaps: ${view.lineageGaps.length}; incomplete trailing frames: ${view.incompleteJournals.length}. Export retains these facts without billing them to this branch.`,
 		...view.lineageGaps,
-		...view.agents.slice(0, 32).map(agent => {
-			const missing = agent.billingStatus === "ambiguous-shared-lineage" ? "ambiguous" : agent.billingStatus === "unavailable" ? "unavailable" : agent.billingStatus === "pending" ? "pending" : "unknown";
-			const remainder = agent.billingStatus === "ambiguous-shared-lineage" ? "ambiguous" : agent.observationsByOrigin.some(observation => observation.incompleteHistory) ? "unknown (incomplete run history)" : agent.aggregateOnly?.totalTokens ?? missing;
+		...view.agents.slice(0, 32).map((agent) => {
+			const missing =
+				agent.billingStatus === "ambiguous-shared-lineage"
+					? "ambiguous"
+					: agent.billingStatus === "unavailable"
+						? "unavailable"
+						: agent.billingStatus === "pending"
+							? "pending"
+							: "unknown";
+			const remainder =
+				agent.billingStatus === "ambiguous-shared-lineage"
+					? "ambiguous"
+					: agent.observationsByOrigin.some((observation) => observation.incompleteHistory)
+						? "unknown (incomplete run history)"
+						: (agent.aggregateOnly?.totalTokens ?? missing);
 			return [
 				`${agent.agentId}: ${agent.billingStatus}${agent.unknownHistory ? "; unknown historical baseline" : ""}`,
-				agent.sharedAcrossBranches ? "; shared lineage, not attributable to this branch" : "; whole-agent facts, no client-run billing join",
-				`. Latest known billed tokens: ${agent.latestAggregate?.usage.totalTokens ?? missing}; SDK charged cents: ${agent.latestAggregate ? agent.latestAggregate.cost?.chargedCents ?? "not reported" : missing}; aggregate-only tokens: ${remainder}.`,
-				...agent.observationsByOrigin.map(observation => {
+				agent.sharedAcrossBranches
+					? "; shared lineage, not attributable to this branch"
+					: "; whole-agent facts, no client-run billing join",
+				`. Latest known billed tokens: ${agent.latestAggregate?.usage.totalTokens ?? missing}; SDK charged cents: ${agent.latestAggregate ? (agent.latestAggregate.cost?.chargedCents ?? "not reported") : missing}; aggregate-only tokens: ${remainder}.`,
+				...agent.observationsByOrigin.map((observation) => {
 					const absent = observation.lastAttempt.status === "unavailable" ? "unavailable" : "unknown";
-					return ` Origin ${observation.origin.sessionId}: ${observation.lastAttempt.status}${observation.incompleteHistory ? "; incomplete run history" : ""}; latest known billed tokens ${observation.latestAggregate?.usage.totalTokens ?? absent}; charged cents ${observation.latestAggregate ? observation.latestAggregate.cost?.chargedCents ?? "not reported" : absent}.`;
+					return ` Origin ${observation.origin.sessionId}: ${observation.lastAttempt.status}${observation.incompleteHistory ? "; incomplete run history" : ""}; latest known billed tokens ${observation.latestAggregate?.usage.totalTokens ?? absent}; charged cents ${observation.latestAggregate ? (observation.latestAggregate.cost?.chargedCents ?? "not reported") : absent}.`;
 				}),
 			].join("");
 		}),
@@ -56,38 +70,59 @@ export function registerCursorUsageCommand(pi: Pick<ExtensionAPI, "appendEntry" 
 		description: "View Cursor telemetry; refresh public billing or export to a new JSON file",
 		getArgumentCompletions: (prefix) => {
 			const query = prefix.trimStart();
-			if (/\s/.test(query)) return null;
+			if (/\s/.test(query)) {
+				return null;
+			}
 			const matches = fuzzyFilter(CURSOR_USAGE_COMPLETIONS, query, (item) => item.label);
 			return matches.length > 0 ? matches : null;
 		},
 		handler: async (args, ctx) => {
 			const show = (message: string, error = false) => {
-				if (ctx.hasUI) ctx.ui.notify(message, error ? "error" : "info");
-				else process.stderr.write(`${message}\n`); // Keep non-UI stdout/RPC framing untouched.
+				if (ctx.hasUI) {
+					ctx.ui.notify(message, error ? "error" : "info");
+				} else {
+					process.stderr.write(`${message}\n`);
+				} // Keep non-UI stdout/RPC framing untouched.
 			};
 			try {
 				const argument = args.trim();
-				if (["help", "-h", "--help"].includes(argument)) { show(HELP); return; }
-				if (argument && argument !== "refresh" && !argument.startsWith("export ")) { show(HELP, true); return; }
+				if (["help", "-h", "--help"].includes(argument)) {
+					show(HELP);
+					return;
+				}
+				if (argument && argument !== "refresh" && !argument.startsWith("export ")) {
+					show(HELP, true);
+					return;
+				}
 				let view = readCursorUsageView(pi, ctx);
 				if (argument === "refresh") {
 					const { Agent } = await loadCursorSdk();
 					const apiKey = resolveCursorApiKey(await ctx.modelRegistry.getApiKeyForProvider("cursor"));
 					// Refresh only visits ledger agents. An absent team means the original default.
-					view = await refreshCursorUsageView(pi, ctx, (agentId, teamId) => fetchCursorSdkAgentUsage({
-						getUsage: () => Agent.getUsage(agentId, { apiKey, ...cursorTeamOptions(teamId) }),
-					}));
+					view = await refreshCursorUsageView(pi, ctx, (agentId, teamId) =>
+						fetchCursorSdkAgentUsage({
+							getUsage: () =>
+								Agent.getUsage(agentId, { ...(apiKey !== undefined ? { apiKey } : {}), ...cursorTeamOptions(teamId) }),
+						}),
+					);
 				} else if (argument.startsWith("export ")) {
 					const path = resolve(ctx.cwd, argument.slice(7).trim());
 					const fd = createRegularFileExclusive(path, constants.O_WRONLY, 0o600);
-					try { writeFileSync(fd, `${JSON.stringify(view, null, 2)}\n`); fsyncSync(fd); }
-					finally { closeSync(fd); }
+					try {
+						writeFileSync(fd, `${JSON.stringify(view, null, 2)}\n`);
+						fsyncSync(fd);
+					} finally {
+						closeSync(fd);
+					}
 					show(`Cursor usage exported to ${path}.`);
 					return;
 				}
 				show(renderCursorUsageView(view));
 			} catch {
-				show("Cursor usage could not be read, persisted, refreshed, or exported. Existing files were not replaced; accounting may be incomplete. See /cursor-usage help for storage limits and recovery.", true);
+				show(
+					"Cursor usage could not be read, persisted, refreshed, or exported. Existing files were not replaced; accounting may be incomplete. See /cursor-usage help for storage limits and recovery.",
+					true,
+				);
 			}
 		},
 	});

@@ -11,7 +11,9 @@ describe("installed Cursor SDK cloud listRuns contract", () => {
 		const requests: Array<{ method: string; path: string; query: Record<string, string> }> = [];
 		vi.stubGlobal("fetch", async (request: string | URL | Request, init?: RequestInit) => {
 			const url = new URL(request instanceof Request ? request.url : String(request));
-			if (url.pathname === "/auth/exchange_user_api_key") return new Response("", { status: 401 });
+			if (url.pathname === "/auth/exchange_user_api_key") {
+				return new Response("", { status: 401 });
+			}
 			requests.push({ method: init?.method ?? "GET", path: url.pathname, query: Object.fromEntries(url.searchParams) });
 			if (url.pathname === `/v1/agents/${agentId}/runs`) {
 				return Response.json({
@@ -19,13 +21,18 @@ describe("installed Cursor SDK cloud listRuns contract", () => {
 					nextCursor: "next-page",
 				});
 			}
-			if (url.pathname === `/v1/agents/${agentId}/runs/${runId}/cancel`) return new Response("", { status: 200 });
+			if (url.pathname === `/v1/agents/${agentId}/runs/${runId}/cancel`) {
+				return new Response("", { status: 200 });
+			}
 			throw new Error(`Unexpected offline SDK request: ${url.pathname}`);
 		});
 
 		const { Agent } = await loadCursorSdk();
 		const result = await Agent.listRuns(agentId, {
-			runtime: "cloud", apiKey: "test-credential-not-real-list-runs", limit: 2, cursor: "current-page",
+			runtime: "cloud",
+			apiKey: "test-credential-not-real-list-runs",
+			limit: 2,
+			cursor: "current-page",
 		});
 		expect(result.nextCursor).toBe("next-page");
 		expect(result.items).toHaveLength(1);

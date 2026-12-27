@@ -81,6 +81,6 @@ export interface CursorPiToolBridge {
 }
 
 export interface CursorPiToolBridgeRunOptions {
-	onToolRequest?: CursorPiToolRequestHandler;
-	debugRecorder?: CursorSdkEventDebugRecorder;
+	onToolRequest?: CursorPiToolRequestHandler | undefined;
+	debugRecorder?: CursorSdkEventDebugRecorder | undefined;
 }

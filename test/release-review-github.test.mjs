@@ -4,6 +4,8 @@ import { latestPublishedRelease } from "../scripts/lib/release-review-github.mjs
 
 test("latest published release propagates a GitHub service failure", async (t) => {
 	t.mock.method(globalThis, "fetch", async () => new Response("Bad Gateway", { status: 502 }));
-	await assert.rejects(latestPublishedRelease("fitchmultz/pi-cursor-sdk", "captured-contract-token"),
-		/GitHub release request failed: 502 \/repos\/fitchmultz\/pi-cursor-sdk\/releases\/latest/);
+	await assert.rejects(
+		latestPublishedRelease("fitchmultz/pi-cursor-sdk", "captured-contract-token"),
+		/GitHub release request failed: 502 \/repos\/fitchmultz\/pi-cursor-sdk\/releases\/latest/,
+	);
 });

@@ -9,9 +9,13 @@ const TERMINAL_RUN_STATUSES = new Set<LocalAgentRunDocument["status"]>(["finishe
 // run.status, so cancelling from that write is ordered before the change, not racing it.
 function onRunRowWrite(watched: Map<string, Run>, row: LocalAgentRunDocument): void {
 	const run = watched.get(row.runId);
-	if (!run || !TERMINAL_RUN_STATUSES.has(row.status)) return;
+	if (!run || !TERMINAL_RUN_STATUSES.has(row.status)) {
+		return;
+	}
 	watched.delete(row.runId);
-	if (row.status !== "error" || run.status !== "running") return;
+	if (row.status !== "error" || run.status !== "running") {
+		return;
+	}
 	terminalErrors.set(run, { message: row.error?.trim() || "Cursor SDK run failed." });
 	run.cancel().catch(() => {});
 }
@@ -47,12 +51,16 @@ export function observeCursorLocalRunTerminalErrors(store: LocalAgentStore): Loc
  * input, which cannot be processed before this continuation.
  */
 export function watchCursorLocalRunTerminalError(store: LocalAgentStore, run: Run): void {
-	if (run.status === "running") watchedRunsByStore.get(store)?.set(run.id, run);
+	if (run.status === "running") {
+		watchedRunsByStore.get(store)?.set(run.id, run);
+	}
 }
 
 /** Restores the SDK failure that terminal-error cancellation turned into a "cancelled" wait result. */
 export function resolveCursorLocalRunTerminalError(run: Run, waitResult: RunResult, callerAborted: boolean): RunResult {
 	const terminalError = terminalErrors.get(run);
-	if (!terminalError || callerAborted || waitResult.status !== "cancelled") return waitResult;
+	if (!terminalError || callerAborted || waitResult.status !== "cancelled") {
+		return waitResult;
+	}
 	return { ...waitResult, status: "error", error: terminalError };
 }

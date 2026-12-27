@@ -45,27 +45,27 @@ export interface CursorSdkTurnCoordinatorOptions {
 	partial: AssistantMessage;
 	cwd: string;
 	resolvedApiKey?: string;
-	liveRun?: CursorLiveRun;
+	liveRun?: CursorLiveRun | undefined;
 	useNativeToolReplay: boolean;
-	activeToolNames?: ReadonlySet<string>;
-	registeredToolNames?: ReadonlySet<string>;
+	activeToolNames?: ReadonlySet<string> | undefined;
+	registeredToolNames?: ReadonlySet<string> | undefined;
 	nativeReplayId: string;
 	textDeltas: string[];
-	debugRecorder?: CursorSdkEventDebugRecorder;
+	debugRecorder?: CursorSdkEventDebugRecorder | undefined;
 }
 
 export class CursorSdkTurnCoordinator {
 	readonly stream: AssistantMessageEventStream;
 	readonly partial: AssistantMessage;
 	readonly cwd: string;
-	readonly resolvedApiKey?: string;
-	readonly liveRun?: CursorLiveRun;
+	readonly resolvedApiKey?: string | undefined;
+	readonly liveRun?: CursorLiveRun | undefined;
 	readonly useNativeToolReplay: boolean;
-	readonly activeToolNames?: ReadonlySet<string>;
+	readonly activeToolNames?: ReadonlySet<string> | undefined;
 	readonly nativeReplayId: string;
 	readonly textDeltas: string[];
 
-	private readonly debugRecorder?: CursorSdkEventDebugRecorder;
+	private readonly debugRecorder?: CursorSdkEventDebugRecorder | undefined;
 	private readonly ledger = new CursorToolCompletionLedger();
 	private readonly shellOutput = new CursorShellOutputTracker();
 	private readonly stepModelCalls = new Map<string, CursorLiveToolModelCall>();
@@ -146,7 +146,9 @@ export class CursorSdkTurnCoordinator {
 				continue;
 			}
 			const action = this.displayRouter.routeIncompleteStartedToolCall(toolCall, outcome.reason);
-			if (action) this.displayRouter.emitDisplayAction(action);
+			if (action) {
+				this.displayRouter.emitDisplayAction(action);
+			}
 		}
 		this.ledger.clearStartedToolCalls();
 		this.shellOutput.clear();
@@ -168,7 +170,9 @@ export class CursorSdkTurnCoordinator {
 	}
 
 	private bindStartedModelCall(callId: unknown, modelCallId: unknown, notify = false): void {
-		if (!this.liveRun || typeof callId !== "string" || typeof modelCallId !== "string" || !modelCallId) return;
+		if (!this.liveRun || typeof callId !== "string" || typeof modelCallId !== "string" || !modelCallId) {
+			return;
+		}
 		cursorLiveRuns.noteSdkModelCall(this.liveRun, modelCallId, { notify });
 		const modelCall = this.stepModelCalls.get(callId) ?? {};
 		modelCall.id = modelCallId;
@@ -177,7 +181,9 @@ export class CursorSdkTurnCoordinator {
 
 	handleDelta(update: InteractionUpdate): void {
 		const sdkTurnUsage = readCursorSdkTurnUsageFromUpdate(update);
-		if (sdkTurnUsage) this.sdkTurnUsage = sdkTurnUsage;
+		if (sdkTurnUsage) {
+			this.sdkTurnUsage = sdkTurnUsage;
+		}
 		if (this.liveRun && (update.type === "turn-ended" || sdkTurnUsage)) {
 			this.ledger.clearStartedModelCall();
 			cursorLiveRuns.recordSdkTurnEnded(this.liveRun, sdkTurnUsage);
@@ -185,11 +191,15 @@ export class CursorSdkTurnCoordinator {
 		if (update.type === "model-call-completed") {
 			this.ledger.clearStartedModelCall(update.modelCallId);
 			const usage = readCursorSdkModelCallUsageFromUpdate(update);
-			if (this.liveRun) cursorLiveRuns.recordSdkModelCallCompleted(this.liveRun, update.modelCallId, usage);
+			if (this.liveRun) {
+				cursorLiveRuns.recordSdkModelCallCompleted(this.liveRun, update.modelCallId, usage);
+			}
 			return;
 		}
 		if (update.type === "text-delta") {
-			if (update.text) this.hasPendingTextMessage = true;
+			if (update.text) {
+				this.hasPendingTextMessage = true;
+			}
 			this.textDeltas.push(update.text);
 			if (this.liveRun) {
 				cursorLiveRuns.queueEvent(this.liveRun, { type: "text-delta", text: update.text });
@@ -221,7 +231,9 @@ export class CursorSdkTurnCoordinator {
 		}
 		if (update.type === "tool-call-started") {
 			if (this.liveRun?.bridgeRun?.isBridgeMcpToolCall(update.toolCall)) {
-				if (typeof update.callId === "string") this.ledger.markBridgeStarted(update.callId);
+				if (typeof update.callId === "string") {
+					this.ledger.markBridgeStarted(update.callId);
+				}
 			} else {
 				this.ledger.registerStartedToolCall(update.callId, update.toolCall, update.modelCallId);
 				this.bindStartedModelCall(update.callId, update.modelCallId, true);
@@ -234,12 +246,17 @@ export class CursorSdkTurnCoordinator {
 		}
 		if (update.type === "tool-call-completed") {
 			const toolCallObj = asRecord(update.toolCall);
-			const modelCall = this.stepModelCalls.get(update.callId)
-				?? (toolCallObj ? this.stepToolModelCalls.get(toolCallObj) : undefined)
-				?? {};
+			const modelCall =
+				this.stepModelCalls.get(update.callId) ??
+				(toolCallObj ? this.stepToolModelCalls.get(toolCallObj) : undefined) ??
+				{};
 			this.stepModelCalls.delete(update.callId);
-			if (toolCallObj) this.stepToolModelCalls.delete(toolCallObj);
-			if (this.liveRun && update.modelCallId) cursorLiveRuns.noteSdkModelCall(this.liveRun, update.modelCallId);
+			if (toolCallObj) {
+				this.stepToolModelCalls.delete(toolCallObj);
+			}
+			if (this.liveRun && update.modelCallId) {
+				cursorLiveRuns.noteSdkModelCall(this.liveRun, update.modelCallId);
+			}
 			modelCall.id = update.modelCallId;
 			const resolution = resolveCursorToolCompletion({
 				source: "delta",
@@ -302,17 +319,24 @@ export class CursorSdkTurnCoordinator {
 			if (this.hasPendingTextMessage) {
 				this.hasPendingTextMessage = false;
 				this.textDeltas.push(CURSOR_TEXT_MESSAGE_SEPARATOR);
-				if (this.liveRun) cursorLiveRuns.queueEvent(this.liveRun, { type: "text-completed" });
-				else this.contentEmitter.completeTextMessage();
+				if (this.liveRun) {
+					cursorLiveRuns.queueEvent(this.liveRun, { type: "text-completed" });
+				} else {
+					this.contentEmitter.completeTextMessage();
+				}
 			}
 			return;
 		}
 		const step = getField(stepEnvelope, "message") ? stepEnvelope : undefined;
 		const rawStepToolCall = getField(step, "message");
-		if (stepType !== "toolCall") return;
+		if (stepType !== "toolCall") {
+			return;
+		}
 		const toolCall = rawStepToolCall;
 		const stepId = getField(stepEnvelope, "id") ?? getField(toolCall, "id") ?? getField(toolCall, "callId");
-		if (!toolCall) return;
+		if (!toolCall) {
+			return;
+		}
 		const resolution = resolveCursorToolCompletion({
 			source: "step",
 			callId: stepId,
@@ -358,13 +382,19 @@ export class CursorSdkTurnCoordinator {
 
 	private handleCompletedToolCall(
 		toolCall: unknown,
-		options: { identity?: string; source?: "started" | "fallback" | "transcript"; modelCall?: CursorLiveToolModelCall } = {},
+		options: {
+			identity?: string | undefined;
+			source?: "started" | "fallback" | "transcript" | undefined;
+			modelCall?: CursorLiveToolModelCall | undefined;
+		} = {},
 	): void {
 		const { identity, source } = options;
 		if (identity && this.ledger.hasCompletedIdentity(identity)) {
 			if (this.debugRecorder) {
 				this.displayRouter.recordDuplicateSkip(getCursorPiToolDisplayName(toolCall), {
-					identity, source, reason: "identity-already-completed",
+					identity,
+					source,
+					reason: "identity-already-completed",
 				});
 			}
 			return;
@@ -384,6 +414,8 @@ export class CursorSdkTurnCoordinator {
 		this.ledger.recordCompletedTool({ identity, source, fingerprint });
 
 		const action = this.displayRouter.routeCompletedToolCall(prepared, options);
-		if (action) this.displayRouter.emitDisplayAction(action, options.modelCall);
+		if (action) {
+			this.displayRouter.emitDisplayAction(action, options.modelCall);
+		}
 	}
 }

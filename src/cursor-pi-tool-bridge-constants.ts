@@ -27,7 +27,8 @@ export function buildCursorPiBridgeToolCallId(runUuid: string, counter: number):
 
 export function isCursorPiBridgeToolCallId(toolCallId: string): boolean {
 	return (
-		(toolCallId.length <= CURSOR_PI_BRIDGE_TOOL_CALL_ID_MAX_LENGTH && CURSOR_PI_BRIDGE_TOOL_CALL_ID_PATTERN.test(toolCallId)) ||
+		(toolCallId.length <= CURSOR_PI_BRIDGE_TOOL_CALL_ID_MAX_LENGTH &&
+			CURSOR_PI_BRIDGE_TOOL_CALL_ID_PATTERN.test(toolCallId)) ||
 		LEGACY_CURSOR_PI_BRIDGE_TOOL_CALL_ID_PATTERN.test(toolCallId)
 	);
 }

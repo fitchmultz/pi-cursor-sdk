@@ -3,11 +3,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-	buildSummary,
-	createEventJsonlSink,
-	parseDebugSdkEventsArgs,
-} from "../scripts/debug-sdk-events.mjs";
+import { buildSummary, createEventJsonlSink, parseDebugSdkEventsArgs } from "../scripts/debug-sdk-events.mjs";
 import { installCursorSdkOutputFilter, suppressCursorSdkOutput } from "../scripts/lib/cursor-sdk-output-filter.mjs";
 
 const scriptPath = "scripts/debug-sdk-events.mjs";
@@ -26,11 +22,15 @@ function collectStrings(value: unknown, strings: string[] = []): string[] {
 		return strings;
 	}
 	if (Array.isArray(value)) {
-		for (const entry of value) collectStrings(entry, strings);
+		for (const entry of value) {
+			collectStrings(entry, strings);
+		}
 		return strings;
 	}
 	if (value && typeof value === "object") {
-		for (const entry of Object.values(value)) collectStrings(entry, strings);
+		for (const entry of Object.values(value)) {
+			collectStrings(entry, strings);
+		}
 	}
 	return strings;
 }
@@ -73,9 +73,9 @@ describe("debug-sdk-events maintainer probe", () => {
 				onStep: { toolCall: 1 },
 			},
 			timing: {
-				stream: { eventCount: 1, firstMs: 0, lastMs: 0, maxGapMs: undefined },
-				onDelta: { eventCount: 1, firstMs: 100, lastMs: 100, maxGapMs: undefined },
-				onStep: { eventCount: 1, firstMs: 200, lastMs: 200, maxGapMs: undefined },
+				stream: { eventCount: 1, firstMs: 0, lastMs: 0 },
+				onDelta: { eventCount: 1, firstMs: 100, lastMs: 100 },
+				onStep: { eventCount: 1, firstMs: 200, lastMs: 200 },
 			},
 			waitResult: { status: "finished", durationMs: 250, result: "secret payload" },
 			conversation: [{ role: "user", content: "hello" }],
@@ -143,7 +143,9 @@ describe("debug-sdk-events maintainer probe", () => {
 				process.stdout.write("[hooks] SessionStart trigger matcher is not supported in Cursor\n");
 			});
 
-			process.stdout.write(`${JSON.stringify({ artifactDir: "/tmp/example", counts: { stream: { assistant: 1 } } })}\n`);
+			process.stdout.write(
+				`${JSON.stringify({ artifactDir: "/tmp/example", counts: { stream: { assistant: 1 } } })}\n`,
+			);
 		} finally {
 			restore();
 			process.stdout.write = originalStdoutWrite;
@@ -172,11 +174,7 @@ describe("debug-sdk-events maintainer probe", () => {
 			]) {
 				cpSync(`shared/${sharedFile}`, join(packageRoot, "shared", sharedFile));
 			}
-			for (const libFile of [
-				"cursor-cli-args.mjs",
-				"cursor-script-fail.mjs",
-				"cursor-sdk-output-filter.mjs",
-			]) {
+			for (const libFile of ["cursor-cli-args.mjs", "cursor-script-fail.mjs", "cursor-sdk-output-filter.mjs"]) {
 				cpSync(`scripts/lib/${libFile}`, join(packageRoot, "scripts/lib", libFile));
 			}
 

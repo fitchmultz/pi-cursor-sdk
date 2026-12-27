@@ -72,7 +72,9 @@ try {
 			expect(existsSync(workspace)).toBe(true);
 			expect(env.PI_CURSOR_RUNTIME).toBe("cloud");
 			expect(env.PI_CURSOR_CLOUD_CONTEXT).toBe("fresh");
-			expect(buildCloudSmokeEnv(artifactRoot, { contextHandoff: "bootstrap" }).PI_CURSOR_CLOUD_CONTEXT).toBe("bootstrap");
+			expect(buildCloudSmokeEnv(artifactRoot, { contextHandoff: "bootstrap" }).PI_CURSOR_CLOUD_CONTEXT).toBe(
+				"bootstrap",
+			);
 			const repoEnv = buildCloudSmokeEnv(artifactRoot, {
 				repoUrl: "https://github.com/example/throwaway.git",
 				startingRef: "starting-ref",
@@ -82,7 +84,12 @@ try {
 			expect(repoEnv.PI_CURSOR_CLOUD_BRANCH).toBe("starting-ref");
 			expect(repoEnv.PI_CURSOR_CLOUD_DIRECT_PUSH).toBe("1");
 			expect(repoEnv.PI_CURSOR_CLOUD_ENV_TYPE).toBeUndefined();
-			expect(assertCloudSmokeEvidenceSafe({ schemaVersion: 1, agentId: "bc-00000000-0000-0000-0000-000000000001" }, "secret-key")).toContain('"schemaVersion": 1');
+			expect(
+				assertCloudSmokeEvidenceSafe(
+					{ schemaVersion: 1, agentId: "bc-00000000-0000-0000-0000-000000000001" },
+					"secret-key",
+				),
+			).toContain('"schemaVersion": 1');
 			expect(() => assertCloudSmokeEvidenceSafe({ value: "secret-key" }, "secret-key")).toThrow("secret scan");
 			expect(() => assertCloudSmokeEvidenceSafe({ stdout: "safe" })).toThrow("forbidden");
 			expect(normalizeCloudSmokeGitHubRepo("github.com/Example/Repo")).toBe("example/repo");
@@ -118,14 +125,21 @@ try {
 			mkdirSync(sessions, { recursive: true });
 			const firstId = "bc-00000000-0000-0000-0000-000000000001";
 			const secondId = "bc-00000000-0000-0000-0000-000000000002";
-			writeFileSync(join(sessions, "session.jsonl"), [
-				JSON.stringify({ type: "custom", customType: "cursor-cloud-lifecycle", data: { action: "record", agentId: firstId } }),
-				JSON.stringify({ type: "custom", customType: "other", data: { agentId: "bc-*" } }),
-			].join("\n"));
-			writeFileSync(join(sessions, ".cursor-cloud-lifecycle-test.journal"), [
-				'{"partial":',
-				JSON.stringify({ version: 1, action: "record", agentId: secondId }),
-			].join("\n"));
+			writeFileSync(
+				join(sessions, "session.jsonl"),
+				[
+					JSON.stringify({
+						type: "custom",
+						customType: "cursor-cloud-lifecycle",
+						data: { action: "record", agentId: firstId },
+					}),
+					JSON.stringify({ type: "custom", customType: "other", data: { agentId: "bc-*" } }),
+				].join("\n"),
+			);
+			writeFileSync(
+				join(sessions, ".cursor-cloud-lifecycle-test.journal"),
+				['{"partial":', JSON.stringify({ version: 1, action: "record", agentId: secondId })].join("\n"),
+			);
 			const { cloudAgentIdsFromLifecycleArtifacts } = await import("../scripts/cloud-runtime-smoke.mjs");
 
 			expect(new Set(cloudAgentIdsFromLifecycleArtifacts(artifactRoot))).toEqual(new Set([firstId, secondId]));
@@ -164,9 +178,15 @@ try {
 			expect(env.PI_CURSOR_CLOUD_ENV).toBeUndefined();
 			expect(env.PI_CURSOR_PI_TOOL_BRIDGE).toBe("0");
 			expect(env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS).toBe("0");
-			const unsetEnv = buildLocalResumeSmokeEnv(artifactRoot, { localResumeEnv: "unset", baseEnv: { ...process.env, PI_CURSOR_LOCAL_RESUME: "1" } });
+			const unsetEnv = buildLocalResumeSmokeEnv(artifactRoot, {
+				localResumeEnv: "unset",
+				baseEnv: { ...process.env, PI_CURSOR_LOCAL_RESUME: "1" },
+			});
 			expect(unsetEnv.PI_CURSOR_LOCAL_RESUME).toBeUndefined();
-			const optOutEnv = buildLocalResumeSmokeEnv(artifactRoot, { localResumeEnv: "off", baseEnv: { ...process.env, PI_CURSOR_LOCAL_RESUME: "1" } });
+			const optOutEnv = buildLocalResumeSmokeEnv(artifactRoot, {
+				localResumeEnv: "off",
+				baseEnv: { ...process.env, PI_CURSOR_LOCAL_RESUME: "1" },
+			});
 			expect(optOutEnv.PI_CURSOR_LOCAL_RESUME).toBe("0");
 			const bridgeEnv = buildLocalResumeSmokeEnv(artifactRoot, { bridge: true, exposeBuiltinTools: true });
 			expect(bridgeEnv.PI_CURSOR_PI_TOOL_BRIDGE).toBe("1");
@@ -202,8 +222,17 @@ try {
 
 		const prompt = "first line\nsecond line: ' \\\" & | ; $() <> `";
 		const parsed = parsePiArgs([
-			"--approve", "--cursor-no-fast", "--cursor-mode", "agent", "--model", "cursor/grok-4.6",
-			"--session-dir", "C:\\smoke sessions", "--session-id", "platform-test", prompt,
+			"--approve",
+			"--cursor-no-fast",
+			"--cursor-mode",
+			"agent",
+			"--model",
+			"cursor/grok-4.6",
+			"--session-dir",
+			"C:\\smoke sessions",
+			"--session-id",
+			"platform-test",
+			prompt,
 		]);
 		expect(parsed.unknownFlags.get("cursor-no-fast")).toBe(true);
 		expect(parsed.unknownFlags.get("cursor-mode")).toBe("agent");
@@ -219,7 +248,9 @@ try {
 
 	it("keeps assistant final markers out of rendered live prompts", () => {
 		for (const scenario of Object.values(SCENARIOS)) {
-			if (!(scenario.finalMarker && scenario.promptTemplate)) continue;
+			if (!(scenario.finalMarker && scenario.promptTemplate)) {
+				continue;
+			}
 			const promptScenario = { ...scenario, promptTemplate: scenario.promptTemplate };
 			expect(renderPrompt(promptScenario)).not.toContain(scenario.finalMarker);
 		}
@@ -545,13 +576,17 @@ if (!positiveItemsOk || promptOnly[0]?.ok !== false || wrapped[0]?.ok !== true |
 
 	it("classifies every Cursor tool presentation surface in the documented platform visual matrix", () => {
 		const doc = readFileSync("docs/platform-smoke-implementation.md", "utf8");
-		const section = doc.slice(doc.indexOf("## Registry visual classification"), doc.indexOf("## Platform command rendering"));
-		const lists = section.split(/^(?:Required deterministic cards|Excluded from release visual matrix with required rationale):$/m);
+		const section = doc.slice(
+			doc.indexOf("## Registry visual classification"),
+			doc.indexOf("## Platform command rendering"),
+		);
+		const lists = section.split(
+			/^(?:Required deterministic cards|Excluded from release visual matrix with required rationale):$/m,
+		);
 		expect(lists).toHaveLength(3);
 		const bullets = (list = "") => list.match(/^- .+$/gm) ?? [];
 		const requiredNames = bullets(lists[1]).map((line) => /`(\w+)`/.exec(line)?.[1]);
 		const excludedNames = bullets(lists[2]).map((line) => /^- `(\w+)`: \S/.exec(line)?.[1]);
 		expect(new Set([...requiredNames, ...excludedNames])).toEqual(new Set(CURSOR_REPLAY_SOURCE_TOOL_NAMES));
 	});
-
 });

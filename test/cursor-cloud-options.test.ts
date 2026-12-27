@@ -18,9 +18,13 @@ describe("Cursor cloud options", () => {
 			.map((name) => readFileSync(new URL(name, sdkDist), "utf8"))
 			.find((source) => source.includes("autoCreatePR:") && source.includes("skipReviewerRequest:"));
 
-		expect(options).toMatch(/autoCreatePR\?: boolean;[\s\S]*?openAsCursorGithubApp\?: boolean;[\s\S]*?skipReviewerRequest\?: boolean;/);
+		expect(options).toMatch(
+			/autoCreatePR\?: boolean;[\s\S]*?openAsCursorGithubApp\?: boolean;[\s\S]*?skipReviewerRequest\?: boolean;/,
+		);
 		expect(runtime).toBeDefined();
-		if (!runtime) return;
+		if (!runtime) {
+			return;
+		}
 		const autoCreatePrIndex = runtime.indexOf("autoCreatePR:");
 		const projection = runtime.slice(
 			runtime.lastIndexOf("createAgent(", autoCreatePrIndex),
@@ -74,18 +78,35 @@ describe("Cursor cloud options", () => {
 	});
 
 	it("passes full custom model selections to public cloud options without adding MCP", () => {
-		const agents = { reviewer: { description: "D", prompt: "P", model: { id: "fixture", params: [
-			{ id: "context", value: "large" }, { id: "fast", value: "false" }, { id: "reasoning", value: "high" },
-		] } } };
+		const agents = {
+			reviewer: {
+				description: "D",
+				prompt: "P",
+				model: {
+					id: "fixture",
+					params: [
+						{ id: "context", value: "large" },
+						{ id: "fast", value: "false" },
+						{ id: "reasoning", value: "high" },
+					],
+				},
+			},
+		};
 		const result = buildCursorCloudAgentOptions({
-			apiKey: "test-key", modelSelection: { id: "parent" }, agentMode: "agent",
-			resolvedConfig: resolveCursorSdkConfig({ env: {} }), agents,
+			apiKey: "test-key",
+			modelSelection: { id: "parent" },
+			agentMode: "agent",
+			resolvedConfig: resolveCursorSdkConfig({ env: {} }),
+			agents,
 		});
 		expect(result.agents).toEqual(agents);
 		expect(result).not.toHaveProperty("mcpServers");
 		const empty = buildCursorCloudAgentOptions({
-			apiKey: "test-key", modelSelection: { id: "parent" }, agentMode: "agent",
-			resolvedConfig: resolveCursorSdkConfig({ env: {} }), agents: {},
+			apiKey: "test-key",
+			modelSelection: { id: "parent" },
+			agentMode: "agent",
+			resolvedConfig: resolveCursorSdkConfig({ env: {} }),
+			agents: {},
 		});
 		expect(empty).not.toHaveProperty("agents");
 	});
@@ -124,12 +145,14 @@ describe("Cursor cloud options", () => {
 			},
 		});
 
-		expect(buildCursorCloudAgentOptions({
-			apiKey: "test-key",
-			modelSelection: { id: "composer-2.5" },
-			agentMode: "agent",
-			resolvedConfig,
-		}).cloud?.repos).toEqual([{ url: "https://github.com/example/repo.git", startingRef }]);
+		expect(
+			buildCursorCloudAgentOptions({
+				apiKey: "test-key",
+				modelSelection: { id: "composer-2.5" },
+				agentMode: "agent",
+				resolvedConfig,
+			}).cloud?.repos,
+		).toEqual([{ url: "https://github.com/example/repo.git", startingRef }]);
 	});
 
 	it.each([
@@ -142,13 +165,17 @@ describe("Cursor cloud options", () => {
 				cloud: { acknowledged: true, repo: "https://github.com/example/repo.git", branch },
 			},
 		});
-		expect(preflightCursorCloudRuntime({ resolvedConfig, localState: OUTSIDE_GIT }).issues.map((issue) => issue.code)).toEqual(["cloud_branch_invalid"]);
-		expect(() => buildCursorCloudAgentOptions({
-			apiKey: "test-key",
-			modelSelection: { id: "composer-2.5" },
-			agentMode: "agent",
-			resolvedConfig,
-		})).toThrow(message);
+		expect(
+			preflightCursorCloudRuntime({ resolvedConfig, localState: OUTSIDE_GIT }).issues.map((issue) => issue.code),
+		).toEqual(["cloud_branch_invalid"]);
+		expect(() =>
+			buildCursorCloudAgentOptions({
+				apiKey: "test-key",
+				modelSelection: { id: "composer-2.5" },
+				agentMode: "agent",
+				resolvedConfig,
+			}),
+		).toThrow(message);
 	});
 
 	it.each([
@@ -212,12 +239,14 @@ describe("Cursor cloud options", () => {
 		expect(result.issues.map((issue) => issue.code)).toEqual(["cloud_repo_invalid"]);
 		expect(message).toContain("HTTPS repository URL without embedded credentials");
 		expect(message).not.toContain(repo);
-		expect(() => buildCursorCloudAgentOptions({
-			apiKey: "test-key",
-			modelSelection: { id: "composer-2.5" },
-			agentMode: "agent",
-			resolvedConfig,
-		})).toThrow("HTTPS repository URL without embedded credentials");
+		expect(() =>
+			buildCursorCloudAgentOptions({
+				apiKey: "test-key",
+				modelSelection: { id: "composer-2.5" },
+				agentMode: "agent",
+				resolvedConfig,
+			}),
+		).toThrow("HTTPS repository URL without embedded credentials");
 	});
 
 	it("fails closed with exact remediation for missing safety choices and disabled env forwarding", () => {
@@ -245,7 +274,10 @@ describe("Cursor cloud options", () => {
 		const result = preflightCursorCloudRuntime({
 			localState: OUTSIDE_GIT,
 			resolvedConfig: resolveCursorSdkConfig({
-				cli: { runtime: "cloud", cloud: { acknowledged: true, allowLocalState: true, environment: { name: "gpu-pool" } } },
+				cli: {
+					runtime: "cloud",
+					cloud: { acknowledged: true, allowLocalState: true, environment: { name: "gpu-pool" } },
+				},
 			}),
 		});
 

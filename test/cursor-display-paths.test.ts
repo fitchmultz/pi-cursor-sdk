@@ -26,8 +26,15 @@ describe("Cursor display paths", () => {
 		},
 	);
 
-	it.each(["~", "~/secret", "~\\secret", "..", "../secret", "..\\secret", "\\\\server\\share", "C:\\foo", "/workspace/project-other/secret"])(
-		"omits %s from compact summaries",
-		(path) => expect(formatCursorCompactToolPath(path, { cwd })).toBeUndefined(),
-	);
+	it.each([
+		"~",
+		"~/secret",
+		"~\\secret",
+		"..",
+		"../secret",
+		"..\\secret",
+		"\\\\server\\share",
+		"C:\\foo",
+		"/workspace/project-other/secret",
+	])("omits %s from compact summaries", (path) => expect(formatCursorCompactToolPath(path, { cwd })).toBeUndefined());
 });

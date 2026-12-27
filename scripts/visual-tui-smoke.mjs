@@ -1,6 +1,18 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { accessSync, chmodSync, constants, copyFileSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
+import {
+	accessSync,
+	closeSync,
+	constants,
+	openSync,
+	rmSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -114,13 +126,20 @@ function fail(message, code = EXIT_FAILURE) {
 }
 
 function timestamp() {
-	return new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+	return new Date()
+		.toISOString()
+		.replace(/[-:]/g, "")
+		.replace(/\.\d{3}Z$/, "Z");
 }
 
 function parseInteger(value, name) {
-	if (!/^\d+$/.test(value)) fail(`${name} must be a positive integer: ${value}`, EXIT_USAGE);
+	if (!/^\d+$/.test(value)) {
+		fail(`${name} must be a positive integer: ${value}`, EXIT_USAGE);
+	}
 	const parsed = Number(value);
-	if (!Number.isSafeInteger(parsed) || parsed <= 0) fail(`${name} must be a positive integer: ${value}`, EXIT_USAGE);
+	if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+		fail(`${name} must be a positive integer: ${value}`, EXIT_USAGE);
+	}
 	return parsed;
 }
 
@@ -133,12 +152,16 @@ function readPromptFile(path) {
 }
 
 function parseMode(value) {
-	if (value !== "agent" && value !== "plan") fail(`--mode must be agent or plan: ${value}`, EXIT_USAGE);
+	if (value !== "agent" && value !== "plan") {
+		fail(`--mode must be agent or plan: ${value}`, EXIT_USAGE);
+	}
 	return value;
 }
 
 function parseSettingSources(value) {
-	if (!value.trim()) fail("--setting-sources requires a non-empty value", EXIT_USAGE);
+	if (!value.trim()) {
+		fail("--setting-sources requires a non-empty value", EXIT_USAGE);
+	}
 	return value;
 }
 
@@ -164,7 +187,11 @@ function parseArgs(argv) {
 		},
 		flags: {
 			label: { names: ["--label"] },
-			prompt: { names: ["--prompt", "--prompt-file"], allowDashValue: true, assign: (value, flagName) => (flagName === "--prompt-file" ? readPromptFile(value) : value) },
+			prompt: {
+				names: ["--prompt", "--prompt-file"],
+				allowDashValue: true,
+				assign: (value, flagName) => (flagName === "--prompt-file" ? readPromptFile(value) : value),
+			},
 			ext: { names: ["--ext"], assign: (value) => resolve(value) },
 			cwd: { names: ["--cwd"], assign: (value) => resolve(value) },
 			outDir: { names: ["--out-dir"], assign: (value) => resolve(value) },
@@ -192,10 +219,18 @@ function parseArgs(argv) {
 		printHelp();
 		process.exit(0);
 	}
-	if (options.selfTest) return options;
-	if (!options.label?.trim()) fail("--label is required", EXIT_USAGE);
-	if (!options.prompt?.trim()) fail("--prompt or --prompt-file is required", EXIT_USAGE);
-	if (options.exposeBuiltinTools && !options.bridge) fail("--expose-builtin-tools requires --bridge", EXIT_USAGE);
+	if (options.selfTest) {
+		return options;
+	}
+	if (!options.label?.trim()) {
+		fail("--label is required", EXIT_USAGE);
+	}
+	if (!options.prompt?.trim()) {
+		fail("--prompt or --prompt-file is required", EXIT_USAGE);
+	}
+	if (options.exposeBuiltinTools && !options.bridge) {
+		fail("--expose-builtin-tools requires --bridge", EXIT_USAGE);
+	}
 
 	options.safeLabel = sanitizeLabel(options.label);
 	options.outDir ??= resolve(`/tmp/pi-cursor-sdk-visual-smoke-${timestamp()}`);
@@ -204,24 +239,36 @@ function parseArgs(argv) {
 	return options;
 }
 
-function seedVisualAgentDir(agentDir) {
+function seedVisualAgentDir(agentDir, resources) {
 	mkdirSync(agentDir, { recursive: true });
 	const srcAuth = join(homedir(), ".pi", "agent", "auth.json");
 	const destAuth = join(agentDir, "auth.json");
+	let auth;
 	try {
-		copyFileSync(srcAuth, destAuth);
-		chmodSync(destAuth, 0o600);
-	} catch {
+		auth = readFileSync(srcAuth);
+	} catch (error) {
+		if (error.code !== "ENOENT") {
+			throw error;
+		}
 		// CURSOR_API_KEY remains the fallback when host auth.json is absent.
 	}
-	writeFileSync(
-		join(agentDir, "settings.json"),
-		`${JSON.stringify({ quietStartup: true })}\n`,
-	);
+	if (auth) {
+		const fd = openSync(destAuth, "wx", 0o600);
+		resources.defer(() => rmSync(destAuth, { force: true }));
+		try {
+			writeFileSync(fd, auth);
+		} finally {
+			closeSync(fd);
+		}
+	}
+	writeFileSync(join(agentDir, "settings.json"), `${JSON.stringify({ quietStartup: true })}\n`);
 }
 
 function sanitizeLabel(label) {
-	const safe = label.trim().replace(/[^A-Za-z0-9_.-]+/g, "-").replace(/^-+|-+$/g, "");
+	const safe = label
+		.trim()
+		.replace(/[^A-Za-z0-9_.-]+/g, "-")
+		.replace(/^-+|-+$/g, "");
 	return safe || "visual-smoke";
 }
 
@@ -252,16 +299,24 @@ function isExecutable(path) {
 }
 
 function resolveCommand(command, envPath = process.env.PATH ?? "") {
-	if (!command.trim()) fail("empty command name", EXIT_USAGE);
+	if (!command.trim()) {
+		fail("empty command name", EXIT_USAGE);
+	}
 	if (command.includes("/")) {
 		const path = resolve(command);
-		if (!isExecutable(path)) fail(`${command} is not executable`, EXIT_USAGE);
+		if (!isExecutable(path)) {
+			fail(`${command} is not executable`, EXIT_USAGE);
+		}
 		return path;
 	}
 	for (const entry of envPath.split(delimiter)) {
-		if (!entry) continue;
+		if (!entry) {
+			continue;
+		}
 		const candidate = resolve(entry, command);
-		if (isExecutable(candidate)) return candidate;
+		if (isExecutable(candidate)) {
+			return candidate;
+		}
 	}
 	fail(`${command} is required on PATH`, EXIT_USAGE);
 }
@@ -270,26 +325,28 @@ function requireCommand(command, options = {}) {
 	const path = resolveCommand(command, options.envPath ?? process.env.PATH ?? "");
 	const args = command === "tmux" ? ["-V"] : ["--version"];
 	const result = run(path, args, { env: options.env });
-	if (result.status !== 0) fail(`${command} failed prerequisite check at ${path}`, EXIT_USAGE);
+	if (result.status !== 0) {
+		fail(`${command} failed prerequisite check at ${path}`, EXIT_USAGE);
+	}
 	return path;
 }
 
 function requireNode() {
 	const path = process.execPath;
-	if (!path || !isExecutable(path)) fail(`current Node executable is not executable: ${path || "<empty>"}`, EXIT_USAGE);
+	if (!path || !isExecutable(path)) {
+		fail(`current Node executable is not executable: ${path || "<empty>"}`, EXIT_USAGE);
+	}
 	return path;
 }
 
 function resolveShell(shell) {
 	if (shell.startsWith("/")) {
-		if (!isExecutable(shell)) fail(`shell is not executable: ${shell}`, EXIT_USAGE);
+		if (!isExecutable(shell)) {
+			fail(`shell is not executable: ${shell}`, EXIT_USAGE);
+		}
 		return shell;
 	}
 	return resolveCommand(shell);
-}
-
-function sleep(ms) {
-	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 function writeUtf8(path, text) {
@@ -307,12 +364,20 @@ function capturePane(tmuxBin, sessionName, args) {
 
 // Needs the owned session's remain-on-exit: an exited pi keeps its pane, output and exit status.
 function readPiPaneState(tmuxBin, sessionName) {
-	const result = run(tmuxBin, ["display-message", "-p", "-t", sessionName, "#{pane_dead}|#{pane_dead_status}|#{pane_dead_signal}|#{pane_pid}"]);
+	const result = run(tmuxBin, [
+		"display-message",
+		"-p",
+		"-t",
+		sessionName,
+		"#{pane_dead}|#{pane_dead_status}|#{pane_dead_signal}|#{pane_pid}",
+	]);
 	if (result.status !== 0) {
 		throw new Error(result.stderr?.toString().trim() || `tmux display-message exited ${result.status}`);
 	}
 	const [dead, status, signal, pid] = result.stdout.toString().trim().split("|");
-	if (dead !== "1") return { kind: "running", pid: Number(pid) };
+	if (dead !== "1") {
+		return { kind: "running", pid: Number(pid) };
+	}
 	return { kind: "exited", status: status === "" ? null : Number(status), signal: signal || null };
 }
 
@@ -351,14 +416,18 @@ function findLatestJsonl(root, { sinceMs = 0, previousMtimes = new Map() } = {})
 	const matches = [];
 	for (const file of collectJsonlMtimes(root)) {
 		const previousMtimeMs = previousMtimes.get(file.path);
-		if (previousMtimeMs === undefined ? file.mtimeMs >= sinceMs : file.mtimeMs > previousMtimeMs) matches.push(file);
+		if (previousMtimeMs === undefined ? file.mtimeMs >= sinceMs : file.mtimeMs > previousMtimeMs) {
+			matches.push(file);
+		}
 	}
 	matches.sort((a, b) => b.mtimeMs - a.mtimeMs);
 	return matches[0]?.path;
 }
 
 function checkLeftovers(patterns) {
-	if (patterns.length === 0) return;
+	if (patterns.length === 0) {
+		return;
+	}
 	const result = run("ps", ["-axo", "pid,etime,command"]);
 	if (result.status !== 0) {
 		throw new Error(`failed to inspect leftover processes: ${result.stderr?.toString().trim() || result.status}`);
@@ -366,17 +435,23 @@ function checkLeftovers(patterns) {
 	const lines = result.stdout
 		.toString()
 		.split("\n")
-		.filter((line) => line.trim() && !line.includes("scripts/visual-tui-smoke.mjs") && !line.includes("--leftover-pattern"));
+		.filter(
+			(line) => line.trim() && !line.includes("scripts/visual-tui-smoke.mjs") && !line.includes("--leftover-pattern"),
+		);
 	const matches = [];
 	for (const pattern of patterns) {
 		let regex;
 		try {
 			regex = new RegExp(pattern);
 		} catch (error) {
-			throw new Error(`invalid --leftover-pattern ${pattern}: ${error instanceof Error ? error.message : String(error)}`);
+			throw new Error(
+				`invalid --leftover-pattern ${pattern}: ${error instanceof Error ? error.message : String(error)}`,
+			);
 		}
 		for (const line of lines) {
-			if (regex.test(line)) matches.push(line.trim());
+			if (regex.test(line)) {
+				matches.push(line.trim());
+			}
 		}
 	}
 	if (matches.length > 0) {
@@ -394,7 +469,9 @@ function buildLaunchPlan(options, commands, shell) {
 		bridge: options.bridge,
 		exposeBuiltinTools: options.exposeBuiltinTools,
 		term: "xterm-256color",
-		eventDebugDir: options.eventDebug ? resolve(options.outDir, `${options.safeLabel ?? "visual-smoke"}.cursor-sdk-events`) : undefined,
+		eventDebugDir: options.eventDebug
+			? resolve(options.outDir, `${options.safeLabel ?? "visual-smoke"}.cursor-sdk-events`)
+			: undefined,
 	});
 	const sealedPath = commands.sealedPath ?? smokeEnvPlan.sealedPath;
 	const agentDir = options.agentDir ?? resolve(options.outDir, "pi-agent");
@@ -410,12 +487,16 @@ function buildLaunchPlan(options, commands, shell) {
 		"exec",
 		shellQuote(commands.pi),
 		"--approve",
-		"-e", shellQuote(options.ext),
+		"-e",
+		shellQuote(options.ext),
 		"--cursor-no-fast",
-		"--cursor-mode", shellQuote(options.mode),
-		"--session-dir", shellQuote(options.sessionDir),
+		"--cursor-mode",
+		shellQuote(options.mode),
+		"--session-dir",
+		shellQuote(options.sessionDir),
 		...(options.sessionId ? ["--session-id", shellQuote(options.sessionId)] : []),
-		"--model", shellQuote(options.model),
+		"--model",
+		shellQuote(options.model),
 	].join(" ");
 	const clearLines = clearEnvNames.map((name) => `unset ${name}`).join("\n");
 	const script = [
@@ -429,7 +510,7 @@ function buildLaunchPlan(options, commands, shell) {
 	return { command, clearEnvNames, envAssignments, script, shell };
 }
 
-function runVisualSmoke(options) {
+async function runVisualSmoke(options) {
 	const node = requireNode();
 	const sealedPath = sealedNodePath(node);
 	const commands = {
@@ -442,7 +523,6 @@ function runVisualSmoke(options) {
 	mkdirSync(options.outDir, { recursive: true });
 	mkdirSync(options.sessionDir, { recursive: true });
 	options.agentDir ??= resolve(options.outDir, "pi-agent");
-	seedVisualAgentDir(options.agentDir);
 
 	const sessionName = `pi-visual-${options.safeLabel}-${process.pid}`;
 	const bufferName = `pi-visual-prompt-${process.pid}`;
@@ -459,8 +539,7 @@ function runVisualSmoke(options) {
 		`[visual-smoke] native-replay-only=${!options.bridge && !options.exposeBuiltinTools && options.settingSources === DEFAULT_SETTING_SOURCES ? "true" : "false"}`,
 	);
 
-	let sessionStarted = false;
-	let bufferLoaded = false;
+	const resources = new DisposableStack();
 	const jsonlMtimesBeforeRun = snapshotJsonlMtimes(options.sessionDir);
 	const runStartedAtMs = Date.now();
 	const base = resolve(options.outDir, options.safeLabel);
@@ -482,12 +561,31 @@ function runVisualSmoke(options) {
 	};
 	// An exited pi fails the run with its own status; its kept pane is the capture.
 	const failIfPiExited = (pi, phase) => {
-		if (pi.kind !== "exited") return;
+		if (pi.kind !== "exited") {
+			return;
+		}
 		const message = `pi exited (${describePiExit(pi)}) ${phase}; see ${artifactPaths.textPath}`;
-		writeVisualManifest(artifactPaths.manifestPath, options, { ...artifactPaths, pi }, { message, writtenAt: new Date().toISOString() });
+		writeVisualManifest(
+			artifactPaths.manifestPath,
+			options,
+			{ ...artifactPaths, pi },
+			{ message, writtenAt: new Date().toISOString() },
+		);
 		throw new Error(message);
 	};
 	try {
+		const interrupt = (signal) => {
+			try {
+				resources.dispose();
+			} finally {
+				process.exit(signal === "SIGINT" ? 130 : 143);
+			}
+		};
+		for (const signal of ["SIGINT", "SIGTERM"]) {
+			process.on(signal, interrupt);
+			resources.defer(() => process.off(signal, interrupt));
+		}
+		seedVisualAgentDir(options.agentDir, resources);
 		const start = run(commands.tmux, [
 			"new-session",
 			"-d",
@@ -512,58 +610,73 @@ function runVisualSmoke(options) {
 			"remain-on-exit",
 			"on",
 		]);
-		if (start.status !== 0) throw new Error(`tmux new-session failed: ${start.stderr?.toString().trim() || start.status}`);
-		sessionStarted = true;
+		if (start.status !== 0) {
+			throw new Error(`tmux new-session failed: ${start.stderr?.toString().trim() || start.status}`);
+		}
+		resources.defer(() => run(commands.tmux, ["kill-session", "-t", sessionName]));
 
-		sleep(options.startupMs);
+		await sleep(options.startupMs);
 		const piAtStartup = readPiPaneState(commands.tmux, sessionName);
 		if (piAtStartup.kind === "exited") {
 			captureArtifacts();
 			failIfPiExited(piAtStartup, "before the prompt was pasted");
 		}
-		const load = run(commands.tmux, ["load-buffer", "-b", bufferName, "-"], { input: Buffer.from(options.prompt, "utf8") });
-		if (load.status !== 0) throw new Error(`tmux load-buffer failed: ${load.stderr?.toString().trim() || load.status}`);
-		bufferLoaded = true;
+		const load = run(commands.tmux, ["load-buffer", "-b", bufferName, "-"], {
+			input: Buffer.from(options.prompt, "utf8"),
+		});
+		if (load.status !== 0) {
+			throw new Error(`tmux load-buffer failed: ${load.stderr?.toString().trim() || load.status}`);
+		}
+		const buffer = new DisposableStack();
+		resources.use(buffer);
+		buffer.defer(() => run(commands.tmux, ["delete-buffer", "-b", bufferName]));
 		try {
 			const paste = run(commands.tmux, ["paste-buffer", "-b", bufferName, "-t", sessionName]);
-			if (paste.status !== 0) throw new Error(`tmux paste-buffer failed: ${paste.stderr?.toString().trim() || paste.status}`);
+			if (paste.status !== 0) {
+				throw new Error(`tmux paste-buffer failed: ${paste.stderr?.toString().trim() || paste.status}`);
+			}
 			// Give bracketed paste handling a moment to finish before submitting.
-			sleep(250);
+			await sleep(250);
 			const enter = run(commands.tmux, ["send-keys", "-t", sessionName, "Enter"]);
-			if (enter.status !== 0) throw new Error(`tmux send-keys failed: ${enter.stderr?.toString().trim() || enter.status}`);
+			if (enter.status !== 0) {
+				throw new Error(`tmux send-keys failed: ${enter.stderr?.toString().trim() || enter.status}`);
+			}
 		} finally {
-			run(commands.tmux, ["delete-buffer", "-b", bufferName]);
-			bufferLoaded = false;
+			buffer.dispose();
 		}
 
-		sleep(options.waitMs);
+		await sleep(options.waitMs);
 
 		captureArtifacts();
 		const pi = readPiPaneState(commands.tmux, sessionName);
 		failIfPiExited(pi, "before the capture");
 
 		const partialArtifacts = { ...artifactPaths, pi };
-		const jsonlPath = findLatestJsonl(options.sessionDir, { sinceMs: runStartedAtMs, previousMtimes: jsonlMtimesBeforeRun });
+		const jsonlPath = findLatestJsonl(options.sessionDir, {
+			sinceMs: runStartedAtMs,
+			previousMtimes: jsonlMtimesBeforeRun,
+		});
 		if (!jsonlPath) {
 			const message = `no current-run persisted .jsonl found under ${options.sessionDir}`;
-			writeVisualManifest(artifactPaths.manifestPath, options, partialArtifacts, { message, writtenAt: new Date().toISOString() });
+			writeVisualManifest(artifactPaths.manifestPath, options, partialArtifacts, {
+				message,
+				writtenAt: new Date().toISOString(),
+			});
 			throw new Error(message);
 		}
 		writeUtf8(artifactPaths.jsonlPathFile, `${jsonlPath}\n`);
 
 		return { ...partialArtifacts, jsonlPath };
 	} finally {
-		if (bufferLoaded) run(commands.tmux, ["delete-buffer", "-b", bufferName]);
-		if (sessionStarted) run(commands.tmux, ["kill-session", "-t", sessionName]);
+		resources.dispose();
 	}
 }
-
 
 const options = parseArgs(process.argv.slice(2));
 let artifacts;
 try {
 	if (options.selfTest) {
-		runVisualSmokeSelfTest({
+		await runVisualSmokeSelfTest({
 			ROOT,
 			DEFAULT_MODE,
 			DEFAULT_MODEL,
@@ -583,7 +696,7 @@ try {
 		});
 		process.exit(0);
 	}
-	artifacts = runVisualSmoke(options);
+	artifacts = await runVisualSmoke(options);
 	writeVisualManifest(artifacts.manifestPath, options, artifacts);
 	checkLeftovers(options.leftoverPatterns);
 	if (options.screenshot) {
@@ -595,7 +708,9 @@ try {
 	console.log(`  ansi:       ${artifacts.ansiPath}`);
 	console.log(`  text:       ${artifacts.textPath}`);
 	console.log(`  html:       ${artifacts.htmlPath}`);
-	if (options.screenshot) console.log(`  png:        ${artifacts.pngPath}`);
+	if (options.screenshot) {
+		console.log(`  png:        ${artifacts.pngPath}`);
+	}
 	console.log(`  jsonl.path: ${artifacts.jsonlPathFile}`);
 	console.log(`  jsonl:      ${artifacts.jsonlPath}`);
 	console.log(`  manifest:  ${artifacts.manifestPath}`);

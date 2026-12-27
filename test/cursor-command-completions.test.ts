@@ -101,8 +101,12 @@ describe("Cursor slash-command argument completions", () => {
 		const all = getCompletions(commands, "cursor-local-resume-cleanup", "");
 		expect(all?.map((item) => item.value)).toEqual(["--dry-run", "--yes"]);
 		expect(all?.every((item) => Boolean(item.description))).toBe(true);
-		expect(getCompletions(commands, "cursor-local-resume-cleanup", "--drn")?.map((item) => item.value)).toEqual(["--dry-run"]);
-		expect(getCompletions(commands, "cursor-local-resume-cleanup", "--ys")?.map((item) => item.value)).toEqual(["--yes"]);
+		expect(getCompletions(commands, "cursor-local-resume-cleanup", "--drn")?.map((item) => item.value)).toEqual([
+			"--dry-run",
+		]);
+		expect(getCompletions(commands, "cursor-local-resume-cleanup", "--ys")?.map((item) => item.value)).toEqual([
+			"--yes",
+		]);
 		expect(getCompletions(commands, "cursor-local-resume-cleanup", "--yes ")).toBeNull();
 		expect(getCompletions(commands, "cursor-local-resume-cleanup", "--force")).toBeNull();
 	});
@@ -150,9 +154,9 @@ describe("Cursor slash-command argument completions", () => {
 			{ value: `delete ${SAMPLE_CLOUD_AGENT_ID} --yes`, label: "--yes" },
 		]);
 		expect(confirm?.[0]?.description).toBeTruthy();
-		expect(getCompletions(commands, "cursor-cloud", `delete ${SAMPLE_CLOUD_AGENT_ID} `)?.map((item) => item.value)).toEqual([
-			`delete ${SAMPLE_CLOUD_AGENT_ID} --yes`,
-		]);
+		expect(
+			getCompletions(commands, "cursor-cloud", `delete ${SAMPLE_CLOUD_AGENT_ID} `)?.map((item) => item.value),
+		).toEqual([`delete ${SAMPLE_CLOUD_AGENT_ID} --yes`]);
 		expect(getCompletions(commands, "cursor-cloud", "delete not-an-agent-id --")).toBeNull();
 		expect(getCompletions(commands, "cursor-cloud", `delete ${SAMPLE_CLOUD_AGENT_ID} --force`)).toBeNull();
 		expect(getCompletions(commands, "cursor-cloud", `delete ${SAMPLE_CLOUD_AGENT_ID} --yes `)).toBeNull();
@@ -179,8 +183,8 @@ describe("Cursor slash-command argument completions", () => {
 		const commands = await registerExtensionCommands();
 		const slashCommands: SlashCommand[] = [...commands.entries()].map(([name, cmd]) => ({
 			name,
-			description: cmd.description,
-			getArgumentCompletions: cmd.getArgumentCompletions,
+			...(cmd.description !== undefined && { description: cmd.description }),
+			...(cmd.getArgumentCompletions && { getArgumentCompletions: cmd.getArgumentCompletions }),
 		}));
 		const provider = new CombinedAutocompleteProvider(slashCommands, process.cwd());
 		const signal = new AbortController().signal;

@@ -11,11 +11,11 @@ This document is about replay. Replay is not execution and is not the local pi b
 
 ## Live bridge vs replay
 
-| Surface | Names Cursor can call | Names pi shows | IDs | Execution behavior |
-| --- | --- | --- | --- | --- |
-| Local pi MCP bridge | Live MCP names such as `pi__sem_reindex`, only when exposed in the current run | Real pi tool names such as `sem_reindex` | Run IDs begin with `cursor-pi-bridge-run-*`; tool-call IDs use `cursor-pi-bridge-<32 hex>-t<counter>` and are capped at 64 characters | Real pi execution through normal pi `toolCall` / `toolResult` flow |
-| Cursor native tool replay | None; replay names are not callable tools | Native-compatible card names or neutral Cursor activity labels | Replay IDs begin with `cursor-replay-*` | Display-only recorded Cursor results; no re-run, file mutation, MCP call, or pi state mutation |
-| Cursor-native host tools/settings/plugins/MCP | Cursor SDK local-agent tool names, as provided by Cursor | Only replay cards or transcript summaries when reported by the SDK | Cursor SDK-owned IDs | Neither pi bridge nor replay execution; owned by the Cursor SDK local agent path |
+| Surface                                       | Names Cursor can call                                                          | Names pi shows                                                     | IDs                                                                                                                                   | Execution behavior                                                                             |
+| --------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Local pi MCP bridge                           | Live MCP names such as `pi__sem_reindex`, only when exposed in the current run | Real pi tool names such as `sem_reindex`                           | Run IDs begin with `cursor-pi-bridge-run-*`; tool-call IDs use `cursor-pi-bridge-<32 hex>-t<counter>` and are capped at 64 characters | Real pi execution through normal pi `toolCall` / `toolResult` flow                             |
+| Cursor native tool replay                     | None; replay names are not callable tools                                      | Native-compatible card names or neutral Cursor activity labels     | Replay IDs begin with `cursor-replay-*`                                                                                               | Display-only recorded Cursor results; no re-run, file mutation, MCP call, or pi state mutation |
+| Cursor-native host tools/settings/plugins/MCP | Cursor SDK local-agent tool names, as provided by Cursor                       | Only replay cards or transcript summaries when reported by the SDK | Cursor SDK-owned IDs                                                                                                                  | Neither pi bridge nor replay execution; owned by the Cursor SDK local agent path               |
 
 Replay labels, replay cards, and transcript tool names are display-only/context-only. Bridge MCP names are also not pi tool names: Cursor must call the exposed `pi__*` MCP name, while pi history and cards use the real pi tool name. Older session state may contain UUID-separated bridge tool-call IDs; the runtime continues to recognize those legacy IDs when blocking stale calls.
 
@@ -86,28 +86,28 @@ Implementation owners: `src/cursor-tool-presentation-registry.ts` (canonical nam
 
 This matrix covers **Cursor native tool replay only**. It does not describe the [live pi MCP bridge](#live-bridge-vs-replay) or Cursor-native host tools, settings, plugins, and configured MCP servers from the Cursor SDK local-agent path.
 
-| SDK `ToolType` | pi disposition | pi card / tool name | Notes |
-| --- | --- | --- | --- |
-| `read` | native replay | `read` | Recorded Cursor read results |
-| `shell` | native replay | `bash` | SDK `shell` maps to pi `bash` cards |
-| `grep` | native replay | `grep` | |
-| `glob` | native replay | `find` | Intentional mapping; not a missing `glob` replay bug |
-| `ls` | native replay | `ls` | |
-| `edit` | native replay or neutral activity | `edit` or `cursor` | Native `edit` only when recorded args satisfy pi's `edit` schema; path-only or notebook edits fall back to neutral **Cursor edit** activity |
-| `write` | native replay or neutral activity | `write` or `cursor` | Native `write` only when recorded content/path args satisfy pi's `write` schema; otherwise neutral **Cursor write** activity |
-| `delete` | neutral activity | `cursor` | Collapsed label **Cursor delete** |
-| `readLints` | neutral activity | `cursor` | Collapsed label **Cursor diagnostics** |
-| `updateTodos` | neutral activity | `cursor` | Collapsed label **Cursor todos**; display-only, does not drive pi todos, including in Cursor SDK `plan` mode |
-| `createPlan` | neutral activity | `cursor` | Collapsed label **Cursor plan**; display-only, does not drive pi plan mode, including in Cursor SDK `plan` mode |
-| `task` | neutral activity | `cursor` | Collapsed label **Cursor subagent** by default; summary includes description plus subagent kind/model/short ID when Cursor reports them; `PI_CURSOR_TASK_PRESENTATION=task` restores **Cursor task** wording |
-| `generateImage` | neutral activity | `cursor` | Collapsed label **Cursor image generation** |
-| `mcp` | neutral activity | `cursor` | Collapsed label **Cursor MCP** for non-web MCP completions; web search/fetch MCP `toolName` values reclassify to the rows below |
-| `semSearch` | neutral activity | `cursor` | Collapsed label **Cursor semantic search**; semantic codebase search, not web search |
-| `recordScreen` | neutral activity | `cursor` | Collapsed label **Cursor screen recording** |
-| `computerUse` | bounded generic activity/summary fallback | `cursor` | Label **Cursor computerUse**; no dedicated action cards, screenshot presentation, or public local execution option |
-| *(host/MCP alias)* `WebSearch` / `web_search` / similar | neutral activity | `cursor` | Collapsed label **Cursor web search**; display-only Cursor web access reported by the SDK, not an executable pi web tool |
-| *(host/MCP alias)* `WebFetch` / `web_fetch` / similar | neutral activity | `cursor` | Collapsed label **Cursor web fetch**; display-only Cursor web access reported by the SDK, not an executable pi web tool |
-| _(no spec; future/unknown SDK name)_ | neutral activity | `cursor` | Collapsed label **Cursor** plus SDK tool name via `buildGenericPiToolDisplay()`; bounded fallback transcript only |
+| SDK `ToolType`                                          | pi disposition                            | pi card / tool name | Notes                                                                                                                                                                                                        |
+| ------------------------------------------------------- | ----------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `read`                                                  | native replay                             | `read`              | Recorded Cursor read results                                                                                                                                                                                 |
+| `shell`                                                 | native replay                             | `bash`              | SDK `shell` maps to pi `bash` cards                                                                                                                                                                          |
+| `grep`                                                  | native replay                             | `grep`              |                                                                                                                                                                                                              |
+| `glob`                                                  | native replay                             | `find`              | Intentional mapping; not a missing `glob` replay bug                                                                                                                                                         |
+| `ls`                                                    | native replay                             | `ls`                |                                                                                                                                                                                                              |
+| `edit`                                                  | native replay or neutral activity         | `edit` or `cursor`  | Native `edit` only when recorded args satisfy pi's `edit` schema; path-only or notebook edits fall back to neutral **Cursor edit** activity                                                                  |
+| `write`                                                 | native replay or neutral activity         | `write` or `cursor` | Native `write` only when recorded content/path args satisfy pi's `write` schema; otherwise neutral **Cursor write** activity                                                                                 |
+| `delete`                                                | neutral activity                          | `cursor`            | Collapsed label **Cursor delete**                                                                                                                                                                            |
+| `readLints`                                             | neutral activity                          | `cursor`            | Collapsed label **Cursor diagnostics**                                                                                                                                                                       |
+| `updateTodos`                                           | neutral activity                          | `cursor`            | Collapsed label **Cursor todos**; display-only, does not drive pi todos, including in Cursor SDK `plan` mode                                                                                                 |
+| `createPlan`                                            | neutral activity                          | `cursor`            | Collapsed label **Cursor plan**; display-only, does not drive pi plan mode, including in Cursor SDK `plan` mode                                                                                              |
+| `task`                                                  | neutral activity                          | `cursor`            | Collapsed label **Cursor subagent** by default; summary includes description plus subagent kind/model/short ID when Cursor reports them; `PI_CURSOR_TASK_PRESENTATION=task` restores **Cursor task** wording |
+| `generateImage`                                         | neutral activity                          | `cursor`            | Collapsed label **Cursor image generation**                                                                                                                                                                  |
+| `mcp`                                                   | neutral activity                          | `cursor`            | Collapsed label **Cursor MCP** for non-web MCP completions; web search/fetch MCP `toolName` values reclassify to the rows below                                                                              |
+| `semSearch`                                             | neutral activity                          | `cursor`            | Collapsed label **Cursor semantic search**; semantic codebase search, not web search                                                                                                                         |
+| `recordScreen`                                          | neutral activity                          | `cursor`            | Collapsed label **Cursor screen recording**                                                                                                                                                                  |
+| `computerUse`                                           | bounded generic activity/summary fallback | `cursor`            | Label **Cursor computerUse**; no dedicated action cards, screenshot presentation, or public local execution option                                                                                           |
+| _(host/MCP alias)_ `WebSearch` / `web_search` / similar | neutral activity                          | `cursor`            | Collapsed label **Cursor web search**; display-only Cursor web access reported by the SDK, not an executable pi web tool                                                                                     |
+| _(host/MCP alias)_ `WebFetch` / `web_fetch` / similar   | neutral activity                          | `cursor`            | Collapsed label **Cursor web fetch**; display-only Cursor web access reported by the SDK, not an executable pi web tool                                                                                      |
+| _(no spec; future/unknown SDK name)_                    | neutral activity                          | `cursor`            | Collapsed label **Cursor** plus SDK tool name via `buildGenericPiToolDisplay()`; bounded fallback transcript only                                                                                            |
 
 **`computerUse` ceiling:** Completed payloads (`type: "computerUse"`) render through the bounded generic fallback (up to 8 argument entries, 3 array preview items, 240 chars / 6 lines) without dedicated action or screenshot cards.
 
@@ -121,17 +121,17 @@ Neutral activity rows use pi tool name `cursor` with `activityTitle` / `activity
 
 Before display lookup, completed SDK tool names pass through `normalizeCursorToolName()` in `src/cursor-tool-presentation-registry.ts`; MCP web tool names are additionally remapped by `resolveTranscriptToolName()` in `src/cursor-web-tool-activity.ts`. Documented aliases:
 
-| Runtime alias | Canonical SDK name |
-| --- | --- |
-| `read_file` | `read` |
-| `list_dir` | `ls` |
-| `run_terminal_cmd`, `terminal`, `bash`, `shell` | `shell` |
-| `grep_search`, `search` | `grep` |
-| `file_search` | `glob` |
-| `write_file`, `writefile` | `write` |
-| `strreplace`, `str_replace`, `str-replace`, `edit_file`, `editfile`, `edit_notebook`, `editnotebook`, `notebook_edit`, `notebookedit` | `edit` |
-| `websearch`, `web_search`, `web-search` | `webSearch` (via `resolveTranscriptToolName()`) |
-| `webfetch`, `web_fetch`, `web-fetch` | `webFetch` (via `resolveTranscriptToolName()`) |
+| Runtime alias                                                                                                                         | Canonical SDK name                              |
+| ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `read_file`                                                                                                                           | `read`                                          |
+| `list_dir`                                                                                                                            | `ls`                                            |
+| `run_terminal_cmd`, `terminal`, `bash`, `shell`                                                                                       | `shell`                                         |
+| `grep_search`, `search`                                                                                                               | `grep`                                          |
+| `file_search`                                                                                                                         | `glob`                                          |
+| `write_file`, `writefile`                                                                                                             | `write`                                         |
+| `strreplace`, `str_replace`, `str-replace`, `edit_file`, `editfile`, `edit_notebook`, `editnotebook`, `notebook_edit`, `notebookedit` | `edit`                                          |
+| `websearch`, `web_search`, `web-search`                                                                                               | `webSearch` (via `resolveTranscriptToolName()`) |
+| `webfetch`, `web_fetch`, `web-fetch`                                                                                                  | `webFetch` (via `resolveTranscriptToolName()`)  |
 
 Unlisted aliases keep their original name and fall through to the spec lookup or fallback transcript path. SDK `mcp` completions whose nested `toolName` is `WebSearch` / `web_search` / `WebFetch` / `web_fetch` (or `tool_name`) also resolve to `webSearch` / `webFetch` before display lookup.
 

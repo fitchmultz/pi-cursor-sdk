@@ -11,19 +11,25 @@ export function resolveInstalledPackageRoot(packageName: string): string {
 		const packageJsonPath = join(directory, "package.json");
 		try {
 			const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8")) as { name?: string };
-			if (packageJson.name === packageName) return directory;
+			if (packageJson.name === packageName) {
+				return directory;
+			}
 		} catch {
 			// keep walking toward the package root
 		}
 		const parent = dirname(directory);
-		if (parent === directory) break;
+		if (parent === directory) {
+			break;
+		}
 		directory = parent;
 	}
 	throw new Error(`could not resolve installed package root for ${packageName}`);
 }
 
 export function readInstalledPackageVersion(packageName: string): string {
-	const packageJson = JSON.parse(readFileSync(join(resolveInstalledPackageRoot(packageName), "package.json"), "utf8")) as {
+	const packageJson = JSON.parse(
+		readFileSync(join(resolveInstalledPackageRoot(packageName), "package.json"), "utf8"),
+	) as {
 		version?: string;
 	};
 	if (typeof packageJson.version !== "string") {

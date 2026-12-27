@@ -8,16 +8,22 @@ const mode = process.env.FAKE_PI_MODE;
 const args = process.argv.slice(2);
 const sessionDir = args[args.indexOf("--session-dir") + 1];
 const sessionId = args[args.indexOf("--session-id") + 1];
-if (process.env.FAKE_PI_PIDFILE) writeFileSync(process.env.FAKE_PI_PIDFILE, `${process.pid}\n`);
+if (process.env.FAKE_PI_PIDFILE) {
+	writeFileSync(process.env.FAKE_PI_PIDFILE, `${process.pid}\n`);
+}
 
 // "evidence-ignore-exit" is a pi that prints its answer but survives /quit, EOF, Ctrl+C and SIGHUP.
 const ignoresExit = mode === "evidence-ignore-exit";
 // Bounded backstop. Only the exit-ignoring pi holds the event loop with it, so it outlives its runner's PTY and
 // stdin ending until the test kills it; every other mode still ends on its own.
 const backstop = setTimeout(() => process.exit(70), 120_000);
-if (!ignoresExit) backstop.unref();
+if (!ignoresExit) {
+	backstop.unref();
+}
 process.on("SIGHUP", () => {
-	if (!ignoresExit) process.exit(129);
+	if (!ignoresExit) {
+		process.exit(129);
+	}
 });
 
 function writeAnsweredSession(marker) {
@@ -25,18 +31,40 @@ function writeAnsweredSession(marker) {
 	const now = new Date().toISOString();
 	const lines = [
 		{ type: "session", version: 3, id: sessionId, timestamp: now, cwd: process.cwd() },
-		{ type: "message", id: "u1", parentId: null, timestamp: now, message: { role: "user", content: [{ type: "text", text: "prompt" }], timestamp: Date.now() } },
-		{ type: "message", id: "a1", parentId: "u1", timestamp: now, message: { role: "assistant", content: [{ type: "text", text: marker }], stopReason: "stop", usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2 }, timestamp: Date.now() } },
+		{
+			type: "message",
+			id: "u1",
+			parentId: null,
+			timestamp: now,
+			message: { role: "user", content: [{ type: "text", text: "prompt" }], timestamp: Date.now() },
+		},
+		{
+			type: "message",
+			id: "a1",
+			parentId: "u1",
+			timestamp: now,
+			message: {
+				role: "assistant",
+				content: [{ type: "text", text: marker }],
+				stopReason: "stop",
+				usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2 },
+				timestamp: Date.now(),
+			},
+		},
 	];
 	writeFileSync(join(sessionDir, `${sessionId}.jsonl`), lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
 }
 
-if (process.stdin.isTTY) process.stdin.setRawMode(true);
+if (process.stdin.isTTY) {
+	process.stdin.setRawMode(true);
+}
 process.stdin.resume();
 let input = "";
 process.stdin.on("data", (chunk) => {
 	input += chunk.toString("utf8");
-	if (input.includes("/quit\r") && !ignoresExit) process.exit(0);
+	if (input.includes("/quit\r") && !ignoresExit) {
+		process.exit(0);
+	}
 });
 
 switch (mode) {

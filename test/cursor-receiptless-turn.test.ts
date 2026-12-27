@@ -53,7 +53,9 @@ describe("receiptless side calls never reach a tool-bearing turn", () => {
 		// Cloud preparation inspects local state before dispatch. A sentinel from that call proves
 		// the cloud path was actually entered, not some earlier guard or unrelated throw.
 		const sentinel = new Error("cloud preparation reached dispatch");
-		const inspected = vi.fn(async () => { throw sentinel; });
+		const inspected = vi.fn(async () => {
+			throw sentinel;
+		});
 		vi.doMock("../src/cursor-cloud-local-state.js", async (importOriginal) => ({
 			...(await importOriginal<typeof import("../src/cursor-cloud-local-state.js")>()),
 			inspectCursorCloudLocalState: inspected,

@@ -1,5 +1,9 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { classifyCursorConnectError, hasCursorSdkStackFrame, isCursorSdkConnectionStalledError } from "./cursor-provider-errors.js";
+import {
+	classifyCursorConnectError,
+	hasCursorSdkStackFrame,
+	isCursorSdkConnectionStalledError,
+} from "./cursor-provider-errors.js";
 
 interface CursorSdkProcessErrorGuardToken {
 	suppressAbortErrors: boolean;
@@ -34,7 +38,9 @@ function hasActiveGuard(): boolean {
 
 function hasActiveAbortSuppression(): boolean {
 	for (const turn of activeProviderTurns) {
-		if (turn.suppressAbortErrors) return true;
+		if (turn.suppressAbortErrors) {
+			return true;
+		}
 	}
 	return false;
 }
@@ -61,42 +67,64 @@ function isCursorSdkWriteIterableClosedError(error: unknown): boolean {
 // `AbortError` name plus the same `@cursor/sdk/dist` stack provenance the
 // WriteIterableClosedError recognizer uses, keeping unrelated AbortErrors fatal.
 function isCursorSdkAbortError(error: unknown): boolean {
-	if (typeof error !== "object" || error === null) return false;
+	if (typeof error !== "object" || error === null) {
+		return false;
+	}
 	const { name, stack } = error as { name?: unknown; stack?: unknown };
-	return (
-		name === "AbortError" &&
-		typeof stack === "string" &&
-		hasCursorSdkStackFrame(stack, "installed-dist")
-	);
+	return name === "AbortError" && typeof stack === "string" && hasCursorSdkStackFrame(stack, "installed-dist");
 }
 
 function shouldSuppressProcessError(event: string | symbol, args: readonly unknown[]): boolean {
-	if (event !== "uncaughtException" && event !== "unhandledRejection") return false;
+	if (event !== "uncaughtException" && event !== "unhandledRejection") {
+		return false;
+	}
 	const error = args[0];
-	if (isCursorSdkWriteIterableClosedError(error)) return activeSessions.size > 0;
+	if (isCursorSdkWriteIterableClosedError(error)) {
+		return activeSessions.size > 0;
+	}
 	// SDK stall timers and inter-turn teardown aborts never call suppressAbortErrors();
 	// any active provider turn or session is enough — stack provenance already gates SDK-only AbortErrors.
-	if (isCursorSdkAbortError(error)) return hasActiveGuard();
+	if (isCursorSdkAbortError(error)) {
+		return hasActiveGuard();
+	}
 	// RetriableError "Connection stalled" / "Connection stalled repeatedly" is not a ConnectError; suppress during active turns only.
-	if (isCursorSdkConnectionStalledError(error)) return activeProviderTurns.size > 0;
+	if (isCursorSdkConnectionStalledError(error)) {
+		return activeProviderTurns.size > 0;
+	}
 	const classification = classifyCursorConnectError(error);
-	if (!classification) return false;
-	if (classification.kind === "abort") return hasActiveAbortSuppression();
-	if (activeProviderTurns.size === 0) return false;
+	if (!classification) {
+		return false;
+	}
+	if (classification.kind === "abort") {
+		return hasActiveAbortSuppression();
+	}
+	if (activeProviderTurns.size === 0) {
+		return false;
+	}
 	return isCursorProvenance(classification.source);
 }
 
 function installProcessEmitPatch(): void {
 	if (cursorProcessEmit) {
-		if (process.emit === cursorProcessEmit) return;
-		if (process.emit !== originalProcessEmit) return;
+		if (process.emit === cursorProcessEmit) {
+			return;
+		}
+		if (process.emit !== originalProcessEmit) {
+			return;
+		}
 		cursorProcessEmit = undefined;
 		originalProcessEmit = undefined;
 	}
 	const forwardEmit = process.emit as GenericProcessEmit;
 	originalProcessEmit = forwardEmit;
-	cursorProcessEmit = function patchedCursorSdkProcessErrorEmit(this: NodeJS.Process, event: string | symbol, ...args: unknown[]): boolean {
-		if (shouldSuppressProcessError(event, args)) return true;
+	cursorProcessEmit = function patchedCursorSdkProcessErrorEmit(
+		this: NodeJS.Process,
+		event: string | symbol,
+		...args: unknown[]
+	): boolean {
+		if (shouldSuppressProcessError(event, args)) {
+			return true;
+		}
 		return forwardEmit.call(this, event, ...args);
 	};
 	process.emit = cursorProcessEmit as typeof process.emit;
@@ -107,27 +135,39 @@ function isBunRuntime(): boolean {
 }
 
 function handleBunUnhandledRejection(error: unknown): void {
-	if (shouldSuppressProcessError("unhandledRejection", [error])) return;
+	if (shouldSuppressProcessError("unhandledRejection", [error])) {
+		return;
+	}
 	// Without another rejection listener, retain Bun's default fatal behavior.
-	if (process.listenerCount("unhandledRejection") === 1) throw error;
+	if (process.listenerCount("unhandledRejection") === 1) {
+		throw error;
+	}
 }
 
 function installBunUnhandledRejectionListener(): void {
-	if (!isBunRuntime() || bunUnhandledRejectionListenerInstalled) return;
+	if (!isBunRuntime() || bunUnhandledRejectionListenerInstalled) {
+		return;
+	}
 	process.prependListener("unhandledRejection", handleBunUnhandledRejection);
 	bunUnhandledRejectionListenerInstalled = true;
 }
 
 function uninstallBunUnhandledRejectionListenerIfIdle(): void {
-	if (hasActiveGuard() || !bunUnhandledRejectionListenerInstalled) return;
+	if (hasActiveGuard() || !bunUnhandledRejectionListenerInstalled) {
+		return;
+	}
 	process.off("unhandledRejection", handleBunUnhandledRejection);
 	bunUnhandledRejectionListenerInstalled = false;
 }
 
 function uninstallProcessHooksIfIdle(): void {
-	if (hasActiveGuard()) return;
+	if (hasActiveGuard()) {
+		return;
+	}
 	uninstallBunUnhandledRejectionListenerIfIdle();
-	if (!originalProcessEmit || !cursorProcessEmit || process.emit !== cursorProcessEmit) return;
+	if (!originalProcessEmit || !cursorProcessEmit || process.emit !== cursorProcessEmit) {
+		return;
+	}
 	process.emit = originalProcessEmit as typeof process.emit;
 	originalProcessEmit = undefined;
 	cursorProcessEmit = undefined;
@@ -142,7 +182,9 @@ export const __testUtils = {
 	activeProviderTurnCount: (): number => activeProviderTurns.size,
 	activeSessionCount: (): number => activeSessions.size,
 	resetLifecycleSessionGuard(): void {
-		for (const guard of lifecycleSessionGuards.values()) guard.dispose();
+		for (const guard of lifecycleSessionGuards.values()) {
+			guard.dispose();
+		}
 		lifecycleSessionGuards.clear();
 	},
 };
@@ -154,11 +196,15 @@ export function installCursorSdkProcessErrorGuard(): CursorSdkProcessErrorGuard 
 	let disposed = false;
 	return {
 		suppressAbortErrors(): void {
-			if (disposed) return;
+			if (disposed) {
+				return;
+			}
 			token.suppressAbortErrors = true;
 		},
 		dispose(): void {
-			if (disposed) return;
+			if (disposed) {
+				return;
+			}
 			disposed = true;
 			activeProviderTurns.delete(token);
 			uninstallProcessHooksIfIdle();
@@ -173,7 +219,9 @@ export function installCursorSdkSessionProcessErrorGuard(): CursorSdkSessionProc
 	let disposed = false;
 	return {
 		dispose(): void {
-			if (disposed) return;
+			if (disposed) {
+				return;
+			}
 			disposed = true;
 			activeSessions.delete(token);
 			uninstallProcessHooksIfIdle();

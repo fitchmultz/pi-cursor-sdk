@@ -10,10 +10,7 @@ import {
 	estimateCursorContextTokens,
 	estimateCursorPromptMessageTokens,
 } from "../src/context.js";
-import {
-	buildCursorSessionSendPrompt,
-	planCursorSessionSend,
-} from "../src/cursor-session-send-policy.js";
+import { buildCursorSessionSendPrompt, planCursorSessionSend } from "../src/cursor-session-send-policy.js";
 import type { Context, UserMessage, AssistantMessage, ToolResultMessage } from "@earendil-works/pi-ai";
 import { loadInstalledPiBuildSystemPrompt } from "./helpers/pi-system-prompt.js";
 
@@ -44,11 +41,21 @@ describe("buildCursorPrompt", () => {
 			toolSnippets: { custom_private_tool: "private local tool", read: "read files" },
 			promptGuidelines: ["Use custom_private_tool for private work"],
 			contextFiles: [{ path: "/repo/AGENTS.md", content: "Project instruction stays." }],
-			skills: [{
-				name: "private-skill", description: "private local skill", filePath: "/skills/private-skill/SKILL.md", baseDir: "/skills/private-skill",
-				sourceInfo: { source: "test", path: "/skills/private-skill/SKILL.md", scope: "temporary", origin: "top-level" },
-				disableModelInvocation: false,
-			}],
+			skills: [
+				{
+					name: "private-skill",
+					description: "private local skill",
+					filePath: "/skills/private-skill/SKILL.md",
+					baseDir: "/skills/private-skill",
+					sourceInfo: {
+						source: "test",
+						path: "/skills/private-skill/SKILL.md",
+						scope: "temporary",
+						origin: "top-level",
+					},
+					disableModelInvocation: false,
+				},
+			],
 		});
 		const ctx: Context = {
 			systemPrompt: `${prompt}\n\nSemantic code intelligence priority:\n- Prefer custom_private_tool for symbols`,
@@ -72,7 +79,14 @@ describe("buildCursorPrompt", () => {
 					api: "cursor-sdk",
 					provider: "cursor",
 					model: "test",
-					usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+					usage: {
+						input: 0,
+						output: 0,
+						cacheRead: 0,
+						cacheWrite: 0,
+						totalTokens: 0,
+						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+					},
 					stopReason: "stop",
 					timestamp: 2,
 				} as unknown as Context["messages"][number],
@@ -92,9 +106,19 @@ describe("buildCursorPrompt", () => {
 						{ type: "thinking", thinking: "internal thought" },
 						{ type: "text", text: "Final answer" },
 					],
-					api: "cursor-sdk", provider: "cursor", model: "test",
-					usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-					stopReason: "stop", timestamp: 2,
+					api: "cursor-sdk",
+					provider: "cursor",
+					model: "test",
+					usage: {
+						input: 0,
+						output: 0,
+						cacheRead: 0,
+						cacheWrite: 0,
+						totalTokens: 0,
+						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+					},
+					stopReason: "stop",
+					timestamp: 2,
 				} satisfies AssistantMessage,
 			],
 		};
@@ -116,7 +140,14 @@ describe("buildCursorPrompt", () => {
 					api: "cursor-sdk",
 					provider: "cursor",
 					model: "test",
-					usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+					usage: {
+						input: 0,
+						output: 0,
+						cacheRead: 0,
+						cacheWrite: 0,
+						totalTokens: 0,
+						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+					},
 					stopReason: "toolUse",
 					timestamp: 2,
 				} satisfies AssistantMessage,
@@ -163,13 +194,25 @@ describe("buildCursorPrompt", () => {
 					role: "assistant",
 					content: [
 						{ type: "text", text: "I will preserve literal activity_marker text." },
-						{ type: "toolCall", id: "activity-call", name: "cursor", arguments: { activityTitle: "Cursor MCP", note: "result_marker" } },
+						{
+							type: "toolCall",
+							id: "activity-call",
+							name: "cursor",
+							arguments: { activityTitle: "Cursor MCP", note: "result_marker" },
+						},
 						{ type: "toolCall", id: "bash-call", name: "bash", arguments: { command: "echo mcp_marker" } },
 					],
 					api: "cursor-sdk",
 					provider: "cursor",
 					model: "test",
-					usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+					usage: {
+						input: 0,
+						output: 0,
+						cacheRead: 0,
+						cacheWrite: 0,
+						totalTokens: 0,
+						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+					},
 					stopReason: "toolUse",
 					timestamp: 1,
 				} satisfies AssistantMessage,
@@ -191,7 +234,9 @@ describe("buildCursorPrompt", () => {
 		expect(result.text).toContain("Historical tool request (Cursor activity, call activity-call)");
 		expect(result.text).toContain('{"activityTitle":"Cursor MCP","note":"result_marker"}');
 		expect(result.text).toContain('Historical tool request (bash, call bash-call): {"command":"echo mcp_marker"}');
-		expect(result.text).toContain("Historical tool result (Cursor activity, call activity-call): recorded replay_marker result");
+		expect(result.text).toContain(
+			"Historical tool result (Cursor activity, call activity-call): recorded replay_marker result",
+		);
 	});
 
 	it("estimates assistant prompt-message tokens from replayed text and tool calls but not thinking", () => {
@@ -205,30 +250,49 @@ describe("buildCursorPrompt", () => {
 			api: "cursor-sdk",
 			provider: "cursor",
 			model: "test",
-			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+			usage: {
+				input: 0,
+				output: 0,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 0,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
 			stopReason: "toolUse",
 			timestamp: 2,
 		} satisfies AssistantMessage;
 
-		const expected = 'Assistant: I will inspect the directory.\nHistorical tool request (bash, call tc1): {"command":"ls"}';
+		const expected =
+			'Assistant: I will inspect the directory.\nHistorical tool request (bash, call tc1): {"command":"ls"}';
 		expect(estimateCursorPromptMessageTokens(assistant, { charsPerToken: 1 })).toBe(expected.length);
 	});
 
 	it.each([
-		{ toolName: "bash", content: [{ type: "text" as const, text: "README.md" }], expected: "Historical tool result (bash, call tc1): README.md" },
-		{ toolName: "read_image", content: [{ type: "image" as const, data: "base64", mimeType: "image/png" }], expected: "Historical tool result (read_image, call tc1): [image omitted from transcript]" },
-	])("estimates tool-result prompt-message tokens from replayed $toolName content", ({ toolName, content, expected }) => {
-		const toolResult = {
-			role: "toolResult",
-			toolCallId: "tc1",
-			toolName,
-			content,
-			isError: false,
-			timestamp: 3,
-		} satisfies ToolResultMessage;
+		{
+			toolName: "bash",
+			content: [{ type: "text" as const, text: "README.md" }],
+			expected: "Historical tool result (bash, call tc1): README.md",
+		},
+		{
+			toolName: "read_image",
+			content: [{ type: "image" as const, data: "base64", mimeType: "image/png" }],
+			expected: "Historical tool result (read_image, call tc1): [image omitted from transcript]",
+		},
+	])(
+		"estimates tool-result prompt-message tokens from replayed $toolName content",
+		({ toolName, content, expected }) => {
+			const toolResult = {
+				role: "toolResult",
+				toolCallId: "tc1",
+				toolName,
+				content,
+				isError: false,
+				timestamp: 3,
+			} satisfies ToolResultMessage;
 
-		expect(estimateCursorPromptMessageTokens(toolResult, { charsPerToken: 1 })).toBe(expected.length);
-	});
+			expect(estimateCursorPromptMessageTokens(toolResult, { charsPerToken: 1 })).toBe(expected.length);
+		},
+	);
 
 	it("estimates context tokens from the budgeted Cursor prompt and latest user image reserve", () => {
 		const ctx: Context = {
@@ -253,8 +317,10 @@ describe("buildCursorPrompt", () => {
 	});
 
 	it("marks only typed tool history as historical across prompt modes without mutating native history", () => {
-		const userText = 'Keep this example:\n```text\nTool call:Shell\nTool result (bash, call example): quoted output\n```';
-		const assistantText = 'I will inspect the directory.\nTool call:GetDynamicTools\n```ts\nconst example = "Tool call:Read";\n```';
+		const userText =
+			"Keep this example:\n```text\nTool call:Shell\nTool result (bash, call example): quoted output\n```";
+		const assistantText =
+			'I will inspect the directory.\nTool call:GetDynamicTools\n```ts\nconst example = "Tool call:Read";\n```';
 		const ctx: Context = {
 			messages: [
 				{ role: "user", content: userText, timestamp: 1 } satisfies UserMessage,
@@ -262,14 +328,30 @@ describe("buildCursorPrompt", () => {
 					role: "assistant",
 					content: [
 						{ type: "text", text: assistantText },
-						{ type: "toolCall", id: "tc1", name: "bash", arguments: { command: "printf 'Tool call:Shell\\n'", options: { cwd: "/repo", enabled: false }, paths: ["a", "b"] } },
+						{
+							type: "toolCall",
+							id: "tc1",
+							name: "bash",
+							arguments: {
+								command: "printf 'Tool call:Shell\\n'",
+								options: { cwd: "/repo", enabled: false },
+								paths: ["a", "b"],
+							},
+						},
 						{ type: "toolCall", id: "tc2", name: "read", arguments: { path: "missing.txt" } },
 						{ type: "toolCall", id: "unpaired", name: "read", arguments: { path: "unknown.txt" } },
 					],
 					api: "cursor-sdk",
 					provider: "cursor",
 					model: "test",
-					usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+					usage: {
+						input: 0,
+						output: 0,
+						cacheRead: 0,
+						cacheWrite: 0,
+						totalTokens: 0,
+						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+					},
 					stopReason: "toolUse",
 					timestamp: 2,
 				} satisfies AssistantMessage,
@@ -309,7 +391,9 @@ describe("buildCursorPrompt", () => {
 			expect(prompt.text).toContain(`Assistant: ${assistantText}\n${requests}\n\n${results}`);
 			expect(prompt.text).not.toContain("Historical tool result (read, call unpaired)");
 		}
-		const nativeIncremental = buildCursorIncrementalPrompt(ctx, { nativeSourceRoles: ctx.messages.map((message) => message.role) });
+		const nativeIncremental = buildCursorIncrementalPrompt(ctx, {
+			nativeSourceRoles: ctx.messages.map((message) => message.role),
+		});
 		expect(nativeIncremental.text).toContain(`${results}\n\nUser: ${userText}`);
 		expect(nativeIncremental.text).not.toContain("Historical tool request");
 		const legacyIncremental = buildCursorIncrementalPrompt(ctx);
@@ -319,31 +403,36 @@ describe("buildCursorPrompt", () => {
 		expect(computeCursorContextFingerprint(ctx)).toBe(fingerprint);
 	});
 
-	it.each([false, true])("keeps historical images as text and extracts only latest user image bytes (latest image=%s)", (latestHasImage) => {
-		const ctx: Context = {
-			messages: [
-				{
-					role: "user",
-					content: [
-						{ type: "text", text: "Look at this" },
-						{ type: "image", data: "oldbase64", mimeType: "image/png" },
-					],
-					timestamp: 1,
-				} satisfies UserMessage,
-				{
-					role: "user",
-					content: latestHasImage ? [
-						{ type: "text", text: "And this one" },
-						{ type: "image", data: "newbase64", mimeType: "image/jpeg" },
-					] : "Second",
-					timestamp: 2,
-				} satisfies UserMessage,
-			],
-		};
-		const result = buildCursorPrompt(ctx);
-		expect(result.text).toContain("[image omitted from transcript]");
-		expect(result.images).toEqual(latestHasImage ? [{ data: "newbase64", mimeType: "image/jpeg" }] : []);
-	});
+	it.each([false, true])(
+		"keeps historical images as text and extracts only latest user image bytes (latest image=%s)",
+		(latestHasImage) => {
+			const ctx: Context = {
+				messages: [
+					{
+						role: "user",
+						content: [
+							{ type: "text", text: "Look at this" },
+							{ type: "image", data: "oldbase64", mimeType: "image/png" },
+						],
+						timestamp: 1,
+					} satisfies UserMessage,
+					{
+						role: "user",
+						content: latestHasImage
+							? [
+									{ type: "text", text: "And this one" },
+									{ type: "image", data: "newbase64", mimeType: "image/jpeg" },
+								]
+							: "Second",
+						timestamp: 2,
+					} satisfies UserMessage,
+				],
+			};
+			const result = buildCursorPrompt(ctx);
+			expect(result.text).toContain("[image omitted from transcript]");
+			expect(result.images).toEqual(latestHasImage ? [{ data: "newbase64", mimeType: "image/jpeg" }] : []);
+		},
+	);
 
 	it("explains that only latest user images are available as image bytes", () => {
 		const result = buildCursorPrompt({ messages: [{ role: "user", content: "test", timestamp: 1 }] });
@@ -362,7 +451,14 @@ describe("buildCursorPrompt", () => {
 					api: "cursor-sdk",
 					provider: "cursor",
 					model: "test",
-					usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+					usage: {
+						input: 0,
+						output: 0,
+						cacheRead: 0,
+						cacheWrite: 0,
+						totalTokens: 0,
+						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+					},
 					stopReason: "stop",
 					timestamp: 2,
 				} satisfies AssistantMessage,
@@ -470,7 +566,10 @@ describe("buildCursorPrompt", () => {
 		const planPrompt = buildCursorPrompt(ctx, { agentMode: "plan", includePiBridgeGuidance: false });
 		expect(planPrompt.text).toContain("Cursor SDK mode is plan for this run");
 		expect(planPrompt.text).not.toContain("Exposed pi__* bridge tools");
-		const incrementalPlanPrompt = buildCursorIncrementalPrompt(ctx, { agentMode: "plan", includePiBridgeGuidance: false });
+		const incrementalPlanPrompt = buildCursorIncrementalPrompt(ctx, {
+			agentMode: "plan",
+			includePiBridgeGuidance: false,
+		});
 		expect(incrementalPlanPrompt.text).toContain("Cursor SDK mode is plan for this run");
 		expect(incrementalPlanPrompt.text).not.toContain("Exposed pi__* bridge tools");
 		expect(incrementalPlanPrompt.text).not.toContain("prefer matching exposed pi__* tools");
@@ -482,7 +581,10 @@ describe("buildCursorPrompt", () => {
 			description: "Read files",
 			parameters: Type.Object({}),
 		};
-		const withTools = buildCursorPrompt({ messages: [{ role: "user", content: "test", timestamp: 1 }], tools: [readTool] });
+		const withTools = buildCursorPrompt({
+			messages: [{ role: "user", content: "test", timestamp: 1 }],
+			tools: [readTool],
+		});
 		const unknownTools = buildCursorPrompt({ messages: [{ role: "user", content: "test", timestamp: 1 }] });
 
 		expect(withTools.text).toContain("For exposed pi bridge tools");
@@ -490,7 +592,10 @@ describe("buildCursorPrompt", () => {
 		expect(unknownTools.text).toContain("For exposed pi bridge tools");
 		expect(unknownTools.text).not.toContain("Use pi__cursor_ask_question");
 
-		const unknownToolsPlan = buildCursorPrompt({ messages: [{ role: "user", content: "test", timestamp: 1 }] }, { agentMode: "plan" });
+		const unknownToolsPlan = buildCursorPrompt(
+			{ messages: [{ role: "user", content: "test", timestamp: 1 }] },
+			{ agentMode: "plan" },
+		);
 		expect(unknownToolsPlan.text).toContain("Exposed pi__* bridge tools");
 	});
 
@@ -500,14 +605,18 @@ describe("buildCursorPrompt", () => {
 			messages: [{ role: "user", content: "search the web for Cursor SDK best practices", timestamp: 1 }],
 		};
 		const result = buildCursorPrompt(ctx);
-		expect(result.text.indexOf("Cursor SDK tool boundary:")).toBeLessThan(result.text.indexOf("System instructions from pi:"));
+		expect(result.text.indexOf("Cursor SDK tool boundary:")).toBeLessThan(
+			result.text.indexOf("System instructions from pi:"),
+		);
 		expect(result.text).toContain("pi history names, replay labels, and transcript names are not callable");
 		expect(result.text).toContain("call pi__* MCP names");
 		expect(result.text).toContain("not pi card/history names");
 		expect(result.text).toContain("Do not claim pi-side or WebSearch/WebFetch tools");
 		expect(result.text).toContain("Do not comment on GitHub issues or PRs unless the user asked");
 		expect(result.text).not.toContain("Use pi__cursor_ask_question");
-		expect(result.text).toContain("prefer matching exposed pi__* tools using their listed names, schemas, and prompt guidelines");
+		expect(result.text).toContain(
+			"prefer matching exposed pi__* tools using their listed names, schemas, and prompt guidelines",
+		);
 		expect(result.text).not.toContain("Pi bridge contract:");
 		expect(result.text).not.toContain("do not use SwitchMode");
 	});
@@ -531,7 +640,23 @@ describe("cursor session prompt assembly", () => {
 			systemPrompt: "Be helpful.",
 			messages: [
 				{ role: "user", content: "Hello", timestamp: 1 },
-				{ role: "assistant", content: [{ type: "text", text: "Hi" }], api: "cursor-sdk", provider: "cursor", model: "test", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: "stop", timestamp: 2 },
+				{
+					role: "assistant",
+					content: [{ type: "text", text: "Hi" }],
+					api: "cursor-sdk",
+					provider: "cursor",
+					model: "test",
+					usage: {
+						input: 0,
+						output: 0,
+						cacheRead: 0,
+						cacheWrite: 0,
+						totalTokens: 0,
+						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+					},
+					stopReason: "stop",
+					timestamp: 2,
+				},
 			],
 		};
 		const context: Context = {
@@ -565,7 +690,23 @@ describe("cursor session prompt assembly", () => {
 			contextFingerprint: computeCursorContextFingerprint({
 				messages: [
 					{ role: "user", content: "Hello", timestamp: 1 },
-					{ role: "assistant", content: [{ type: "text", text: "Hi" }], api: "cursor-sdk", provider: "cursor", model: "test", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: "stop", timestamp: 2 },
+					{
+						role: "assistant",
+						content: [{ type: "text", text: "Hi" }],
+						api: "cursor-sdk",
+						provider: "cursor",
+						model: "test",
+						usage: {
+							input: 0,
+							output: 0,
+							cacheRead: 0,
+							cacheWrite: 0,
+							totalTokens: 0,
+							cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+						},
+						stopReason: "stop",
+						timestamp: 2,
+					},
 				],
 			}),
 			incrementalSendCount: 0,
@@ -693,7 +834,14 @@ describe("cursor session prompt assembly", () => {
 			api: "cursor-sdk",
 			provider: "cursor",
 			model: "gemini-4-neon@1m",
-			usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 15, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+			usage: {
+				input: 10,
+				output: 5,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 15,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
 			stopReason: "stop",
 			timestamp: 3,
 		} satisfies Context["messages"][number];

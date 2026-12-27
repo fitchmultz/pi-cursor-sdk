@@ -9,14 +9,18 @@ export function resolveCursorPiToolBridgeEnabled(env: Record<string, string | un
 	return parseEnvBoolean(env[CURSOR_PI_TOOL_BRIDGE_ENV], true);
 }
 
-export function resolveCursorPiToolBridgeBuiltinsEnabled(env: Record<string, string | undefined> = process.env): boolean {
+export function resolveCursorPiToolBridgeBuiltinsEnabled(
+	env: Record<string, string | undefined> = process.env,
+): boolean {
 	return parseEnvBoolean(env[CURSOR_PI_TOOL_BRIDGE_BUILTINS_ENV], false);
 }
 
 export function resolveCursorPiToolBridgeCallTimeoutMs(env: Record<string, string | undefined> = process.env): number {
 	const mcpToolTimeoutMs = resolveCursorMcpToolTimeoutMs(env);
 	const parsed = Number(env[CURSOR_PI_TOOL_BRIDGE_CALL_TIMEOUT_MS_ENV]?.trim());
-	if (!Number.isFinite(parsed) || parsed <= 0) return mcpToolTimeoutMs;
+	if (!Number.isFinite(parsed) || parsed <= 0) {
+		return mcpToolTimeoutMs;
+	}
 	return Math.min(Math.max(Math.trunc(parsed), 1), mcpToolTimeoutMs);
 }
 
@@ -34,17 +38,25 @@ export function resolveCursorPiToolBridgeUrlHost(env: Record<string, string | un
 	return env[CURSOR_PI_TOOL_BRIDGE_HOST_ENV]?.trim().toLowerCase() === "localhost" ? "localhost" : DEFAULT_URL_HOST;
 }
 
-function parsePort(text: string): number | undefined {
-	if (!PORT_PATTERN.test(text)) return undefined;
+function parsePort(text: string | undefined): number | undefined {
+	if (!text || !PORT_PATTERN.test(text)) {
+		return undefined;
+	}
 	const port = Number(text);
 	return port >= 1 && port <= 65535 ? port : undefined;
 }
 
-export function resolveCursorPiToolBridgePortRange(env: Record<string, string | undefined> = process.env): CursorPiToolBridgePortRange | undefined {
+export function resolveCursorPiToolBridgePortRange(
+	env: Record<string, string | undefined> = process.env,
+): CursorPiToolBridgePortRange | undefined {
 	const parts = env[CURSOR_PI_TOOL_BRIDGE_PORT_ENV]?.trim().split("-");
-	if (!parts || parts.length > 2) return undefined;
-	const first = parsePort(parts[0]!);
-	const last = parts.length === 2 ? parsePort(parts[1]!) : first;
-	if (first === undefined || last === undefined || first > last) return undefined;
+	if (!parts || parts.length > 2) {
+		return undefined;
+	}
+	const first = parsePort(parts[0]);
+	const last = parts.length === 2 ? parsePort(parts[1]) : first;
+	if (first === undefined || last === undefined || first > last) {
+		return undefined;
+	}
 	return { first, last };
 }

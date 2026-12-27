@@ -1,15 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CursorConfigureOptions } from "@cursor/sdk";
-import {
-	acquireSessionCursorAgent,
-	__testUtils as sessionAgentTestUtils,
-} from "../src/cursor-session-agent.js";
+import { acquireSessionCursorAgent, __testUtils as sessionAgentTestUtils } from "../src/cursor-session-agent.js";
 import { __testUtils as cursorSessionScopeTestUtils } from "../src/cursor-session-scope.js";
 import { __testUtils as resumeTestUtils } from "../src/cursor-session-agent-resume.js";
-import {
-	__testUtils as cursorHttp1TestUtils,
-	configureCursorSdkHttp1,
-} from "../src/cursor-http1.js";
+import { __testUtils as cursorHttp1TestUtils, configureCursorSdkHttp1 } from "../src/cursor-http1.js";
 import { registerCursorSessionAgentLifecycle } from "../src/cursor-session-agent-lifecycle.js";
 import { createEventHarness } from "./helpers/pi-harness.js";
 import { installCursorSessionStoreMock } from "./helpers/cursor-session-store.js";
@@ -28,10 +22,13 @@ describe("Cursor session agent HTTP/1.1 pooling", () => {
 		const configure = vi.fn<(options: CursorConfigureOptions) => void>();
 		const enteredDispose = Promise.withResolvers<void>();
 		let finishDispose: (() => void) | undefined;
-		const dispose = vi.fn(() => new Promise<void>((resolve) => {
-			finishDispose = resolve;
-			enteredDispose.resolve();
-		}));
+		const dispose = vi.fn(
+			() =>
+				new Promise<void>((resolve) => {
+					finishDispose = resolve;
+					enteredDispose.resolve();
+				}),
+		);
 		const createAgent = vi.fn().mockResolvedValue({
 			agentId: "agent-http1-reload",
 			[Symbol.asyncDispose]: dispose,
@@ -39,7 +36,10 @@ describe("Cursor session agent HTTP/1.1 pooling", () => {
 		const pi = createEventHarness();
 		registerCursorSessionAgentLifecycle(pi);
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
-		await pi.runSessionStart({ cwd: "/tmp/project", sessionManager: { getSessionFile: () => "/tmp/sessions/test.jsonl" } });
+		await pi.runSessionStart({
+			cwd: "/tmp/project",
+			sessionManager: { getSessionFile: () => "/tmp/sessions/test.jsonl" },
+		});
 		configureCursorSdkHttp1(
 			{ Cursor: { configure } },
 			{ value: true, source: "environment", trustLevel: "environment" },
@@ -77,8 +77,13 @@ describe("Cursor session agent HTTP/1.1 pooling", () => {
 			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
 		}));
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/transport.jsonl");
-		const params = { apiKey: "test-key", agentMode: "agent" as const, cwd: "/tmp/project",
-			modelSelection: { id: "composer-2.5" }, createAgent };
+		const params = {
+			apiKey: "test-key",
+			agentMode: "agent" as const,
+			cwd: "/tmp/project",
+			modelSelection: { id: "composer-2.5" },
+			createAgent,
+		};
 		const leases = [];
 		for (const useHttp1ForAgent of [undefined, false, true]) {
 			const lease = await acquireSessionCursorAgent({ ...params, useHttp1ForAgent });
@@ -86,22 +91,23 @@ describe("Cursor session agent HTTP/1.1 pooling", () => {
 			expect(reused.agent).toBe(lease.agent);
 			leases.push(lease);
 		}
-		expect(new Set(leases.map(lease => lease.agent)).size).toBe(3);
+		expect(new Set(leases.map((lease) => lease.agent)).size).toBe(3);
 		expect(createAgent).toHaveBeenCalledTimes(3);
 	});
 
 	it("disposes the previous transport pool before creating its replacement", async () => {
 		const enteredDispose = Promise.withResolvers<void>();
 		let finishDispose: (() => void) | undefined;
-		const firstDispose = vi.fn(() => new Promise<void>((resolve) => {
-			finishDispose = resolve;
-			enteredDispose.resolve();
-		}));
+		const firstDispose = vi.fn(
+			() =>
+				new Promise<void>((resolve) => {
+					finishDispose = resolve;
+					enteredDispose.resolve();
+				}),
+		);
 		const createAgent = vi.fn().mockImplementation(async () => ({
 			agentId: `agent-${createAgent.mock.calls.length}`,
-			[Symbol.asyncDispose]: createAgent.mock.calls.length === 1
-				? firstDispose
-				: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: createAgent.mock.calls.length === 1 ? firstDispose : vi.fn().mockResolvedValue(undefined),
 		}));
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
 		const params = {

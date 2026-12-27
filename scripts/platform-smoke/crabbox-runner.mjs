@@ -10,15 +10,23 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 
 const CRABBOX_BIN = process.env.PLATFORM_SMOKE_CRABBOX || "crabbox";
 
-function env(name) { return process.env[name] ?? ""; }
+function env(name) {
+	return process.env[name] ?? "";
+}
 
 export function ensureUbuntuContainerImage(config = {}) {
 	const override = env("PLATFORM_SMOKE_UBUNTU_IMAGE");
-	if (override) return override;
+	if (override) {
+		return override;
+	}
 	const image = config.ubuntuContainerImage;
 	const baseImage = config.ubuntuContainerBaseImage;
 	const nodeImage = config.ubuntuContainerNodeImage;
-	if (!image || !baseImage || !nodeImage) throw new Error("platform smoke config requires ubuntuContainerImage, ubuntuContainerBaseImage and ubuntuContainerNodeImage");
+	if (!image || !baseImage || !nodeImage) {
+		throw new Error(
+			"platform smoke config requires ubuntuContainerImage, ubuntuContainerBaseImage and ubuntuContainerNodeImage",
+		);
+	}
 	const childEnv = { ...process.env };
 	delete childEnv.CURSOR_API_KEY;
 	execFileSync("docker", ["build", "--quiet", "--tag", image, "-"], {
@@ -33,7 +41,9 @@ export function ensureUbuntuContainerImage(config = {}) {
 function buildCrabboxEnv(opts = {}) {
 	const env = { ...process.env, CRABBOX_SYNC_GIT_SEED: "false", ...opts.env };
 	const allowed = new Set(opts.allowEnv ?? []);
-	if (!allowed.has("CURSOR_API_KEY")) delete env.CURSOR_API_KEY;
+	if (!allowed.has("CURSOR_API_KEY")) {
+		delete env.CURSOR_API_KEY;
+	}
 	return env;
 }
 
@@ -47,6 +57,8 @@ export function execCrabbox(args, opts = {}) {
 			...opts.spawnOpts,
 		});
 
+		const abort = () => child.kill("SIGKILL");
+		opts.signal?.addEventListener("abort", abort, { once: true });
 		const stdoutChunks = [];
 		const stderrChunks = [];
 		let timeout;
@@ -54,9 +66,13 @@ export function execCrabbox(args, opts = {}) {
 		if (timeoutMs > 0) {
 			timeout = setTimeout(() => {
 				stderrChunks.push(Buffer.from(`\n[platform-smoke] crabbox command timed out after ${timeoutMs}ms\n`));
-				try { child.kill("SIGTERM"); } catch {}
+				try {
+					child.kill("SIGTERM");
+				} catch {}
 				killTimeout = setTimeout(() => {
-					try { child.kill("SIGKILL"); } catch {}
+					try {
+						child.kill("SIGKILL");
+					} catch {}
 				}, 10_000);
 			}, timeoutMs);
 		}
@@ -65,8 +81,13 @@ export function execCrabbox(args, opts = {}) {
 		child.stderr.on("data", (d) => stderrChunks.push(d));
 
 		child.on("close", (code, signal) => {
-			if (timeout) clearTimeout(timeout);
-			if (killTimeout) clearTimeout(killTimeout);
+			opts.signal?.removeEventListener("abort", abort);
+			if (timeout) {
+				clearTimeout(timeout);
+			}
+			if (killTimeout) {
+				clearTimeout(killTimeout);
+			}
 			resolvePromise({
 				stdout: Buffer.concat(stdoutChunks).toString(),
 				stderr: Buffer.concat(stderrChunks).toString(),
@@ -76,8 +97,12 @@ export function execCrabbox(args, opts = {}) {
 		});
 
 		child.on("error", (err) => {
-			if (timeout) clearTimeout(timeout);
-			if (killTimeout) clearTimeout(killTimeout);
+			if (timeout) {
+				clearTimeout(timeout);
+			}
+			if (killTimeout) {
+				clearTimeout(killTimeout);
+			}
 			resolvePromise({
 				stdout: Buffer.concat(stdoutChunks).toString(),
 				stderr: (Buffer.concat(stderrChunks).toString() + "\n" + err.message).trim(),
@@ -100,22 +125,26 @@ export function buildTargetBaseArgs(targetName, config = {}) {
 			const user = env("PLATFORM_SMOKE_MAC_USER") || env("USER");
 			const workRoot = env("PLATFORM_SMOKE_MAC_WORK_ROOT") || `/Users/${env("USER")}/crabbox/pi-cursor-sdk`;
 			return [
-				"--provider", "ssh",
-				"--target", "macos",
-				"--static-host", host,
-				"--static-user", user,
-				"--static-port", "22",
-				"--static-work-root", workRoot,
+				"--provider",
+				"ssh",
+				"--target",
+				"macos",
+				"--static-host",
+				host,
+				"--static-user",
+				user,
+				"--static-port",
+				"22",
+				"--static-work-root",
+				workRoot,
 			];
 		}
 		case "ubuntu": {
 			const image = env("PLATFORM_SMOKE_UBUNTU_IMAGE") || config.ubuntuContainerImage;
-			if (!image) throw new Error("platform smoke config requires ubuntuContainerImage");
-			return [
-				"--provider", "local-container",
-				"--target", "linux",
-				"--local-container-image", image,
-			];
+			if (!image) {
+				throw new Error("platform smoke config requires ubuntuContainerImage");
+			}
+			return ["--provider", "local-container", "--target", "linux", "--local-container-image", image];
 		}
 		default:
 			throw new Error(`unknown target: ${targetName}`);
@@ -129,16 +158,17 @@ export function buildTargetBaseArgs(targetName, config = {}) {
  */
 export function leaseIdFor(targetName) {
 	switch (targetName) {
-		case "macos": return "static_localhost";
-		case "ubuntu": return "pi-cursor-sdk-ubuntu";
-		default: return `pi-cursor-sdk-${targetName}`;
+		case "macos":
+			return "static_localhost";
+		case "ubuntu":
+			return "pi-cursor-sdk-ubuntu";
+		default:
+			return `pi-cursor-sdk-${targetName}`;
 	}
 }
 
 function parseLeaseId(output) {
-	return output.match(/\bleased\s+(\S+)/)?.[1]
-		?? output.match(/\blease=(\S+)/)?.[1]
-		?? null;
+	return output.match(/\bleased\s+(\S+)/)?.[1] ?? output.match(/\blease=(\S+)/)?.[1] ?? null;
 }
 
 /**
@@ -163,7 +193,9 @@ export async function warmupLease(targetName, slug, config = {}) {
 		}
 	}
 	const fullArgs = ["warmup", ...buildTargetBaseArgs(targetName, config), "--slug", slug, "--keep"];
-	if (targetName === "macos") fullArgs.push("--reclaim");
+	if (targetName === "macos") {
+		fullArgs.push("--reclaim");
+	}
 	console.log(`  [crabbox] ${fullArgs.join(" ")}`);
 	const result = await execCrabbox(fullArgs, { timeout: 300_000 });
 	return {
@@ -179,11 +211,9 @@ export async function warmupLease(targetName, slug, config = {}) {
  * one fresh sync so platform smoke always tests the current local checkout.
  */
 export async function runOnLease(targetName, leaseId, command, opts = {}) {
-	const args = [
-		"run",
-		...buildTargetBaseArgs(targetName, opts.config),
-		"--id", leaseId,
-	];
+	const signal = opts.config?.signal;
+	signal?.throwIfAborted();
+	const args = ["run", ...buildTargetBaseArgs(targetName, opts.config), "--id", leaseId];
 	for (const name of opts.allowEnv ?? []) {
 		args.push("--allow-env", name);
 	}
@@ -192,7 +222,9 @@ export async function runOnLease(targetName, leaseId, command, opts = {}) {
 	} else if (opts.freshSync !== false) {
 		args.push("--fresh-sync");
 	}
-	if (opts.captureStdoutPath) args.push("--capture-stdout", opts.captureStdoutPath);
+	if (opts.captureStdoutPath) {
+		args.push("--capture-stdout", opts.captureStdoutPath);
+	}
 	if (opts.shell) {
 		args.push("--shell", command);
 	} else {
@@ -200,15 +232,21 @@ export async function runOnLease(targetName, leaseId, command, opts = {}) {
 	}
 	console.log(`  [crabbox] run ${args.slice(1, 6).join(" ")} ...`);
 	const result = await execCrabbox(args, {
+		signal,
 		timeout: opts.timeout ?? 600_000,
 		env: opts.env,
 		allowEnv: opts.allowEnv,
 	});
-	if (!opts.captureStdoutPath || !existsSync(opts.captureStdoutPath)) return result;
 	try {
+		signal?.throwIfAborted();
+		if (!opts.captureStdoutPath || !existsSync(opts.captureStdoutPath)) {
+			return result;
+		}
 		return { ...result, stdout: readFileSync(opts.captureStdoutPath, "utf8") };
 	} finally {
-		rmSync(opts.captureStdoutPath, { force: true });
+		if (opts.captureStdoutPath) {
+			rmSync(opts.captureStdoutPath, { force: true });
+		}
 	}
 }
 
@@ -226,7 +264,9 @@ export async function stopLease(targetName, leaseId, config = {}) {
  * Crabbox syncs the checkout, executes, and releases the lease.
  */
 export async function runOneShot(targetName, command, opts = {}) {
-	if (targetName === "ubuntu") ensureUbuntuContainerImage(opts.config);
+	if (targetName === "ubuntu") {
+		ensureUbuntuContainerImage(opts.config);
+	}
 	const args = ["run", ...buildTargetBaseArgs(targetName, opts.config)];
 	if (opts.shell) {
 		args.push("--shell", command);

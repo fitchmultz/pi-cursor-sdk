@@ -5,7 +5,12 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
 
-import { platformSmokeSuiteEvidence, prunePlatformSmokeArtifacts, redactSecrets, writeLatestPlatformSmokeIndex } from "./platform-smoke/artifacts.mjs";
+import {
+	platformSmokeSuiteEvidence,
+	prunePlatformSmokeArtifacts,
+	redactSecrets,
+	writeLatestPlatformSmokeIndex,
+} from "./platform-smoke/artifacts.mjs";
 
 // ── helpers ────────────────────────────────────────────────────────────────
 const __filename = fileURLToPath(import.meta.url);
@@ -16,7 +21,9 @@ const require = createRequire(import.meta.url);
 let config;
 try {
 	config = require(resolve(repoRoot, "platform-smoke.config.mjs"));
-	if (config.default) config = config.default;
+	if (config.default) {
+		config = config.default;
+	}
 } catch (err) {
 	config = null;
 }
@@ -60,7 +67,9 @@ function parseArgs(argv) {
 	let i = 2;
 	while (i < argv.length) {
 		const arg = argv[i];
-		if (arg === "--help" || arg === "-h") return { ...args, command: "help" };
+		if (arg === "--help" || arg === "-h") {
+			return { ...args, command: "help" };
+		}
 		if (arg === "doctor" || arg === "run") {
 			if (args.command) {
 				throw new Error(`${args.command === arg ? "duplicate" : "conflicting"} command token: ${arg}`);
@@ -71,7 +80,9 @@ function parseArgs(argv) {
 		}
 		if (arg === "--target" || arg === "--suite") {
 			const key = arg.slice(2);
-			if (args[key] !== null) throw new Error(`duplicate ${arg}`);
+			if (args[key] !== null) {
+				throw new Error(`duplicate ${arg}`);
+			}
 			const value = argv[i + 1];
 			if (!value?.trim() || value.startsWith("-") || value === "doctor" || value === "run") {
 				throw new Error(`${arg} requires a value`);
@@ -92,9 +103,15 @@ function parseArgs(argv) {
 }
 
 function validateSelections(targets, suites) {
-	if (targets.length === 0 || targets.some((target) => !target)) throw new Error("--target requires nonempty target names");
-	if (new Set(targets).size !== targets.length) throw new Error("--target contains duplicate target names");
-	if (suites.length === 0 || suites.some((suite) => !suite)) throw new Error("--suite requires a suite name");
+	if (targets.length === 0 || targets.some((target) => !target)) {
+		throw new Error("--target requires nonempty target names");
+	}
+	if (new Set(targets).size !== targets.length) {
+		throw new Error("--target contains duplicate target names");
+	}
+	if (suites.length === 0 || suites.some((suite) => !suite)) {
+		throw new Error("--suite requires a suite name");
+	}
 	const allowedTargets = new Set(config.requiredTargets ?? []);
 	const allowedSuites = new Set(config.requiredSuites ?? []);
 	const badTargets = targets.filter((target) => !allowedTargets.has(target));
@@ -108,8 +125,12 @@ function validateSelections(targets, suites) {
 }
 
 function failedSuiteResults(result) {
-	if (!result) return [];
-	if (Array.isArray(result.results)) return result.results.filter((suiteResult) => suiteResult?.ok !== true);
+	if (!result) {
+		return [];
+	}
+	if (Array.isArray(result.results)) {
+		return result.results.filter((suiteResult) => suiteResult?.ok !== true);
+	}
 	return result.ok === true ? [] : [result];
 }
 
@@ -132,12 +153,16 @@ function printFailureEvidence(results, artifactRoot) {
 			failed.push({ targetName, suite: "target", error: result.error });
 		}
 	}
-	if (failed.length === 0) return;
+	if (failed.length === 0) {
+		return;
+	}
 	console.log("\nFailed suite artifacts:");
 	for (const item of failed) {
 		const paths = item.paths ?? {};
 		console.log(`- Suite: ${item.targetName}/${item.suite}`);
-		if (item.error) console.log(`  Target error: ${item.error}`);
+		if (item.error) {
+			console.log(`  Target error: ${item.error}`);
+		}
 		const lines = [
 			formatExistingPath("Artifact dir", item.artifactDir),
 			formatExistingPath("Assertions", paths.assertions),
@@ -150,7 +175,9 @@ function printFailureEvidence(results, artifactRoot) {
 			formatExistingPath("JSONL tool results", paths.jsonlToolResults),
 			formatExistingPath("Provider/Cursor debug artifacts", paths.providerDebugRoot),
 		].filter(Boolean);
-		for (const line of lines) console.log(line);
+		for (const line of lines) {
+			console.log(line);
+		}
 	}
 }
 
@@ -217,13 +244,9 @@ async function main() {
 	}
 
 	if (args.command === "run") {
-		const targets = args.target
-			? args.target.split(",").map((s) => s.trim())
-			: config.requiredTargets;
+		const targets = args.target ? args.target.split(",").map((s) => s.trim()) : config.requiredTargets;
 
-		const suites = args.suite
-			? [args.suite]
-			: config.requiredSuites;
+		const suites = args.suite ? [args.suite] : config.requiredSuites;
 
 		try {
 			validateSelections(targets, suites);
@@ -237,13 +260,26 @@ async function main() {
 			console.log(`Pruned ${pruneResult.removed.length} old platform smoke artifact run(s) from ${pruneResult.root}`);
 		}
 
+		const shutdown = new AbortController();
+		const interrupt = (signal) => {
+			if (shutdown.signal.aborted) {
+				return;
+			}
+			process.exitCode = signal === "SIGINT" ? 130 : 143;
+			shutdown.abort();
+		};
+		process.on("SIGINT", interrupt);
+		process.on("SIGTERM", interrupt);
+		config = { ...config, signal: shutdown.signal };
 		const startedAt = new Date().toISOString();
 		const results = [];
 		for (const targetName of targets) {
 			console.log(`\n=== Target: ${targetName} ===`);
-			const result = args.suite
-				? await runSuite(targetName, suites[0])
-				: await runTarget(targetName, suites);
+			const result = args.suite ? await runSuite(targetName, suites[0]) : await runTarget(targetName, suites);
+			// The target has finished its owned stop, including when the run was interrupted.
+			if (shutdown.signal.aborted) {
+				return;
+			}
 			results.push({ targetName, result });
 		}
 		const finishedAt = new Date().toISOString();

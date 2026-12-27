@@ -41,16 +41,22 @@ export function parseArgv(argv, { defaults, flags, fail }) {
 					break;
 				}
 				if (arg.startsWith(`${flagName}=`)) {
-					if (spec.takesValue === false) fail(`${flagName} does not accept a value`);
+					if (spec.takesValue === false) {
+						fail(`${flagName} does not accept a value`);
+					}
 					const raw = arg.slice(flagName.length + 1);
 					assignParsedArg(args, key, spec, raw, flagName);
 					matched = true;
 					break;
 				}
 			}
-			if (matched) break;
+			if (matched) {
+				break;
+			}
 		}
-		if (!matched) fail(`unknown argument: ${arg}`);
+		if (!matched) {
+			fail(`unknown argument: ${arg}`);
+		}
 	}
 	return args;
 }
@@ -70,7 +76,9 @@ export function readArgvApiKey(argv) {
 			const value = argv[index + 1];
 			return typeof value === "string" ? value.trim() : undefined;
 		}
-		if (arg.startsWith("--api-key=")) return arg.slice("--api-key=".length).trim();
+		if (arg.startsWith("--api-key=")) {
+			return arg.slice("--api-key=".length).trim();
+		}
 	}
 	return undefined;
 }

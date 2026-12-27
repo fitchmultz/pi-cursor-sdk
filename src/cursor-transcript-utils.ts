@@ -1,6 +1,6 @@
 import { closeSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import { asRecord, getArray, getRecord, getString, stringifyUnknown as stringifyUnknownValue } from "./cursor-record-utils.js";
+import { asRecord, getRecord, getString, stringifyUnknown as stringifyUnknownValue } from "./cursor-record-utils.js";
 
 export interface TranscriptOptions {
 	maxChars?: number;
@@ -93,8 +93,12 @@ export function limitText(text: string, options: TranscriptOptions = {}, knownTo
 	}
 
 	const suffixParts: string[] = [];
-	if (truncatedLines > 0) suffixParts.push(`${truncatedLines} more lines`);
-	if (truncatedChars > 0 && truncatedLines === 0) suffixParts.push(`${truncatedChars} more chars`);
+	if (truncatedLines > 0) {
+		suffixParts.push(`${truncatedLines} more lines`);
+	}
+	if (truncatedChars > 0 && truncatedLines === 0) {
+		suffixParts.push(`${truncatedChars} more chars`);
+	}
 	return suffixParts.length > 0 ? `${limited}\n... (${suffixParts.join(", ")} truncated)` : limited;
 }
 
@@ -117,22 +121,32 @@ export function formatDisplayPath(path: string, cwd = process.cwd()): string {
 	let displayPath = path.trim();
 	if (isAbsolute(displayPath)) {
 		const relativePath = relative(cwd, displayPath);
-		if (!relativePath) return ".";
-		if (!relativePath.startsWith("..") && !isAbsolute(relativePath)) displayPath = relativePath;
+		if (!relativePath) {
+			return ".";
+		}
+		if (!relativePath.startsWith("..") && !isAbsolute(relativePath)) {
+			displayPath = relativePath;
+		}
 	}
 	return displayPath.replaceAll(sep, "/");
 }
 
 export function formatDiffPath(path: string, cwd = process.cwd()): string {
-	if (path === "/dev/null") return path;
+	if (path === "/dev/null") {
+		return path;
+	}
 	return formatDisplayPath(path, cwd);
 }
 
 export function formatDiffHeaderLine(line: string, options: TranscriptOptions): string {
 	const match = /^(---|\+\+\+)\s+((?:[ab]\/)?)(.+)$/.exec(line);
-	if (!match) return line;
+	if (!match) {
+		return line;
+	}
 	const [, marker, prefix, rawPath] = match;
-	if (!prefix && rawPath !== "/dev/null") return line;
+	if (!rawPath || (!prefix && rawPath !== "/dev/null")) {
+		return line;
+	}
 	const displayPath = formatDiffPath(rawPath, options.cwd);
 	return `${marker} ${prefix}${displayPath}`;
 }
@@ -180,31 +194,49 @@ export function readFilePreview(path: string, options: TranscriptOptions): strin
 	try {
 		const realCwd = realpathSync(cwd);
 		const realFilePath = realpathSync(filePath);
-		if (!isPathWithinCwd(realFilePath, realCwd) || isSensitivePreviewPath(filePath) || isSensitivePreviewPath(realFilePath)) return undefined;
+		if (
+			!isPathWithinCwd(realFilePath, realCwd) ||
+			isSensitivePreviewPath(filePath) ||
+			isSensitivePreviewPath(realFilePath)
+		) {
+			return undefined;
+		}
 
 		const stat = statSync(realFilePath);
-		if (!stat.isFile()) return undefined;
+		if (!stat.isFile()) {
+			return undefined;
+		}
 		fd = openSync(realFilePath, "r");
 		const buffer = Buffer.alloc(Math.min(stat.size, maxBytes));
 		const bytesRead = readSync(fd, buffer, 0, buffer.length, 0);
 		const text = buffer.toString("utf8", 0, bytesRead);
-		if (text.includes("\0")) return undefined;
+		if (text.includes("\0")) {
+			return undefined;
+		}
 		return text;
 	} catch {
 		return undefined;
 	} finally {
-		if (fd !== undefined) closeSync(fd);
+		if (fd !== undefined) {
+			closeSync(fd);
+		}
 	}
 }
 
-export function formatPathArg(args: Record<string, unknown>, options: TranscriptOptions, key = "path"): string | undefined {
+export function formatPathArg(
+	args: Record<string, unknown>,
+	options: TranscriptOptions,
+	key = "path",
+): string | undefined {
 	const path = args[key];
 	return typeof path === "string" && path.trim() ? formatDisplayPath(path, options.cwd) : undefined;
 }
 
-
 export function firstNonEmptyLine(text: string): string | undefined {
-	return text.split("\n").find((line) => line.trim())?.trim();
+	return text
+		.split("\n")
+		.find((line) => line.trim())
+		?.trim();
 }
 
 export function truncateArg(value: string, maxLength = 120): string {

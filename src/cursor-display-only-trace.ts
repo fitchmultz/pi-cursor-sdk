@@ -4,7 +4,11 @@ function withDisplayOnlyThinking(partial: AssistantMessage, thinking: string): A
 	return { ...partial, content: [...partial.content, { type: "thinking", thinking }] };
 }
 
-export function emitDisplayOnlyTraceBlock(stream: AssistantMessageEventStream, partial: AssistantMessage, text: string): void {
+export function emitDisplayOnlyTraceBlock(
+	stream: AssistantMessageEventStream,
+	partial: AssistantMessage,
+	text: string,
+): void {
 	const traceText = text.endsWith("\n") ? text : `${text}\n`;
 	const contentIndex = partial.content.length;
 	stream.push({ type: "thinking_start", contentIndex, partial: withDisplayOnlyThinking(partial, "") });

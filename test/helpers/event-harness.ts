@@ -12,7 +12,11 @@ import type {
 	ToolResultEvent,
 	TurnEndEvent,
 } from "@earendil-works/pi-coding-agent";
-import { createDefaultSystemPromptOptions, createExtensionTestContext, makeAssistantMessage } from "./context-fixtures.js";
+import {
+	createDefaultSystemPromptOptions,
+	createExtensionTestContext,
+	makeAssistantMessage,
+} from "./context-fixtures.js";
 import type {
 	EventHarness,
 	ExtensionContextOverrides,
@@ -31,12 +35,14 @@ type HarnessStoredHandler =
 	| ExtensionHandler<BeforeAgentStartEvent, BeforeAgentStartEventResult>
 	| ExtensionHandler<ToolResultEvent, HarnessToolResultCombinedResult>
 	| ExtensionHandler<SessionBeforeTreeEvent, HarnessSessionBeforeTreeCombinedResult>
-	| ExtensionHandler<HarnessEventMap[Exclude<HarnessEventName, "tool_call" | "before_agent_start" | "tool_result" | "session_before_tree">]>;
+	| ExtensionHandler<
+			HarnessEventMap[Exclude<
+				HarnessEventName,
+				"tool_call" | "before_agent_start" | "tool_result" | "session_before_tree"
+			>]
+	  >;
 
-function createBeforeAgentStartContext(
-	baseCtx: ExtensionContext,
-	getSystemPrompt: () => string,
-): ExtensionContext {
+function createBeforeAgentStartContext(baseCtx: ExtensionContext, getSystemPrompt: () => string): ExtensionContext {
 	return {
 		...baseCtx,
 		getSystemPrompt,
@@ -61,7 +67,9 @@ async function invokeBeforeAgentStartHandlers(
 			event,
 			chainedCtx,
 		);
-		if (!result) continue;
+		if (!result) {
+			continue;
+		}
 		if (result.message) {
 			messages.push(result.message);
 		}
@@ -74,8 +82,8 @@ async function invokeBeforeAgentStartHandlers(
 		return undefined;
 	}
 	return {
-		messages: messages.length > 0 ? messages : undefined,
-		systemPrompt: systemPromptModified ? currentSystemPrompt : undefined,
+		...(messages.length > 0 && { messages }),
+		...(systemPromptModified && { systemPrompt: currentSystemPrompt }),
 	};
 }
 
@@ -91,7 +99,9 @@ async function invokeToolResultHandlers(
 			currentEvent,
 			ctx,
 		);
-		if (!result) continue;
+		if (!result) {
+			continue;
+		}
 		if (result.content !== undefined) {
 			currentEvent.content = result.content;
 			modified = true;
@@ -139,7 +149,10 @@ function createHarnessEventApi(): EventHarness {
 	const handlers = new Map<HarnessEventName, HarnessStoredHandler[]>();
 	let sessionManager = createExtensionTestContext().sessionManager;
 	const createContext = (overrides: ExtensionContextOverrides) => {
-		const ctx = createExtensionTestContext({ ...overrides, sessionManager: overrides.sessionManager ?? sessionManager });
+		const ctx = createExtensionTestContext({
+			...overrides,
+			sessionManager: overrides.sessionManager ?? sessionManager,
+		});
 		sessionManager = ctx.sessionManager;
 		return ctx;
 	};
@@ -180,10 +193,7 @@ function createHarnessEventApi(): EventHarness {
 			const toolCallPayload = payload as ToolCallEvent;
 			let toolCallResult: ToolCallEventResult | undefined;
 			for (const handler of eventHandlers) {
-				const result = await (handler as ExtensionHandler<ToolCallEvent, ToolCallEventResult>)(
-					toolCallPayload,
-					ctx,
-				);
+				const result = await (handler as ExtensionHandler<ToolCallEvent, ToolCallEventResult>)(toolCallPayload, ctx);
 				if (result) {
 					toolCallResult = result;
 					if (result.block) {
@@ -211,11 +221,7 @@ function createHarnessEventApi(): EventHarness {
 		ctxOverrides: ExtensionContextOverrides = {},
 		eventOverrides: Partial<HarnessEventMap["session_start"]> = {},
 	): Promise<void> => {
-		await invokeEvent(
-			"session_start",
-			{ type: "session_start", reason: "startup", ...eventOverrides },
-			ctxOverrides,
-		);
+		await invokeEvent("session_start", { type: "session_start", reason: "startup", ...eventOverrides }, ctxOverrides);
 	};
 
 	const runModelSelect = async (
@@ -305,7 +311,6 @@ function createHarnessEventApi(): EventHarness {
 					turnPrefixMessages: [],
 					isSplitTurn: false,
 					tokensBefore: 0,
-					previousSummary: undefined,
 					fileOps: { read: new Set(), written: new Set(), edited: new Set() },
 					settings: { enabled: true, reserveTokens: 16384, keepRecentTokens: 20000 },
 				},

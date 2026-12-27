@@ -7,25 +7,47 @@ import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync }
 import { resolve, relative, dirname, isAbsolute } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import {
-	MAX_BUNDLE_AGGREGATE_BYTES, MAX_BUNDLE_FILE_BYTES, MAX_BUNDLE_FILE_COUNT,
-	MAX_BUNDLE_PATH_BYTES, MAX_BUNDLE_PATH_COMPONENTS,
-	MAX_COMPRESSED_BUNDLE_BYTES, MAX_INFLATED_BUNDLE_JSON_BYTES,
-	PLATFORM_ARTIFACT_BUNDLE_END, PLATFORM_ARTIFACT_BUNDLE_FILE_MARKER,
-	PLATFORM_ARTIFACT_BUNDLE_PATH, PLATFORM_ARTIFACT_BUNDLE_START,
-	decodeCanonicalBase64, isCanonicalPlatformBundlePath,
+	MAX_BUNDLE_AGGREGATE_BYTES,
+	MAX_BUNDLE_FILE_BYTES,
+	MAX_BUNDLE_FILE_COUNT,
+	MAX_BUNDLE_PATH_BYTES,
+	MAX_BUNDLE_PATH_COMPONENTS,
+	MAX_COMPRESSED_BUNDLE_BYTES,
+	MAX_INFLATED_BUNDLE_JSON_BYTES,
+	PLATFORM_ARTIFACT_BUNDLE_END,
+	PLATFORM_ARTIFACT_BUNDLE_FILE_MARKER,
+	PLATFORM_ARTIFACT_BUNDLE_PATH,
+	PLATFORM_ARTIFACT_BUNDLE_START,
+	decodeCanonicalBase64,
+	isCanonicalPlatformBundlePath,
 } from "./artifact-bundle-contract.mjs";
 import {
-	boundedFileSnapshot, openRegularFileNoFollow, walkArtifactTree,
-	writeBundleSpillFile, writeExtractedFiles,
+	boundedFileSnapshot,
+	openRegularFileNoFollow,
+	walkArtifactTree,
+	writeBundleSpillFile,
+	writeExtractedFiles,
 } from "./artifact-fs-safety.mjs";
-import { isBinaryArtifactContent, redactSecrets, scanArtifactSecrets, scanForSecrets, structuredArtifactViolations } from "./artifact-secrets.mjs";
+import {
+	isBinaryArtifactContent,
+	redactSecrets,
+	scanArtifactSecrets,
+	scanForSecrets,
+	structuredArtifactViolations,
+} from "./artifact-secrets.mjs";
 
 export {
-	MAX_BUNDLE_AGGREGATE_BYTES, MAX_BUNDLE_FILE_BYTES, MAX_BUNDLE_FILE_COUNT,
-	MAX_BUNDLE_PATH_BYTES, MAX_BUNDLE_PATH_COMPONENTS,
-	MAX_COMPRESSED_BUNDLE_BYTES, MAX_INFLATED_BUNDLE_JSON_BYTES,
-	PLATFORM_ARTIFACT_BUNDLE_END, PLATFORM_ARTIFACT_BUNDLE_FILE_MARKER,
-	PLATFORM_ARTIFACT_BUNDLE_PATH, PLATFORM_ARTIFACT_BUNDLE_START,
+	MAX_BUNDLE_AGGREGATE_BYTES,
+	MAX_BUNDLE_FILE_BYTES,
+	MAX_BUNDLE_FILE_COUNT,
+	MAX_BUNDLE_PATH_BYTES,
+	MAX_BUNDLE_PATH_COMPONENTS,
+	MAX_COMPRESSED_BUNDLE_BYTES,
+	MAX_INFLATED_BUNDLE_JSON_BYTES,
+	PLATFORM_ARTIFACT_BUNDLE_END,
+	PLATFORM_ARTIFACT_BUNDLE_FILE_MARKER,
+	PLATFORM_ARTIFACT_BUNDLE_PATH,
+	PLATFORM_ARTIFACT_BUNDLE_START,
 	isCanonicalPlatformBundlePath,
 };
 export { openRegularFileNoFollow };
@@ -37,7 +59,18 @@ const DAYS_TO_MS = 24 * HOURS_TO_MS;
 const LATEST_INDEX_NAME = "latest.json";
 const INLINE_BUNDLE_MAX_BYTES = 48 * 1024;
 const PLATFORM_ARTIFACT_TEXT_EXTENSIONS = new Set([
-	"ansi", "html", "js", "json", "jsonl", "log", "md", "mjs", "ts", "txt", "yaml", "yml",
+	"ansi",
+	"html",
+	"js",
+	"json",
+	"jsonl",
+	"log",
+	"md",
+	"mjs",
+	"ts",
+	"txt",
+	"yaml",
+	"yml",
 ]);
 
 function isTransportableTextPath(path) {
@@ -58,10 +91,14 @@ export function prunePlatformSmokeArtifacts(artifactRoot, retention = {}, option
 	const root = resolve(process.cwd(), artifactRoot);
 	const maxRunDirs = finiteNonNegativeInteger(retention.maxRunDirs) ? retention.maxRunDirs : undefined;
 	const maxAgeDays = finiteNonNegativeNumber(retention.maxAgeDays) ? retention.maxAgeDays : undefined;
-	const preserveRecentHours = finiteNonNegativeNumber(retention.preserveRecentHours) ? retention.preserveRecentHours : 24;
+	const preserveRecentHours = finiteNonNegativeNumber(retention.preserveRecentHours)
+		? retention.preserveRecentHours
+		: 24;
 	const enabled = retention.enabled !== false && (maxRunDirs !== undefined || maxAgeDays !== undefined);
 	const result = { root, enabled, removed: [], kept: [], ignored: [] };
-	if (!enabled || !existsSync(root)) return result;
+	if (!enabled || !existsSync(root)) {
+		return result;
+	}
 
 	const nowMs = finiteNonNegativeNumber(options.nowMs) ? options.nowMs : Date.now();
 	const preserveRecentMs = preserveRecentHours * HOURS_TO_MS;
@@ -88,7 +125,9 @@ export function prunePlatformSmokeArtifacts(artifactRoot, retention = {}, option
 	if (maxAgeMs !== undefined) {
 		const staleCutoffMs = nowMs - maxAgeMs;
 		for (const dir of runDirs) {
-			if (dir.timestampMs < staleCutoffMs) removeNames.add(dir.name);
+			if (dir.timestampMs < staleCutoffMs) {
+				removeNames.add(dir.name);
+			}
 		}
 	}
 
@@ -96,7 +135,9 @@ export function prunePlatformSmokeArtifacts(artifactRoot, retention = {}, option
 		const sortedNewestFirst = [...runDirs].sort((a, b) => b.timestampMs - a.timestampMs);
 		let remainingKeepSlots = maxRunDirs - protectedRecent.size;
 		for (const dir of sortedNewestFirst) {
-			if (protectedRecent.has(dir.name)) continue;
+			if (protectedRecent.has(dir.name)) {
+				continue;
+			}
 			if (remainingKeepSlots > 0) {
 				remainingKeepSlots--;
 				continue;
@@ -132,16 +173,21 @@ export function writeManifest(dir, expectedFiles) {
 	function walk(d) {
 		for (const entry of readdirSync(d, { withFileTypes: true })) {
 			const fp = resolve(d, entry.name);
-			if (entry.isDirectory()) walk(fp);
-			else if (entry.isFile()) actual.push(relative(dir, fp));
+			if (entry.isDirectory()) {
+				walk(fp);
+			} else if (entry.isFile()) {
+				actual.push(relative(dir, fp));
+			}
 		}
 	}
-	if (existsSync(dir)) walk(dir);
+	if (existsSync(dir)) {
+		walk(dir);
+	}
 
 	const manifest = {
 		expected: expectedFiles ?? [],
 		present: actual,
-		missing: (expectedFiles ?? []).filter(f => !actual.includes(f)),
+		missing: (expectedFiles ?? []).filter((f) => !actual.includes(f)),
 		writtenAt: new Date().toISOString(),
 	};
 	writeFileSync(resolve(dir, "artifact-manifest.json"), JSON.stringify(manifest, null, 2));
@@ -157,8 +203,12 @@ function safeArtifactPath(path) {
 }
 
 function isSensitiveTransportPath(root, path) {
-	return artifactRelativePath(root, path).split("/").some((name) =>
-		/^\.env/i.test(name) || /^auth\.json$/i.test(name) || /^(?:id_rsa|id_ed25519|.*\.pem|.*\.key)$/i.test(name));
+	return artifactRelativePath(root, path)
+		.split("/")
+		.some(
+			(name) =>
+				/^\.env/i.test(name) || /^auth\.json$/i.test(name) || /^(?:id_rsa|id_ed25519|.*\.pem|.*\.key)$/i.test(name),
+		);
 }
 
 /** Binary-safe scan of every bounded artifact file except non-artifact infrastructure. */
@@ -168,13 +218,18 @@ export function scanArtifacts(dir) {
 	function relativeDetails(root, path) {
 		const relativePath = artifactRelativePath(root, path) || ".";
 		const file = safeArtifactPath(relativePath);
-		for (const violation of scanForSecrets(relativePath)) findings.push({ file, violation });
+		for (const violation of scanForSecrets(relativePath)) {
+			findings.push({ file, violation });
+		}
 		return { relativePath, file };
 	}
 	walkArtifactTree(dir, {
-		directoryRead: (path, _parents, root) => failures.push({ file: relativeDetails(root, path).file, violation: "artifact scan directory-read" }),
-		fileRead: (path, _parents, root) => failures.push({ file: relativeDetails(root, path).file, violation: "artifact scan file-read" }),
-		nonRegular: (path, _parents, root) => failures.push({ file: relativeDetails(root, path).file, violation: "artifact scan non-regular-entry" }),
+		directoryRead: (path, _parents, root) =>
+			failures.push({ file: relativeDetails(root, path).file, violation: "artifact scan directory-read" }),
+		fileRead: (path, _parents, root) =>
+			failures.push({ file: relativeDetails(root, path).file, violation: "artifact scan file-read" }),
+		nonRegular: (path, _parents, root) =>
+			failures.push({ file: relativeDetails(root, path).file, violation: "artifact scan non-regular-entry" }),
 		file: (path, parents, root) => {
 			const { file } = relativeDetails(root, path);
 			const snapshot = boundedFileSnapshot(path, MAX_BUNDLE_FILE_BYTES, parents);
@@ -182,7 +237,12 @@ export function scanArtifacts(dir) {
 				failures.push({ file, violation: `artifact scan ${snapshot.reason}` });
 				return;
 			}
-			for (const violation of [...scanArtifactSecrets(path, snapshot.content), ...structuredArtifactViolations(path, snapshot.content)]) findings.push({ file, violation });
+			for (const violation of [
+				...scanArtifactSecrets(path, snapshot.content),
+				...structuredArtifactViolations(path, snapshot.content),
+			]) {
+				findings.push({ file, violation });
+			}
 		},
 	});
 	return failures.length > 0 ? failures : findings;
@@ -190,15 +250,24 @@ export function scanArtifacts(dir) {
 
 /** Write summary.json for a suite. */
 export function writeSummary(dir, data) {
-	writeFileSync(resolve(dir, "summary.json"), JSON.stringify({
-		...data,
-		writtenAt: new Date().toISOString(),
-	}, null, 2));
+	writeFileSync(
+		resolve(dir, "summary.json"),
+		JSON.stringify(
+			{
+				...data,
+				writtenAt: new Date().toISOString(),
+			},
+			null,
+			2,
+		),
+	);
 }
 
 function readJsonFile(path) {
 	const snapshot = boundedFileSnapshot(path);
-	if (!snapshot.ok) return undefined;
+	if (!snapshot.ok) {
+		return undefined;
+	}
 	try {
 		return JSON.parse(snapshot.content.toString("utf8"));
 	} catch {
@@ -207,20 +276,28 @@ function readJsonFile(path) {
 }
 
 function shouldTransportBundleFile(root, path, pathPrefix) {
-	if (isSensitiveTransportPath(root, path) || !isTransportableTextPath(path)) return false;
-	if (pathPrefix) return true;
+	if (isSensitiveTransportPath(root, path) || !isTransportableTextPath(path)) {
+		return false;
+	}
+	if (pathPrefix) {
+		return true;
+	}
 	const rel = relative(root, path).replace(/\\/g, "/");
-	return /^(?:artifacts\/(?:terminal\.(?:ansi|txt)|session\.jsonl|live-status\.json|pi-command\.json|bridge-diagnostics\.jsonl|abort-started\.txt)|logs\/(?:process-|leftover-process-check)[^/]*|cursor-sdk-events\/.*\/(?:session|metadata)\.json)$/i.test(rel);
+	return /^(?:artifacts\/(?:terminal\.(?:ansi|txt)|session\.jsonl|live-status\.json|pi-command\.json|bridge-diagnostics\.jsonl|abort-started\.txt)|logs\/(?:process-|leftover-process-check)[^/]*|cursor-sdk-events\/.*\/(?:session|metadata)\.json)$/i.test(
+		rel,
+	);
 }
 
 function singleFilePlatformArtifactBundle(pathPrefix, name, value) {
 	const content = `${JSON.stringify(value, null, 2)}\n`;
 	return {
-		files: [{
-			path: [pathPrefix || "artifacts", name].join("/"),
-			contentBase64: Buffer.from(content).toString("base64"),
-			size: Buffer.byteLength(content),
-		}],
+		files: [
+			{
+				path: [pathPrefix || "artifacts", name].join("/"),
+				contentBase64: Buffer.from(content).toString("base64"),
+				size: Buffer.byteLength(content),
+			},
+		],
 	};
 }
 
@@ -243,8 +320,11 @@ function bundleLimitArtifact(pathPrefix, reasons) {
 export function buildPlatformArtifactBundle(root, pathPrefix = "") {
 	const prefixViolations = scanForSecrets(pathPrefix);
 	if (prefixViolations.length > 0) {
-		return singleFilePlatformArtifactBundle("artifacts", "bundle-redaction-violations.json",
-			prefixViolations.map((violation) => ({ file: "[artifact-path-prefix]", violation })));
+		return singleFilePlatformArtifactBundle(
+			"artifacts",
+			"bundle-redaction-violations.json",
+			prefixViolations.map((violation) => ({ file: "[artifact-path-prefix]", violation })),
+		);
 	}
 	const files = [];
 	const findings = [];
@@ -258,15 +338,21 @@ export function buildPlatformArtifactBundle(root, pathPrefix = "") {
 			const rel = artifactRelativePath(canonicalRoot, path);
 			const file = safeArtifactPath(rel);
 			const pathViolations = scanForSecrets(rel);
-			for (const violation of pathViolations) findings.push({ file, violation });
+			for (const violation of pathViolations) {
+				findings.push({ file, violation });
+			}
 			const snapshot = boundedFileSnapshot(path, MAX_BUNDLE_FILE_BYTES, parents);
 			if (!snapshot.ok) {
 				limitReasons.push(snapshot.reason);
 				return;
 			}
 			const { content } = snapshot;
-			for (const violation of scanArtifactSecrets(path, content)) findings.push({ file, violation });
-			if (pathViolations.length > 0 || !shouldTransportBundleFile(canonicalRoot, path, pathPrefix)) return;
+			for (const violation of scanArtifactSecrets(path, content)) {
+				findings.push({ file, violation });
+			}
+			if (pathViolations.length > 0 || !shouldTransportBundleFile(canonicalRoot, path, pathPrefix)) {
+				return;
+			}
 			if (isBinaryArtifactContent(content)) {
 				limitReasons.push("binary-content");
 			} else if (files.length >= MAX_BUNDLE_FILE_COUNT) {
@@ -274,12 +360,18 @@ export function buildPlatformArtifactBundle(root, pathPrefix = "") {
 			} else if (aggregateBytes + content.length > MAX_BUNDLE_AGGREGATE_BYTES) {
 				limitReasons.push("aggregate-bytes");
 			} else {
-				files.push({ path: [pathPrefix, rel].filter(Boolean).join("/"), contentBase64: content.toString("base64"), size: content.length });
+				files.push({
+					path: [pathPrefix, rel].filter(Boolean).join("/"),
+					contentBase64: content.toString("base64"),
+					size: content.length,
+				});
 				aggregateBytes += content.length;
 			}
 		},
 	});
-	if (limitReasons.length > 0) return bundleLimitArtifact(pathPrefix, limitReasons);
+	if (limitReasons.length > 0) {
+		return bundleLimitArtifact(pathPrefix, limitReasons);
+	}
 	if (findings.length > 0) {
 		return singleFilePlatformArtifactBundle(pathPrefix, "bundle-redaction-violations.json", findings);
 	}
@@ -287,50 +379,93 @@ export function buildPlatformArtifactBundle(root, pathPrefix = "") {
 }
 
 function validatePlatformArtifactBundle(bundle) {
-	if (!bundle || typeof bundle !== "object" || Array.isArray(bundle) ||
-		Object.keys(bundle).length !== 1 || !Object.hasOwn(bundle, "files") ||
-		!Array.isArray(bundle.files) || bundle.files.length > MAX_BUNDLE_FILE_COUNT) return undefined;
+	if (
+		!bundle ||
+		typeof bundle !== "object" ||
+		Array.isArray(bundle) ||
+		Object.keys(bundle).length !== 1 ||
+		!Object.hasOwn(bundle, "files") ||
+		!Array.isArray(bundle.files) ||
+		bundle.files.length > MAX_BUNDLE_FILE_COUNT
+	) {
+		return undefined;
+	}
 	const files = [];
 	const paths = new Set();
 	let aggregateBytes = 0;
 	let pathComponents = 0;
 	for (const file of bundle.files) {
-		if (!file || typeof file !== "object" || Array.isArray(file) ||
-			Object.keys(file).length !== 3 || !Object.hasOwn(file, "path") ||
-			!Object.hasOwn(file, "contentBase64") || !Object.hasOwn(file, "size") ||
-			!isCanonicalPlatformBundlePath(file.path) || scanForSecrets(file.path).length > 0 ||
-			!isTransportableTextPath(file.path) || !Number.isSafeInteger(file.size) || file.size < 0 || file.size > MAX_BUNDLE_FILE_BYTES) return undefined;
-		if (paths.has(file.path)) return undefined;
+		if (
+			!file ||
+			typeof file !== "object" ||
+			Array.isArray(file) ||
+			Object.keys(file).length !== 3 ||
+			!Object.hasOwn(file, "path") ||
+			!Object.hasOwn(file, "contentBase64") ||
+			!Object.hasOwn(file, "size") ||
+			!isCanonicalPlatformBundlePath(file.path) ||
+			scanForSecrets(file.path).length > 0 ||
+			!isTransportableTextPath(file.path) ||
+			!Number.isSafeInteger(file.size) ||
+			file.size < 0 ||
+			file.size > MAX_BUNDLE_FILE_BYTES
+		) {
+			return undefined;
+		}
+		if (paths.has(file.path)) {
+			return undefined;
+		}
 		paths.add(file.path);
 		pathComponents += file.path.split("/").length;
-		if (pathComponents > MAX_BUNDLE_PATH_COMPONENTS) return undefined;
+		if (pathComponents > MAX_BUNDLE_PATH_COMPONENTS) {
+			return undefined;
+		}
 		aggregateBytes += file.size;
-		if (aggregateBytes > MAX_BUNDLE_AGGREGATE_BYTES) return undefined;
+		if (aggregateBytes > MAX_BUNDLE_AGGREGATE_BYTES) {
+			return undefined;
+		}
 		const content = decodeCanonicalBase64(file.contentBase64, file.size);
-		if (!content || content.length !== file.size || isBinaryArtifactContent(content) || scanArtifactSecrets(file.path, content).length > 0) return undefined;
+		if (
+			!content ||
+			content.length !== file.size ||
+			isBinaryArtifactContent(content) ||
+			scanArtifactSecrets(file.path, content).length > 0
+		) {
+			return undefined;
+		}
 		files.push({ path: file.path, content });
 	}
 	for (const path of paths) {
 		const segments = path.split("/");
 		for (let index = 1; index < segments.length; index++) {
-			if (paths.has(segments.slice(0, index).join("/"))) return undefined;
+			if (paths.has(segments.slice(0, index).join("/"))) {
+				return undefined;
+			}
 		}
 	}
 	return files;
 }
 
 function compressPlatformArtifactBundle(bundle) {
-	if (!validatePlatformArtifactBundle(bundle)) throw new Error("platform artifact bundle exceeds decoded limits");
+	if (!validatePlatformArtifactBundle(bundle)) {
+		throw new Error("platform artifact bundle exceeds decoded limits");
+	}
 	const serialized = Buffer.from(JSON.stringify(bundle));
-	if (serialized.length > MAX_INFLATED_BUNDLE_JSON_BYTES) throw new Error("platform artifact bundle exceeds inflated JSON limit");
+	if (serialized.length > MAX_INFLATED_BUNDLE_JSON_BYTES) {
+		throw new Error("platform artifact bundle exceeds inflated JSON limit");
+	}
 	let compressed;
 	try {
 		compressed = gzipSync(serialized, { level: 9, maxOutputLength: MAX_COMPRESSED_BUNDLE_BYTES });
 	} catch (error) {
-		if (error?.code === "ERR_BUFFER_TOO_LARGE") throw new Error("platform artifact bundle exceeds compressed limit");
+		if (error?.code === "ERR_BUFFER_TOO_LARGE") {
+			throw new Error("platform artifact bundle exceeds compressed limit");
+		}
 		throw error;
 	}
-	if (compressed.length > MAX_COMPRESSED_BUNDLE_BYTES) throw new Error("platform artifact bundle exceeds compressed limit");
+	if (compressed.length > MAX_COMPRESSED_BUNDLE_BYTES) {
+		throw new Error("platform artifact bundle exceeds compressed limit");
+	}
 	return compressed;
 }
 
@@ -353,7 +488,8 @@ export function formatPlatformArtifactBundle(bundle) {
 
 export function writePlatformArtifactBundle(root, pathPrefix = "") {
 	rmSync(PLATFORM_ARTIFACT_BUNDLE_PATH, { force: true });
-	const validPrefix = pathPrefix === "" || (isCanonicalPlatformBundlePath(pathPrefix) && scanForSecrets(pathPrefix).length === 0);
+	const validPrefix =
+		pathPrefix === "" || (isCanonicalPlatformBundlePath(pathPrefix) && scanForSecrets(pathPrefix).length === 0);
 	let bundle = validPrefix ? buildPlatformArtifactBundle(root, pathPrefix) : undefined;
 	let compressed;
 	if (!bundle || !validatePlatformArtifactBundle(bundle)) {
@@ -373,17 +509,21 @@ export function writePlatformArtifactBundle(root, pathPrefix = "") {
 		return bundle;
 	}
 	writeBundleSpillFile(PLATFORM_ARTIFACT_BUNDLE_PATH, compressed);
-	process.stdout.write(`${PLATFORM_ARTIFACT_BUNDLE_FILE_MARKER}${JSON.stringify({
-		path: PLATFORM_ARTIFACT_BUNDLE_PATH,
-		...platformArtifactBundleEnvelope(compressed),
-		encoding: "gzip",
-		contentBase64: undefined,
-	})}\n`);
+	process.stdout.write(
+		`${PLATFORM_ARTIFACT_BUNDLE_FILE_MARKER}${JSON.stringify({
+			path: PLATFORM_ARTIFACT_BUNDLE_PATH,
+			...platformArtifactBundleEnvelope(compressed),
+			encoding: "gzip",
+			contentBase64: undefined,
+		})}\n`,
+	);
 	return bundle;
 }
 
 export function isSafePlatformBundlePath(outputDir, bundlePath) {
-	if (!isCanonicalPlatformBundlePath(bundlePath)) return false;
+	if (!isCanonicalPlatformBundlePath(bundlePath)) {
+		return false;
+	}
 	const outPath = resolve(outputDir, bundlePath);
 	const rel = relative(outputDir, outPath).replace(/\\/g, "/");
 	return rel === bundlePath && !isAbsolute(rel);
@@ -396,21 +536,43 @@ export function extractPlatformArtifactBundle(outputDir, stdout) {
 	const failed = { ok: false, violations: [], extraction: "rejected" };
 	const start = stdout.indexOf(PLATFORM_ARTIFACT_BUNDLE_START);
 	const end = stdout.indexOf(PLATFORM_ARTIFACT_BUNDLE_END, start);
-	if (start === -1 || end === -1) return failed;
+	if (start === -1 || end === -1) {
+		return failed;
+	}
 	let bundle;
 	const payload = stdout.slice(start + PLATFORM_ARTIFACT_BUNDLE_START.length, end).trim();
-	if (Buffer.byteLength(payload) > MAX_INFLATED_BUNDLE_JSON_BYTES) return failed;
+	if (Buffer.byteLength(payload) > MAX_INFLATED_BUNDLE_JSON_BYTES) {
+		return failed;
+	}
 	try {
 		const parsed = JSON.parse(payload);
-		if (parsed?.encoding !== "gzip-base64" || typeof parsed.contentBase64 !== "string" ||
-			!Number.isSafeInteger(parsed.size) || parsed.size < 1 || parsed.size > MAX_COMPRESSED_BUNDLE_BYTES ||
-			typeof parsed.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(parsed.sha256)) return failed;
+		if (
+			parsed?.encoding !== "gzip-base64" ||
+			typeof parsed.contentBase64 !== "string" ||
+			!Number.isSafeInteger(parsed.size) ||
+			parsed.size < 1 ||
+			parsed.size > MAX_COMPRESSED_BUNDLE_BYTES ||
+			typeof parsed.sha256 !== "string" ||
+			!/^[0-9a-f]{64}$/.test(parsed.sha256)
+		) {
+			return failed;
+		}
 		const compressed = decodeCanonicalBase64(parsed.contentBase64, parsed.size);
-		if (!compressed || compressed.length !== parsed.size || createHash("sha256").update(compressed).digest("hex") !== parsed.sha256) return failed;
+		if (
+			!compressed ||
+			compressed.length !== parsed.size ||
+			createHash("sha256").update(compressed).digest("hex") !== parsed.sha256
+		) {
+			return failed;
+		}
 		bundle = JSON.parse(gunzipSync(compressed, { maxOutputLength: MAX_INFLATED_BUNDLE_JSON_BYTES }).toString("utf8"));
-	} catch { return failed; }
+	} catch {
+		return failed;
+	}
 	const decodedFiles = validatePlatformArtifactBundle(bundle);
-	if (!decodedFiles || decodedFiles.some((file) => !isSafePlatformBundlePath(outputDir, file.path))) return failed;
+	if (!decodedFiles || decodedFiles.some((file) => !isSafePlatformBundlePath(outputDir, file.path))) {
+		return failed;
+	}
 
 	const files = [];
 	const violations = [];
@@ -423,14 +585,24 @@ export function extractPlatformArtifactBundle(outputDir, stdout) {
 		if (file.path.endsWith("redaction-violations.json")) {
 			try {
 				const parsed = JSON.parse(text);
-				if (Array.isArray(parsed)) violations.push(...parsed.filter((item) => typeof item?.violation === "string").map((item) => ({
-					file: typeof item.file === "string" ? item.file : file.path, violation: item.violation,
-				})));
+				if (Array.isArray(parsed)) {
+					violations.push(
+						...parsed
+							.filter((item) => typeof item?.violation === "string")
+							.map((item) => ({
+								file: typeof item.file === "string" ? item.file : file.path,
+								violation: item.violation,
+							})),
+					);
+				}
 			} catch {}
 		}
 		// validatePlatformArtifactBundle already secret-scanned these bytes.
 		// Keep even malformed evidence verbatim for diagnosis; never repair it.
-		files.push({ path: file.path, content: /\.jsonl?$/i.test(file.path) ? file.content : Buffer.from(redactSecrets(text)) });
+		files.push({
+			path: file.path,
+			content: /\.jsonl?$/i.test(file.path) ? file.content : Buffer.from(redactSecrets(text)),
+		});
 	}
 
 	const extraction = writeExtractedFiles(outputDir, files);
@@ -448,11 +620,16 @@ function collectFiles(root) {
 		}
 		for (const entry of entries) {
 			const path = resolve(dir, entry.name);
-			if (entry.isDirectory()) walk(path);
-			else if (entry.isFile()) files.push(path);
+			if (entry.isDirectory()) {
+				walk(path);
+			} else if (entry.isFile()) {
+				files.push(path);
+			}
 		}
 	}
-	if (existsSync(root)) walk(root);
+	if (existsSync(root)) {
+		walk(root);
+	}
 	files.sort();
 	return files;
 }
@@ -462,9 +639,13 @@ function existingPath(path) {
 }
 
 function providerDebugPathFields(debugRoot) {
-	if (!existsSync(debugRoot)) return {};
+	if (!existsSync(debugRoot)) {
+		return {};
+	}
 	const providerDebugArtifacts = collectFiles(debugRoot);
-	const keyArtifacts = providerDebugArtifacts.filter((path) => /(?:^|[\\/])(?:session|summary|timeline|provider-events|bridge-events|wait-result)\.(?:json|jsonl)$/i.test(path));
+	const keyArtifacts = providerDebugArtifacts.filter((path) =>
+		/(?:^|[\\/])(?:session|summary|timeline|provider-events|bridge-events|wait-result)\.(?:json|jsonl)$/i.test(path),
+	);
 	const capped = keyArtifacts.slice(0, 40);
 	return {
 		providerDebugRoot: debugRoot,
@@ -495,13 +676,17 @@ function pathFields(suiteDir) {
 		...providerDebugPathFields(debugRoot),
 	};
 	for (const [key, value] of Object.entries(paths)) {
-		if (value === undefined) delete paths[key];
+		if (value === undefined) {
+			delete paths[key];
+		}
 	}
 	return paths;
 }
 
 function suiteIndexFromResult(result, artifactRoot) {
-	if (!result?.suiteDir) return undefined;
+	if (!result?.suiteDir) {
+		return undefined;
+	}
 	const suiteDir = resolve(result.suiteDir);
 	const summary = readJsonFile(resolve(suiteDir, "summary.json"));
 	const target = readJsonFile(resolve(suiteDir, "target.json"));
@@ -536,10 +721,11 @@ export function buildLatestPlatformSmokeIndex(config, runResults, metadata = {})
 	const artifactRoot = resolve(process.cwd(), config?.artifactRoot ?? ".artifacts/platform-smoke");
 	const targets = runResults.map(({ targetName, result }) => targetIndexesFromRun(targetName, result, artifactRoot));
 	const runIds = [...new Set(targets.flatMap((target) => target.runIds).filter(Boolean))].sort();
-	const newestRunId = runIds
-		.map((runId) => ({ runId, match: PLATFORM_SMOKE_RUN_DIR_PATTERN.exec(runId) }))
-		.filter((entry) => entry.match)
-		.sort((a, b) => Number(b.match[1]) - Number(a.match[1]))[0]?.runId ?? runIds.at(-1);
+	const newestRunId =
+		runIds
+			.map((runId) => ({ runId, match: PLATFORM_SMOKE_RUN_DIR_PATTERN.exec(runId) }))
+			.filter((entry) => entry.match)
+			.sort((a, b) => Number(b.match[1]) - Number(a.match[1]))[0]?.runId ?? runIds.at(-1);
 	return {
 		schemaVersion: 1,
 		kind: "platform-smoke-latest",
@@ -569,7 +755,9 @@ export function writeLatestPlatformSmokeIndex(config, runResults, metadata = {})
 /** Return concise existing evidence paths for a failed suite result. */
 export function platformSmokeSuiteEvidence(result, artifactRoot) {
 	const suite = suiteIndexFromResult(result, artifactRoot ?? ".artifacts/platform-smoke");
-	if (!suite) return undefined;
+	if (!suite) {
+		return undefined;
+	}
 	return {
 		suite: suite.suite,
 		artifactDir: suite.artifactDir,

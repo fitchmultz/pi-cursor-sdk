@@ -10,23 +10,19 @@ import {
 	PLATFORM_ARTIFACT_BUNDLE_START,
 } from "./artifact-bundle-contract.mjs";
 import { isStructuredArtifactViolation, redactSecrets } from "./artifact-secrets.mjs";
-import {
-	scanArtifacts,
-	writeCommand,
-	writeExitCode,
-	writeManifest,
-	writeSummary,
-} from "./artifacts.mjs";
+import { scanArtifacts, writeCommand, writeExitCode, writeManifest, writeSummary } from "./artifacts.mjs";
 import { runAssertions } from "./assertions.mjs";
 import { runOnLease, stopLease, warmupLease } from "./crabbox-runner.mjs";
 
 export function bundleExtractedCheck(id, bundle) {
-	const structuredViolations = bundle.extraction === "committed"
-		? bundle.violations.filter(({ violation }) => isStructuredArtifactViolation(violation)).length
-		: 0;
-	const detail = structuredViolations > 0
-		? ` (${structuredViolations} structured artifact violation${structuredViolations === 1 ? "" : "s"})`
-		: "";
+	const structuredViolations =
+		bundle.extraction === "committed"
+			? bundle.violations.filter(({ violation }) => isStructuredArtifactViolation(violation)).length
+			: 0;
+	const detail =
+		structuredViolations > 0
+			? ` (${structuredViolations} structured artifact violation${structuredViolations === 1 ? "" : "s"})`
+			: "";
 	return {
 		id,
 		fn: () => bundle.ok,
@@ -34,25 +30,23 @@ export function bundleExtractedCheck(id, bundle) {
 	};
 }
 
-export function finalizeSuiteArtifacts(
-	suiteDir,
-	checks,
-	summaryData,
-	expectedFiles,
-) {
+export function finalizeSuiteArtifacts(suiteDir, checks, summaryData, expectedFiles) {
 	const malformed = scanArtifacts(suiteDir).filter(({ violation }) => isStructuredArtifactViolation(violation));
-	checks = [...checks, {
-		id: "structured-artifacts-parseable",
-		fn: () => malformed.length === 0,
-		error: malformed.map(({ file, violation }) => `${file}: ${violation}`).join("; "),
-	}];
+	checks = [
+		...checks,
+		{
+			id: "structured-artifacts-parseable",
+			fn: () => malformed.length === 0,
+			error: malformed.map(({ file, violation }) => `${file}: ${violation}`).join("; "),
+		},
+	];
 	const assertions = runAssertions(suiteDir, checks);
 	writeSummary(suiteDir, { ...summaryData, ok: assertions.ok });
-	const expected = assertions.ok
-		? expectedFiles
-		: [...expectedFiles, "failures.md"];
+	const expected = assertions.ok ? expectedFiles : [...expectedFiles, "failures.md"];
 	const manifest = writeManifest(suiteDir, expected);
-	if (manifest.missing.length === 0) return { assertions, manifest };
+	if (manifest.missing.length === 0) {
+		return { assertions, manifest };
+	}
 
 	const finalAssertions = runAssertions(suiteDir, [
 		...checks,
@@ -63,10 +57,7 @@ export function finalizeSuiteArtifacts(
 		},
 	]);
 	writeSummary(suiteDir, { ...summaryData, ok: false });
-	const finalManifest = writeManifest(suiteDir, [
-		...expectedFiles,
-		"failures.md",
-	]);
+	const finalManifest = writeManifest(suiteDir, [...expectedFiles, "failures.md"]);
 	return { assertions: finalAssertions, manifest: finalManifest };
 }
 
@@ -78,24 +69,25 @@ export function writeRedactedFile(path, content) {
 export function writeSuiteRunArtifacts(suiteDir, result, startedAt, elapsed) {
 	writeRedactedFile(resolve(suiteDir, "crabbox.stdout.txt"), result.stdout);
 	writeRedactedFile(resolve(suiteDir, "crabbox.stderr.txt"), result.stderr);
-	writeFileSync(resolve(suiteDir, "crabbox.timing.json"), JSON.stringify({
-		startedAt: new Date(startedAt).toISOString(),
-		elapsedMs: elapsed,
-		code: result.code,
-		signal: result.signal,
-	}, null, 2));
+	writeFileSync(
+		resolve(suiteDir, "crabbox.timing.json"),
+		JSON.stringify(
+			{
+				startedAt: new Date(startedAt).toISOString(),
+				elapsedMs: elapsed,
+				code: result.code,
+				signal: result.signal,
+			},
+			null,
+			2,
+		),
+	);
 	writeExitCode(suiteDir, result.code, result.signal);
 }
 
 export function writeStopLeaseArtifacts(suiteDir, stopResult) {
-	writeRedactedFile(
-		resolve(suiteDir, "crabbox.stop.stdout.txt"),
-		stopResult.stdout ?? "",
-	);
-	writeRedactedFile(
-		resolve(suiteDir, "crabbox.stop.stderr.txt"),
-		stopResult.stderr ?? "",
-	);
+	writeRedactedFile(resolve(suiteDir, "crabbox.stop.stdout.txt"), stopResult.stdout ?? "");
+	writeRedactedFile(resolve(suiteDir, "crabbox.stop.stderr.txt"), stopResult.stderr ?? "");
 	writeFileSync(
 		resolve(suiteDir, "crabbox.stop.exit-code.txt"),
 		`code=${stopResult.code}\nsignal=${stopResult.signal ?? "none"}\n`,
@@ -126,7 +118,9 @@ export async function stopOwnedLease(targetName, leaseId, config, record) {
 		record(stopResult);
 	} catch (writeError) {
 		const stopped = `Crabbox stop exited ${stopResult.code} (signal ${stopResult.signal ?? "none"})`;
-		throw new Error(`${stopped} but writing its stop artifacts failed: ${errorMessage(writeError)}`, { cause: writeError });
+		throw new Error(`${stopped} but writing its stop artifacts failed: ${errorMessage(writeError)}`, {
+			cause: writeError,
+		});
 	}
 	return stopResult;
 }
@@ -139,7 +133,9 @@ export async function stopOwnedLease(targetName, leaseId, config, record) {
 export async function stopAfterSuiteError(suiteError, leaseId, stop) {
 	try {
 		const stopResult = await stop();
-		if (stopResult.code === 0) return suiteError;
+		if (stopResult.code === 0) {
+			return suiteError;
+		}
 		throw new Error(stopLeaseCheck(stopResult).error);
 	} catch (cleanupError) {
 		const message = `${errorMessage(suiteError)}; lease ${leaseId} cleanup or evidence capture also failed: ${errorMessage(cleanupError)}`;
@@ -155,13 +151,19 @@ export async function stopAfterSuiteError(suiteError, leaseId, stop) {
  * only an owned lease has a stopResult.
  */
 export async function withTargetLease({ config, targetName, suiteName, suiteDir, slug, leaseSession }, useLease) {
-	if (leaseSession) return { ok: true, value: await useLease(leaseSession) };
+	if (leaseSession) {
+		return { ok: true, value: await useLease(leaseSession) };
+	}
 	console.log(`  warmup ${targetName}...`);
 	const lease = await warmupLease(targetName, slug, config);
-	if (!lease.ok) return { ok: false, warmupFailure: failWarmup(suiteDir, targetName, suiteName, lease) };
-	const stop = () => stopOwnedLease(targetName, lease.leaseId, config, (stopResult) => writeStopLeaseArtifacts(suiteDir, stopResult));
+	if (!lease.ok) {
+		return { ok: false, warmupFailure: failWarmup(suiteDir, targetName, suiteName, lease) };
+	}
+	const stop = () =>
+		stopOwnedLease(targetName, lease.leaseId, config, (stopResult) => writeStopLeaseArtifacts(suiteDir, stopResult));
 	let value;
 	try {
+		config.signal?.throwIfAborted();
 		value = await useLease(lease);
 	} catch (suiteError) {
 		throw await stopAfterSuiteError(suiteError, lease.leaseId, stop);
@@ -169,27 +171,31 @@ export async function withTargetLease({ config, targetName, suiteName, suiteDir,
 	return { ok: true, value, stopResult: await stop() };
 }
 
+function waitForRetry(signal) {
+	signal?.throwIfAborted();
+	return new Promise((resolve, reject) => {
+		const timer = setTimeout(() => {
+			signal?.removeEventListener("abort", abort);
+			resolve();
+		}, 10_000);
+		function abort() {
+			clearTimeout(timer);
+			reject(signal.reason);
+		}
+		signal?.addEventListener("abort", abort, { once: true });
+	});
+}
+
 /** Runs a suite command with Crabbox's full-stdout capture under suiteDir, retrying one transient SSH failure without sync. */
-export async function runOnLeaseWithTransientRetry(
-	suiteDir,
-	targetName,
-	leaseId,
-	command,
-	options,
-	run = runOnLease,
-) {
+export async function runOnLeaseWithTransientRetry(suiteDir, targetName, leaseId, command, options, run = runOnLease) {
 	const captured = { ...options, captureStdoutPath: resolve(suiteDir, ".crabbox.remote.stdout.raw") };
 	const first = await run(targetName, leaseId, command, captured);
-	if (!isTransientCrabboxSshFailure(first)) return first;
-	writeRedactedFile(
-		resolve(suiteDir, "crabbox.retry1.stdout.txt"),
-		first.stdout,
-	);
-	writeRedactedFile(
-		resolve(suiteDir, "crabbox.retry1.stderr.txt"),
-		first.stderr,
-	);
-	await new Promise((resolveRetry) => setTimeout(resolveRetry, 10_000));
+	if (!isTransientCrabboxSshFailure(first)) {
+		return first;
+	}
+	writeRedactedFile(resolve(suiteDir, "crabbox.retry1.stdout.txt"), first.stdout);
+	writeRedactedFile(resolve(suiteDir, "crabbox.retry1.stderr.txt"), first.stderr);
+	await waitForRetry(options.config?.signal);
 	return await run(targetName, leaseId, command, { ...captured, sync: false });
 }
 
@@ -197,7 +203,9 @@ const ARTIFACT_CHUNK_BYTES = 32 * 1024;
 
 export async function fetchPlatformArtifactBundle(targetName, leaseId, stdout, config, run = runOnLease) {
 	const markerLine = stdout.split(/\r?\n/).find((line) => line.startsWith(PLATFORM_ARTIFACT_BUNDLE_FILE_MARKER));
-	if (!markerLine) return { ok: true, stdout };
+	if (!markerLine) {
+		return { ok: true, stdout };
+	}
 	let metadata;
 	try {
 		metadata = JSON.parse(markerLine.slice(PLATFORM_ARTIFACT_BUNDLE_FILE_MARKER.length));
@@ -223,13 +231,18 @@ export async function fetchPlatformArtifactBundle(targetName, leaseId, stdout, c
 			[
 				"node",
 				"scripts/platform-smoke/artifact-bundle-chunk.mjs",
-				"--path", metadata.path,
-				"--offset", String(offset),
-				"--length", String(length),
+				"--path",
+				metadata.path,
+				"--offset",
+				String(offset),
+				"--length",
+				String(length),
 			],
 			{ timeout: 120_000, sync: false, config },
 		);
-		if (result.code !== 0) return { ok: false, stdout, error: `artifact chunk ${offset} failed: ${result.stderr || result.stdout}` };
+		if (result.code !== 0) {
+			return { ok: false, stdout, error: `artifact chunk ${offset} failed: ${result.stderr || result.stdout}` };
+		}
 		const chunkLine = result.stdout.split(/\r?\n/).find((line) => line.startsWith("PLATFORM_BUNDLE_CHUNK_JSON="));
 		try {
 			const chunk = JSON.parse(chunkLine?.slice("PLATFORM_BUNDLE_CHUNK_JSON=".length));
@@ -263,12 +276,7 @@ export async function fetchPlatformArtifactBundle(targetName, leaseId, stdout, c
 
 function isTransientCrabboxSshFailure(result) {
 	const text = `${result.stdout}\n${result.stderr}`;
-	return (
-		result.code === 255 &&
-		/ssh: connect to host .*\b(Operation timed out|Connection timed out)\b/i.test(
-			text,
-		)
-	);
+	return result.code === 255 && /ssh: connect to host .*\b(Operation timed out|Connection timed out)\b/i.test(text);
 }
 
 export function failSuite(suiteDir, targetName, suiteName, message) {
@@ -283,14 +291,7 @@ export function failSuite(suiteDir, targetName, suiteName, message) {
 		suiteDir,
 		checks,
 		{ target: targetName, suite: suiteName, exitCode: 1, error: safeMessage },
-		[
-			"summary.json",
-			"target.json",
-			"suite.json",
-			"command.txt",
-			"exit-code.txt",
-			"assertions.json",
-		],
+		["summary.json", "target.json", "suite.json", "command.txt", "exit-code.txt", "assertions.json"],
 	);
 
 	return { ok: false, suiteDir, assertions };
@@ -301,5 +302,10 @@ export function failWarmup(suiteDir, targetName, suiteName, warmup) {
 	writeExitCode(suiteDir, warmup.code, warmup.signal);
 	writeRedactedFile(resolve(suiteDir, "crabbox.warmup.stdout.txt"), warmup.stdout);
 	writeRedactedFile(resolve(suiteDir, "crabbox.warmup.stderr.txt"), warmup.stderr);
-	return failSuite(suiteDir, targetName, suiteName, `Crabbox warmup failed (exit ${warmup.code}): ${warmup.stderr.slice(-500)}`);
+	return failSuite(
+		suiteDir,
+		targetName,
+		suiteName,
+		`Crabbox warmup failed (exit ${warmup.code}): ${warmup.stderr.slice(-500)}`,
+	);
 }

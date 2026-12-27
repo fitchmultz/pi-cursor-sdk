@@ -43,7 +43,10 @@ export const ARTIFACTS = {
 	summary: "summary.json",
 } as const;
 
-export function resolveCursorSdkEventDebugBaseDir(cwd: string, env: Record<string, string | undefined> = process.env): string {
+export function resolveCursorSdkEventDebugBaseDir(
+	cwd: string,
+	env: Record<string, string | undefined> = process.env,
+): string {
 	const raw = env[CURSOR_SDK_EVENT_DEBUG_DIR_ENV]?.trim();
 	return resolve(cwd, raw || ".debug/cursor-sdk-events");
 }

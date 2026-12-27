@@ -12,12 +12,12 @@ on:
         description: Failed unpublished automatic version
         required: false
         type: string
-        default: ''
+        default: ""
       supersede-source:
         description: Failed automatic version commit SHA
         required: false
         type: string
-        default: ''
+        default: ""
 
 permissions:
   contents: read

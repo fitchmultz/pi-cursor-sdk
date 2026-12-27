@@ -23,7 +23,11 @@ import { CLOUD_LIFECYCLE_ENTRY_TYPE, registerCursorCloudLifecycleLedger } from "
 import { registerCursorRuntimeControls } from "../src/cursor-state.js";
 import { registerCursorSessionScope } from "../src/cursor-session-scope.js";
 import { __testUtils as contextWindowCacheTestUtils } from "../src/context-window-cache.js";
-import { __testUtils as modelDiscoveryTestUtils, discoverModels, getCursorModelMetadata } from "../src/model-discovery.js";
+import {
+	__testUtils as modelDiscoveryTestUtils,
+	discoverModels,
+	getCursorModelMetadata,
+} from "../src/model-discovery.js";
 import { fingerprintApiKey, saveModelListCache } from "../src/model-list-cache.js";
 import { __testUtils as cursorSessionScopeTestUtils } from "../src/cursor-session-scope.js";
 import type { Context } from "@earendil-works/pi-ai";
@@ -37,7 +41,7 @@ async function setCursorModeForProviderTest(mode: "agent" | "plan", existing?: R
 		registerCursorSessionScope(pi);
 		registerCursorRuntimeControls(pi);
 	}
-	pi.getFlag.mockImplementation((name) => name === "cursor-mode" ? mode : undefined);
+	pi.getFlag.mockImplementation((name) => (name === "cursor-mode" ? mode : undefined));
 	await pi.runSessionStart({ model: makeModel("gpt-5.5@1m") });
 	return pi;
 }
@@ -51,10 +55,13 @@ describe("streamCursor prompt and model config", () => {
 		vi.stubEnv("PI_CURSOR_TEAM_ID", undefined);
 		vi.stubEnv("PI_CURSOR_SDK_DISABLE_MODEL_CACHE", undefined);
 		try {
-			saveModelListCache(fingerprintApiKey("key-a"), [{
-				id: "auto-smart", displayName: "Auto",
-				parameters: [{ id: "optimize_for", values: [{ value: "private" }] }],
-			}]);
+			saveModelListCache(fingerprintApiKey("key-a"), [
+				{
+					id: "auto-smart",
+					displayName: "Auto",
+					parameters: [{ id: "optimize_for", values: [{ value: "private" }] }],
+				},
+			]);
 			await discoverModels({ apiKey: "key-a", allowNetwork: false });
 			const id = "auto-smart@private";
 			expect(getCursorModelMetadata(id)?.selectionModelId).toBe("auto-smart");
@@ -64,13 +71,22 @@ describe("streamCursor prompt and model config", () => {
 			expect(getCursorModelMetadata(id)).toBeUndefined();
 
 			await discoverModels({ allowNetwork: false });
-			mockCreatedAgent({ send: vi.fn().mockResolvedValue({
-				id: "run-1", agentId: "agent-1", status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-				cancel: vi.fn(), supports: () => true, unsupportedReason: () => undefined,
-			}) });
+			mockCreatedAgent({
+				send: vi.fn().mockResolvedValue({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "finished",
+					wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
+					cancel: vi.fn(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				}),
+			});
 			await collectEvents(streamCursor(makeModel("auto-smart@cost"), makeContext(), { apiKey: "key-b" }));
-			expect(getCreatedAgentOptions().model).toEqual({ id: "auto-smart", params: [{ id: "optimize_for", value: "cost" }] });
+			expect(getCreatedAgentOptions().model).toEqual({
+				id: "auto-smart",
+				params: [{ id: "optimize_for", value: "cost" }],
+			});
 		} finally {
 			vi.unstubAllEnvs();
 			rmSync(root, { recursive: true, force: true });
@@ -83,7 +99,9 @@ describe("streamCursor prompt and model config", () => {
 			const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 			expect(getErrorEvent(events).error.errorMessage).toMatch(/PI_CURSOR_TEAM_ID.*positive safe integer/);
 			expect(mockedCreate).not.toHaveBeenCalled();
-		} finally { vi.unstubAllEnvs(); }
+		} finally {
+			vi.unstubAllEnvs();
+		}
 	});
 
 	it("leaves local safety controls to the SDK by default", async () => {
@@ -112,14 +130,18 @@ describe("streamCursor prompt and model config", () => {
 	it("restricts ordinary local turns to MCP without implicitly exposing Pi builtins", async () => {
 		process.env.PI_CURSOR_NATIVE_TOOLS = " off ";
 		process.env.PI_CURSOR_TOOL_MANIFEST = "1";
-		const send = vi.fn().mockResolvedValue({ id: "run-mcp", status: "finished",
-			wait: vi.fn().mockResolvedValue({ status: "finished", result: "done" }), supports: () => false });
+		const send = vi.fn().mockResolvedValue({
+			id: "run-mcp",
+			status: "finished",
+			wait: vi.fn().mockResolvedValue({ status: "finished", result: "done" }),
+			supports: () => false,
+		});
 		mockCreatedAgent({ send });
 		await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 		expect(getCreatedAgentOptions().tools).toEqual(["mcp"]);
 		expect(getCreatedAgentOptions()).not.toHaveProperty("agents");
 		expect(process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS).toBeUndefined();
-		const text = send.mock.calls[0][0].text;
+		const text = send.mock.calls[0]?.[0].text;
 		expect(text).toContain("Cursor native tools (including task/subagents): disabled");
 		expect(text).not.toContain("Shell: use explicit");
 		expect(text).not.toContain("Cursor-native subagents only");
@@ -163,9 +185,14 @@ describe("streamCursor prompt and model config", () => {
 
 	it("passes an explicit environment opt-out to the local SDK", async () => {
 		process.env.PI_CURSOR_SANDBOX = " off ";
-		mockCreatedAgent({ send: vi.fn().mockResolvedValue({
-			id: "run-off", status: "finished", wait: async () => ({ status: "finished", result: "done" }), supports: () => false,
-		}) });
+		mockCreatedAgent({
+			send: vi.fn().mockResolvedValue({
+				id: "run-off",
+				status: "finished",
+				wait: async () => ({ status: "finished", result: "done" }),
+				supports: () => false,
+			}),
+		});
 		await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 		expect(getCreatedAgentOptions().local?.sandboxOptions).toEqual({ enabled: false });
 	});
@@ -195,7 +222,10 @@ describe("streamCursor prompt and model config", () => {
 		const cwd = join(root, "repo");
 		mkdirSync(join(cwd, ".pi"), { recursive: true });
 		writeFileSync(join(cwd, ".pi", "settings.json"), "{}\n");
-		writeFileSync(join(cwd, ".pi", "cursor-sdk.json"), JSON.stringify({ local: { autoReview: true, sandboxOptions: { enabled: true } } }));
+		writeFileSync(
+			join(cwd, ".pi", "cursor-sdk.json"),
+			JSON.stringify({ local: { autoReview: true, sandboxOptions: { enabled: true } } }),
+		);
 		cursorSessionScopeTestUtils.set(cwd, "/tmp/session-local-safety.jsonl", "test-session", true);
 		mockCreatedAgent({
 			send: vi.fn().mockResolvedValue({
@@ -263,7 +293,11 @@ describe("streamCursor prompt and model config", () => {
 
 	it.each([
 		["PI_CURSOR_RUNTIME", "remote", 'Invalid PI_CURSOR_RUNTIME "remote". Use "local" or "cloud".'],
-		["PI_CURSOR_CLOUD_CONTEXT", "reuse", 'Invalid PI_CURSOR_CLOUD_CONTEXT "reuse". Use "never", "fresh", or "bootstrap".'],
+		[
+			"PI_CURSOR_CLOUD_CONTEXT",
+			"reuse",
+			'Invalid PI_CURSOR_CLOUD_CONTEXT "reuse". Use "never", "fresh", or "bootstrap".',
+		],
 	])("fails before SDK agent calls for invalid %s", async (envName, value, expectedError) => {
 		const mockSend = vi.fn();
 		mockCreatedAgent({ send: mockSend });
@@ -410,7 +444,13 @@ describe("streamCursor prompt and model config", () => {
 		process.env.PI_CURSOR_RUNTIME = "cloud";
 		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
 		process.env.PI_CURSOR_CLOUD_ACK = "1";
-		cursorSessionScopeTestUtils.set(process.cwd(), "/tmp/session-cloud-name.jsonl", "test-session", true, "  Cloud\tstatus\u001b slice\0  ");
+		cursorSessionScopeTestUtils.set(
+			process.cwd(),
+			"/tmp/session-cloud-name.jsonl",
+			"test-session",
+			true,
+			"  Cloud\tstatus\u001b slice\0  ",
+		);
 		mockCreatedAgent({
 			agentId: "bc-00000000-0000-0000-0000-000000000001",
 			send: vi.fn().mockResolvedValue({
@@ -462,16 +502,25 @@ describe("streamCursor prompt and model config", () => {
 		const mockSend = vi.fn();
 		mockedCreate.mockImplementation(async () => {
 			abortController.abort();
-			return asMockSdkAgent({ agentId: "bc-00000000-0000-0000-0000-000000000001", send: mockSend, [Symbol.asyncDispose]: mockDispose });
+			return asMockSdkAgent({
+				agentId: "bc-00000000-0000-0000-0000-000000000001",
+				send: mockSend,
+				[Symbol.asyncDispose]: mockDispose,
+			});
 		});
 
-		await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key", signal: abortController.signal }));
+		await collectEvents(
+			streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key", signal: abortController.signal }),
+		);
 
 		expect(mockSend).not.toHaveBeenCalled();
-		expect(lifecyclePi.appendEntry).toHaveBeenCalledWith(CLOUD_LIFECYCLE_ENTRY_TYPE, expect.objectContaining({
-			action: "record",
-			agentId: "bc-00000000-0000-0000-0000-000000000001",
-		}));
+		expect(lifecyclePi.appendEntry).toHaveBeenCalledWith(
+			CLOUD_LIFECYCLE_ENTRY_TYPE,
+			expect.objectContaining({
+				action: "record",
+				agentId: "bc-00000000-0000-0000-0000-000000000001",
+			}),
+		);
 		expect(mockDispose).toHaveBeenCalledTimes(1);
 	});
 
@@ -569,10 +618,15 @@ describe("streamCursor prompt and model config", () => {
 		context.tools = [];
 
 		try {
-			await collectEvents(streamCursor(makeModel("gpt-5.5@272k"), context, { apiKey: "test-key", reasoning: "medium" }));
+			await collectEvents(
+				streamCursor(makeModel("gpt-5.5@272k"), context, { apiKey: "test-key", reasoning: "medium" }),
+			);
 		} finally {
-			if (previousManifest === undefined) delete process.env.PI_CURSOR_TOOL_MANIFEST;
-			else process.env.PI_CURSOR_TOOL_MANIFEST = previousManifest;
+			if (previousManifest === undefined) {
+				delete process.env.PI_CURSOR_TOOL_MANIFEST;
+			} else {
+				process.env.PI_CURSOR_TOOL_MANIFEST = previousManifest;
+			}
 		}
 
 		const sentMessage = mockSend.mock.calls[0]?.[0] as { text: string };
@@ -642,14 +696,19 @@ describe("streamCursor prompt and model config", () => {
 
 		await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
 
-		expect(mockedCreate).toHaveBeenCalledWith(expect.objectContaining({
-			mode: "plan",
-			model: { id: "gpt-5.5", params: [
-				{ id: "context", value: "1m" },
-				{ id: "fast", value: "false" },
-				{ id: "reasoning", value: "none" },
-			] },
-		}));
+		expect(mockedCreate).toHaveBeenCalledWith(
+			expect.objectContaining({
+				mode: "plan",
+				model: {
+					id: "gpt-5.5",
+					params: [
+						{ id: "context", value: "1m" },
+						{ id: "fast", value: "false" },
+						{ id: "reasoning", value: "none" },
+					],
+				},
+			}),
+		);
 		expect(mockSend.mock.calls[0]?.[1]).toMatchObject({
 			mode: "plan",
 			model: {
@@ -733,7 +792,10 @@ describe("streamCursor prompt and model config", () => {
 			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
 		});
 
-		const stream = streamCursor(makeModel("gpt-latest@272k"), makeContext(), { apiKey: "test-key", reasoning: "medium" });
+		const stream = streamCursor(makeModel("gpt-latest@272k"), makeContext(), {
+			apiKey: "test-key",
+			reasoning: "medium",
+		});
 		await collectEvents(stream);
 
 		expect(mockedCreate).toHaveBeenCalledWith(
@@ -751,45 +813,84 @@ describe("streamCursor prompt and model config", () => {
 
 	it.each([
 		{
-			modelId: "gpt-5.5@1m", reasoning: "medium", supportsThinking: true,
-			selection: { id: "gpt-5.5", params: [
-				{ id: "context", value: "1m" }, { id: "fast", value: "false" }, { id: "reasoning", value: "medium" },
-			] },
+			modelId: "gpt-5.5@1m",
+			reasoning: "medium",
+			supportsThinking: true,
+			selection: {
+				id: "gpt-5.5",
+				params: [
+					{ id: "context", value: "1m" },
+					{ id: "fast", value: "false" },
+					{ id: "reasoning", value: "medium" },
+				],
+			},
 		},
 		{
-			modelId: "gpt-5.5@272k", reasoning: "xhigh", supportsThinking: true,
-			selection: { id: "gpt-5.5", params: [
-				{ id: "context", value: "272k" }, { id: "fast", value: "false" }, { id: "reasoning", value: "extra-high" },
-			] },
+			modelId: "gpt-5.5@272k",
+			reasoning: "xhigh",
+			supportsThinking: true,
+			selection: {
+				id: "gpt-5.5",
+				params: [
+					{ id: "context", value: "272k" },
+					{ id: "fast", value: "false" },
+					{ id: "reasoning", value: "extra-high" },
+				],
+			},
 		},
 		{
-			modelId: "claude-opus-4-7@1m", reasoning: "xhigh", supportsThinking: true,
-			selection: { id: "claude-opus-4-7", params: [
-				{ id: "context", value: "1m" }, { id: "effort", value: "xhigh" }, { id: "thinking", value: "true" },
-			] },
+			modelId: "claude-opus-4-7@1m",
+			reasoning: "xhigh",
+			supportsThinking: true,
+			selection: {
+				id: "claude-opus-4-7",
+				params: [
+					{ id: "context", value: "1m" },
+					{ id: "effort", value: "xhigh" },
+					{ id: "thinking", value: "true" },
+				],
+			},
 		},
 		{
-			modelId: "claude-sonnet-4-6@1m", reasoning: undefined, supportsThinking: true,
-			selection: { id: "claude-sonnet-4-6", params: [
-				{ id: "context", value: "1m" }, { id: "thinking", value: "false" },
-			] },
+			modelId: "claude-sonnet-4-6@1m",
+			reasoning: undefined,
+			supportsThinking: true,
+			selection: {
+				id: "claude-sonnet-4-6",
+				params: [
+					{ id: "context", value: "1m" },
+					{ id: "thinking", value: "false" },
+				],
+			},
 		},
 		{
-			modelId: "gemini-3.1-pro", reasoning: undefined, supportsThinking: false,
+			modelId: "gemini-3.1-pro",
+			reasoning: undefined,
+			supportsThinking: false,
 			selection: { id: "gemini-3.1-pro" },
 		},
-	] as const)("passes $modelId with pi thinking=$reasoning to Agent.create", async ({ modelId, reasoning, supportsThinking, selection }) => {
-		mockCreatedAgent({
-			send: vi.fn().mockResolvedValue({
-				id: "run-1", agentId: "agent-1", status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-				cancel: vi.fn(), supports: () => true, unsupportedReason: () => undefined,
-			}),
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
-		});
-		await collectEvents(streamCursor(
-			{ ...makeModel(modelId), reasoning: supportsThinking }, makeContext(), { apiKey: "test-key", reasoning },
-		));
-		expect(mockedCreate).toHaveBeenCalledWith(expect.objectContaining({ model: selection }));
-	});
+	] as const)(
+		"passes $modelId with pi thinking=$reasoning to Agent.create",
+		async ({ modelId, reasoning, supportsThinking, selection }) => {
+			mockCreatedAgent({
+				send: vi.fn().mockResolvedValue({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "finished",
+					wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
+					cancel: vi.fn(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				}),
+				[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			});
+			await collectEvents(
+				streamCursor({ ...makeModel(modelId), reasoning: supportsThinking }, makeContext(), {
+					apiKey: "test-key",
+					...(reasoning !== undefined && { reasoning }),
+				}),
+			);
+			expect(mockedCreate).toHaveBeenCalledWith(expect.objectContaining({ model: selection }));
+		},
+	);
 });

@@ -1,6 +1,6 @@
 import { captureProviderTestOwnership } from "./helpers/cursor-provider-ownership.js";
 import { makeModel, makeContext } from "./helpers/pi-harness.js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 import { installedCursorModules } from "./helpers/cursor-sdk-installed-modules.js";
 import {
 	installCursorMcpToolTimeoutOverride,
@@ -18,7 +18,9 @@ afterEach(() => {
 async function offlineInstalledMcpClient() {
 	const modules = await installedCursorModules();
 	const exports = modules("/@modelcontextprotocol/sdk/dist/esm/client/index.js");
-	const Client = Object.values(exports).find((value: any) => typeof value === "function" && typeof value.prototype?.callTool === "function") as any;
+	const Client = Object.values(exports).find(
+		(value: any) => typeof value === "function" && typeof value.prototype?.callTool === "function",
+	) as any;
 	expect(Client).toBeTypeOf("function");
 	const timers: number[] = [];
 	const original = globalThis.setTimeout;
@@ -27,13 +29,21 @@ async function offlineInstalledMcpClient() {
 		return original(callback, delay, ...args);
 	}) as typeof setTimeout);
 	const transport = {
-		start: async () => {}, close: async () => { transport.onclose?.(); },
+		start: async () => {},
+		close: async () => {
+			transport.onclose?.();
+		},
 		send: async (message: any) => {
 			if (message.method === "initialize") {
-				transport.onmessage?.({ jsonrpc: "2.0", id: message.id, result: {
-					protocolVersion: "2025-11-25", capabilities: { tools: {}, prompts: {} },
-					serverInfo: { name: "offline", version: "1" },
-				} });
+				transport.onmessage?.({
+					jsonrpc: "2.0",
+					id: message.id,
+					result: {
+						protocolVersion: "2025-11-25",
+						capabilities: { tools: {}, prompts: {} },
+						serverInfo: { name: "offline", version: "1" },
+					},
+				});
 			}
 		},
 		onmessage: undefined as ((message: any) => void) | undefined,
@@ -87,10 +97,15 @@ describe("Cursor MCP timeout override", () => {
 			const send = vi.spyOn(transport, "send");
 			const onprogress = vi.fn();
 			timers.length = 0;
-			pending = client.callTool({ name: "offline" }, undefined, {
-				timeout: 120_000, resetTimeoutOnProgress: true, onprogress,
-			}).catch(() => {});
+			pending = client
+				.callTool({ name: "offline" }, undefined, {
+					timeout: 120_000,
+					resetTimeoutOnProgress: true,
+					onprogress,
+				})
+				.catch(() => {});
 			expect(timers).toEqual([3_600_000]);
+			assert.isDefined(send.mock.calls[0]);
 			const progressToken = send.mock.calls[0][0].params._meta.progressToken;
 
 			// Changing the default for future calls must not change this request.
@@ -98,7 +113,9 @@ describe("Cursor MCP timeout override", () => {
 			installCursorMcpToolTimeoutOverride();
 			timers.length = 0;
 			transport.onmessage?.({
-				jsonrpc: "2.0", method: "notifications/progress", params: { progressToken, progress: 1 },
+				jsonrpc: "2.0",
+				method: "notifications/progress",
+				params: { progressToken, progress: 1 },
 			});
 			await new Promise<void>((resolve) => setImmediate(resolve));
 			expect(onprogress).toHaveBeenCalledOnce();
@@ -123,7 +140,8 @@ describe("Cursor MCP timeout override", () => {
 			await client.connect(transport);
 			installCursorMcpToolTimeoutOverride();
 			const cursorSetTimeout = globalThis.setTimeout;
-			const laterSetTimeout = ((...args: any[]) => Reflect.apply(cursorSetTimeout, globalThis, args)) as typeof setTimeout;
+			const laterSetTimeout = ((...args: any[]) =>
+				Reflect.apply(cursorSetTimeout, globalThis, args)) as typeof setTimeout;
 			globalThis.setTimeout = laterSetTimeout;
 			expect(callToolDelays()).toEqual([3_600_000]);
 
@@ -161,7 +179,8 @@ describe("Cursor MCP timeout override", () => {
 			planCursorSessionSend: vi.fn(),
 			resetSessionCursorAgent: vi.fn(),
 		}));
-		const { prepareCursorProviderTurn, resolveCursorProviderTurnConfig } = await import("../src/cursor-provider-turn-prepare.js");
+		const { prepareCursorProviderTurn, resolveCursorProviderTurnConfig } =
+			await import("../src/cursor-provider-turn-prepare.js");
 
 		await expect(
 			prepareCursorProviderTurn({

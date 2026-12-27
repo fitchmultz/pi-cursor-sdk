@@ -7,7 +7,9 @@ import { detectCards, writeCardArtifacts } from "./card-detect.mjs";
 function pngSize(path) {
 	try {
 		const buffer = readFileSync(path);
-		if (buffer.length < 24 || buffer.toString("ascii", 1, 4) !== "PNG") return undefined;
+		if (buffer.length < 24 || buffer.toString("ascii", 1, 4) !== "PNG") {
+			return undefined;
+		}
 		return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20), bytes: buffer.length };
 	} catch {
 		return undefined;
@@ -19,7 +21,9 @@ function safeFileName(id) {
 }
 
 function makeRegex(spec, key = "pattern") {
-	if (!spec?.[key]) return undefined;
+	if (!spec?.[key]) {
+		return undefined;
+	}
 	try {
 		return new RegExp(spec[key], spec.flags ?? "i");
 	} catch {
@@ -31,9 +35,13 @@ export function findVisualEvidenceItems(lines, specs = []) {
 	return specs.map((spec) => {
 		const regex = makeRegex(spec);
 		const wrappedRegex = makeRegex(spec, "wrappedPattern");
-		if (!regex) return { id: spec.id, ok: false, error: `invalid regex: ${spec.pattern}` };
+		if (!regex) {
+			return { id: spec.id, ok: false, error: `invalid regex: ${spec.pattern}` };
+		}
 		const lineIndex = lines.findIndex((_line, index) => matchesWrappedLineAt(lines, index, regex, wrappedRegex));
-		if (lineIndex === -1) return { id: spec.id, ok: false, pattern: spec.pattern };
+		if (lineIndex === -1) {
+			return { id: spec.id, ok: false, pattern: spec.pattern };
+		}
 		return { id: spec.id, ok: true, pattern: spec.pattern, lineIndex, line: lines[lineIndex] };
 	});
 }
@@ -95,7 +103,9 @@ export async function collectVisualEvidence({ htmlPath, pngPath, outDir, specs =
 		const lines = await page.evaluate(() => {
 			const term = window.__piVisualSmokeTerminal;
 			const buffer = term?.buffer?.active;
-			if (!buffer) return [];
+			if (!buffer) {
+				return [];
+			}
 			const out = [];
 			for (let index = 0; index < buffer.length; index++) {
 				out.push(buffer.getLine(index)?.translateToString(true) ?? "");
@@ -118,23 +128,47 @@ export async function collectVisualEvidence({ htmlPath, pngPath, outDir, specs =
 			}
 		}
 	} catch (error) {
-		evidence.checks.push({ id: "visual-playwright", ok: false, error: error instanceof Error ? error.message : String(error) });
+		evidence.checks.push({
+			id: "visual-playwright",
+			ok: false,
+			error: error instanceof Error ? error.message : String(error),
+		});
 	} finally {
-		if (browser) await browser.close();
+		if (browser) {
+			await browser.close();
+		}
 	}
 
 	const style = evidence.style;
 	const png = evidence.png;
 	evidence.checks.push(
-		{ id: "visual-png-size", ok: Boolean(png && png.width >= 800 && png.height >= 500 && png.bytes > 10_000), value: png },
+		{
+			id: "visual-png-size",
+			ok: Boolean(png && png.width >= 800 && png.height >= 500 && png.bytes > 10_000),
+			value: png,
+		},
 		{ id: "visual-terminal-present", ok: style?.terminalPresent === true },
 		{ id: "visual-xterm-buffer", ok: Number(style?.bufferLength ?? 0) >= 10, value: style?.bufferLength ?? 0 },
 		{ id: "visual-xterm-rows", ok: Number(style?.rowCount ?? 0) >= 20, value: style?.rowCount ?? 0 },
 		{ id: "visual-xterm-styled-spans", ok: Number(style?.spanCount ?? 0) >= 10, value: style?.spanCount ?? 0 },
-		{ id: "visual-terminal-theme", ok: style?.terminalBackground === "rgb(11, 15, 20)" && style?.terminalBorderColor !== "rgba(0, 0, 0, 0)" && style?.terminalBorderRadius !== "0px", value: style },
+		{
+			id: "visual-terminal-theme",
+			ok:
+				style?.terminalBackground === "rgb(11, 15, 20)" &&
+				style?.terminalBorderColor !== "rgba(0, 0, 0, 0)" &&
+				style?.terminalBorderRadius !== "0px",
+			value: style,
+		},
 	);
 	for (const item of evidence.items) {
-		evidence.checks.push({ id: `visual-evidence-${item.id}`, ok: item.ok === true, line: item.line, screenshot: item.screenshot, pattern: item.pattern, error: item.error });
+		evidence.checks.push({
+			id: `visual-evidence-${item.id}`,
+			ok: item.ok === true,
+			line: item.line,
+			screenshot: item.screenshot,
+			pattern: item.pattern,
+			error: item.error,
+		});
 	}
 	evidence.ok = evidence.checks.every((check) => check.ok);
 	writeCardArtifacts(outDir, cards);

@@ -59,7 +59,10 @@ describe("cursor-tool-manifest", () => {
 
 	it("distinguishes disabled bridge from empty exposure", () => {
 		const disabled = buildCursorToolManifestText({ piBridgeEnabled: false });
-		const empty = buildCursorToolManifestText({ piBridgeEnabled: true, bridgeSnapshot: { tools: [], mcpToolNameToPiToolName: new Map(), piToolNameToMcpToolName: new Map() } });
+		const empty = buildCursorToolManifestText({
+			piBridgeEnabled: true,
+			bridgeSnapshot: { tools: [], mcpToolNameToPiToolName: new Map(), piToolNameToMcpToolName: new Map() },
+		});
 		expect(disabled).toContain("Pi bridge: disabled");
 		expect(disabled).not.toContain("SwitchMode");
 		expect(empty).toContain("no pi__* tools exposed");

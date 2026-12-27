@@ -3,11 +3,7 @@ import { join } from "node:path";
 import { describe, it, expect, vi } from "vitest";
 import ts from "@typescript/typescript6";
 import { resolveInstalledPackageRoot } from "./helpers/installed-package.js";
-import {
-	buildCursorModelSelection,
-	getCursorModelMetadata,
-	__testUtils,
-} from "../src/model-discovery.js";
+import { buildCursorModelSelection, getCursorModelMetadata, __testUtils } from "../src/model-discovery.js";
 import type { ModelListItem } from "@cursor/sdk";
 import { FALLBACK_MODEL_ITEMS } from "../src/cursor-fallback-models.generated.js";
 
@@ -21,7 +17,9 @@ function register(items: ModelListItem[]) {
 function grok47Fixture(): ModelListItem {
 	// Retained SDK catalog capture, not an invented model/default contract.
 	const item = FALLBACK_MODEL_ITEMS.find(({ id }) => id === "grok-4.7");
-	if (!item) throw new Error("grok-4.7 fallback fixture missing");
+	if (!item) {
+		throw new Error("grok-4.7 fallback fixture missing");
+	}
 	return structuredClone(item);
 }
 
@@ -69,63 +67,18 @@ describe("buildCursorModelSelection", () => {
 		});
 	});
 
-	it.each([
-		{ id: "gemini-3.8-flash", defaultEffort: "high" },
-	])("maps generated $id reasoning_effort controls without changing catalog defaults", ({ id, defaultEffort }) => {
-		const gemini = FALLBACK_MODEL_ITEMS.find((item) => item.id === id);
-		if (!gemini) throw new Error(`${id} fallback fixture missing`);
-		const original = structuredClone(gemini);
-		const [model] = register([gemini]);
+	it.each([{ id: "gemini-3.8-flash", defaultEffort: "high" }])(
+		"maps generated $id reasoning_effort controls without changing catalog defaults",
+		({ id, defaultEffort }) => {
+			const gemini = FALLBACK_MODEL_ITEMS.find((item) => item.id === id);
+			if (!gemini) {
+				throw new Error(`${id} fallback fixture missing`);
+			}
+			const original = structuredClone(gemini);
+			const [model] = register([gemini]);
 
-		expect(model).toMatchObject({
-			id: gemini.id,
-			reasoning: true,
-			thinkingLevelMap: {
-				off: null,
-				minimal: null,
-				low: "low",
-				medium: "medium",
-				high: "high",
-				xhigh: null,
-				max: null,
-			},
-		});
-		for (const level of ["low", "medium", "high"] as const) {
-			expect(buildCursorModelSelection(gemini.id, level)).toEqual({
-				id: gemini.id,
-				params: [{ id: "reasoning_effort", value: level }],
-			});
-		}
-		for (const level of ["off", "minimal", "xhigh", "max"] as const) {
-			expect(buildCursorModelSelection(gemini.id, level)).toEqual({
-				id: gemini.id,
-				params: [{ id: "reasoning_effort", value: defaultEffort }],
-			});
-		}
-		expect(getCursorModelMetadata(gemini.id)?.defaultParams).toEqual([{ id: "reasoning_effort", value: defaultEffort }]);
-		expect(gemini).toEqual(original);
-	});
-
-	it.each([
-		{ id: "gemini-4-argon", defaultEffort: "medium", defaultContext: "1m", contexts: ["300k", "1m"] as const },
-		{ id: "gemini-4-carbon", defaultEffort: "medium", defaultContext: "1m", contexts: ["300k", "1m"] as const },
-		{ id: "gemini-4-hydrogen", defaultEffort: "high", defaultContext: "1m", contexts: ["300k", "1m"] as const, xhigh: "xhigh" as const },
-		{ id: "gemini-4-neon", defaultEffort: "high", defaultContext: "1m", contexts: ["300k", "1m"] as const, xhigh: "xhigh" as const },
-	])("maps generated $id context and reasoning_effort controls without changing catalog defaults", ({ id, defaultEffort, defaultContext, contexts, xhigh }) => {
-		const gemini = FALLBACK_MODEL_ITEMS.find((item) => item.id === id);
-		if (!gemini) throw new Error(`${id} fallback fixture missing`);
-		const original = structuredClone(gemini);
-		const models = register([gemini]);
-		const expectedIds = contexts.map((context) => `${id}@${context}`);
-		expect(models.map((model) => model.id).sort()).toEqual([...expectedIds].sort());
-
-		const supportedLevels = xhigh ? (["low", "medium", "high", "xhigh"] as const) : (["low", "medium", "high"] as const);
-		const unsupportedLevels = xhigh ? (["off", "minimal", "max"] as const) : (["off", "minimal", "xhigh", "max"] as const);
-		for (const context of contexts) {
-			const modelId = `${id}@${context}`;
-			const model = models.find((entry) => entry.id === modelId);
 			expect(model).toMatchObject({
-				id: modelId,
+				id: gemini.id,
 				reasoning: true,
 				thinkingLevelMap: {
 					off: null,
@@ -133,42 +86,115 @@ describe("buildCursorModelSelection", () => {
 					low: "low",
 					medium: "medium",
 					high: "high",
-					xhigh: xhigh ?? null,
+					xhigh: null,
 					max: null,
 				},
 			});
-			for (const level of supportedLevels) {
-				expect(buildCursorModelSelection(modelId, level)).toEqual({
-					id,
-					params: [
-						{ id: "context", value: context },
-						{ id: "reasoning_effort", value: level },
-					],
+			for (const level of ["low", "medium", "high"] as const) {
+				expect(buildCursorModelSelection(gemini.id, level)).toEqual({
+					id: gemini.id,
+					params: [{ id: "reasoning_effort", value: level }],
 				});
 			}
-			for (const level of unsupportedLevels) {
-				expect(buildCursorModelSelection(modelId, level)).toEqual({
-					id,
-					params: [
+			for (const level of ["off", "minimal", "xhigh", "max"] as const) {
+				expect(buildCursorModelSelection(gemini.id, level)).toEqual({
+					id: gemini.id,
+					params: [{ id: "reasoning_effort", value: defaultEffort }],
+				});
+			}
+			expect(getCursorModelMetadata(gemini.id)?.defaultParams).toEqual([
+				{ id: "reasoning_effort", value: defaultEffort },
+			]);
+			expect(gemini).toEqual(original);
+		},
+	);
+
+	it.each([
+		{ id: "gemini-4-argon", defaultEffort: "medium", defaultContext: "1m", contexts: ["300k", "1m"] as const },
+		{ id: "gemini-4-carbon", defaultEffort: "medium", defaultContext: "1m", contexts: ["300k", "1m"] as const },
+		{
+			id: "gemini-4-hydrogen",
+			defaultEffort: "high",
+			defaultContext: "1m",
+			contexts: ["300k", "1m"] as const,
+			xhigh: "xhigh" as const,
+		},
+		{
+			id: "gemini-4-neon",
+			defaultEffort: "high",
+			defaultContext: "1m",
+			contexts: ["300k", "1m"] as const,
+			xhigh: "xhigh" as const,
+		},
+	])(
+		"maps generated $id context and reasoning_effort controls without changing catalog defaults",
+		({ id, defaultEffort, defaultContext, contexts, xhigh }) => {
+			const gemini = FALLBACK_MODEL_ITEMS.find((item) => item.id === id);
+			if (!gemini) {
+				throw new Error(`${id} fallback fixture missing`);
+			}
+			const original = structuredClone(gemini);
+			const models = register([gemini]);
+			const expectedIds = contexts.map((context) => `${id}@${context}`);
+			expect(models.map((model) => model.id).sort()).toEqual([...expectedIds].sort());
+
+			const supportedLevels = xhigh
+				? (["low", "medium", "high", "xhigh"] as const)
+				: (["low", "medium", "high"] as const);
+			const unsupportedLevels = xhigh
+				? (["off", "minimal", "max"] as const)
+				: (["off", "minimal", "xhigh", "max"] as const);
+			for (const context of contexts) {
+				const modelId = `${id}@${context}`;
+				const model = models.find((entry) => entry.id === modelId);
+				expect(model).toMatchObject({
+					id: modelId,
+					reasoning: true,
+					thinkingLevelMap: {
+						off: null,
+						minimal: null,
+						low: "low",
+						medium: "medium",
+						high: "high",
+						xhigh: xhigh ?? null,
+						max: null,
+					},
+				});
+				for (const level of supportedLevels) {
+					expect(buildCursorModelSelection(modelId, level)).toEqual({
+						id,
+						params: [
+							{ id: "context", value: context },
+							{ id: "reasoning_effort", value: level },
+						],
+					});
+				}
+				for (const level of unsupportedLevels) {
+					expect(buildCursorModelSelection(modelId, level)).toEqual({
+						id,
+						params: [
+							{ id: "context", value: context },
+							{ id: "reasoning_effort", value: defaultEffort },
+						],
+					});
+				}
+				expect(getCursorModelMetadata(modelId)).toMatchObject({
+					catalogDefaultContext: defaultContext,
+					defaultParams: [
 						{ id: "context", value: context },
 						{ id: "reasoning_effort", value: defaultEffort },
 					],
 				});
 			}
-			expect(getCursorModelMetadata(modelId)).toMatchObject({
-				catalogDefaultContext: defaultContext,
-				defaultParams: [
-					{ id: "context", value: context },
-					{ id: "reasoning_effort", value: defaultEffort },
-				],
-			});
-		}
-		expect(gemini).toEqual(original);
-	});
+			expect(gemini).toEqual(original);
+		},
+	);
 
 	it("keeps captured Fable 5.2 context and fast identities with slow defaults", () => {
 		const fable = FALLBACK_MODEL_ITEMS.find(({ id }) => id === "claude-fable-5-2");
-		if (!fable) throw new Error("claude-fable-5-2 fallback fixture missing");
+		if (!fable) {
+			throw new Error("claude-fable-5-2 fallback fixture missing");
+		}
 		const original = structuredClone(fable);
 		const models = register([fable]);
 		const expectedIds: string[] = [];
@@ -198,7 +224,9 @@ describe("buildCursorModelSelection", () => {
 
 	it("maps generated Muse Wonder contexts and reasoning without mutating its catalog defaults", () => {
 		const muse = FALLBACK_MODEL_ITEMS.find(({ id }) => id === "muse-wonder-1.0");
-		if (!muse) throw new Error("muse-wonder-1.0 fallback fixture missing");
+		if (!muse) {
+			throw new Error("muse-wonder-1.0 fallback fixture missing");
+		}
 		const original = structuredClone(muse);
 		register([muse]);
 		expect(getCursorModelMetadata(`${muse.id}@1m`)?.defaultParams).toEqual([
@@ -222,24 +250,35 @@ describe("buildCursorModelSelection", () => {
 	it("retains the installed SDK catalog, optional params and max-mode declaration contract", () => {
 		const path = join(resolveInstalledPackageRoot("@cursor/sdk"), "dist/esm/options.d.ts");
 		const ast = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
-		const shapes = Object.fromEntries(ast.statements.filter(ts.isInterfaceDeclaration).map((node) => [
-			node.name.text,
-			node.members.map((member) => member.getText(ast)),
-		]));
+		const shapes = Object.fromEntries(
+			ast.statements
+				.filter(ts.isInterfaceDeclaration)
+				.map((node) => [node.name.text, node.members.map((member) => member.getText(ast))]),
+		);
 		expect(shapes.ModelParameterValue).toEqual(expect.arrayContaining(["id: string;", "value: string;"]));
-		expect(shapes.ModelSelection).toEqual(expect.arrayContaining(["id: string;", "params?: ModelParameterValue[];", "maxMode?: boolean;"]));
-		expect(shapes.ModelVariant).toEqual(expect.arrayContaining([
-			"params: ModelParameterValue[];", "isDefault?: boolean;", "isMaxMode?: boolean;",
-		]));
-		expect(shapes.ModelListItem).toEqual(expect.arrayContaining([
-			"id: string;", "aliases?: string[];", "parameters?: ModelParameterDefinition[];", "variants?: ModelVariant[];",
-		]));
+		expect(shapes.ModelSelection).toEqual(
+			expect.arrayContaining(["id: string;", "params?: ModelParameterValue[];", "maxMode?: boolean;"]),
+		);
+		expect(shapes.ModelVariant).toEqual(
+			expect.arrayContaining(["params: ModelParameterValue[];", "isDefault?: boolean;", "isMaxMode?: boolean;"]),
+		);
+		expect(shapes.ModelListItem).toEqual(
+			expect.arrayContaining([
+				"id: string;",
+				"aliases?: string[];",
+				"parameters?: ModelParameterDefinition[];",
+				"variants?: ModelVariant[];",
+			]),
+		);
 	});
 
-	it.each(["256k", "500k"].flatMap((context) =>
-		(["low", "medium", "high", "xhigh"] as const).flatMap((effort) =>
-			[false, true].map((fast) => ({ context, effort, fast }))),
-	))("keeps effort=$effort and fast=$fast explicit at context=$context", ({ context, effort, fast }) => {
+	it.each(
+		["256k", "500k"].flatMap((context) =>
+			(["low", "medium", "high", "xhigh"] as const).flatMap((effort) =>
+				[false, true].map((fast) => ({ context, effort, fast })),
+			),
+		),
+	)("keeps effort=$effort and fast=$fast explicit at context=$context", ({ context, effort, fast }) => {
 		const item = grok47Fixture();
 		const original = structuredClone(item);
 		register([item]);
@@ -286,26 +325,48 @@ describe("buildCursorModelSelection", () => {
 	it("refreshes the catalog baseline independently of selected context and falls back to the first variant", () => {
 		const item = grok47Fixture();
 		register([item]);
-		expect(buildCursorModelSelection("grok-4.7@256k", "medium", true).params).toContainEqual({ id: "context", value: "256k" });
+		expect(buildCursorModelSelection("grok-4.7@256k", "medium", true).params).toContainEqual({
+			id: "context",
+			value: "256k",
+		});
 		const refreshed = grok47Fixture();
 		const variant = refreshed.variants!.find(({ isDefault }) => isDefault)!;
 		variant.params.find(({ id }) => id === "context")!.value = "256k";
 		register([refreshed]);
-		expect(buildCursorModelSelection("grok-4.7@256k", "medium", true).params).not.toContainEqual({ id: "context", value: "256k" });
-		expect(buildCursorModelSelection("grok-4.7@500k", "medium", true).params).toContainEqual({ id: "context", value: "500k" });
-		for (const variant of refreshed.variants!) delete variant.isDefault;
+		expect(buildCursorModelSelection("grok-4.7@256k", "medium", true).params).not.toContainEqual({
+			id: "context",
+			value: "256k",
+		});
+		expect(buildCursorModelSelection("grok-4.7@500k", "medium", true).params).toContainEqual({
+			id: "context",
+			value: "500k",
+		});
+		for (const variant of refreshed.variants!) {
+			delete variant.isDefault;
+		}
 		register([refreshed]);
 		expect(getCursorModelMetadata("grok-4.7@500k")?.catalogDefaultContext).toBe("256k");
-		expect(buildCursorModelSelection("grok-4.7@500k", "high", false).params).toContainEqual({ id: "context", value: "500k" });
+		expect(buildCursorModelSelection("grok-4.7@500k", "high", false).params).toContainEqual({
+			id: "context",
+			value: "500k",
+		});
 	});
 
 	it.each(["missing-context", "missing-variants"])("does not infer a baseline with %s", (missing) => {
 		const item = grok47Fixture();
-		if (missing === "missing-variants") delete item.variants;
-		else for (const variant of item.variants!) variant.params = variant.params.filter(({ id }) => id !== "context");
+		if (missing === "missing-variants") {
+			delete item.variants;
+		} else {
+			for (const variant of item.variants!) {
+				variant.params = variant.params.filter(({ id }) => id !== "context");
+			}
+		}
 		register([item]);
 		expect(getCursorModelMetadata("grok-4.7@500k")?.catalogDefaultContext).toBeUndefined();
-		expect(buildCursorModelSelection("grok-4.7@500k", "high", true).params).toContainEqual({ id: "context", value: "500k" });
+		expect(buildCursorModelSelection("grok-4.7@500k", "high", true).params).toContainEqual({
+			id: "context",
+			value: "500k",
+		});
 	});
 
 	it("keeps matching catalog defaults explicit for other models, even a Grok-named alias", () => {

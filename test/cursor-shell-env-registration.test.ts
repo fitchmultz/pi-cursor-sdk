@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 import type { ExtensionHandler, SessionStartEvent } from "@earendil-works/pi-coding-agent";
 import { registerCursorShellEnv } from "../src/cursor-shell-env-registration.js";
 import { createHostBashFixture } from "./helpers/bash-fixture.js";
@@ -9,7 +9,8 @@ type SessionStartHandler = ExtensionHandler<SessionStartEvent>;
 const SESSION_START = {} as SessionStartEvent;
 const SESSION_CTX = {} as Parameters<SessionStartHandler>[1];
 
-function runHandler(handler: SessionStartHandler): void | Promise<void> {
+function runHandler(handler: SessionStartHandler | undefined): void | Promise<void> {
+	assert.isDefined(handler);
 	return handler(SESSION_START, SESSION_CTX);
 }
 
@@ -29,8 +30,11 @@ function harnessWithSettings(getSettings: () => { shellPath?: string }) {
 describe("Cursor shell override follows Pi settings without failing extension load", () => {
 	const originalShell = process.env.SHELL;
 	afterEach(() => {
-		if (originalShell === undefined) delete process.env.SHELL;
-		else process.env.SHELL = originalShell;
+		if (originalShell === undefined) {
+			delete process.env.SHELL;
+		} else {
+			process.env.SHELL = originalShell;
+		}
 	});
 
 	it("reads settings on session_start instead of during extension load", async () => {

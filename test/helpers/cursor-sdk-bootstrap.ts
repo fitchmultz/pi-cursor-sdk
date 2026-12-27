@@ -12,23 +12,37 @@ export async function prepareInstalledBootstrapEmitters() {
 	function find<T extends ts.Node>(guard: (node: ts.Node) => node is T, marker: string): T {
 		const found: T[] = [];
 		function visit(node: ts.Node) {
-			if (guard(node) && node.getText(ast).includes(marker)) found.push(node);
+			if (guard(node) && node.getText(ast).includes(marker)) {
+				found.push(node);
+			}
 			ts.forEachChild(node, visit);
 		}
 		visit(ast);
 		found.sort((a, b) => a.getWidth(ast) - b.getWidth(ast));
-		if (!found.length) throw new Error(`Installed bootstrap contract changed: ${marker}`);
+		if (!found.length) {
+			throw new Error(`Installed bootstrap contract changed: ${marker}`);
+		}
 		return found[0]!;
 	}
 	function descendants(node: ts.Node, guard: (node: ts.Node) => boolean): ts.Node[] {
 		const found: ts.Node[] = [];
-		function visit(n: ts.Node) { if (guard(n)) found.push(n); ts.forEachChild(n, visit); }
+		function visit(n: ts.Node) {
+			if (guard(n)) {
+				found.push(n);
+			}
+			ts.forEachChild(n, visit);
+		}
 		visit(node);
 		return found;
 	}
 	function callName(node: ts.Node, property: string): string {
-		const call = descendants(node, n => ts.isPropertyAccessExpression(n) && n.name.text === property)[0] as ts.PropertyAccessExpression;
-		if (!call || !ts.isIdentifier(call.expression)) throw new Error(`Installed call contract changed: ${property}`);
+		const call = descendants(
+			node,
+			(n) => ts.isPropertyAccessExpression(n) && n.name.text === property,
+		)[0] as ts.PropertyAccessExpression;
+		if (!call || !ts.isIdentifier(call.expression)) {
+			throw new Error(`Installed call contract changed: ${property}`);
+		}
 		return call.expression.text;
 	}
 	const inventory = find(ts.isFunctionExpression, '"managed_skills.startup_inventory"');
@@ -36,24 +50,52 @@ export async function prepareInstalledBootstrapEmitters() {
 	const pluginLogger = find(ts.isObjectLiteralExpression, '"[local-plugins-bootstrap]"');
 	// SDK40 moved the console facade into the installed local-runtime logger.
 	// Discover its actual import and evaluate that module, not a replacement sink.
-	const warn = descendants(pluginLogger, n => ts.isPropertyAccessExpression(n) && n.name.text === "warn")[0] as ts.PropertyAccessExpression;
+	const warn = descendants(
+		pluginLogger,
+		(n) => ts.isPropertyAccessExpression(n) && n.name.text === "warn",
+	)[0] as ts.PropertyAccessExpression;
 	if (!warn || !ts.isPropertyAccessExpression(warn.expression) || !ts.isIdentifier(warn.expression.expression)) {
 		throw new Error("Installed plugin logger namespace changed");
 	}
 	const facadeNamespace = warn.expression.expression.text;
 	const facadeImport = find(ts.isVariableDeclaration, `${facadeNamespace}=`).initializer;
-	if (!facadeImport || !ts.isCallExpression(facadeImport) || facadeImport.arguments.length !== 1 ||
-		!ts.isStringLiteral(facadeImport.arguments[0]!)) throw new Error("Installed plugin logger import changed");
+	if (
+		!facadeImport ||
+		!ts.isCallExpression(facadeImport) ||
+		facadeImport.arguments.length !== 1 ||
+		!ts.isStringLiteral(facadeImport.arguments[0]!)
+	) {
+		throw new Error("Installed plugin logger import changed");
+	}
 	const facadeModule = (facadeImport.arguments[0] as ts.StringLiteral).text;
-	const guardCall = descendants(load, n => ts.isCallExpression(n) && ts.isIdentifier(n.expression) &&
-		n.arguments.length === 2 && n.parent && ts.isExpressionStatement(n.parent))[0] as ts.CallExpression;
+	const guardCall = descendants(
+		load,
+		(n) =>
+			ts.isCallExpression(n) &&
+			ts.isIdentifier(n.expression) &&
+			n.arguments.length === 2 &&
+			n.parent &&
+			ts.isExpressionStatement(n.parent),
+	)[0] as ts.CallExpression;
 	const guard = find(ts.isFunctionDeclaration, `function ${(guardCall.expression as ts.Identifier).text}(`);
-	const readerDecl = descendants(load, n => ts.isVariableDeclaration(n) && ts.isObjectBindingPattern(n.name) &&
-		n.initializer !== undefined && ts.isAwaitExpression(n.initializer))[0] as ts.VariableDeclaration;
+	const readerDecl = descendants(
+		load,
+		(n) =>
+			ts.isVariableDeclaration(n) &&
+			ts.isObjectBindingPattern(n.name) &&
+			n.initializer !== undefined &&
+			ts.isAwaitExpression(n.initializer),
+	)[0] as ts.VariableDeclaration;
 	const reader = (readerDecl.initializer as ts.AwaitExpression).expression as ts.CallExpression;
-	const paths = descendants(load, n => ts.isPropertyAccessExpression(n) && n.name.text === "join")[0] as ts.PropertyAccessExpression;
+	const paths = descendants(
+		load,
+		(n) => ts.isPropertyAccessExpression(n) && n.name.text === "join",
+	)[0] as ts.PropertyAccessExpression;
 	const pathNamespace = descendants(paths.expression, ts.isIdentifier)[0] as ts.Identifier;
-	const readDir = descendants(load, n => ts.isPropertyAccessExpression(n) && n.name.text === "readdir")[0] as ts.PropertyAccessExpression;
+	const readDir = descendants(
+		load,
+		(n) => ts.isPropertyAccessExpression(n) && n.name.text === "readdir",
+	)[0] as ts.PropertyAccessExpression;
 	const fsNamespace = descendants(readDir.expression, ts.isIdentifier)[0] as ts.Identifier;
 	const pluginSource = `${guard.getText(ast)}
 		({ load: (${load.getText(ast)}), logger: (${pluginLogger.getText(ast)}) })`;
@@ -63,11 +105,15 @@ export async function prepareInstalledBootstrapEmitters() {
 		"LocalCursorRulesService load completed",
 		"AgentSkillsCursorRulesService load completed",
 		"CursorPluginsAgentSkillsService load completed",
-	].map(message => {
+	].map((message) => {
 		const literal = find(ts.isStringLiteral, message);
 		const call = literal.parent;
-		if (!ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression) ||
-			call.expression.name.text !== "info" || call.arguments[1] !== literal) {
+		if (
+			!ts.isCallExpression(call) ||
+			!ts.isPropertyAccessExpression(call.expression) ||
+			call.expression.name.text !== "info" ||
+			call.arguments[1] !== literal
+		) {
 			throw new Error(`Installed completion logger contract changed: ${message}`);
 		}
 		return literal.text;
@@ -86,7 +132,10 @@ export async function prepareInstalledBootstrapEmitters() {
 	const eventMap = find(ts.isVariableDeclaration, "Notification:null");
 	const eventNames = find(ts.isVariableDeclaration, 'beforeShellExecution:"beforeShellExecution"');
 	const unsupportedEvents = find(ts.isVariableDeclaration, '=["Notification","PermissionRequest"]');
-	const ownEvent = find(ts.isFunctionDeclaration, `Object.prototype.hasOwnProperty.call(${eventMap.name.getText(ast)},`);
+	const ownEvent = find(
+		ts.isFunctionDeclaration,
+		`Object.prototype.hasOwnProperty.call(${eventMap.name.getText(ast)},`,
+	);
 	const hookSource = `const ${eventNames.getText(ast)}, ${eventMap.getText(ast)}, ${unsupportedEvents.getText(ast)},
 		${toolMap.getText(ast)}, ${unsupported.getText(ast)}, ${defaultLogger.getText(ast)};
 		${ownEvent.getText(ast)}; ${hookDefinition.getText(ast)}; ${hooks.getText(ast)}; ${eventHooks.getText(ast)};
@@ -94,8 +143,11 @@ export async function prepareInstalledBootstrapEmitters() {
 	const parserWarning = /"(shell-parser: tree-sitter natives are unavailable[^"]+)"/.exec(
 		modules.factorySource("../shell-exec/dist/api/shell-parser.js"),
 	)?.[1];
-	if (!parserWarning) throw new Error("Installed shell-parser warning changed");
-	const pathNamespaceName = pathNamespace.text, fsNamespaceName = fsNamespace.text;
+	if (!parserWarning) {
+		throw new Error("Installed shell-parser warning changed");
+	}
+	const pathNamespaceName = pathNamespace.text,
+		fsNamespaceName = fsNamespace.text;
 	const readerName = (reader.expression as ts.Identifier).text;
 
 	// Discovery is complete before any process-output capture. Binding always
@@ -112,22 +164,48 @@ export async function prepareInstalledBootstrapEmitters() {
 			core = freshModules("../context/dist/core.js");
 			logger = freshModules("../context/dist/logger.js");
 		} finally {
-			if (previous.force === undefined) delete process.env.FORCE_COLOR; else process.env.FORCE_COLOR = previous.force;
-			if (previous.no === undefined) delete process.env.NO_COLOR; else process.env.NO_COLOR = previous.no;
-			if (previous.term === undefined) delete process.env.TERM; else process.env.TERM = previous.term;
+			if (previous.force === undefined) {
+				delete process.env.FORCE_COLOR;
+			} else {
+				process.env.FORCE_COLOR = previous.force;
+			}
+			if (previous.no === undefined) {
+				delete process.env.NO_COLOR;
+			} else {
+				process.env.NO_COLOR = previous.no;
+			}
+			if (previous.term === undefined) {
+				delete process.env.TERM;
+			} else {
+				process.env.TERM = previous.term;
+			}
 		}
-		const contextFactory = Object.values(core).filter((value): value is () => any => typeof value === "function" && value.length === 0);
-		const loggerFactory = Object.values(logger).filter((value): value is (name: string) => any =>
-			typeof value === "function" && value.length === 1 && typeof value("probe")?.info === "function");
-		if (contextFactory.length !== 1 || loggerFactory.length !== 1) throw new Error("Installed context/logger exports changed");
+		const contextFactory = Object.values(core).filter(
+			(value): value is () => any => typeof value === "function" && value.length === 0,
+		);
+		const loggerFactory = Object.values(logger).filter(
+			(value): value is (name: string) => any =>
+				typeof value === "function" && value.length === 1 && typeof value("probe")?.info === "function",
+		);
+		if (contextFactory.length !== 1 || loggerFactory.length !== 1) {
+			throw new Error("Installed context/logger exports changed");
+		}
 		let readerCalls = 0;
 		const plugin = runInNewContext(pluginSource, {
-			console, process, performance, [facadeNamespace]: freshModules(facadeModule),
-			[pathNamespaceName]: path, [fsNamespaceName]: fs,
-			[readerName]: () => { readerCalls++; throw new Error("Outside guard reached plugin reader"); },
+			console,
+			process,
+			performance,
+			[facadeNamespace]: freshModules(facadeModule),
+			[pathNamespaceName]: path,
+			[fsNamespaceName]: fs,
+			[readerName]: () => {
+				readerCalls++;
+				throw new Error("Outside guard reached plugin reader");
+			},
 		});
 		const emitInventory = runInNewContext(inventorySource, {
-			[pathNamespaceName]: path, [inventoryLogger]: loggerFactory[0]!("builtin-skills-sync"),
+			[pathNamespaceName]: path,
+			[inventoryLogger]: loggerFactory[0]!("builtin-skills-sync"),
 		});
 		const formatHook = runInNewContext(hookFormatSource) as (message: string) => string;
 		const { convertHook, convertEvents } = runInNewContext(hookSource);
@@ -139,9 +217,13 @@ export async function prepareInstalledBootstrapEmitters() {
 		] as const) {
 			for (const matcher of matchers) {
 				const warnings: string[] = [];
-				convertHook({ matcher, hooks: [{ type: "command", command: "true" }] }, event, { warn: (message: string) => warnings.push(formatHook(message)) });
+				convertHook({ matcher, hooks: [{ type: "command", command: "true" }] }, event, {
+					warn: (message: string) => warnings.push(formatHook(message)),
+				});
 				// Glob also emits a meaningful all-tools-skipped warning: do not filter it.
-				if (!warnings[0]) throw new Error(`Installed hook warning changed: ${event}/${matcher}`);
+				if (!warnings[0]) {
+					throw new Error(`Installed hook warning changed: ${event}/${matcher}`);
+				}
 				hookNotices.push(warnings[0]);
 			}
 		}
@@ -157,7 +239,8 @@ export async function prepareInstalledBootstrapEmitters() {
 				convertEvents(events, { warn: (message: string) => warnings.push(formatHook(message)) });
 				return warnings;
 			},
-			completion: (message: string) => loggerFactory[0]!("cursor-rules").info(contextFactory[0]!().withName("loadRules"), message),
+			completion: (message: string) =>
+				loggerFactory[0]!("cursor-rules").info(contextFactory[0]!().withName("loadRules"), message),
 		};
 	};
 }

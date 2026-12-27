@@ -7,8 +7,8 @@ export type NativeReplayDisposition = "queue_replay" | "inactive_trace" | "trans
 export interface NativeReplayRoutingInput {
 	toolName: string;
 	useNativeToolReplay: boolean;
-	activeToolNames?: ReadonlySet<string>;
-	registeredToolNames?: ReadonlySet<string>;
+	activeToolNames?: ReadonlySet<string> | undefined;
+	registeredToolNames?: ReadonlySet<string> | undefined;
 	hasLiveRun: boolean;
 }
 
@@ -21,7 +21,10 @@ export function isNativeToolActiveInContext(toolName: string, activeToolNames?: 
  * Extension resync (pi active tools) is separate; this uses context.tools snapshot only.
  */
 export function resolveNativeReplayDisposition(input: NativeReplayRoutingInput): NativeReplayDisposition {
-	if (!input.useNativeToolReplay || !(input.registeredToolNames?.has(input.toolName) ?? canRenderCursorToolNatively(input.toolName))) {
+	if (
+		!input.useNativeToolReplay ||
+		!(input.registeredToolNames?.has(input.toolName) ?? canRenderCursorToolNatively(input.toolName))
+	) {
 		return "transcript_trace";
 	}
 	if (isNativeToolActiveInContext(input.toolName, input.activeToolNames) && input.hasLiveRun) {
@@ -38,12 +41,17 @@ export function partitionNativeToolsByActiveContext<T extends { toolName: string
 	tools: readonly T[],
 ): { active: T[]; inactive: T[] } {
 	const activeToolNames = getActiveContextToolNames(context);
-	if (!activeToolNames) return { active: [...tools], inactive: [] };
+	if (!activeToolNames) {
+		return { active: [...tools], inactive: [] };
+	}
 	const active: T[] = [];
 	const inactive: T[] = [];
 	for (const tool of tools) {
-		if (activeToolNames.has(tool.toolName)) active.push(tool);
-		else inactive.push(tool);
+		if (activeToolNames.has(tool.toolName)) {
+			active.push(tool);
+		} else {
+			inactive.push(tool);
+		}
 	}
 	return { active, inactive };
 }

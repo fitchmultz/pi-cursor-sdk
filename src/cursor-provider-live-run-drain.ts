@@ -39,7 +39,9 @@ import type { CursorBackgroundFollowUp } from "./cursor-live-run-steering.js";
 
 const DEFAULT_CURSOR_NATIVE_REPLAY_IDLE_DISPOSE_MS = 5 * 60 * 1000;
 function parseCursorNativeReplayIdleDisposeMs(raw: string | undefined): number {
-	if (!raw || /[^0-9]/.test(raw)) return DEFAULT_CURSOR_NATIVE_REPLAY_IDLE_DISPOSE_MS;
+	if (!raw || /[^0-9]/.test(raw)) {
+		return DEFAULT_CURSOR_NATIVE_REPLAY_IDLE_DISPOSE_MS;
+	}
 	const value = Number(raw);
 	return value >= 1 && value <= 2147483647 ? value : DEFAULT_CURSOR_NATIVE_REPLAY_IDLE_DISPOSE_MS;
 }
@@ -75,12 +77,16 @@ type CursorLiveRunTurnStopReason = Extract<StopReason, "toolUse" | "stop" | "err
 let cursorNativeReplayCounter = 0;
 
 export async function abandonSessionCursorAgent(scopeKey: string | undefined): Promise<void> {
-	if (!scopeKey) return;
+	if (!scopeKey) {
+		return;
+	}
 	await resetSessionCursorAgent(scopeKey);
 }
 
 export const cursorLiveRuns = createCursorLiveRunCoordinator({
-	getIdleDisposeMs: () => cursorNativeReplayIdleDisposeMsOverride ?? parseCursorNativeReplayIdleDisposeMs(process.env.PI_CURSOR_LIVE_RUN_IDLE_DISPOSE_MS),
+	getIdleDisposeMs: () =>
+		cursorNativeReplayIdleDisposeMsOverride ??
+		parseCursorNativeReplayIdleDisposeMs(process.env.PI_CURSOR_LIVE_RUN_IDLE_DISPOSE_MS),
 	deleteNativeToolDisplay: deleteCursorNativeToolDisplay,
 	abandonSessionAgent: (scopeKey) => abandonSessionCursorAgent(scopeKey),
 });
@@ -114,8 +120,16 @@ export async function releaseCursorLiveRunOffBranch(
 	branchToolResults: readonly ToolResultMessage[],
 ): Promise<CursorLiveRunBranchDisposition> {
 	const run = cursorLiveRuns.getActiveForScope(scopeKey);
-	if (!run) return "none";
-	if (branchToolResults.some((result) => matchesCursorLiveRunToolResult(run, result, getCursorNativeReplayIdFromToolCallId))) return "kept";
+	if (!run) {
+		return "none";
+	}
+	if (
+		branchToolResults.some((result) =>
+			matchesCursorLiveRunToolResult(run, result, getCursorNativeReplayIdFromToolCallId),
+		)
+	) {
+		return "kept";
+	}
 	await cursorLiveRuns.release(run);
 	return "released";
 }
@@ -135,10 +149,7 @@ function splitTextIntoReplayDeltas(text: string): string[] {
 	return deltas;
 }
 
-async function emitTextDeltas(
-	emitter: CursorPartialContentEmitter,
-	deltas: string[],
-): Promise<string> {
+async function emitTextDeltas(emitter: CursorPartialContentEmitter, deltas: string[]): Promise<string> {
 	for (const delta of deltas) {
 		emitter.appendTextDelta(delta);
 		await Promise.resolve();
@@ -150,7 +161,9 @@ const CURSOR_LIVE_USAGE_WAIT_MS = 125;
 
 export async function settleCursorLiveToolBatch(run: CursorLiveRun): Promise<void> {
 	const eventType = cursorLiveRuns.peekEvent(run)?.type;
-	if (eventType !== "tool" && eventType !== "bridge-tool") return;
+	if (eventType !== "tool" && eventType !== "bridge-tool") {
+		return;
+	}
 	await scheduler.wait(75);
 }
 
@@ -164,15 +177,23 @@ async function waitForCursorLiveChangeBeforeDeadline(
 	remainingMs: number,
 	signal?: AbortSignal,
 ): Promise<boolean> {
-	if (signal?.aborted) throw new CursorLiveRunAbortError();
-	if (run.resources.kind !== "open" || cursorLiveRuns.getChangeVersion(run) !== version) return true;
-	if (remainingMs <= 0) return false;
+	if (signal?.aborted) {
+		throw new CursorLiveRunAbortError();
+	}
+	if (run.resources.kind !== "open" || cursorLiveRuns.getChangeVersion(run) !== version) {
+		return true;
+	}
+	if (remainingMs <= 0) {
+		return false;
+	}
 	const deadline = AbortSignal.timeout(remainingMs);
 	try {
 		await cursorLiveRuns.waitForChange(run, version, signal ? AbortSignal.any([signal, deadline]) : deadline);
 		return true;
 	} catch (error) {
-		if (signal?.aborted || !deadline.aborted) throw error;
+		if (signal?.aborted || !deadline.aborted) {
+			throw error;
+		}
 		return false;
 	}
 }
@@ -180,16 +201,20 @@ async function waitForCursorLiveChangeBeforeDeadline(
 async function waitForCursorLiveSdkTurnEnded(run: CursorLiveRun, signal?: AbortSignal): Promise<void> {
 	const deadline = Date.now() + CURSOR_LIVE_USAGE_WAIT_MS;
 	while (true) {
-		if (signal?.aborted) throw new CursorLiveRunAbortError();
+		if (signal?.aborted) {
+			throw new CursorLiveRunAbortError();
+		}
 		const version = cursorLiveRuns.getChangeVersion(run);
 		if (
-			cursorLiveRuns.hasUntakenSdkTurnObservation(run)
-			|| run.outcome.kind !== "running"
-			|| run.resources.kind !== "open"
+			cursorLiveRuns.hasUntakenSdkTurnObservation(run) ||
+			run.outcome.kind !== "running" ||
+			run.resources.kind !== "open"
 		) {
 			return;
 		}
-		if (!(await waitForCursorLiveChangeBeforeDeadline(run, version, deadline - Date.now(), signal))) return;
+		if (!(await waitForCursorLiveChangeBeforeDeadline(run, version, deadline - Date.now(), signal))) {
+			return;
+		}
 	}
 }
 
@@ -199,21 +224,27 @@ function flushEligibleNativeBatchTraces(turn: CursorLiveTurnState, run: CursorLi
 	let siblingInFlight = false;
 	let index = 0;
 	while (index < run.pendingEvents.length) {
-		const event = run.pendingEvents[index]!;
-		if (event.type !== "tool") break;
+		const event = run.pendingEvents[index];
+		if (event?.type !== "tool") {
+			break;
+		}
 		reordered.push(event);
 		index += 1;
 		const modelCallId = event.tool.modelCall?.id;
 		const traceStart = index;
 		while (
-			index < run.pendingEvents.length
-			&& (run.pendingEvents[index]?.type === "thinking-delta" || run.pendingEvents[index]?.type === "thinking-completed")
+			index < run.pendingEvents.length &&
+			(run.pendingEvents[index]?.type === "thinking-delta" || run.pendingEvents[index]?.type === "thinking-completed")
 		) {
 			index += 1;
 		}
 		const next = run.pendingEvents[index];
-		if (!next && modelCallId) siblingInFlight = cursorLiveRuns.hasPendingSiblingNativeTools(run, modelCallId);
-		if (traceStart === index) continue;
+		if (!next && modelCallId) {
+			siblingInFlight = cursorLiveRuns.hasPendingSiblingNativeTools(run, modelCallId);
+		}
+		if (traceStart === index) {
+			continue;
+		}
 		// Contiguous tools can span calls, but only siblings may straddle a trace.
 		const nextIsSibling = modelCallId && next?.type === "tool" && next.tool.modelCall?.id === modelCallId;
 		if (!siblingInFlight && !nextIsSibling) {
@@ -240,25 +271,30 @@ async function coalesceAndAwaitNativeToolBatch(
 ): Promise<void> {
 	let usageDeadline: number | undefined;
 	while (true) {
-		if (signal?.aborted) throw new CursorLiveRunAbortError();
+		if (signal?.aborted) {
+			throw new CursorLiveRunAbortError();
+		}
 		const version = cursorLiveRuns.getChangeVersion(run);
 		const siblingInFlight = flushEligibleNativeBatchTraces(turn, run);
-		if (run.resources.kind !== "open" || run.outcome.kind !== "running") return;
+		if (run.resources.kind !== "open" || run.outcome.kind !== "running") {
+			return;
+		}
 		if (siblingInFlight) {
 			usageDeadline = undefined;
 			await cursorLiveRuns.waitForChange(run, version, signal);
 			continue;
 		}
-		if (
-			cursorLiveRuns.hasUntakenSdkTurnObservation(run)
-			|| cursorLiveRuns.hasQueuedNativeToolUsage(run)
-		) {
+		if (cursorLiveRuns.hasUntakenSdkTurnObservation(run) || cursorLiveRuns.hasQueuedNativeToolUsage(run)) {
 			return;
 		}
 		usageDeadline ??= Date.now() + CURSOR_LIVE_USAGE_WAIT_MS;
 		const remainingMs = usageDeadline - Date.now();
-		if (remainingMs <= 0) return;
-		if (!(await waitForCursorLiveChangeBeforeDeadline(run, version, remainingMs, signal))) return;
+		if (remainingMs <= 0) {
+			return;
+		}
+		if (!(await waitForCursorLiveChangeBeforeDeadline(run, version, remainingMs, signal))) {
+			return;
+		}
 	}
 }
 
@@ -266,7 +302,9 @@ export function flushPendingCursorLiveRunTraceEventsToStream(
 	run: CursorLiveRun,
 	emitter: CursorPartialContentEmitter,
 ): void {
-	if (run.resources.kind !== "open") return;
+	if (run.resources.kind !== "open") {
+		return;
+	}
 	const turn: CursorLiveTurnState = { emitter, emittedText: "" };
 	const preserved: CursorLiveQueuedEvent[] = [];
 	for (const event of run.pendingEvents) {
@@ -292,11 +330,17 @@ function emitCursorLiveQueuedEvent(
 		turn.emitter.completeTextMessage();
 		// Logical separators also keep suffix/prefix dedup aware of SDK messages,
 		// including boundaries queued across Pi tool-use turns.
-		if (turn.emittedText) turn.emittedText += CURSOR_TEXT_MESSAGE_SEPARATOR;
-		if (run?.emittedText) run.emittedText += CURSOR_TEXT_MESSAGE_SEPARATOR;
+		if (turn.emittedText) {
+			turn.emittedText += CURSOR_TEXT_MESSAGE_SEPARATOR;
+		}
+		if (run?.emittedText) {
+			run.emittedText += CURSOR_TEXT_MESSAGE_SEPARATOR;
+		}
 	} else if (event.type === "text-delta") {
 		turn.emittedText += event.text;
-		if (run) run.emittedText += event.text;
+		if (run) {
+			run.emittedText += event.text;
+		}
 		turn.emitter.appendTextDelta(event.text);
 	}
 }
@@ -328,7 +372,9 @@ function applyLiveUsage(...args: Parameters<typeof applyCursorUsage>): void {
 	const previous = usage.cost.total ? { ...usage.cost } : undefined;
 	applyCursorUsage(...args);
 	if (previous) {
-		for (const key of ["input", "output", "cacheRead", "cacheWrite", "total"] as const) usage.cost[key] += previous[key];
+		for (const key of ["input", "output", "cacheRead", "cacheWrite", "total"] as const) {
+			usage.cost[key] += previous[key];
+		}
 	}
 }
 
@@ -343,10 +389,13 @@ function emitCursorNativeToolUseTurn(
 	occupancyFloor: number | undefined,
 	debugRecorder?: CursorSdkEventDebugRecorder,
 ): void {
-	const shouldTerminate = !run.steering.followUp && isSettledWithoutFinalText(run.outcome) && !cursorLiveRuns.peekEvent(run);
+	const shouldTerminate =
+		!run.steering.followUp && isSettledWithoutFinalText(run.outcome) && !cursorLiveRuns.peekEvent(run);
 	const modelCallIds: string[] = [];
 	for (const { modelCall, ...tool } of tools) {
-		if (modelCall?.id !== undefined) modelCallIds.push(modelCall.id);
+		if (modelCall?.id !== undefined) {
+			modelCallIds.push(modelCall.id);
+		}
 		const contentIndex = partial.content.length;
 		// Pi persists JSON arguments: keep the completed call identical to its wire delta.
 		const serializedArgs = JSON.stringify(tool.args);
@@ -359,7 +408,9 @@ function emitCursorNativeToolUseTurn(
 		stream.push({ type: "toolcall_start", contentIndex, partial });
 		stream.push({ type: "toolcall_delta", contentIndex, delta: serializedArgs, partial });
 		const block = partial.content[contentIndex];
-		if (block.type === "toolCall") stream.push({ type: "toolcall_end", contentIndex, toolCall: block, partial });
+		if (block?.type === "toolCall") {
+			stream.push({ type: "toolcall_end", contentIndex, toolCall: block, partial });
+		}
 		if (recordCursorNativeToolDisplay({ ...tool, terminate: shouldTerminate }, run.nativeDisplay)) {
 			run.recordedToolDisplayIds.push(tool.id);
 			debugRecorder?.recordDrainEvent("native_tool_display_recorded", {
@@ -379,7 +430,9 @@ function emitCursorNativeToolUseTurn(
 	});
 	// Terminating replay results end Pi's loop, so this can be the run's last delivery. A replay that fails
 	// instead continues to a stop delivery, which publishes again and supersedes this entry.
-	if (shouldTerminate) run.resumePublication?.publish();
+	if (shouldTerminate) {
+		run.resumePublication?.publish();
+	}
 	partial.stopReason = "toolUse";
 	stream.push({ type: "done", reason: "toolUse", message: partial });
 	cursorLiveRuns.requestIdleDispose(run);
@@ -390,7 +443,9 @@ function emitInactiveCursorReplayTrace(
 	tools: CursorNativeToolDisplayItem[],
 	debugRecorder?: CursorSdkEventDebugRecorder,
 ): void {
-	if (tools.length === 0) return;
+	if (tools.length === 0) {
+		return;
+	}
 	for (const tool of tools) {
 		const traceText = formatInactiveCursorReplayTrace(tool);
 		debugRecorder?.recordDrainEvent("inactive_replay_trace", {
@@ -424,7 +479,9 @@ function emitCursorBridgeToolUseTurn(
 		stream.push({ type: "toolcall_start", contentIndex, partial });
 		stream.push({ type: "toolcall_delta", contentIndex, delta: serializedArgs, partial });
 		const block = partial.content[contentIndex];
-		if (block.type === "toolCall") stream.push({ type: "toolcall_end", contentIndex, toolCall: block, partial });
+		if (block?.type === "toolCall") {
+			stream.push({ type: "toolcall_end", contentIndex, toolCall: block, partial });
+		}
 	}
 	applyLiveUsage(partial, model, context, cursorLiveRuns.takeTurnInputTokens(run, toolResultInputTokens), {
 		runtime: "local",
@@ -444,33 +501,69 @@ async function emitCursorLiveRunPendingToolUseTurn(
 	context: Context,
 	run: CursorLiveRun,
 	toolResultInputTokens: number,
-	options: { signal?: AbortSignal; debugRecorder?: CursorSdkEventDebugRecorder; occupancyFloor?: number },
+	options: {
+		signal?: AbortSignal | undefined;
+		debugRecorder?: CursorSdkEventDebugRecorder | undefined;
+		occupancyFloor?: number | undefined;
+	},
 ): Promise<"toolUse" | "handled" | undefined> {
 	const debugRecorder = options.debugRecorder ?? run.debugRecorder;
 	const eventType = cursorLiveRuns.peekEvent(run)?.type;
-	if (eventType !== "tool" && eventType !== "bridge-tool") return undefined;
+	if (eventType !== "tool" && eventType !== "bridge-tool") {
+		return undefined;
+	}
 	await settleCursorLiveToolBatch(run);
-	if (options.signal?.aborted) throw new CursorLiveRunAbortError();
+	if (options.signal?.aborted) {
+		throw new CursorLiveRunAbortError();
+	}
 	// A native split emitted before its SDK turn ends can use its own model-call-completed usage
 	// (falling back to estimated occupancy). A late aggregate is only used to reconcile spend.
 	if (eventType === "tool") {
 		await coalesceAndAwaitNativeToolBatch(turn, run, options.signal);
-		if (options.signal?.aborted) throw new CursorLiveRunAbortError();
-		const { active, inactive } = partitionNativeToolsByActiveContext(context, cursorLiveRuns.collectNativeToolBatch(run));
+		if (options.signal?.aborted) {
+			throw new CursorLiveRunAbortError();
+		}
+		const { active, inactive } = partitionNativeToolsByActiveContext(
+			context,
+			cursorLiveRuns.collectNativeToolBatch(run),
+		);
 		emitInactiveCursorReplayTrace(turn, inactive, debugRecorder);
 		if (active.length === 0) {
 			// Inactive-only batch: trace was emitted above; do not emit toolUse.
 			return "handled";
 		}
 		turn.emitter.closeAll();
-		emitCursorNativeToolUseTurn(stream, partial, model, context, run, toolResultInputTokens, active, options.occupancyFloor, debugRecorder);
+		emitCursorNativeToolUseTurn(
+			stream,
+			partial,
+			model,
+			context,
+			run,
+			toolResultInputTokens,
+			active,
+			options.occupancyFloor,
+			debugRecorder,
+		);
 	} else {
 		await waitForCursorLiveSdkTurnEnded(run, options.signal);
-		if (options.signal?.aborted) throw new CursorLiveRunAbortError();
+		if (options.signal?.aborted) {
+			throw new CursorLiveRunAbortError();
+		}
 		const requests = cursorLiveRuns.collectBridgeToolBatch(run);
-		if (requests.length === 0) return "handled";
+		if (requests.length === 0) {
+			return "handled";
+		}
 		turn.emitter.closeAll();
-		emitCursorBridgeToolUseTurn(stream, partial, model, context, run, toolResultInputTokens, requests, options.occupancyFloor);
+		emitCursorBridgeToolUseTurn(
+			stream,
+			partial,
+			model,
+			context,
+			run,
+			toolResultInputTokens,
+			requests,
+			options.occupancyFloor,
+		);
 	}
 	return "toolUse";
 }
@@ -483,7 +576,12 @@ export async function drainCursorLiveRunTurn(
 	context: Context,
 	run: CursorLiveRun,
 	toolResultInputTokens: number,
-	options: { signal?: AbortSignal; debugRecorder?: CursorSdkEventDebugRecorder; emitter?: CursorPartialContentEmitter; occupancyFloor?: number } = {},
+	options: {
+		signal?: AbortSignal | undefined;
+		debugRecorder?: CursorSdkEventDebugRecorder | undefined;
+		emitter?: CursorPartialContentEmitter;
+		occupancyFloor?: number | undefined;
+	} = {},
 ): Promise<Exclude<CursorLiveRunDrainResult, "continueSend">> {
 	const debugRecorder = options.debugRecorder ?? run.debugRecorder;
 	debugRecorder?.recordDrainEvent("turn_start", {
@@ -515,9 +613,13 @@ export async function drainCursorLiveRunTurn(
 					outcome = "toolUse";
 					return "toolUse";
 				}
-				if (batch === "handled") continue;
+				if (batch === "handled") {
+					continue;
+				}
 				const event = cursorLiveRuns.shiftEvent(run);
-				if (!event || event.type === "tool" || event.type === "bridge-tool") continue;
+				if (!event || event.type === "tool" || event.type === "bridge-tool") {
+					continue;
+				}
 				emitCursorLiveQueuedEvent(turn, event, run);
 			}
 
@@ -542,17 +644,27 @@ export async function drainCursorLiveRunTurn(
 					stream.push({ type: "error", reason, error: partial });
 					await cursorLiveRuns.release(run);
 					outcome = reason;
-					if (sdkOutcome.kind === "cancelled") outcomeDetails = { reason: "cancelled" };
+					if (sdkOutcome.kind === "cancelled") {
+						outcomeDetails = { reason: "cancelled" };
+					}
 					return "terminal";
 				}
 				case "finished": {
 					// A replay turn can enqueue more input after the SDK finalizer's
 					// snapshot. Do not publish stop until delivery ownership is known.
 					await run.steering.waitForIdle(options.signal);
-					if (options.signal?.aborted) throw new CursorLiveRunAbortError();
-					if (run.resources.kind !== "open") continue;
+					if (options.signal?.aborted) {
+						throw new CursorLiveRunAbortError();
+					}
+					if (run.resources.kind !== "open") {
+						continue;
+					}
 					turn.emitter.closeAll();
-					const finalText = trimCurrentTurnAlreadyEmittedCursorText(sdkOutcome.finalText, turn.emittedText, run.emittedText);
+					const finalText = trimCurrentTurnAlreadyEmittedCursorText(
+						sdkOutcome.finalText,
+						turn.emittedText,
+						run.emittedText,
+					);
 					if (finalText) {
 						await emitTextDeltas(turn.emitter, splitTextIntoReplayDeltas(finalText));
 					}
@@ -587,7 +699,9 @@ export async function drainCursorLiveRunTurn(
 	} catch (error) {
 		// A supplied emitter is still owned by the initial turn, which may flush
 		// pending trace events into the same open block on abort.
-		if (!options.emitter) turn.emitter.closeAll();
+		if (!options.emitter) {
+			turn.emitter.closeAll();
+		}
 		if (!outcome) {
 			if (error instanceof CursorLiveRunAbortError) {
 				outcome = "aborted";
@@ -636,32 +750,47 @@ export async function drainExistingCursorLiveRunBeforeSend(
 			// Check under the drain lease, before consuming/delivering Pi results:
 			// resolving a bridge waiter can resume the SDK's old tool surface.
 			if (run.teamId !== teamId) {
-				throw new Error("Cursor billing team changed while a local run is pending; restore the prior team to finish it or run /cursor-abort before retrying.");
+				throw new Error(
+					"Cursor billing team changed while a local run is pending; restore the prior team to finish it or run /cursor-abort before retrying.",
+				);
 			}
 			// A replay can omit credentials; if supplied, they must identify the original account.
 			if (billingFingerprint !== undefined && run.billingFingerprint !== billingFingerprint) {
-				throw new Error("Cursor API key changed while a local run is pending; restore the prior key to finish it or run /cursor-abort before retrying.");
+				throw new Error(
+					"Cursor API key changed while a local run is pending; restore the prior key to finish it or run /cursor-abort before retrying.",
+				);
 			}
 			if ((run.nativeToolsEnabled !== false) !== nativeToolsEnabled) {
-				throw new Error("Cursor native tool policy changed while a local run is pending; restore the prior policy to finish it or run /cursor-abort before retrying. Already-executed work is not undone.");
+				throw new Error(
+					"Cursor native tool policy changed while a local run is pending; restore the prior policy to finish it or run /cursor-abort before retrying. Already-executed work is not undone.",
+				);
 			}
 			if (run.sandboxEnabled !== sandboxEnabled && run.outcome.kind === "running") {
-				throw new Error("Cursor sandbox policy changed while a local run is pending; run /cursor-abort before retrying. Already-executed work is not undone.");
+				throw new Error(
+					"Cursor sandbox policy changed while a local run is pending; run /cursor-abort before retrying. Already-executed work is not undone.",
+				);
 			}
 			const consumed = cursorLiveRuns.consumeToolResults(run, context, getCursorNativeReplayIdFromToolCallId);
 			await run.bridgeRun?.resolveToolResults(consumed.toolResults);
-			if (run.resources.kind !== "open") return "continueSend";
+			if (run.resources.kind !== "open") {
+				return "continueSend";
+			}
 			const background = request?.background && run.accounting.consumedToolResultIds.has(request.background.toolCallId);
 			if (background) {
-				if (signal?.aborted) throw new CursorLiveRunAbortError();
+				if (signal?.aborted) {
+					throw new CursorLiveRunAbortError();
+				}
 				run.steering.enqueue(run.sdkRun, context, request);
 			}
 			while (!cursorLiveRuns.isReady(run)) {
 				await cursorLiveRuns.waitForProgress(run, signal);
 			}
-			if (run.resources.kind !== "open") return "continueSend";
+			if (run.resources.kind !== "open") {
+				return "continueSend";
+			}
 			// Pi appends steering and follow-up input after the tool results it delivers.
-			const continuation: CursorLiveRunContinuation = !background && hasTrailingUserMessagesAfterToolResults(context) ? "replaceWithUserInput" : "replay";
+			const continuation: CursorLiveRunContinuation =
+				!background && hasTrailingUserMessagesAfterToolResults(context) ? "replaceWithUserInput" : "replay";
 			turnDebugRecorder?.recordDrainEvent("pre_send_continuation", {
 				runId: run.id,
 				continuation,
@@ -682,7 +811,10 @@ export async function drainExistingCursorLiveRunBeforeSend(
 		});
 		// A run released before this turn got the lease has nothing left to drain; send the new input fresh.
 		const result = lease.kind === "leased" ? lease.value : "continueSend";
-		turnDebugRecorder?.recordDrainEvent("pre_send_end", { outcome: typeof result === "object" ? "followUp" : result, runId: run.id });
+		turnDebugRecorder?.recordDrainEvent("pre_send_end", {
+			outcome: typeof result === "object" ? "followUp" : result,
+			runId: run.id,
+		});
 		return result;
 	} catch (error) {
 		turnDebugRecorder?.recordDrainEvent("pre_send_end", {
@@ -690,7 +822,9 @@ export async function drainExistingCursorLiveRunBeforeSend(
 			runId: run.id,
 			reason: error instanceof CursorLiveRunAbortError ? "signal_aborted" : "drain_error",
 		});
-		if (error instanceof CursorLiveRunAbortError) await cursorLiveRuns.release(run);
+		if (error instanceof CursorLiveRunAbortError) {
+			await cursorLiveRuns.release(run);
+		}
 		throw error;
 	}
 }
@@ -706,10 +840,14 @@ export function resetCursorNativeReplayIdleDisposeMs(): void {
 export async function releaseAllPendingCursorLiveRunsForTests(): Promise<void> {
 	while (cursorLiveRuns.count() > 0) {
 		const run = cursorLiveRuns.getActiveForScope();
-		if (!run) break;
+		if (!run) {
+			break;
+		}
 		const before = cursorLiveRuns.count();
 		await cursorLiveRuns.release(run);
-		if (cursorLiveRuns.count() >= before) break;
+		if (cursorLiveRuns.count() >= before) {
+			break;
+		}
 	}
 }
 

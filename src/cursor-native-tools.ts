@@ -9,6 +9,8 @@ export function resolveCursorNativeToolsEnabled(env: Record<string, string | und
 
 export function assertCursorNativeToolsRuntime(runtime: "local" | "cloud", nativeToolsEnabled: boolean): void {
 	if (runtime === "cloud" && !nativeToolsEnabled) {
-		throw new Error("PI_CURSOR_NATIVE_TOOLS=0 requires local runtime; Cursor Cloud does not support the SDK tools restriction. Select local runtime or remove the opt-out.");
+		throw new Error(
+			"PI_CURSOR_NATIVE_TOOLS=0 requires local runtime; Cursor Cloud does not support the SDK tools restriction. Select local runtime or remove the opt-out.",
+		);
 	}
 }

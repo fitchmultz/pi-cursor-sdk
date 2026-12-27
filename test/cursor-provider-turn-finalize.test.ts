@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SDKAgent } from "@cursor/sdk";
 import type { StartedCursorProviderTurn } from "../src/cursor-provider-turn-types.js";
 import type { CursorSdkEventDebugSink } from "../src/cursor-sdk-event-debug.js";
@@ -76,9 +76,13 @@ describe("awaitFinalizeCursorRunOutcome", () => {
 		]);
 		const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
 		const sdkEventDebug = {
-			recordWaitResult: vi.fn(() => { throw new Error(`Bearer ${apiKey}`); }),
+			recordWaitResult: vi.fn(() => {
+				throw new Error(`Bearer ${apiKey}`);
+			}),
 			captureRunArtifacts: vi.fn().mockRejectedValue(new Error(`Bearer ${apiKey}`)),
-			recordProviderEvent: vi.fn(() => { throw new Error(`Bearer ${apiKey}`); }),
+			recordProviderEvent: vi.fn(() => {
+				throw new Error(`Bearer ${apiKey}`);
+			}),
 			recordError: vi.fn(),
 		} as unknown as CursorSdkEventDebugSink;
 
@@ -100,17 +104,27 @@ describe("awaitFinalizeCursorRunOutcome", () => {
 			expect(finalized.outcome.kind).toBe("finished");
 			expect(finalized.displayOnlyTraceBlock).toContain("valid.txt (1 byte");
 			expect(pi.appendEntry).toHaveBeenCalledTimes(1);
-			expect(pi.appendEntry).toHaveBeenCalledWith(CLOUD_LIFECYCLE_ENTRY_TYPE, expect.objectContaining({
-				agentId: CLOUD_AGENT_ID,
-				runId: "run-1",
-			}));
-			expect(pi.appendEntry.mock.invocationCallOrder[0]).toBeGreaterThan(listArtifacts.mock.invocationCallOrder[0] ?? 0);
-			expect(pi.appendEntry.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(sdkEventDebug.recordProviderEvent).mock.invocationCallOrder[0] ?? Infinity);
-			expect(pi.appendEntry.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(sdkEventDebug.recordWaitResult).mock.invocationCallOrder[0] ?? Infinity);
+			expect(pi.appendEntry).toHaveBeenCalledWith(
+				CLOUD_LIFECYCLE_ENTRY_TYPE,
+				expect.objectContaining({
+					agentId: CLOUD_AGENT_ID,
+					runId: "run-1",
+				}),
+			);
+			expect(pi.appendEntry.mock.invocationCallOrder[0]).toBeGreaterThan(
+				listArtifacts.mock.invocationCallOrder[0] ?? 0,
+			);
+			expect(pi.appendEntry.mock.invocationCallOrder[0]).toBeLessThan(
+				vi.mocked(sdkEventDebug.recordProviderEvent).mock.invocationCallOrder[0] ?? Infinity,
+			);
+			expect(pi.appendEntry.mock.invocationCallOrder[0]).toBeLessThan(
+				vi.mocked(sdkEventDebug.recordWaitResult).mock.invocationCallOrder[0] ?? Infinity,
+			);
 			expect(sdkEventDebug.recordError).toHaveBeenCalledTimes(1);
-			const [, error] = vi.mocked(sdkEventDebug.recordError).mock.calls[0];
-			expect((error as Error).message).toContain("Bearer [redacted]");
-			expect((error as Error).message).not.toContain(apiKey);
+			const error = vi.mocked(sdkEventDebug.recordError).mock.calls[0]?.[1];
+			assert.instanceOf(error, Error);
+			expect(error.message).toContain("Bearer [redacted]");
+			expect(error.message).not.toContain(apiKey);
 		} finally {
 			fetchSpy.mockRestore();
 		}
@@ -128,18 +142,23 @@ describe("awaitFinalizeCursorRunOutcome", () => {
 			throw new Error("wait failed");
 		});
 
-		await expect(awaitFinalizeCursorRunOutcome({
-			run: { id: "run-throw", agentId: CLOUD_AGENT_ID, wait } as unknown as Awaited<ReturnType<SDKAgent["send"]>>,
-			prepared: makeCloudPrepared(pi, { agentId: CLOUD_AGENT_ID, listArtifacts } as unknown as SDKAgent),
-			cursorAgentMessageOffset: undefined,
-			modelId: "composer-2.5",
-			sdkEventDebug,
-		})).rejects.toThrow("wait failed");
+		await expect(
+			awaitFinalizeCursorRunOutcome({
+				run: { id: "run-throw", agentId: CLOUD_AGENT_ID, wait } as unknown as Awaited<ReturnType<SDKAgent["send"]>>,
+				prepared: makeCloudPrepared(pi, { agentId: CLOUD_AGENT_ID, listArtifacts } as unknown as SDKAgent),
+				cursorAgentMessageOffset: undefined,
+				modelId: "composer-2.5",
+				sdkEventDebug,
+			}),
+		).rejects.toThrow("wait failed");
 
-		expect(pi.appendEntry).toHaveBeenCalledWith(CLOUD_LIFECYCLE_ENTRY_TYPE, expect.objectContaining({
-			agentId: CLOUD_AGENT_ID,
-			runId: "run-throw",
-		}));
+		expect(pi.appendEntry).toHaveBeenCalledWith(
+			CLOUD_LIFECYCLE_ENTRY_TYPE,
+			expect.objectContaining({
+				agentId: CLOUD_AGENT_ID,
+				runId: "run-throw",
+			}),
+		);
 		expect(listArtifacts).not.toHaveBeenCalled();
 		expect(fetchSpy).not.toHaveBeenCalled();
 		expect(sdkEventDebug.recordProviderEvent).not.toHaveBeenCalled();
@@ -147,7 +166,9 @@ describe("awaitFinalizeCursorRunOutcome", () => {
 
 	it("keeps successful telemetry enrichment best-effort after the send-phase record", async () => {
 		const pi = createPiHarness();
-		pi.appendEntry.mockImplementationOnce(() => { throw new Error("enriched ledger unavailable"); });
+		pi.appendEntry.mockImplementationOnce(() => {
+			throw new Error("enriched ledger unavailable");
+		});
 		registerCursorCloudLifecycleLedger(pi);
 
 		const finalized = await awaitFinalizeCursorRunOutcome({

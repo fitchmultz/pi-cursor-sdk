@@ -17,7 +17,11 @@ import { registerCursorAgentsContextDedup } from "../src/cursor-agents-context-r
 import { buildCursorPrompt } from "../src/context.js";
 import { CURSOR_SETTING_SOURCES_ENV } from "../src/cursor-setting-sources.js";
 import { createEventHarness, makeModel } from "./helpers/pi-harness.js";
-import { buildPiSystemPromptWithContextFiles, loadInstalledPiBuildSystemPrompt, makeSystemPromptOptions } from "./helpers/pi-system-prompt.js";
+import {
+	buildPiSystemPromptWithContextFiles,
+	loadInstalledPiBuildSystemPrompt,
+	makeSystemPromptOptions,
+} from "./helpers/pi-system-prompt.js";
 
 const GLOBAL_AGENTS_PATH = "/Users/me/.pi/agent/AGENTS.md";
 const PROJECT_AGENTS_PATH = "/repo/AGENTS.md";
@@ -67,7 +71,9 @@ describe("installed Pi context deduplication", () => {
 		const repo = join(root, "workspace");
 		const cwd = join(repo, "src");
 		const external = join(root, "workspace-sibling");
-		for (const dir of [cwd, external]) mkdirSync(dir, { recursive: true });
+		for (const dir of [cwd, external]) {
+			mkdirSync(dir, { recursive: true });
+		}
 		runGit(repo, ["init"]);
 		const files = [
 			{ path: join(repo, "AGENTS.md"), content: "Repo instructions" },
@@ -75,7 +81,9 @@ describe("installed Pi context deduplication", () => {
 			{ path: join(root, "AGENTS.md"), content: "Ancestor outside the Git root" },
 			{ path: join(external, "AGENTS.md"), content: "External extension context" },
 		];
-		for (const file of files) writeFileSync(file.path, file.content);
+		for (const file of files) {
+			writeFileSync(file.path, file.content);
+		}
 		if (process.platform !== "win32") {
 			const path = join(cwd, "AGENTS.md");
 			symlinkSync(files[3]!.path, path);
@@ -119,16 +127,24 @@ describe("pi project_context serialization helpers", () => {
 });
 
 describe("system prompt fallback with pi project_context fixtures", () => {
-	it.each(["project_context", "project_instructions"])("does not break when AGENTS content contains a literal %s close tag", (tag) => {
-		const trickyFile = {
-			path: PROJECT_AGENTS_PATH,
-			content: `Use </${tag}> only in docs, not as markup.`,
-		};
-		const prompt = buildPiSystemPromptWithContextFiles([trickyFile]);
-		const stripped = resolveCursorFacingSystemPrompt(prompt, makeModel("composer-2.5"), makeSystemPromptOptions([trickyFile]), "all");
-		expect(stripped).not.toContain(`Use </${tag}> only in docs`);
-		expect(stripped).not.toContain("<project_context>");
-	});
+	it.each(["project_context", "project_instructions"])(
+		"does not break when AGENTS content contains a literal %s close tag",
+		(tag) => {
+			const trickyFile = {
+				path: PROJECT_AGENTS_PATH,
+				content: `Use </${tag}> only in docs, not as markup.`,
+			};
+			const prompt = buildPiSystemPromptWithContextFiles([trickyFile]);
+			const stripped = resolveCursorFacingSystemPrompt(
+				prompt,
+				makeModel("composer-2.5"),
+				makeSystemPromptOptions([trickyFile]),
+				"all",
+			);
+			expect(stripped).not.toContain(`Use </${tag}> only in docs`);
+			expect(stripped).not.toContain("<project_context>");
+		},
+	);
 });
 
 describe("resolveCursorFacingSystemPrompt", () => {
@@ -149,9 +165,9 @@ describe("resolveCursorFacingSystemPrompt", () => {
 
 	it("leaves prompt unchanged for non-cursor models", () => {
 		const prompt = buildPiSystemPromptWithContextFiles([PROJECT_FILE]);
-		expect(
-			resolveCursorFacingSystemPrompt(prompt, otherModel, makeSystemPromptOptions([PROJECT_FILE]), "all"),
-		).toBe(prompt);
+		expect(resolveCursorFacingSystemPrompt(prompt, otherModel, makeSystemPromptOptions([PROJECT_FILE]), "all")).toBe(
+			prompt,
+		);
 	});
 
 	it("leaves prompt unchanged for plugins-only setting sources", () => {
@@ -182,9 +198,9 @@ describe("resolveCursorFacingSystemPrompt", () => {
 	it("honors PI_CURSOR_PRESERVE_PI_AGENTS_MD=1", () => {
 		process.env[CURSOR_PRESERVE_PI_AGENTS_MD_ENV] = "1";
 		const prompt = buildPiSystemPromptWithContextFiles([PROJECT_FILE]);
-		expect(
-			resolveCursorFacingSystemPrompt(prompt, cursorModel, makeSystemPromptOptions([PROJECT_FILE]), "all"),
-		).toBe(prompt);
+		expect(resolveCursorFacingSystemPrompt(prompt, cursorModel, makeSystemPromptOptions([PROJECT_FILE]), "all")).toBe(
+			prompt,
+		);
 	});
 });
 
@@ -224,11 +240,9 @@ describe("registerCursorAgentsContextDedup", () => {
 			systemPrompt: prompt,
 			systemPromptOptions: makeSystemPromptOptions([PROJECT_FILE]),
 		} satisfies BeforeAgentStartEvent & { messageType: "user" };
-		const result = await pi.invokeEvent(
-			"before_agent_start",
-			event,
-			{ model: { provider: "anthropic", id: "claude-sonnet-4-5" } as ExtensionContext["model"] },
-		);
+		const result = await pi.invokeEvent("before_agent_start", event, {
+			model: { provider: "anthropic", id: "claude-sonnet-4-5" } as ExtensionContext["model"],
+		});
 
 		expect(result).toBeUndefined();
 	});

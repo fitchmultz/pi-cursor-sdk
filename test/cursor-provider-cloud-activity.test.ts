@@ -50,10 +50,9 @@ interface CapturedCallbackFixture {
 	>;
 }
 
-const fixture = JSON.parse(readFileSync(
-	new URL("./fixtures/cursor-cloud-activity-callbacks-2026-07-19.json", import.meta.url),
-	"utf8",
-)) as CapturedCallbackFixture;
+const fixture = JSON.parse(
+	readFileSync(new URL("./fixtures/cursor-cloud-activity-callbacks-2026-07-19.json", import.meta.url), "utf8"),
+) as CapturedCallbackFixture;
 
 describe("cloud provider captured activity callbacks", () => {
 	beforeEach(async () => {
@@ -94,8 +93,11 @@ describe("cloud provider captured activity callbacks", () => {
 		const send = vi.fn(async (_message: unknown, options: SendOptions = {}) => {
 			observedSendOptions = options;
 			for (const callback of fixture.callbacks) {
-				if (callback.channel === "onDelta") await options.onDelta?.(callback.args);
-				else await options.onStep?.(callback.args);
+				if (callback.channel === "onDelta") {
+					await options.onDelta?.(callback.args);
+				} else {
+					await options.onStep?.(callback.args);
+				}
 			}
 			return asMockCursorRun({
 				id: fixture.normalizedRunId,

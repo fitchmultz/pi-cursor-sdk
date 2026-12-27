@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { assert, describe, it, expect, vi, beforeEach } from "vitest";
 import { Type } from "typebox";
 import {
 	resetCursorProviderTestState,
@@ -34,7 +34,10 @@ import { estimateCursorPromptMessageTokens } from "../src/context.js";
 import { registerCursorRuntimeControls } from "../src/cursor-state.js";
 import { registerCursorSessionScope } from "../src/cursor-session-scope.js";
 import { __testUtils as cursorPiToolBridgeTestUtils } from "../src/cursor-pi-tool-bridge.js";
-import { registerCursorNativeToolDisplayState, __testUtils as nativeToolDisplayTestUtils } from "../src/cursor-native-tool-display-state.js";
+import {
+	registerCursorNativeToolDisplayState,
+	__testUtils as nativeToolDisplayTestUtils,
+} from "../src/cursor-native-tool-display-state.js";
 import { convertPiContentToMcpContent } from "../src/cursor-pi-tool-bridge-mcp.js";
 
 async function setCursorModeForBridgeTest(mode: "agent" | "plan"): Promise<void> {
@@ -49,13 +52,15 @@ describe("streamCursor bridge MCP", () => {
 
 	it("replaces non-image Pi media with metadata only, preserving text and images in order", () => {
 		const image = { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" };
-		expect(convertPiContentToMcpContent([
-			{ type: "text", text: "Read files" },
-			{ type: "audio", data: "UklGRg==", mimeType: "audio/wav" },
-			image,
-			{ type: "video", mimeType: "video/mp4", blobRef: "private-clip", note: "First frame" },
-			{ type: "document", data: "JVBERg==", mimeType: "application/pdf", filename: "notes.pdf", note: "Page 1" },
-		])).toEqual([
+		expect(
+			convertPiContentToMcpContent([
+				{ type: "text", text: "Read files" },
+				{ type: "audio", data: "UklGRg==", mimeType: "audio/wav" },
+				image,
+				{ type: "video", mimeType: "video/mp4", blobRef: "private-clip", note: "First frame" },
+				{ type: "document", data: "JVBERg==", mimeType: "application/pdf", filename: "notes.pdf", note: "Page 1" },
+			]),
+		).toEqual([
 			{ type: "text", text: "Read files" },
 			{ type: "text", text: "[audio omitted: audio/wav]" },
 			image,
@@ -67,7 +72,11 @@ describe("streamCursor bridge MCP", () => {
 	it("safely stringifies unknown MCP content fallbacks", () => {
 		const circular: Record<string, unknown> = {};
 		circular.self = circular;
-		const throwing = { toJSON: () => { throw new Error("boom"); } };
+		const throwing = {
+			toJSON: () => {
+				throw new Error("boom");
+			},
+		};
 
 		expect(convertPiContentToMcpContent([["unexpected", "block"], { custom: true }])).toEqual([
 			{ type: "text", text: '["unexpected","block"]' },
@@ -80,13 +89,26 @@ describe("streamCursor bridge MCP", () => {
 	});
 
 	it.each([
-		["run metadata", {
-			id: "run-abc123456789", status: "error", result: "Cursor SDK run failed",
-			durationMs: 900, model: { id: "composer-2.5" },
-		}, ["model composer-2.5", "900ms"]],
-		["an explicit SDK error that cannot retry a dispatched prompt", {
-			id: "run-1", status: "error", result: "MCP tool call timed out after 60s",
-		}, ["Cursor SDK run interrupted"]],
+		[
+			"run metadata",
+			{
+				id: "run-abc123456789",
+				status: "error",
+				result: "Cursor SDK run failed",
+				durationMs: 900,
+				model: { id: "composer-2.5" },
+			},
+			["model composer-2.5", "900ms"],
+		],
+		[
+			"an explicit SDK error that cannot retry a dispatched prompt",
+			{
+				id: "run-1",
+				status: "error",
+				result: "MCP tool call timed out after 60s",
+			},
+			["Cursor SDK run interrupted"],
+		],
 	] as const)("surfaces live-run wait errors with %s", async (_label, result, expected) => {
 		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
 			opts.onDelta({ update: { type: "text-delta", text: "partial" } });
@@ -109,7 +131,9 @@ describe("streamCursor bridge MCP", () => {
 		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 		const error = getErrorEvent(events);
 		expect(error.reason).toBe("error");
-		for (const detail of expected) expect(error.error.errorMessage).toContain(detail);
+		for (const detail of expected) {
+			expect(error.error.errorMessage).toContain(detail);
+		}
 		expect(error.error.errorMessage).not.toBe("Cursor SDK run failed");
 		expect(hasEventType(events, "done")).toBe(false);
 	});
@@ -152,11 +176,13 @@ describe("streamCursor bridge MCP", () => {
 	});
 
 	it("redacts common secret-bearing fields in Cursor SDK error messages", async () => {
-		const mockSend = vi.fn().mockRejectedValue(
-			new Error(
-				'request failed {"apiKey":"super-secret-key-12345","token":"token-value","session_id":"session-value"} cookie: foo=bar; baz=qux',
-			),
-		);
+		const mockSend = vi
+			.fn()
+			.mockRejectedValue(
+				new Error(
+					'request failed {"apiKey":"super-secret-key-12345","token":"token-value","session_id":"session-value"} cookie: foo=bar; baz=qux',
+				),
+			);
 		mockCreatedAgent({
 			send: mockSend,
 			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
@@ -211,7 +237,6 @@ describe("streamCursor bridge MCP", () => {
 		expect(url.hostname).toBe("127.0.0.1");
 		expect(url.pathname).toContain("/cursor-pi-tool-bridge/");
 	});
-
 
 	it("omits overlapping pi built-ins from Agent.create by default and exposes them with explicit opt-in", async () => {
 		registerBridgeForProviderTest({
@@ -305,174 +330,205 @@ describe("streamCursor bridge MCP", () => {
 		expect(getCreatedAgentOptions().mcpServers).toBeUndefined();
 	});
 
-	it.each([undefined, "41"])("rejects an API key switch before delivering bridge results and resumes the original plan run (team: %s)", async (teamId) => {
-		const model = { ...makeModel("composer-2"), cost: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0.5 } };
-		await setCursorModeForBridgeTest("plan");
-		vi.stubEnv("PI_CURSOR_TEAM_ID", teamId);
-		process.env.PI_CURSOR_SANDBOX = "off";
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
-		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
-		const registeredTools: RegisteredTool[] = [];
-		await registerNativeToolDisplayForTest(registeredTools);
-		registerBridgeForProviderTest({
-			active: ["read", "bash"],
-			tools: [
-				createBuiltinToolInfo("read", Type.Object({ path: Type.String() }), "Read files"),
-				createBuiltinToolInfo("bash", Type.Object({ command: Type.String() }), "Run commands"),
-			],
-		});
-
-		let onDelta: CursorDeltaHandler | undefined;
-		let onStep: CursorStepHandler | undefined;
-		let resolveRun: (result: { id: string; status: "finished"; result: string }) => void = () => {};
-		const runWait = vi.fn(
-			() =>
-				new Promise<{ id: string; status: "finished"; result: string }>((resolve) => {
-					resolveRun = resolve;
-				}),
-		);
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler; onStep: CursorStepHandler }) => {
-			onDelta = opts.onDelta;
-			onStep = opts.onStep;
-			return asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "running",
-				wait: runWait,
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			});
-		});
-		mockCreatedAgent({
-			agentId: "agent-1",
-			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
-		});
-
-		const firstEventsPromise = collectEvents(streamCursor(model, makeContext(), { apiKey: "test-key" }));
-		await vi.waitFor(() => expect(mockSend).toHaveBeenCalled());
-		const createOptions = getCreatedAgentOptions();
-		const { client, transport } = await connectMcpClient(getPiToolsMcpUrlFromAgentCreateOptions(createOptions));
-		try {
-			const readCallPromise = client.callTool({ name: "pi__read", arguments: { path: "README.md" } });
-			const bashCallPromise = client.callTool({ name: "pi__bash", arguments: { command: "pwd" } });
-			onDelta?.({ update: { type: "tool-call-started", callId: "mcp-read", toolCall: { name: "mcp", args: { toolName: "pi__read" } } } });
-			onDelta?.({
-				update: {
-					type: "tool-call-completed",
-					callId: "mcp-read",
-					toolCall: {
-						name: "mcp",
-						result: { status: "success", value: { content: "duplicate bridge replay should be suppressed" } },
-					},
-				},
-			});
-			onDelta?.({ update: { type: "tool-call-started", callId: "mcp-read-step", toolCall: { name: "mcp", args: { toolName: "pi__read" } } } });
-			onStep?.({
-				step: {
-					type: "toolCall",
-					id: "mcp-read-step",
-					message: {
-						name: "mcp",
-						result: { status: "success", value: { content: "duplicate bridge onStep replay should be suppressed" } },
-					},
-				} as unknown as Parameters<NonNullable<import("@cursor/sdk").SendOptions["onStep"]>>[0]["step"],
-			});
-			onDelta?.({ update: { type: "tool-call-started", callId: "mcp-bash-start-only", toolCall: { name: "mcp", args: { toolName: "pi__bash" } } } });
-
-			const firstEvents = await firstEventsPromise;
-			const firstDone = getDoneEvent(firstEvents);
-			const toolCalls = firstDone.message.content.filter(isToolCallBlock);
-			const trace = collectThinkingDeltas(firstEvents);
-
-			expect(firstDone.reason).toBe("toolUse");
-			expect(toolCalls.map((toolCall) => toolCall.name)).toEqual(["read", "bash"]);
-			expect(toolCalls[0].id).not.toBe(toolCalls[1].id);
-			expect(toolCalls[0].id).toContain("cursor-pi-bridge-");
-			expect(toolCalls[0].arguments).toEqual({ path: "README.md" });
-			expect(toolCalls[1].arguments).toEqual({ command: "pwd" });
-			expect(trace).not.toContain("duplicate bridge replay");
-			expect(trace).not.toContain("duplicate bridge onStep");
-			expect(trace).not.toContain("Cursor task:");
-			expect(trace).not.toContain("Cursor MCP did not complete");
-			expect(trace).not.toContain("Cursor tool started without a completion event");
-			expect(nativeToolDisplayTestUtils.nativeToolResultCount()).toBe(0);
-
-			const readToolResultMessage = {
-				role: "toolResult" as const,
-				toolCallId: toolCalls[0].id,
-				toolName: "read",
-				content: [{ type: "text" as const, text: "file contents" }],
-				isError: false,
-				timestamp: 2,
-			};
-			const bashToolResultMessage = {
-				role: "toolResult" as const,
-				toolCallId: toolCalls[1].id,
-				toolName: "bash",
-				content: [{ type: "text" as const, text: "/repo" }],
-				isError: false,
-				timestamp: 3,
-			};
-			const replayContext = makeContext();
-			replayContext.messages = [
-				...replayContext.messages,
-				firstDone.message,
-				readToolResultMessage,
-				bashToolResultMessage,
-			];
-
-			const rotated = await Promise.race([
-				collectEvents(streamCursor(model, replayContext, { apiKey: "other-key" })),
-				Promise.race([readCallPromise, bashCallPromise]).then(() => { throw new Error("Delivered a tool result across API keys"); }),
-			]);
-			expect(getErrorEvent(rotated).error.errorMessage).toMatch(/API key changed.*\/cursor-abort/i);
-
-			vi.stubEnv("PI_CURSOR_TEAM_ID", "42");
-			const switched = await collectEvents(streamCursor(model, replayContext, { apiKey: "test-key" }));
-			expect(getErrorEvent(switched).error.errorMessage).toMatch(/billing team changed.*\/cursor-abort/i);
+	it.each([undefined, "41"])(
+		"rejects an API key switch before delivering bridge results and resumes the original plan run (team: %s)",
+		async (teamId) => {
+			const model = { ...makeModel("composer-2"), cost: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0.5 } };
+			await setCursorModeForBridgeTest("plan");
 			vi.stubEnv("PI_CURSOR_TEAM_ID", teamId);
-
-			// Returning to the inherited policy must not feed results to a run created with sandboxing off.
-			delete process.env.PI_CURSOR_SANDBOX;
-			const changed = await collectEvents(streamCursor(model, replayContext, { apiKey: "test-key" }));
-			expect(getErrorEvent(changed).error.errorMessage).toMatch(/sandbox policy changed.*\/cursor-abort/i);
 			process.env.PI_CURSOR_SANDBOX = "off";
-			// Keyless replay remains valid; a new send still requires credentials.
-			const replayEventsPromise = collectEvents(streamCursor(model, replayContext, teamId ? {} : { apiKey: "test-key" }));
-			await expect(readCallPromise).resolves.toMatchObject({ content: [{ type: "text", text: "file contents" }] });
-			await expect(bashCallPromise).resolves.toMatchObject({ content: [{ type: "text", text: "/repo" }] });
-			resolveRun({ id: "run-1", status: "finished", result: "Bridge complete." });
-			const replayEvents = await replayEventsPromise;
-			const replayText = collectTextDeltas(replayEvents);
-			const replayDone = getDoneEvent(replayEvents);
+			process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+			process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
+			const registeredTools: RegisteredTool[] = [];
+			await registerNativeToolDisplayForTest(registeredTools);
+			registerBridgeForProviderTest({
+				active: ["read", "bash"],
+				tools: [
+					createBuiltinToolInfo("read", Type.Object({ path: Type.String() }), "Read files"),
+					createBuiltinToolInfo("bash", Type.Object({ command: Type.String() }), "Run commands"),
+				],
+			});
 
-			expect(mockedCreate).toHaveBeenCalledTimes(1);
-			expect(mockedCreate).toHaveBeenCalledWith(expect.objectContaining({ mode: "plan" }));
-			expect(createOptions.teamId).toBe(teamId ? 41 : undefined);
-			expect(mockSend).toHaveBeenCalledTimes(1);
-			expect(mockSend.mock.calls[0]?.[1]).toMatchObject({ mode: "plan" });
-			expect(runWait).toHaveBeenCalledTimes(1);
-			expect(replayText).toBe("Bridge complete.");
-			expect(replayDone.reason).toBe("stop");
-			expect(firstDone.message.usage.input).toBeGreaterThan(0);
-			expect(firstDone.message.usage.cost.total).toBe(0);
-			expect(replayDone.message.usage.cost.total).toBeCloseTo(
-				(replayDone.message.usage.input + replayDone.message.usage.output * 2) / 1_000_000, 10,
+			let onDelta: CursorDeltaHandler | undefined;
+			let onStep: CursorStepHandler | undefined;
+			let resolveRun: (result: { id: string; status: "finished"; result: string }) => void = () => {};
+			const runWait = vi.fn(
+				() =>
+					new Promise<{ id: string; status: "finished"; result: string }>((resolve) => {
+						resolveRun = resolve;
+					}),
 			);
-			expect(replayDone.message.usage.input).toBeGreaterThanOrEqual(
-				estimateCursorPromptMessageTokens(readToolResultMessage) + estimateCursorPromptMessageTokens(bashToolResultMessage),
-			);
-			expect(replayDone.message.usage.totalTokens).toBeGreaterThanOrEqual(
-				replayDone.message.usage.input + replayDone.message.usage.output,
-			);
-		} finally {
-			vi.unstubAllEnvs();
-			await client.close().catch(() => undefined);
-			await transport.close().catch(() => undefined);
-		}
-	});
+			const mockSend = vi
+				.fn()
+				.mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler; onStep: CursorStepHandler }) => {
+					onDelta = opts.onDelta;
+					onStep = opts.onStep;
+					return asMockCursorRun({
+						id: "run-1",
+						agentId: "agent-1",
+						status: "running",
+						wait: runWait,
+						cancel: vi.fn(),
+						supports: () => true,
+						unsupportedReason: () => undefined,
+					});
+				});
+			mockCreatedAgent({
+				agentId: "agent-1",
+				send: mockSend,
+				[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			});
+
+			const firstEventsPromise = collectEvents(streamCursor(model, makeContext(), { apiKey: "test-key" }));
+			await vi.waitFor(() => expect(mockSend).toHaveBeenCalled());
+			const createOptions = getCreatedAgentOptions();
+			const { client, transport } = await connectMcpClient(getPiToolsMcpUrlFromAgentCreateOptions(createOptions));
+			try {
+				const readCallPromise = client.callTool({ name: "pi__read", arguments: { path: "README.md" } });
+				const bashCallPromise = client.callTool({ name: "pi__bash", arguments: { command: "pwd" } });
+				onDelta?.({
+					update: {
+						type: "tool-call-started",
+						callId: "mcp-read",
+						toolCall: { name: "mcp", args: { toolName: "pi__read" } },
+					},
+				});
+				onDelta?.({
+					update: {
+						type: "tool-call-completed",
+						callId: "mcp-read",
+						toolCall: {
+							name: "mcp",
+							result: { status: "success", value: { content: "duplicate bridge replay should be suppressed" } },
+						},
+					},
+				});
+				onDelta?.({
+					update: {
+						type: "tool-call-started",
+						callId: "mcp-read-step",
+						toolCall: { name: "mcp", args: { toolName: "pi__read" } },
+					},
+				});
+				onStep?.({
+					step: {
+						type: "toolCall",
+						id: "mcp-read-step",
+						message: {
+							name: "mcp",
+							result: { status: "success", value: { content: "duplicate bridge onStep replay should be suppressed" } },
+						},
+					} as unknown as Parameters<NonNullable<import("@cursor/sdk").SendOptions["onStep"]>>[0]["step"],
+				});
+				onDelta?.({
+					update: {
+						type: "tool-call-started",
+						callId: "mcp-bash-start-only",
+						toolCall: { name: "mcp", args: { toolName: "pi__bash" } },
+					},
+				});
+
+				const firstEvents = await firstEventsPromise;
+				const firstDone = getDoneEvent(firstEvents);
+				const toolCalls = firstDone.message.content.filter(isToolCallBlock);
+				const trace = collectThinkingDeltas(firstEvents);
+
+				expect(firstDone.reason).toBe("toolUse");
+				expect(toolCalls.map((toolCall) => toolCall.name)).toEqual(["read", "bash"]);
+				assert.isDefined(toolCalls[0]);
+				assert.isDefined(toolCalls[1]);
+				expect(toolCalls[0].id).not.toBe(toolCalls[1].id);
+				expect(toolCalls[0].id).toContain("cursor-pi-bridge-");
+				expect(toolCalls[0].arguments).toEqual({ path: "README.md" });
+				expect(toolCalls[1].arguments).toEqual({ command: "pwd" });
+				expect(trace).not.toContain("duplicate bridge replay");
+				expect(trace).not.toContain("duplicate bridge onStep");
+				expect(trace).not.toContain("Cursor task:");
+				expect(trace).not.toContain("Cursor MCP did not complete");
+				expect(trace).not.toContain("Cursor tool started without a completion event");
+				expect(nativeToolDisplayTestUtils.nativeToolResultCount()).toBe(0);
+
+				const readToolResultMessage = {
+					role: "toolResult" as const,
+					toolCallId: toolCalls[0].id,
+					toolName: "read",
+					content: [{ type: "text" as const, text: "file contents" }],
+					isError: false,
+					timestamp: 2,
+				};
+				const bashToolResultMessage = {
+					role: "toolResult" as const,
+					toolCallId: toolCalls[1].id,
+					toolName: "bash",
+					content: [{ type: "text" as const, text: "/repo" }],
+					isError: false,
+					timestamp: 3,
+				};
+				const replayContext = makeContext();
+				replayContext.messages = [
+					...replayContext.messages,
+					firstDone.message,
+					readToolResultMessage,
+					bashToolResultMessage,
+				];
+
+				const rotated = await Promise.race([
+					collectEvents(streamCursor(model, replayContext, { apiKey: "other-key" })),
+					Promise.race([readCallPromise, bashCallPromise]).then(() => {
+						throw new Error("Delivered a tool result across API keys");
+					}),
+				]);
+				expect(getErrorEvent(rotated).error.errorMessage).toMatch(/API key changed.*\/cursor-abort/i);
+
+				vi.stubEnv("PI_CURSOR_TEAM_ID", "42");
+				const switched = await collectEvents(streamCursor(model, replayContext, { apiKey: "test-key" }));
+				expect(getErrorEvent(switched).error.errorMessage).toMatch(/billing team changed.*\/cursor-abort/i);
+				vi.stubEnv("PI_CURSOR_TEAM_ID", teamId);
+
+				// Returning to the inherited policy must not feed results to a run created with sandboxing off.
+				delete process.env.PI_CURSOR_SANDBOX;
+				const changed = await collectEvents(streamCursor(model, replayContext, { apiKey: "test-key" }));
+				expect(getErrorEvent(changed).error.errorMessage).toMatch(/sandbox policy changed.*\/cursor-abort/i);
+				process.env.PI_CURSOR_SANDBOX = "off";
+				// Keyless replay remains valid; a new send still requires credentials.
+				const replayEventsPromise = collectEvents(
+					streamCursor(model, replayContext, teamId ? {} : { apiKey: "test-key" }),
+				);
+				await expect(readCallPromise).resolves.toMatchObject({ content: [{ type: "text", text: "file contents" }] });
+				await expect(bashCallPromise).resolves.toMatchObject({ content: [{ type: "text", text: "/repo" }] });
+				resolveRun({ id: "run-1", status: "finished", result: "Bridge complete." });
+				const replayEvents = await replayEventsPromise;
+				const replayText = collectTextDeltas(replayEvents);
+				const replayDone = getDoneEvent(replayEvents);
+
+				expect(mockedCreate).toHaveBeenCalledTimes(1);
+				expect(mockedCreate).toHaveBeenCalledWith(expect.objectContaining({ mode: "plan" }));
+				expect(createOptions.teamId).toBe(teamId ? 41 : undefined);
+				expect(mockSend).toHaveBeenCalledTimes(1);
+				expect(mockSend.mock.calls[0]?.[1]).toMatchObject({ mode: "plan" });
+				expect(runWait).toHaveBeenCalledTimes(1);
+				expect(replayText).toBe("Bridge complete.");
+				expect(replayDone.reason).toBe("stop");
+				expect(firstDone.message.usage.input).toBeGreaterThan(0);
+				expect(firstDone.message.usage.cost.total).toBe(0);
+				expect(replayDone.message.usage.cost.total).toBeCloseTo(
+					(replayDone.message.usage.input + replayDone.message.usage.output * 2) / 1_000_000,
+					10,
+				);
+				expect(replayDone.message.usage.input).toBeGreaterThanOrEqual(
+					estimateCursorPromptMessageTokens(readToolResultMessage) +
+						estimateCursorPromptMessageTokens(bashToolResultMessage),
+				);
+				expect(replayDone.message.usage.totalTokens).toBeGreaterThanOrEqual(
+					replayDone.message.usage.input + replayDone.message.usage.output,
+				);
+			} finally {
+				vi.unstubAllEnvs();
+				await client.close().catch(() => undefined);
+				await transport.close().catch(() => undefined);
+			}
+		},
+	);
 
 	it("keeps non-bridge Cursor MCP replay visible while suppressing only bridge MCP calls", async () => {
 		registerBridgeForProviderTest({
@@ -521,16 +577,35 @@ describe("streamCursor bridge MCP", () => {
 		const pi = createPiHarness();
 		registerCursorQuestionTool(pi);
 		const question = pi._tools.find((tool) => tool.name === "cursor_ask_question")!;
-		registerBridgeForProviderTest({ active: [question.name], tools: [createTestToolInfo(question.name, question.parameters, question.description)] });
+		registerBridgeForProviderTest({
+			active: [question.name],
+			tools: [createTestToolInfo(question.name, question.parameters, question.description)],
+		});
 		let finishRun = (_result: { id: string; status: "finished"; result: string }) => {};
 		const cancel = vi.fn();
-		const wait = vi.fn(() => new Promise<{ id: string; status: "finished"; result: string }>((resolve) => { finishRun = resolve; }));
-		const send = vi.fn().mockResolvedValue(asMockCursorRun({ id: "run-question", agentId: "agent-question", status: "running", wait, cancel,
-			supports: () => true, unsupportedReason: () => undefined }));
+		const wait = vi.fn(
+			() =>
+				new Promise<{ id: string; status: "finished"; result: string }>((resolve) => {
+					finishRun = resolve;
+				}),
+		);
+		const send = vi.fn().mockResolvedValue(
+			asMockCursorRun({
+				id: "run-question",
+				agentId: "agent-question",
+				status: "running",
+				wait,
+				cancel,
+				supports: () => true,
+				unsupportedReason: () => undefined,
+			}),
+		);
 		mockCreatedAgent({ agentId: "agent-question", send, [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
 		const first = collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 		await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
-		const { client, transport } = await connectMcpClient(getPiToolsMcpUrlFromAgentCreateOptions(getCreatedAgentOptions()));
+		const { client, transport } = await connectMcpClient(
+			getPiToolsMcpUrlFromAgentCreateOptions(getCreatedAgentOptions()),
+		);
 		try {
 			const { tools } = await client.listTools();
 			const optionItems = { anyOf: [{ type: "string" }, { type: "object", additionalProperties: false }] };
@@ -539,23 +614,38 @@ describe("streamCursor bridge MCP", () => {
 				properties: {
 					question: { type: "string" },
 					options: { items: optionItems },
-					questions: { items: {
-						additionalProperties: false,
-						properties: { question: { type: "string" }, options: { items: optionItems } },
-					} },
+					questions: {
+						items: {
+							additionalProperties: false,
+							properties: { question: { type: "string" }, options: { items: optionItems } },
+						},
+					},
 				},
 			});
 			vi.useFakeTimers();
-			const mcp = client.callTool({ name: "pi__cursor_ask_question", arguments: { question: "Pick one", options: ["Yes", "No"], allowCustom: false } }, { timeout: 600_000 });
+			const mcp = client.callTool(
+				{
+					name: "pi__cursor_ask_question",
+					arguments: { question: "Pick one", options: ["Yes", "No"], allowCustom: false },
+				},
+				{ timeout: 600_000 },
+			);
 			void mcp.catch(() => {}); // Baseline causal probes can reject before the assertion fails.
 			let firstEvents: Awaited<typeof first> | undefined;
-			void first.then((events) => { firstEvents = events; });
+			void first.then((events) => {
+				firstEvents = events;
+			});
 			await vi.waitFor(() => expect(firstEvents).toBeDefined());
 			const firstDone = getDoneEvent(firstEvents!);
 			const call = firstDone.message.content.find(isToolCallBlock)!;
 			let answer = (_value: string) => {};
 			const ctx = createExtensionTestContext({ hasUI: true });
-			ctx.ui.select = vi.fn(() => new Promise<string>((resolve) => { answer = resolve; }));
+			ctx.ui.select = vi.fn(
+				() =>
+					new Promise<string>((resolve) => {
+						answer = resolve;
+					}),
+			);
 			const result = question.execute(call.id, call.arguments, undefined, undefined, ctx);
 			expect(ctx.ui.select).toHaveBeenCalledOnce();
 			await vi.advanceTimersByTimeAsync(300_001);
@@ -565,8 +655,14 @@ describe("streamCursor bridge MCP", () => {
 			answer("Yes");
 			const response = await result;
 			const context = makeContext();
-			context.messages.push(firstDone.message, { role: "toolResult", toolCallId: call.id, toolName: question.name,
-				content: response.content, isError: false, timestamp: 2 });
+			context.messages.push(firstDone.message, {
+				role: "toolResult",
+				toolCallId: call.id,
+				toolName: question.name,
+				content: response.content,
+				isError: false,
+				timestamp: 2,
+			});
 			const resumed = collectEvents(streamCursor(makeModel(), context, { apiKey: "test-key" }));
 			await expect(mcp).resolves.toMatchObject({ content: [{ type: "text", text: "User answered: Yes" }] });
 			finishRun({ id: "run-question", status: "finished", result: "Answer accepted" });
@@ -585,64 +681,80 @@ describe("streamCursor bridge MCP", () => {
 	it.each([
 		{ cleanup: "explicit release", advanceMs: 0 },
 		{ cleanup: "bridge deadline", advanceMs: 500 },
-	] as const)("protects pending bridge MCP waits until $cleanup and still abandons the session agent", async ({ cleanup, advanceMs }) => {
-		const previousBridgeTimeout = process.env.PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS;
-		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
-		cursorProviderTestUtils.setCursorNativeReplayIdleDisposeMs(1);
-		if (cleanup === "bridge deadline") process.env.PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS = "500";
-		registerBridgeForProviderTest({
-			active: ["read"],
-			tools: [createTestToolInfo("read", Type.Object({ path: Type.String() }), "Read files")],
-		});
-		const mockDispose = vi.fn().mockResolvedValue(undefined);
-		const runWait = vi.fn(() => new Promise<{ id: string; status: "finished"; result: string }>(() => {}));
-		const mockSend = vi.fn().mockResolvedValue({
-			id: "run-1",
-			agentId: "agent-1",
-			status: "running",
-			wait: runWait,
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		});
-		mockCreatedAgent({
-			agentId: "agent-1",
-			send: mockSend,
-			[Symbol.asyncDispose]: mockDispose,
-		});
+	] as const)(
+		"protects pending bridge MCP waits until $cleanup and still abandons the session agent",
+		async ({ cleanup, advanceMs }) => {
+			const previousBridgeTimeout = process.env.PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS;
+			process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
+			cursorProviderTestUtils.setCursorNativeReplayIdleDisposeMs(1);
+			if (cleanup === "bridge deadline") {
+				process.env.PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS = "500";
+			}
+			registerBridgeForProviderTest({
+				active: ["read"],
+				tools: [createTestToolInfo("read", Type.Object({ path: Type.String() }), "Read files")],
+			});
+			const mockDispose = vi.fn().mockResolvedValue(undefined);
+			const runWait = vi.fn(() => new Promise<{ id: string; status: "finished"; result: string }>(() => {}));
+			const mockSend = vi.fn().mockResolvedValue({
+				id: "run-1",
+				agentId: "agent-1",
+				status: "running",
+				wait: runWait,
+				cancel: vi.fn(),
+				supports: () => true,
+				unsupportedReason: () => undefined,
+			});
+			mockCreatedAgent({
+				agentId: "agent-1",
+				send: mockSend,
+				[Symbol.asyncDispose]: mockDispose,
+			});
 
-		const firstEventsPromise = collectEvents(streamCursor(makeModel("composer-2"), makeContext(), { apiKey: "test-key" }));
-		await vi.waitFor(() => expect(mockSend).toHaveBeenCalled());
-		const createOptions = getCreatedAgentOptions();
-		const { client, transport } = await connectMcpClient(getPiToolsMcpUrlFromAgentCreateOptions(createOptions));
-		try {
-			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-			const callErrorPromise = client.callTool({ name: "pi__read", arguments: { path: "README.md" } }).catch((error: unknown) => error);
-			const firstEvents = await firstEventsPromise;
-			const firstDone = getDoneEvent(firstEvents);
+			const firstEventsPromise = collectEvents(
+				streamCursor(makeModel("composer-2"), makeContext(), { apiKey: "test-key" }),
+			);
+			await vi.waitFor(() => expect(mockSend).toHaveBeenCalled());
+			const createOptions = getCreatedAgentOptions();
+			const { client, transport } = await connectMcpClient(getPiToolsMcpUrlFromAgentCreateOptions(createOptions));
+			try {
+				vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+				const callErrorPromise = client
+					.callTool({ name: "pi__read", arguments: { path: "README.md" } })
+					.catch((error: unknown) => error);
+				const firstEvents = await firstEventsPromise;
+				const firstDone = getDoneEvent(firstEvents);
 
-			expect(firstDone.reason).toBe("toolUse");
-			expect(cursorProviderTestUtils.pendingCursorNativeRunCount()).toBe(1);
+				expect(firstDone.reason).toBe("toolUse");
+				expect(cursorProviderTestUtils.pendingCursorNativeRunCount()).toBe(1);
 
-			await vi.advanceTimersByTimeAsync(20);
-			expect(cursorProviderTestUtils.pendingCursorNativeRunCount()).toBe(1);
-			expect(mockDispose).not.toHaveBeenCalled();
-			await vi.advanceTimersByTimeAsync(advanceMs);
-			vi.useRealTimers();
-			if (cleanup === "explicit release") await cursorProviderTestUtils.releaseAllPendingCursorLiveRunsForTests();
-			const error = await callErrorPromise;
-			await vi.waitFor(() => expect(cursorProviderTestUtils.pendingCursorNativeRunCount()).toBe(0));
-			expect(error).toBeInstanceOf(Error);
-			expect((error as Error).message).toMatch(cleanup === "bridge deadline" ? /timed out|MCP error/i : /disposed|cancelled|released|MCP error/i);
-			await vi.waitFor(() => expect(mockDispose).toHaveBeenCalledTimes(1));
-		} finally {
-			vi.useRealTimers();
-			if (previousBridgeTimeout === undefined) delete process.env.PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS;
-			else process.env.PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS = previousBridgeTimeout;
-			await client.close().catch(() => undefined);
-			await transport.close().catch(() => undefined);
-		}
-	});
+				await vi.advanceTimersByTimeAsync(20);
+				expect(cursorProviderTestUtils.pendingCursorNativeRunCount()).toBe(1);
+				expect(mockDispose).not.toHaveBeenCalled();
+				await vi.advanceTimersByTimeAsync(advanceMs);
+				vi.useRealTimers();
+				if (cleanup === "explicit release") {
+					await cursorProviderTestUtils.releaseAllPendingCursorLiveRunsForTests();
+				}
+				const error = await callErrorPromise;
+				await vi.waitFor(() => expect(cursorProviderTestUtils.pendingCursorNativeRunCount()).toBe(0));
+				expect(error).toBeInstanceOf(Error);
+				expect((error as Error).message).toMatch(
+					cleanup === "bridge deadline" ? /timed out|MCP error/i : /disposed|cancelled|released|MCP error/i,
+				);
+				await vi.waitFor(() => expect(mockDispose).toHaveBeenCalledTimes(1));
+			} finally {
+				vi.useRealTimers();
+				if (previousBridgeTimeout === undefined) {
+					delete process.env.PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS;
+				} else {
+					process.env.PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS = previousBridgeTimeout;
+				}
+				await client.close().catch(() => undefined);
+				await transport.close().catch(() => undefined);
+			}
+		},
+	);
 
 	it("surfaces incomplete external Cursor tools as transcript traces in bridge-only live runs", async () => {
 		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";

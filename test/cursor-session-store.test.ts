@@ -65,7 +65,9 @@ describe("cursor session store identity", () => {
 			},
 		});
 		const selection = await openCursorSessionStoreForScope({
-			cwd: home, scopeKey: "temporary", persistent: false,
+			cwd: home,
+			scopeKey: "temporary",
+			persistent: false,
 		});
 		const removalRoot = dirname(dirname(selection.sessionStore.identity.stateRoot));
 		const outside = join(home, "user-managed");
@@ -77,36 +79,48 @@ describe("cursor session store identity", () => {
 		try {
 			await expect(selection.sessionStore.dispose()).rejects.toThrow("removal path contains a link");
 			expect(existsSync(marker)).toBe(true);
-		} finally { rmSync(removalRoot); }
-	});
-
-	it.each(["succeeds", "fails"] as const)("shares one installed SQLite close outcome with concurrent and later callers and removes the temporary root when disposal %s", async (outcome) => {
-		const workspaceRoot = mkdtempSync(join(tmpdir(), "pi-cursor-store-dispose-"));
-		const close = SqliteLocalAgentStore.prototype.dispose;
-		const sdkDispose = vi.spyOn(SqliteLocalAgentStore.prototype, "dispose");
-		// A reported close failure must stay failed: repeating the installed dispose() finds nothing open and resolves.
-		if (outcome === "fails") sdkDispose.mockImplementationOnce(async function (this: SqliteLocalAgentStore) {
-			await close.call(this);
-			throw new Error("dispose failed");
-		});
-		const settles = (disposal: Promise<void>) => outcome === "fails"
-			? expect(disposal).rejects.toThrow("dispose failed")
-			: expect(disposal).resolves.toBeUndefined();
-		try {
-			const { sessionStore } = await openCursorSessionStoreForScope({ cwd: workspaceRoot, scopeKey: "ephemeral", persistent: false });
-			const removalRoot = dirname(dirname(sessionStore.identity.stateRoot));
-			expect(existsSync(join(sessionStore.identity.stateRoot, "index.db"))).toBe(true);
-			const [first, overlapping] = [sessionStore.dispose(), sessionStore.dispose()];
-			await settles(overlapping);
-			expect(existsSync(removalRoot)).toBe(false);
-			await settles(first);
-			await settles(sessionStore.dispose());
-			expect(sdkDispose).toHaveBeenCalledOnce();
 		} finally {
-			sdkDispose.mockRestore();
-			rmSync(workspaceRoot, { recursive: true, force: true });
+			rmSync(removalRoot);
 		}
 	});
+
+	it.each(["succeeds", "fails"] as const)(
+		"shares one installed SQLite close outcome with concurrent and later callers and removes the temporary root when disposal %s",
+		async (outcome) => {
+			const workspaceRoot = mkdtempSync(join(tmpdir(), "pi-cursor-store-dispose-"));
+			const close = SqliteLocalAgentStore.prototype.dispose;
+			const sdkDispose = vi.spyOn(SqliteLocalAgentStore.prototype, "dispose");
+			// A reported close failure must stay failed: repeating the installed dispose() finds nothing open and resolves.
+			if (outcome === "fails") {
+				sdkDispose.mockImplementationOnce(async function (this: SqliteLocalAgentStore) {
+					await close.call(this);
+					throw new Error("dispose failed");
+				});
+			}
+			const settles = (disposal: Promise<void>) =>
+				outcome === "fails"
+					? expect(disposal).rejects.toThrow("dispose failed")
+					: expect(disposal).resolves.toBeUndefined();
+			try {
+				const { sessionStore } = await openCursorSessionStoreForScope({
+					cwd: workspaceRoot,
+					scopeKey: "ephemeral",
+					persistent: false,
+				});
+				const removalRoot = dirname(dirname(sessionStore.identity.stateRoot));
+				expect(existsSync(join(sessionStore.identity.stateRoot, "index.db"))).toBe(true);
+				const [first, overlapping] = [sessionStore.dispose(), sessionStore.dispose()];
+				await settles(overlapping);
+				expect(existsSync(removalRoot)).toBe(false);
+				await settles(first);
+				await settles(sessionStore.dispose());
+				expect(sdkDispose).toHaveBeenCalledOnce();
+			} finally {
+				sdkDispose.mockRestore();
+				rmSync(workspaceRoot, { recursive: true, force: true });
+			}
+		},
+	);
 
 	it("opens custom session/cwd-isolated SQLite stores with public persistence and exact deletion", async () => {
 		storeTestUtils.setSdkOperations(undefined);
@@ -117,27 +131,55 @@ describe("cursor session store identity", () => {
 			openCursorSessionStoreForScope({ ...options, scopeKey: "second" }),
 		]);
 		try {
-			const workspace = join(realpathSync(root), "custom", createHash("sha256").update(resolve(root)).digest("hex").slice(0, 32));
+			const workspace = join(
+				realpathSync(root),
+				"custom",
+				createHash("sha256").update(resolve(root)).digest("hex").slice(0, 32),
+			);
 			expect(first.sessionStore.identity.stateRoot).toBe(buildCursorSessionStateRoot(workspace, "first"));
 			expect(second.sessionStore.identity.stateRoot).toBe(buildCursorSessionStateRoot(workspace, "second"));
 			expect(existsSync(join(first.sessionStore.identity.stateRoot, "index.db"))).toBe(true);
-			const otherCwd = await openCursorSessionStoreForScope({ ...options, cwd: join(root, "other"), scopeKey: "first" });
+			const otherCwd = await openCursorSessionStoreForScope({
+				...options,
+				cwd: join(root, "other"),
+				scopeKey: "first",
+			});
 			expect(otherCwd.sessionStore.identity.stateRoot).not.toBe(first.sessionStore.identity.stateRoot);
 			await otherCwd.sessionStore.dispose();
 			expect(existsSync(join(home, ".cursor"))).toBe(false);
-			await Promise.all([first, second].map((selected, index) => selected.sessionStore.store.agents.create({ agent: {
-				agentId: index === 0 ? "agent-first" : "agent-second", cwd: root, status: "idle", createdAt: 1, updatedAt: 1,
-			} })));
+			await Promise.all(
+				[first, second].map((selected, index) =>
+					selected.sessionStore.store.agents.create({
+						agent: {
+							agentId: index === 0 ? "agent-first" : "agent-second",
+							cwd: root,
+							status: "idle",
+							createdAt: 1,
+							updatedAt: 1,
+						},
+					}),
+				),
+			);
 			expect(await first.sessionStore.store.agents.get({ agentId: "agent-second" })).toBeNull();
-			expect(await Agent.messages.list("agent-first", { runtime: "local", cwd: root, store: first.sessionStore.store })).toEqual([]);
-			const platform = await createAgentPlatform({ localStore: second.sessionStore.store, workspaceRef: root, scopedWorkspaceRef: root });
+			expect(
+				await Agent.messages.list("agent-first", { runtime: "local", cwd: root, store: first.sessionStore.store }),
+			).toEqual([]);
+			const platform = await createAgentPlatform({
+				localStore: second.sessionStore.store,
+				workspaceRef: root,
+				scopedWorkspaceRef: root,
+			});
 			expect(await platform.getAgent("agent-second")).toMatchObject({ agentId: "agent-second" });
 			await Agent.delete("agent-first", { cwd: root, store: first.sessionStore.store });
 			expect(await first.sessionStore.store.agents.get({ agentId: "agent-first" })).toBeNull();
-		} finally { await Promise.all([first.sessionStore.dispose(), second.sessionStore.dispose()]); }
+		} finally {
+			await Promise.all([first.sessionStore.dispose(), second.sessionStore.dispose()]);
+		}
 		const reopened = await openCursorSessionStoreForScope({ ...options, scopeKey: "second" });
 		try {
-			expect(await reopened.sessionStore.store.agents.get({ agentId: "agent-second" })).toMatchObject({ agentId: "agent-second" });
+			expect(await reopened.sessionStore.store.agents.get({ agentId: "agent-second" })).toMatchObject({
+				agentId: "agent-second",
+			});
 		} finally {
 			await reopened.sessionStore.dispose();
 			rmSync(root, { recursive: true, force: true });
@@ -151,14 +193,22 @@ describe("cursor session store identity", () => {
 		storeTestUtils.setSdkOperations({
 			getDefaultStateRoot: async () => {
 				calls++;
-				if (fail && failure === "derive") throw new Error("derive failed");
+				if (fail && failure === "derive") {
+					throw new Error("derive failed");
+				}
 				return root;
 			},
 			openSqliteStore: async () => {
-				if (fail && failure === "open") throw new Error("open failed");
-				return { dispose: async () => {
-					if (fail && failure === "dispose") throw new Error("dispose failed");
-				} } as unknown as LocalAgentStore & { dispose(): Promise<void> };
+				if (fail && failure === "open") {
+					throw new Error("open failed");
+				}
+				return {
+					dispose: async () => {
+						if (fail && failure === "dispose") {
+							throw new Error("dispose failed");
+						}
+					},
+				} as unknown as LocalAgentStore & { dispose(): Promise<void> };
 			},
 		});
 		const options = { cwd: home, scopeKey: "first", persistent: true };
@@ -182,13 +232,18 @@ describe("cursor session store identity", () => {
 		const getter = vi.fn(() => root);
 		storeTestUtils.setSdkOperations({
 			getDefaultStateRoot: getter,
-			openSqliteStore: async () => ({ dispose: async () => {} }) as unknown as LocalAgentStore & { dispose(): Promise<void> },
+			openSqliteStore: async () =>
+				({ dispose: async () => {} }) as unknown as LocalAgentStore & { dispose(): Promise<void> },
 		});
 		const options = { cwd: home, scopeKey: "first", persistent: true };
-		await expect(openCursorSessionStore(home, { version: 1, stateRoot: root }, root)).rejects.toThrow("ownership is not active");
+		await expect(openCursorSessionStore(home, { version: 1, stateRoot: root }, root)).rejects.toThrow(
+			"ownership is not active",
+		);
 		const first = await openCursorSessionStoreForScope(options);
 		const wrong = join(home, "wrong");
-		await expect(openCursorSessionStore(home, { version: 1, stateRoot: wrong }, wrong)).rejects.toThrow("ownership root mismatch");
+		await expect(openCursorSessionStore(home, { version: 1, stateRoot: wrong }, wrong)).rejects.toThrow(
+			"ownership root mismatch",
+		);
 		await first.sessionStore.dispose();
 		const next = await openCursorSessionStoreForScope(options);
 		await next.sessionStore.dispose();

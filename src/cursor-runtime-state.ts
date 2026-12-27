@@ -57,8 +57,16 @@ const CURSOR_RUNTIME_COMPLETIONS: AutocompleteItem[] = [
 ];
 
 const CURSOR_RUNTIME_SAVE_FLAG_COMPLETIONS: AutocompleteItem[] = [
-	{ value: "--save-user", label: "--save-user", description: "Also save runtime default to user config (~/.pi/agent/cursor-sdk.json)" },
-	{ value: "--save-project", label: "--save-project", description: "Also save runtime default to trusted project config (.pi/cursor-sdk.json)" },
+	{
+		value: "--save-user",
+		label: "--save-user",
+		description: "Also save runtime default to user config (~/.pi/agent/cursor-sdk.json)",
+	},
+	{
+		value: "--save-project",
+		label: "--save-project",
+		description: "Also save runtime default to trusted project config (.pi/cursor-sdk.json)",
+	},
 ];
 
 function getCursorRuntimeArgumentCompletions(prefix: string): AutocompleteItem[] | null {
@@ -105,9 +113,13 @@ const envLocalForce = processState<EnvLocalForceState>("pi-cursor-sdk.env-local-
 
 function isCursorRuntimeEntryData(value: unknown): value is CursorRuntimeEntryData {
 	const record = asRecord(value);
-	if (!record) return false;
-	return (record.runtime === "local" || record.runtime === "cloud")
-		&& (record.cloudAcknowledged === undefined || typeof record.cloudAcknowledged === "boolean");
+	if (!record) {
+		return false;
+	}
+	return (
+		(record.runtime === "local" || record.runtime === "cloud") &&
+		(record.cloudAcknowledged === undefined || typeof record.cloudAcknowledged === "boolean")
+	);
 }
 
 function stringFlagValue(value: boolean | string | undefined): string | undefined {
@@ -118,13 +130,18 @@ export function getCursorCliConfig(scopeKey?: string): CursorExplicitSdkConfig {
 	const cli = getCursorSessionSettings(scopeKey).cli;
 	const config = structuredClone(cli.config);
 	const envNames = parseExplicitCursorCloudEnvNames(cli.cloudEnvNames, "--cursor-cloud-env");
-	if (envNames) config.cloud = { ...config.cloud, envNames };
-	if (cli.localForce === "armed" && !isCursorCliLocalForceConsumed(scopeKey)) config.local = { ...config.local, force: true };
+	if (envNames) {
+		config.cloud = { ...config.cloud, envNames };
+	}
+	if (cli.localForce === "armed" && !isCursorCliLocalForceConsumed(scopeKey)) {
+		config.local = { ...config.local, force: true };
+	}
 	return config;
 }
 
 export function getCursorSessionConfig(scopeKey?: string): CursorSdkConfig {
-	const { runtime: sessionCursorRuntime, cloudAcknowledged: sessionCursorCloudAcknowledged } = getCursorSessionSettings(scopeKey);
+	const { runtime: sessionCursorRuntime, cloudAcknowledged: sessionCursorCloudAcknowledged } =
+		getCursorSessionSettings(scopeKey);
 	const useHttp1ForAgent = getResolvedSessionCursorHttp1Enabled(scopeKey);
 	return {
 		...(sessionCursorRuntime
@@ -140,7 +157,7 @@ export function getCursorSessionConfig(scopeKey?: string): CursorSdkConfig {
 export function resolveEffectiveCursorConfig(options: {
 	cwd: string;
 	projectTrusted?: boolean;
-	scopeKey?: string;
+	scopeKey?: string | undefined;
 }): CursorResolvedSdkConfig {
 	const loadedConfig = loadCursorSdkConfig({ cwd: options.cwd, projectTrusted: options.projectTrusted === true });
 	return resolveCursorSdkConfig({
@@ -154,9 +171,10 @@ export function resolveEffectiveCursorConfig(options: {
 export function resolveEffectiveCursorConfigForContext(ctx: CursorRuntimeContext): CursorResolvedSdkConfig {
 	return resolveEffectiveCursorConfig({
 		cwd: ctx.cwd,
-		projectTrusted: cursorSettingsScopeForContext(ctx) === undefined
-			? getCursorSessionScopeSnapshot().cwd === ctx.cwd && getCursorSessionScopeSnapshot().projectTrusted
-			: getCursorSessionSettings(cursorSettingsScopeForContext(ctx)).projectTrusted,
+		projectTrusted:
+			cursorSettingsScopeForContext(ctx) === undefined
+				? getCursorSessionScopeSnapshot().cwd === ctx.cwd && getCursorSessionScopeSnapshot().projectTrusted
+				: getCursorSessionSettings(cursorSettingsScopeForContext(ctx)).projectTrusted,
 		scopeKey: cursorSettingsScopeForContext(ctx),
 	});
 }
@@ -166,7 +184,7 @@ export type CursorRuntimeResolution =
 			kind: "valid";
 			runtime: CursorResolvedSetting<CursorRuntime>;
 			useHttp1ForAgent: CursorResolvedSetting<boolean>;
-		}
+	  }
 	| { kind: "invalid"; message: string };
 
 export function resolveCursorStatusRuntime(ctx: CursorRuntimeContext): CursorRuntimeResolution {
@@ -196,17 +214,29 @@ export function formatCursorStatus(
 	useHttp1ForAgent = false,
 ): string {
 	const parts = [`cursor:${runtime}`, fast === true ? "fast:on" : fast === false ? "fast:off" : "fast:n/a"];
-	if (runtime === "local" && useHttp1ForAgent) parts.push("http1");
-	if (mode === "invalid") parts.push("mode invalid");
-	else if (mode === "plan") parts.push("plan");
+	if (runtime === "local" && useHttp1ForAgent) {
+		parts.push("http1");
+	}
+	if (mode === "invalid") {
+		parts.push("mode invalid");
+	} else if (mode === "plan") {
+		parts.push("plan");
+	}
 	return parts.join(" · ");
 }
 
-export function consumeCursorLocalForceOverride(resolved: { value: boolean; source: string }, scopeKey?: string): boolean {
-	if (!resolved.value) return false;
+export function consumeCursorLocalForceOverride(
+	resolved: { value: boolean; source: string },
+	scopeKey?: string,
+): boolean {
+	if (!resolved.value) {
+		return false;
+	}
 	if (resolved.source === "cli") {
 		const cli = getCursorSessionSettings(scopeKey).cli;
-		if (cli.localForce !== "armed" || isCursorCliLocalForceConsumed(scopeKey)) return false;
+		if (cli.localForce !== "armed" || isCursorCliLocalForceConsumed(scopeKey)) {
+			return false;
+		}
 		markCursorCliLocalForceConsumed(scopeKey);
 		return true;
 	}
@@ -222,7 +252,9 @@ export function restoreSessionCursorRuntimeState(branch: readonly SessionEntry[]
 	state.runtime = undefined;
 	state.cloudAcknowledged = false;
 	for (const entry of branch) {
-		if (entry.type !== "custom" || entry.customType !== CURSOR_RUNTIME_ENTRY_TYPE) continue;
+		if (entry.type !== "custom" || entry.customType !== CURSOR_RUNTIME_ENTRY_TYPE) {
+			continue;
+		}
 		if (isCursorRuntimeEntryData(entry.data)) {
 			state.runtime = entry.data.runtime;
 			state.cloudAcknowledged ||= entry.data.cloudAcknowledged === true;
@@ -249,7 +281,12 @@ export function restoreCursorCliState(pi: Pick<ExtensionAPI, "getFlag">, scopeKe
 		...(pi.getFlag("cursor-cloud-allow-local-state") === true ? { allowLocalState: true } : {}),
 		...(pi.getFlag("cursor-cloud-env-from-files") === true ? { envFromFiles: true } : {}),
 		...(environmentType || environmentName
-			? { environment: { ...(environmentType ? { type: environmentType } : {}), ...(environmentName ? { name: environmentName } : {}) } }
+			? {
+					environment: {
+						...(environmentType ? { type: environmentType } : {}),
+						...(environmentName ? { name: environmentName } : {}),
+					},
+				}
 			: {}),
 		...(pi.getFlag("cursor-cloud-ack") === true ? { acknowledged: true } : {}),
 	};
@@ -268,7 +305,9 @@ export function restoreCursorCliState(pi: Pick<ExtensionAPI, "getFlag">, scopeKe
 		...(Object.keys(local).length ? { local } : {}),
 	};
 	cli.cloudEnvNames = cloudEnvNames;
-	if (cli.localForce !== "consumed") cli.localForce = pi.getFlag("cursor-local-force") === true ? "armed" : "notRequested";
+	if (cli.localForce !== "consumed") {
+		cli.localForce = pi.getFlag("cursor-local-force") === true ? "armed" : "notRequested";
+	}
 }
 
 function persistCursorRuntimePreference(
@@ -282,10 +321,11 @@ function persistCursorRuntimePreference(
 	const acknowledged = state.cloudAcknowledged || cloudAcknowledged;
 	const outcome = saveCursorPreference({
 		config: saveConfig,
-		branch: () => pi.appendEntry<CursorRuntimeEntryData>(CURSOR_RUNTIME_ENTRY_TYPE, {
-			runtime,
-			...(acknowledged ? { cloudAcknowledged: true } : {}),
-		}),
+		branch: () =>
+			pi.appendEntry<CursorRuntimeEntryData>(CURSOR_RUNTIME_ENTRY_TYPE, {
+				runtime,
+				...(acknowledged ? { cloudAcknowledged: true } : {}),
+			}),
 	});
 	// Only the branch entry changes this session's runtime; a saved user/project config applies by precedence.
 	if (outcome.kind === "saved") {
@@ -392,7 +432,9 @@ async function confirmCloudAcknowledgement(
 	ctx: Pick<ExtensionContext, "hasUI" | "ui">,
 	alreadyAcknowledged: boolean,
 ): Promise<boolean> {
-	if (alreadyAcknowledged) return true;
+	if (alreadyAcknowledged) {
+		return true;
+	}
 	if (!ctx.hasUI) {
 		ctx.ui.notify(
 			`Cursor cloud runtime requires first-use acknowledgement. Pass --cursor-cloud-ack or set ${CURSOR_CLOUD_ACK_ENV}=1, then retry.`,
@@ -401,7 +443,9 @@ async function confirmCloudAcknowledgement(
 		return false;
 	}
 	const confirmed = await ctx.ui.confirm("Enable Cursor Cloud runtime?", CURSOR_CLOUD_ACK_DISCLOSURE);
-	if (!confirmed) ctx.ui.notify("Cursor cloud runtime change cancelled; no settings were written.", "info");
+	if (!confirmed) {
+		ctx.ui.notify("Cursor cloud runtime change cancelled; no settings were written.", "info");
+	}
 	return confirmed;
 }
 
@@ -435,42 +479,52 @@ function registerCursorRuntimeCommand(
 				return;
 			}
 			if (currentResolution.kind === "invalid") {
-				ctx.ui.notify(`${currentResolution.message} Fix the explicit override before changing the session runtime.`, "error");
+				ctx.ui.notify(
+					`${currentResolution.message} Fix the explicit override before changing the session runtime.`,
+					"error",
+				);
 				return;
 			}
-			if (saveProject && (getCursorSessionScopeSnapshot(pi).cwd !== ctx.cwd || !getCursorSessionScopeSnapshot(pi).projectTrusted)) {
+			if (
+				saveProject &&
+				(getCursorSessionScopeSnapshot(pi).cwd !== ctx.cwd || !getCursorSessionScopeSnapshot(pi).projectTrusted)
+			) {
 				ctx.ui.notify(
 					"Cannot save Cursor project config without explicit project-trust provenance. Ensure .pi/settings.json or another Pi project resource exists, trust the project, then restart pi; or restart with --approve. Project-local package installs must use --approve on every run that reads or writes .pi/cursor-sdk.json.",
 					"error",
 				);
 				return;
 			}
-			const cloudAcknowledged = raw === "cloud" && await confirmCloudAcknowledgement(
-				ctx,
-				resolveEffectiveCursorConfigForContext(ctx).cloud.acknowledged.value,
-			);
-			if (raw === "cloud" && !cloudAcknowledged) return;
+			const cloudAcknowledged =
+				raw === "cloud" &&
+				(await confirmCloudAcknowledgement(ctx, resolveEffectiveCursorConfigForContext(ctx).cloud.acknowledged.value));
+			if (raw === "cloud" && !cloudAcknowledged) {
+				return;
+			}
 			const saveConfig = saveUser
-				? () => updateCursorSdkConfig(
-					getCursorSdkUserConfigPath(),
-					(current) => mergeCursorSdkConfigForUpdate(current, {
-						runtime: raw,
-						...(cloudAcknowledged ? { cloud: { acknowledged: true } } : {}),
-					}),
-					{ newFileMode: 0o600 },
-				)
+				? () =>
+						updateCursorSdkConfig(
+							getCursorSdkUserConfigPath(),
+							(current) =>
+								mergeCursorSdkConfigForUpdate(current, {
+									runtime: raw,
+									...(cloudAcknowledged ? { cloud: { acknowledged: true } } : {}),
+								}),
+							{ newFileMode: 0o600 },
+						)
 				: saveProject
-					? () => updateCursorSdkConfig(
-						getCursorSdkProjectConfigPath(ctx.cwd),
-						(current) => mergeCursorSdkConfigForUpdate(current, { runtime: raw }),
-					)
+					? () =>
+							updateCursorSdkConfig(getCursorSdkProjectConfigPath(ctx.cwd), (current) =>
+								mergeCursorSdkConfigForUpdate(current, { runtime: raw }),
+							)
 					: undefined;
 			const outcome = persistCursorRuntimePreference(pi, raw, cloudAcknowledged, scopeKey, saveConfig);
 			const effectiveResolution = resolveCursorStatusRuntime(ctx);
 			refreshStatus(ctx);
-			const effective = (verb: "is" | "remains") => effectiveResolution.kind === "valid"
-				? ` Effective runtime ${verb} ${formatResolvedCursorRuntime(effectiveResolution.runtime)}.`
-				: ` ${effectiveResolution.message}`;
+			const effective = (verb: "is" | "remains") =>
+				effectiveResolution.kind === "valid"
+					? ` Effective runtime ${verb} ${formatResolvedCursorRuntime(effectiveResolution.runtime)}.`
+					: ` ${effectiveResolution.message}`;
 			switch (outcome.kind) {
 				case "failed": {
 					const reason = outcome.error instanceof Error ? outcome.error.message : String(outcome.error);

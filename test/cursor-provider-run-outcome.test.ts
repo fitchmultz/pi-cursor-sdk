@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
-import {
-	isCursorRunFinishedSuccessfully,
-	resolveCursorRunOutcome,
-} from "../src/cursor-provider-run-outcome.js";
+import { isCursorRunFinishedSuccessfully, resolveCursorRunOutcome } from "../src/cursor-provider-run-outcome.js";
 
-function makeWaitResult(status: "finished" | "cancelled" | "error", result?: string) {
+function makeWaitResult(status: "finished" | "cancelled" | "error", result: string) {
 	return {
 		id: "run-1",
 		agentId: "agent-1",

@@ -81,7 +81,7 @@ export function getIncompleteCursorToolActivityTitle(toolCall: unknown): string 
 export function buildIncompleteCursorToolDisplay(
 	toolCall: unknown,
 	reason: IncompleteCursorToolDiscardReason,
-	options: { apiKey?: string } = {},
+	options: { apiKey?: string | undefined } = {},
 ): CursorPiToolDisplay {
 	const visibility = classifyCursorToolVisibility(toolCall);
 	const activityTitle = getIncompleteCursorToolActivityTitle(toolCall);

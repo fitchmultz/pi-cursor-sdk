@@ -21,7 +21,9 @@ export const SCENARIOS = {
 		},
 	},
 
-	...Object.fromEntries(LOCAL_RESUME_SUITES.map(({ suite, description, cursorCalls }) => [suite, { description, cursorCalls }])),
+	...Object.fromEntries(
+		LOCAL_RESUME_SUITES.map(({ suite, description, cursorCalls }) => [suite, { description, cursorCalls }]),
+	),
 
 	"cursor-native-visual-matrix": {
 		description: "Prove provider reality, native tool replay, card rendering, JSONL correctness.",
@@ -54,9 +56,7 @@ Steps:
 9. stop using tools and answer exactly:
 NATIVE_MATRIX_OK package=<name> grep=<yes/no> find=<yes/no> list=<yes/no> shell=<yes/no> shell_fail=<yes/no> write=<yes/no> edit=<yes/no>`,
 		finalMarker: "NATIVE_MATRIX_OK package=pi-cursor-sdk",
-		requiredCards: [
-			"read", "grep", "find", "shell-success", "write", "edit-diff", "shell-failure", "footer-status",
-		],
+		requiredCards: ["read", "grep", "find", "shell-success", "write", "edit-diff", "shell-failure", "footer-status"],
 		requiredJSONLTools: [
 			{ name: "read" },
 			{ name: "grep" },
@@ -78,14 +78,20 @@ NATIVE_MATRIX_OK package=<name> grep=<yes/no> find=<yes/no> list=<yes/no> shell=
 		visualEvidence: [
 			{
 				id: "native-read-package",
-				pattern: "^\\s*read\\s+(?:(?:\\./)?package\\.json|.*[\\\\/]package\\.json)(?:\\s+·\\s+local file preview)?\\s*$",
-				wrappedPattern: "^\\s*read\\s+.*[\\\\/]package\\.(?:json|js\\s+on|j\\s*son)(?:\\s+·\\s+local file preview)?\\s*$",
+				pattern:
+					"^\\s*read\\s+(?:(?:\\./)?package\\.json|.*[\\\\/]package\\.json)(?:\\s+·\\s+local file preview)?\\s*$",
+				wrappedPattern:
+					"^\\s*read\\s+.*[\\\\/]package\\.(?:json|js\\s+on|j\\s*son)(?:\\s+·\\s+local file preview)?\\s*$",
 				jsonlResultId: "native-read-package",
 			},
 			{ id: "native-shell-success", pattern: "^\\s*cursor visual smoke\\s*$", jsonlResultId: "native-shell-output" },
 			{ id: "native-write-diff", pattern: "^\\s*\\+.*beta", jsonlResultId: "native-write-diff" },
 			{ id: "native-edit-diff", pattern: "^\\s*\\+.*gamma", jsonlResultId: "native-edit-diff" },
-			{ id: "native-shell-failure", pattern: "^\\s*native shell failure\\s*$|^\\s*Command exited with code 7\\s*$", jsonlResultId: "native-shell-failure" },
+			{
+				id: "native-shell-failure",
+				pattern: "^\\s*native shell failure\\s*$|^\\s*Command exited with code 7\\s*$",
+				jsonlResultId: "native-shell-failure",
+			},
 		],
 	},
 
@@ -134,17 +140,16 @@ Steps:
 4. answer exactly:
 BRIDGE_MATRIX_OK bash_ok=<yes/no> read_ok=<yes/no> read_missing_error=<yes/no>`,
 		finalMarker: "BRIDGE_MATRIX_OK bash_ok=yes",
-		requiredCards: [
-			"bridge-read-success", "bridge-read-failure",
-			"bridge-shell-success", "footer-status",
-		],
-		requiredJSONLTools: [
-			{ name: "read" },
-			{ name: "bash" },
-		],
+		requiredCards: ["bridge-read-success", "bridge-read-failure", "bridge-shell-success", "footer-status"],
+		requiredJSONLTools: [{ name: "read" }, { name: "bash" }],
 		requiredJSONLResults: [
 			{ id: "bridge-read-success", toolName: "read", isError: false, contains: "pi-cursor-sdk" },
-			{ id: "bridge-read-failure", toolName: "read", isError: true, contains: "definitely-missing-platform-smoke-file.txt" },
+			{
+				id: "bridge-read-failure",
+				toolName: "read",
+				isError: true,
+				contains: "definitely-missing-platform-smoke-file.txt",
+			},
 			{ id: "bridge-shell-success", toolName: "bash", isError: false, contains: "bridge visual smoke" },
 		],
 		expectedJSONLResultToolOrder: ["bash", "read", "read"],
@@ -155,7 +160,11 @@ BRIDGE_MATRIX_OK bash_ok=<yes/no> read_ok=<yes/no> read_missing_error=<yes/no>`,
 				wrappedPattern: "^\\s*read\\s+.*[\\\\/]package\\.(?:json|js\\s+on|j\\s*son)\\s*$",
 				jsonlResultId: "bridge-read-success",
 			},
-			{ id: "bridge-read-failure", pattern: "^\\s*read \\./definitely-missing-platform-smoke-file\\.txt|ENOENT: no such file", jsonlResultId: "bridge-read-failure" },
+			{
+				id: "bridge-read-failure",
+				pattern: "^\\s*read \\./definitely-missing-platform-smoke-file\\.txt|ENOENT: no such file",
+				jsonlResultId: "bridge-read-failure",
+			},
 			{ id: "bridge-shell-success", pattern: "^\\s*bridge visual smoke\\s*$", jsonlResultId: "bridge-shell-success" },
 		],
 		requiredBridgeDiagnostics: true,
@@ -174,7 +183,8 @@ BRIDGE_MATRIX_OK bash_ok=<yes/no> read_ok=<yes/no> read_missing_error=<yes/no>`,
 			PI_CURSOR_SDK_EVENT_DEBUG: "1",
 		},
 		commands: {
-			longRunning: "node -e \"const fs=require('fs');fs.mkdirSync('.debug/platform-smoke',{recursive:true});fs.writeFileSync('.debug/platform-smoke/abort-started.txt',String(process.pid));setTimeout(() => console.log(process.env.PLATFORM_ABORT_MARKER), 30000)\"",
+			longRunning:
+				"node -e \"const fs=require('fs');fs.mkdirSync('.debug/platform-smoke',{recursive:true});fs.writeFileSync('.debug/platform-smoke/abort-started.txt',String(process.pid));setTimeout(() => console.log(process.env.PLATFORM_ABORT_MARKER), 30000)\"",
 		},
 		promptTemplate: `Abort cleanup matrix.
 
@@ -183,9 +193,7 @@ Call pi__bash with command:
 
 Do not answer until the tool completes.`,
 		finalMarker: null, // Should NOT succeed — harness interrupts
-		visualEvidence: [
-			{ id: "abort-long-running-shell", pattern: "^\\s*Elapsed [1-9](?:\\.\\d)?s\\s*$" },
-		],
+		visualEvidence: [{ id: "abort-long-running-shell", pattern: "^\\s*Elapsed [1-9](?:\\.\\d)?s\\s*$" }],
 		requiredBridgeDiagnostics: "abort",
 	},
 };

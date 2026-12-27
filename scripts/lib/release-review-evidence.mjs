@@ -49,11 +49,19 @@ export async function captureReleaseScope(root, options, directory) {
 	const repository = process.env.GITHUB_REPOSITORY;
 	assert.equal(candidate.repository, repository, "Candidate repository differs from this run");
 	assert.equal(candidate.source, source, "Candidate source differs from the checkout");
-	assert.equal(candidate.releaseSource ?? candidate.source, options.releaseSource, "Candidate covers a different original merge");
+	assert.equal(
+		candidate.releaseSource ?? candidate.source,
+		options.releaseSource,
+		"Candidate covers a different original merge",
+	);
 	assert.equal(basename(candidate.filename), candidate.filename, "Candidate filename is not local to its artifact");
 	const tarball = join(artifact, candidate.filename);
 	assert.equal(hash(tarball), candidate.sha256, "Candidate tarball SHA-256 differs");
-	assert.equal(`sha512-${hash(tarball, "sha512", "base64")}`, candidate.integrity, "Candidate tarball integrity differs");
+	assert.equal(
+		`sha512-${hash(tarball, "sha512", "base64")}`,
+		candidate.integrity,
+		"Candidate tarball integrity differs",
+	);
 	const manifest = JSON.parse(git(root, "show", `${source}:package.json`));
 	assert.equal(candidate.name, manifest.name);
 	assert.equal(candidate.version, manifest.version);
@@ -63,8 +71,11 @@ export async function captureReleaseScope(root, options, directory) {
 	const catalogOutput = `${catalogReceipt}.log`;
 	const catalog = JSON.parse(readFileSync(catalogReceipt, "utf8"));
 	assert.ok(ACCEPTED_CATALOG_STATUSES.has(catalog?.status), "Catalog check did not pass or report drift");
-	assert.deepEqual(catalog, { ...catalogIdentity(root), status: catalog.status, outputSha256: hash(catalogOutput) },
-		"Catalog check did not cover this source, run, and output");
+	assert.deepEqual(
+		catalog,
+		{ ...catalogIdentity(root), status: catalog.status, outputSha256: hash(catalogOutput) },
+		"Catalog check did not cover this source, run, and output",
+	);
 	assert.match(process.env.GITHUB_RUN_ID ?? "", /^\d+$/, "Missing GitHub run ID");
 	assert.match(process.env.GITHUB_RUN_ATTEMPT ?? "", /^\d+$/, "Missing GitHub run attempt");
 
@@ -76,13 +87,25 @@ export async function captureReleaseScope(root, options, directory) {
 	assert.equal(release.tag_name, `v${previousManifest.version}`, "Published tag and manifest version differ");
 	const previous = packPublishedPackage(root, previousManifest, directory);
 	const patch = join(directory, "source.diff");
-	run("git", ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--binary", base, source, "--"],
-		{ cwd: root, output: patch });
+	run("git", ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--binary", base, source, "--"], {
+		cwd: root,
+		output: patch,
+	});
 	return {
-		base, baselineTag: release.tag_name, head: source, releaseSource: options.releaseSource,
-		tarball, candidateSha256: candidate.sha256, candidateManifest, candidateManifestSha256: hash(candidateManifest),
-		previousTarball: previous.tarball, previousTarballSha256: hash(previous.tarball),
-		patch, diffSha256: hash(patch), catalogReceiptSha256: hash(catalogReceipt),
-		runId: catalog.runId, runAttempt: catalog.runAttempt,
+		base,
+		baselineTag: release.tag_name,
+		head: source,
+		releaseSource: options.releaseSource,
+		tarball,
+		candidateSha256: candidate.sha256,
+		candidateManifest,
+		candidateManifestSha256: hash(candidateManifest),
+		previousTarball: previous.tarball,
+		previousTarballSha256: hash(previous.tarball),
+		patch,
+		diffSha256: hash(patch),
+		catalogReceiptSha256: hash(catalogReceipt),
+		runId: catalog.runId,
+		runAttempt: catalog.runAttempt,
 	};
 }

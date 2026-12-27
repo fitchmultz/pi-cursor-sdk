@@ -14,7 +14,12 @@ describe("platform smoke artifact races", () => {
 		const root = mkdtempSync(join(tmpdir(), "platform-same-size-race-"));
 		const path = join(root, "evidence.txt");
 		writeFileSync(path, Buffer.alloc(MAX_BUNDLE_FILE_BYTES, 65));
-		const writer = spawn(process.execPath, ["--input-type=module", "-e", String.raw`
+		const writer = spawn(
+			process.execPath,
+			[
+				"--input-type=module",
+				"-e",
+				String.raw`
 import { openSync, writeSync } from "node:fs";
 const [path, sizeText] = process.argv.slice(1);
 const size = Number(sizeText);
@@ -26,11 +31,19 @@ while (true) {
   writeSync(fd, first, 0, first.length, 0);
   writeSync(fd, second, 0, second.length, 0);
 }
-`, path, String(MAX_BUNDLE_FILE_BYTES)], { stdio: ["ignore", "pipe", "ignore"] });
+`,
+				path,
+				String(MAX_BUNDLE_FILE_BYTES),
+			],
+			{ stdio: ["ignore", "pipe", "ignore"] },
+		);
 		try {
 			await new Promise<void>((resolveReady, reject) => {
 				const timer = setTimeout(() => reject(new Error("same-size writer did not start")), 2_000);
-				writer.stdout.once("data", () => { clearTimeout(timer); resolveReady(); });
+				writer.stdout.once("data", () => {
+					clearTimeout(timer);
+					resolveReady();
+				});
 				writer.once("error", reject);
 			});
 			let detected = false;
@@ -62,22 +75,33 @@ while (true) {
 		try {
 			writeFileSync(sentinelPath, sentinel);
 			symlinkSync(outside, join(root, "parent"));
-			const nestedResult = run(process.execPath, [
-				chunkScript, "--path", "parent/.platform-artifact-bundle.gz", "--offset", "0", "--length", "32",
-			], process.env, root);
+			const nestedResult = run(
+				process.execPath,
+				[chunkScript, "--path", "parent/.platform-artifact-bundle.gz", "--offset", "0", "--length", "32"],
+				process.env,
+				root,
+			);
 			expect(nestedResult.status).toBe(2);
 
 			symlinkSync(sentinelPath, bundlePath);
-			const staticResult = run(process.execPath, [
-				chunkScript, "--path", ".platform-artifact-bundle.gz", "--offset", "0", "--length", "32",
-			], process.env, root);
+			const staticResult = run(
+				process.execPath,
+				[chunkScript, "--path", ".platform-artifact-bundle.gz", "--offset", "0", "--length", "32"],
+				process.env,
+				root,
+			);
 			expect(staticResult.status).toBe(2);
 			expect(staticResult.stdout).toBe("");
 			expect(staticResult.stdout + staticResult.stderr).not.toContain(sentinel);
 
 			rmSync(bundlePath);
 			writeFileSync(bundlePath, "safe-bundle");
-			const runningToggler = spawn(process.execPath, ["--input-type=module", "-e", String.raw`
+			const runningToggler = spawn(
+				process.execPath,
+				[
+					"--input-type=module",
+					"-e",
+					String.raw`
 import { renameSync, symlinkSync } from "node:fs";
 const [path, sentinel] = process.argv.slice(1);
 const safe = path + ".safe";
@@ -95,18 +119,29 @@ while (Date.now() < end) {
   renameSync(safe, path);
   Atomics.wait(wait, 0, 0, 1);
 }
-`, bundlePath, sentinelPath], { stdio: ["ignore", "pipe", "pipe"] });
+`,
+					bundlePath,
+					sentinelPath,
+				],
+				{ stdio: ["ignore", "pipe", "pipe"] },
+			);
 			toggler = runningToggler;
 			await new Promise<void>((resolveReady, reject) => {
 				const timer = setTimeout(() => reject(new Error("symlink toggler did not start")), 2_000);
-				runningToggler.stdout!.once("data", () => { clearTimeout(timer); resolveReady(); });
+				runningToggler.stdout!.once("data", () => {
+					clearTimeout(timer);
+					resolveReady();
+				});
 				runningToggler.once("error", reject);
 			});
 			let successfulReads = 0;
 			for (let index = 0; index < 30; index++) {
-				const result = run(process.execPath, [
-					chunkScript, "--path", ".platform-artifact-bundle.gz", "--offset", "0", "--length", "32",
-				], process.env, root);
+				const result = run(
+					process.execPath,
+					[chunkScript, "--path", ".platform-artifact-bundle.gz", "--offset", "0", "--length", "32"],
+					process.env,
+					root,
+				);
 				expect([0, 2]).toContain(result.status);
 				expect(result.stdout + result.stderr).not.toContain(Buffer.from(sentinel).toString("base64"));
 				if (result.status === 0) {

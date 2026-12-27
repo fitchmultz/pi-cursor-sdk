@@ -3,9 +3,18 @@ import { scrubPiToolDisplay, scrubSensitiveText } from "../src/cursor-sensitive-
 
 describe("cursor-sensitive-text", () => {
 	it.each([
-		["MCP connect failed: http://127.0.0.1:54321/cursor-pi-tool-bridge/secret-endpoint-token-abc123/mcp", "MCP connect failed: [redacted-bridge-endpoint]"],
-		["route not found: /cursor-pi-tool-bridge/secret-endpoint-token-path/mcp", "route not found: [redacted-bridge-endpoint]"],
-		["fetch failed for 127.0.0.1:8080/cursor-pi-tool-bridge/secret-endpoint-token-host/mcp", "fetch failed for [redacted-bridge-endpoint]"],
+		[
+			"MCP connect failed: http://127.0.0.1:54321/cursor-pi-tool-bridge/secret-endpoint-token-abc123/mcp",
+			"MCP connect failed: [redacted-bridge-endpoint]",
+		],
+		[
+			"route not found: /cursor-pi-tool-bridge/secret-endpoint-token-path/mcp",
+			"route not found: [redacted-bridge-endpoint]",
+		],
+		[
+			"fetch failed for 127.0.0.1:8080/cursor-pi-tool-bridge/secret-endpoint-token-host/mcp",
+			"fetch failed for [redacted-bridge-endpoint]",
+		],
 	])("redacts bridge endpoint references in %s", (input, expected) => {
 		expect(scrubSensitiveText(input)).toBe(expected);
 	});

@@ -38,16 +38,25 @@ async function startFailingRunBackend(): Promise<Server> {
 			if (path === "/auth/exchange_user_api_key") {
 				response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ accessToken: token }));
 			} else if (path.startsWith("/v1/models")) {
-				response.writeHead(200, { "content-type": "application/json" })
+				response
+					.writeHead(200, { "content-type": "application/json" })
 					.end(JSON.stringify({ items: [{ id: "offline-model", displayName: "Offline model", aliases: [] }] }));
 			} else if (path === "/agent.v1.AgentService/RunSSE") {
 				response.writeHead(200, { "content-type": "application/connect+proto" });
-				setTimeout(() => response.end(connectEndStream({ error: { code: "permission_denied", message: "offline terminal failure" } })), 50);
+				setTimeout(
+					() =>
+						response.end(
+							connectEndStream({ error: { code: "permission_denied", message: "offline terminal failure" } }),
+						),
+					50,
+				);
 			} else if (contentType.includes("connect+")) {
 				response.writeHead(200, { "content-type": contentType }).end(connectEndStream({}));
 			} else {
 				const json = contentType.includes("json");
-				response.writeHead(200, { "content-type": json ? "application/json" : "application/proto" }).end(json ? "{}" : undefined);
+				response
+					.writeHead(200, { "content-type": json ? "application/json" : "application/proto" })
+					.end(json ? "{}" : undefined);
 			}
 		});
 	});
@@ -58,17 +67,27 @@ async function startFailingRunBackend(): Promise<Server> {
 
 async function runInstalledSdk(mode: "baseline" | "observed", backendUrl: string, root: string) {
 	const home = join(root, `home-${mode}`);
-	const child = spawn(process.execPath, [resolve("test/fixtures/cursor-local-run-terminal-error-child.mjs"), mode, root], {
-		cwd: process.cwd(),
-		env: {
-			PATH: process.env.PATH, HOME: home, CURSOR_BACKEND_URL: backendUrl,
+	const child = spawn(
+		process.execPath,
+		[resolve("test/fixtures/cursor-local-run-terminal-error-child.mjs"), mode, root],
+		{
+			cwd: process.cwd(),
+			env: {
+				PATH: process.env.PATH,
+				HOME: home,
+				CURSOR_BACKEND_URL: backendUrl,
+			},
+			stdio: ["ignore", "pipe", "pipe"],
 		},
-		stdio: ["ignore", "pipe", "pipe"],
-	});
+	);
 	let stdout = "";
 	let stderr = "";
-	child.stdout.on("data", (chunk) => { stdout += chunk; });
-	child.stderr.on("data", (chunk) => { stderr += chunk; });
+	child.stdout.on("data", (chunk) => {
+		stdout += chunk;
+	});
+	child.stderr.on("data", (chunk) => {
+		stderr += chunk;
+	});
 	const timer = setTimeout(() => child.kill("SIGKILL"), 45_000);
 	const [code] = await once(child, "exit");
 	clearTimeout(timer);
@@ -82,7 +101,9 @@ describe("cursor local run terminal error", () => {
 	afterEach(() => {
 		server?.close();
 		server = undefined;
-		if (root) rmSync(root, { recursive: true, force: true });
+		if (root) {
+			rmSync(root, { recursive: true, force: true });
+		}
 		root = undefined;
 	});
 
@@ -110,15 +131,30 @@ describe("cursor local run terminal error", () => {
 
 	it("cancels only a still-running watched run once and leaves caller aborts and other outcomes unchanged", async () => {
 		const written: unknown[] = [];
-		const update = vi.fn(async (input: { run: unknown }) => { written.push(input.run); });
-		const store = observeCursorLocalRunTerminalErrors({ agents: {}, checkpoints: {}, runEvents: {}, runs: { update } } as unknown as LocalAgentStore);
-		const run = (id: string) => ({ id, status: "running", cancel: vi.fn(async () => {}) }) as { id: string; status: Run["status"]; cancel: ReturnType<typeof vi.fn> };
-		const row = (runId: string, status: string, error?: string) => ({ run: { runId, status, error: error ?? null } }) as never;
+		const update = vi.fn(async (input: { run: unknown }) => {
+			written.push(input.run);
+		});
+		const store = observeCursorLocalRunTerminalErrors({
+			agents: {},
+			checkpoints: {},
+			runEvents: {},
+			runs: { update },
+		} as unknown as LocalAgentStore);
+		const run = (id: string) =>
+			({ id, status: "running", cancel: vi.fn(async () => {}) }) as {
+				id: string;
+				status: Run["status"];
+				cancel: ReturnType<typeof vi.fn>;
+			};
+		const row = (runId: string, status: string, error?: string) =>
+			({ run: { runId, status, error: error ?? null } }) as never;
 		const finished = run("finished");
 		const userCancelled = run("user-cancelled");
 		const failed = run("failed");
 		const failedWrite = run("failed-write");
-		for (const watched of [finished, userCancelled, failed, failedWrite]) watchCursorLocalRunTerminalError(store, watched as unknown as Run);
+		for (const watched of [finished, userCancelled, failed, failedWrite]) {
+			watchCursorLocalRunTerminalError(store, watched as unknown as Run);
+		}
 		userCancelled.status = "cancelled";
 
 		await store.runs.update(row("finished", "finished"));
@@ -139,7 +175,11 @@ describe("cursor local run terminal error", () => {
 			resolveCursorLocalRunTerminalError(watched as unknown as Run, { id: watched.id, status }, callerAborted);
 		expect(resolve(finished, "finished")).toEqual({ id: "finished", status: "finished" });
 		expect(resolve(userCancelled, "cancelled")).toEqual({ id: "user-cancelled", status: "cancelled" });
-		expect(resolve(failed, "cancelled")).toEqual({ id: "failed", status: "error", error: { message: "stream failed" } });
+		expect(resolve(failed, "cancelled")).toEqual({
+			id: "failed",
+			status: "error",
+			error: { message: "stream failed" },
+		});
 		expect(resolve(failedWrite, "cancelled", true)).toEqual({ id: "failed-write", status: "cancelled" });
 	});
 
@@ -147,32 +187,53 @@ describe("cursor local run terminal error", () => {
 		const modules = await installedCursorModules();
 		const { ConnectError, Code } = installedCursorConnect(modules);
 		// The SDK does not export these from its entry; select them from the installed errors module by behavior.
-		const errorExports = Object.values(modules("./src/agent/errors.ts") as Record<string, unknown>)
-			.filter((value): value is (input: unknown) => unknown => typeof value === "function");
+		const errorExports = Object.values(modules("./src/agent/errors.ts") as Record<string, unknown>).filter(
+			(value): value is (input: unknown) => unknown => typeof value === "function",
+		);
 		const select = <T>(accepts: (candidate: (input: unknown) => unknown) => boolean) => {
-			const matches = errorExports.filter((candidate) => { try { return accepts(candidate); } catch { return false; } });
+			const matches = errorExports.filter((candidate) => {
+				try {
+					return accepts(candidate);
+				} catch {
+					return false;
+				}
+			});
 			expect(matches).toHaveLength(1);
 			return matches[0] as (input: unknown) => T;
 		};
 		const toRunError = select<RunError>((candidate) => {
-			const converted = candidate(Object.assign(new Error("probe"), { code: "connection_stalled" })) as RunError | undefined;
-			return converted?.constructor === Object && converted.message === "probe" && converted.code === "connection_stalled";
+			const converted = candidate(Object.assign(new Error("probe"), { code: "connection_stalled" })) as
+				| RunError
+				| undefined;
+			return (
+				converted?.constructor === Object && converted.message === "probe" && converted.code === "connection_stalled"
+			);
 		});
 		const formatStoredRunError = select<string>((candidate) => {
 			const stored = candidate({ message: "probe", code: "probe_code" });
-			return typeof stored === "string" && stored !== "probe" && stored.includes("probe_code") && stored.endsWith("probe");
+			return (
+				typeof stored === "string" && stored !== "probe" && stored.includes("probe_code") && stored.endsWith("probe")
+			);
 		});
 
 		// The text Pi reports after the extension cancels the failed run and restores the stored error.
 		const report = (id: string, storedError: string) => {
 			const store = observeCursorLocalRunTerminalErrors({
-				agents: {}, checkpoints: {}, runEvents: {}, runs: { update: async () => {} },
+				agents: {},
+				checkpoints: {},
+				runEvents: {},
+				runs: { update: async () => {} },
 			} as unknown as LocalAgentStore);
 			const run = { id, status: "running", cancel: async () => {} } as unknown as Run;
 			watchCursorLocalRunTerminalError(store, run);
 			return store.runs.update({ run: { runId: id, status: "error", error: storedError } } as never).then(() => {
 				const waitResult = resolveCursorLocalRunTerminalError(run, { id, status: "cancelled" }, false);
-				const outcome = resolveCursorRunOutcome({ waitResult, textDeltas: [], emittedText: "", runtimeTarget: "local" });
+				const outcome = resolveCursorRunOutcome({
+					waitResult,
+					textDeltas: [],
+					emittedText: "",
+					runtimeTarget: "local",
+				});
 				expect(outcome.kind).toBe("error");
 				return outcome.kind === "error" ? outcome.errorMessage : "";
 			});
@@ -180,7 +241,9 @@ describe("cursor local run terminal error", () => {
 		const retried = (errorMessage: string) =>
 			isRetryableAssistantError({ ...makeAssistantMessage(""), stopReason: "error", errorMessage });
 
-		const stalled = toRunError(Object.assign(new Error("Connection stalled repeatedly"), { code: "connection_stalled" }));
+		const stalled = toRunError(
+			Object.assign(new Error("Connection stalled repeatedly"), { code: "connection_stalled" }),
+		);
 		expect(stalled).toEqual({ message: "Connection stalled repeatedly", code: "connection_stalled" });
 		const stalledStored = formatStoredRunError(stalled);
 		expect(stalledStored).not.toBe(stalled.message);

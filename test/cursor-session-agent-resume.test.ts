@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionManager, type SessionEntry } from "@earendil-works/pi-coding-agent";
-import { cursorSessionScopeKeyForManager, getCursorSessionScopeSnapshot, registerCursorSessionScope, __testUtils as scopeTestUtils } from "../src/cursor-session-scope.js";
+import {
+	cursorSessionScopeKeyForManager,
+	getCursorSessionScopeSnapshot,
+	registerCursorSessionScope,
+	__testUtils as scopeTestUtils,
+} from "../src/cursor-session-scope.js";
 import {
 	captureCursorSessionAgentResumeOrigin,
 	CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE,
@@ -23,7 +28,9 @@ const runtimeScopeKey = (pi: object) => getCursorSessionScopeSnapshot(pi).scopeK
 
 function captureOrigin(pi: object): CursorSessionAgentResumeOrigin {
 	const origin = captureCursorSessionAgentResumeOrigin(runtimeScopeKey(pi));
-	if (!origin) throw new Error("resume state is not bound to this session");
+	if (!origin) {
+		throw new Error("resume state is not bound to this session");
+	}
 	return origin;
 }
 
@@ -38,9 +45,7 @@ function messageEntry(id: string, parentId: string | null, role: "user" | "assis
 		id,
 		parentId,
 		timestamp: "2026-07-07T00:00:00.000Z",
-		message: role === "assistant"
-			? makeAssistantMessage("")
-			: { role: "user", content: "hello", timestamp: 1 },
+		message: role === "assistant" ? makeAssistantMessage("") : { role: "user", content: "hello", timestamp: 1 },
 	};
 }
 
@@ -80,7 +85,9 @@ describe("cursor-session-agent-resume", () => {
 		expect(parseCursorSessionAgentResumeEntryData(valid)?.agentId).toBe("agent-local-1");
 		expect(parseCursorSessionAgentResumeEntryData({ ...valid, version: 1 })).toBeUndefined();
 		expect(parseCursorSessionAgentResumeEntryData({ ...valid, storeIdentity: undefined })).toBeUndefined();
-		expect(parseCursorSessionAgentResumeEntryData({ ...valid, agentId: `agent-${"a".repeat(250)}` })?.agentId).toHaveLength(256);
+		expect(
+			parseCursorSessionAgentResumeEntryData({ ...valid, agentId: `agent-${"a".repeat(250)}` })?.agentId,
+		).toHaveLength(256);
 		for (const agentId of [
 			"bc-cloud-1",
 			"not-local",
@@ -95,10 +102,12 @@ describe("cursor-session-agent-resume", () => {
 		]) {
 			expect(parseCursorSessionAgentResumeEntryData({ ...valid, agentId }), agentId).toBeUndefined();
 		}
-		expect(parseCursorSessionAgentResumeEntryData({
-			...valid,
-			cleanupCandidates: ["agent-old", "bc-cloud-1", "agent-*", "agent-with_under"].map(agentId => ({ agentId })),
-		})?.cleanupCandidates).toEqual([{ agentId: "agent-old" }, { agentId: "agent-with_under" }]);
+		expect(
+			parseCursorSessionAgentResumeEntryData({
+				...valid,
+				cleanupCandidates: ["agent-old", "bc-cloud-1", "agent-*", "agent-with_under"].map((agentId) => ({ agentId })),
+			})?.cleanupCandidates,
+		).toEqual([{ agentId: "agent-old" }, { agentId: "agent-with_under" }]);
 	});
 
 	it("restores only resume handles recorded on the active pi branch prefix", async () => {
@@ -150,7 +159,9 @@ describe("cursor-session-agent-resume", () => {
 	it("keeps a handle resumable and protected from cleanup across Pi usage-only entries", async () => {
 		const manager = SessionManager.inMemory("/tmp/project");
 		const pi = createPiHarness();
-		pi.appendEntry.mockImplementation((type, data) => { manager.appendCustomEntry(type, data); });
+		pi.appendEntry.mockImplementation((type, data) => {
+			manager.appendCustomEntry(type, data);
+		});
 		registerCursorSessionScope(pi);
 		registerCursorSessionAgentResume(pi);
 		const ctx = { cwd: manager.getCwd(), sessionManager: manager };
@@ -158,19 +169,28 @@ describe("cursor-session-agent-resume", () => {
 		manager.appendMessage({ role: "user", content: "Hello", timestamp: 1 });
 		manager.appendMessage(makeAssistantMessage("Done"));
 		publishSend(pi, {
-			runtime: "local", agentId: "agent-1", poolKey: "pool-1",
+			runtime: "local",
+			agentId: "agent-1",
+			poolKey: "pool-1",
 			sendState: { bootstrapped: true, contextFingerprint: "fp", incrementalSendCount: 0 },
 			storeIdentity: { version: 1, stateRoot: "/tmp/store" },
 		});
 		await pi.runTurnEnd({}, ctx);
-		manager.appendUsage("subagent", "cursor", "test-model", { ...makeAssistantMessage().usage, input: 10, totalTokens: 10 });
+		manager.appendUsage("subagent", "cursor", "test-model", {
+			...makeAssistantMessage().usage,
+			input: 10,
+			totalTokens: 10,
+		});
 		await pi.runBeforeAgentStart(ctx);
 
 		expect(getMatchingCursorSessionAgentResumeHandle("pool-1", runtimeScopeKey(pi))?.agentId).toBe("agent-1");
-		expect(readResumableCursorSessionAgentIds(manager.getEntries(), {
-			scopeKey: cursorSessionScopeKeyForManager(manager),
-			sessionId: manager.getSessionId(), cwd: ctx.cwd,
-		})).toEqual(["agent-1"]);
+		expect(
+			readResumableCursorSessionAgentIds(manager.getEntries(), {
+				scopeKey: cursorSessionScopeKeyForManager(manager),
+				sessionId: manager.getSessionId(),
+				cwd: ctx.cwd,
+			}),
+		).toEqual(["agent-1"]);
 	});
 
 	it("rejects a prompt that Pi persisted before a hard-killed provider process exited", async () => {
@@ -196,11 +216,15 @@ describe("cursor-session-agent-resume", () => {
 				sendState: { bootstrapped: true, contextFingerprint: "fp", incrementalSendCount: 1 },
 				createdAt: "2026-07-07T00:00:00.000Z",
 			} satisfies CursorSessionAgentResumeEntryData);
-			const child = spawnSync(process.execPath, [
-				"--input-type=module",
-				"-e",
-				`import { SessionManager } from "@earendil-works/pi-coding-agent"; const manager = SessionManager.open(${JSON.stringify(manager.getSessionFile()!)}); manager.appendMessage({ role: "user", content: "submitted before crash", timestamp: 2 }); process.kill(process.pid, "SIGKILL");`,
-			], { cwd: process.cwd(), encoding: "utf8" });
+			const child = spawnSync(
+				process.execPath,
+				[
+					"--input-type=module",
+					"-e",
+					`import { SessionManager } from "@earendil-works/pi-coding-agent"; const manager = SessionManager.open(${JSON.stringify(manager.getSessionFile()!)}); manager.appendMessage({ role: "user", content: "submitted before crash", timestamp: 2 }); process.kill(process.pid, "SIGKILL");`,
+				],
+				{ cwd: process.cwd(), encoding: "utf8" },
+			);
 			expect(child.status).not.toBe(0);
 
 			const reopened = SessionManager.open(manager.getSessionFile()!, tempDir, tempDir);
@@ -251,20 +275,20 @@ describe("cursor-session-agent-resume", () => {
 		});
 
 		expect(pi.appendEntry).not.toHaveBeenCalled();
-		await pi.runTurnEnd({}, {
-			cwd: "/tmp/project",
-			sessionManager: {
-				getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-				getSessionId: vi.fn(() => "session-1"),
-				getBranch: vi.fn(() => [first, second, assistant]),
+		await pi.runTurnEnd(
+			{},
+			{
+				cwd: "/tmp/project",
+				sessionManager: {
+					getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
+					getSessionId: vi.fn(() => "session-1"),
+					getBranch: vi.fn(() => [first, second, assistant]),
+				},
 			},
-		});
+		);
 
 		const expectedHash = resumeTestUtils.hashBranchStep(
-			resumeTestUtils.hashBranchStep(
-				resumeTestUtils.hashBranchStep(resumeTestUtils.EMPTY_BRANCH_HASH, first),
-				second,
-			),
+			resumeTestUtils.hashBranchStep(resumeTestUtils.hashBranchStep(resumeTestUtils.EMPTY_BRANCH_HASH, first), second),
 			assistant,
 		);
 		expect(pi.appendEntry).toHaveBeenCalledWith(
@@ -335,7 +359,10 @@ describe("cursor-session-agent-resume", () => {
 		const oldResume = resumeEntry("r1", "a1", oldHandle);
 		const futureUser = messageEntry("u2", "r1");
 		const futureAssistant = messageEntry("a2", "u2", "assistant");
-		const futureHash = resumeTestUtils.hashBranchStep(resumeTestUtils.hashBranchStep(baseHash, futureUser), futureAssistant);
+		const futureHash = resumeTestUtils.hashBranchStep(
+			resumeTestUtils.hashBranchStep(baseHash, futureUser),
+			futureAssistant,
+		);
 		const newerHandle: CursorSessionAgentResumeEntryData = {
 			...oldHandle,
 			branchPathHash: futureHash,
@@ -378,10 +405,8 @@ describe("cursor-session-agent-resume", () => {
 		const pi = createPiHarness();
 		registerCursorSessionScope(pi);
 		registerCursorSessionAgentResume(pi);
-		const entries = Array.from({ length: 2_000 }, (_, index) => resumeEntry(
-			`r${index}`,
-			index === 0 ? null : `r${index - 1}`,
-			{
+		const entries = Array.from({ length: 2_000 }, (_, index) =>
+			resumeEntry(`r${index}`, index === 0 ? null : `r${index - 1}`, {
 				version: 2,
 				storeIdentity: { version: 1, stateRoot: "/tmp/cursor-sdk-state/workspace" },
 				runtime: "local",
@@ -395,10 +420,14 @@ describe("cursor-session-agent-resume", () => {
 				compactionGeneration: 0,
 				sendState: { bootstrapped: true, contextFingerprint: `fp-${index}`, incrementalSendCount: index },
 				createdAt: "2026-07-07T00:00:00.000Z",
-			},
-		));
-		entries.indexOf = vi.fn(() => { throw new Error("indexOf rescan"); });
-		entries.findIndex = vi.fn(() => { throw new Error("findIndex rescan"); });
+			}),
+		);
+		entries.indexOf = vi.fn(() => {
+			throw new Error("indexOf rescan");
+		});
+		entries.findIndex = vi.fn(() => {
+			throw new Error("findIndex rescan");
+		});
 
 		await pi.runSessionStart({
 			cwd: "/tmp/project",
@@ -460,12 +489,15 @@ describe("cursor-session-agent-resume", () => {
 
 		await pi.runTurnEnd({}, { sessionManager: { getBranch: vi.fn(() => branch) } });
 
-		expect(pi.appendEntry).toHaveBeenCalledWith(CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE, expect.objectContaining({
-			version: 2,
-			agentId: "agent-new",
-			storeIdentity: { version: 1, stateRoot: "/tmp/store-new" },
-			cleanupCandidates: [{ agentId: "agent-old", storeIdentity: oldHandle.storeIdentity }],
-		}));
+		expect(pi.appendEntry).toHaveBeenCalledWith(
+			CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE,
+			expect.objectContaining({
+				version: 2,
+				agentId: "agent-new",
+				storeIdentity: { version: 1, stateRoot: "/tmp/store-new" },
+				cleanupCandidates: [{ agentId: "agent-old", storeIdentity: oldHandle.storeIdentity }],
+			}),
+		);
 	});
 
 	it("rejects copied resume entries from another session identity", async () => {
@@ -588,39 +620,49 @@ describe("cursor-session-agent-resume", () => {
 		});
 		expect(resumeTestUtils.stateFor(runtimeScopeKey(pi))?.pendingPublication?.agentId).toBe("agent-conversation");
 
-		await pi.runSessionCompact({
-			compactionEntry: compact,
-		}, {
-			sessionManager: {
-				getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-				getSessionId: vi.fn(() => "session-1"),
-				getBranch: vi.fn(() => [first, compact, after]),
-				getEntries: vi.fn(() => [first, compact, after]),
+		await pi.runSessionCompact(
+			{
+				compactionEntry: compact,
 			},
-		});
+			{
+				sessionManager: {
+					getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
+					getSessionId: vi.fn(() => "session-1"),
+					getBranch: vi.fn(() => [first, compact, after]),
+					getEntries: vi.fn(() => [first, compact, after]),
+				},
+			},
+		);
 		expect(resumeTestUtils.stateFor(runtimeScopeKey(pi))?.pendingPublication).toBeUndefined();
 
 		pi.appendEntry.mockClear();
-		await pi.runTurnEnd({}, {
-			sessionManager: {
-				getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-				getSessionId: vi.fn(() => "session-1"),
-				getBranch: vi.fn(() => [first, compact, after]),
+		await pi.runTurnEnd(
+			{},
+			{
+				sessionManager: {
+					getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
+					getSessionId: vi.fn(() => "session-1"),
+					getBranch: vi.fn(() => [first, compact, after]),
+				},
 			},
-		});
+		);
 		expect(pi.appendEntry).not.toHaveBeenCalled();
 	});
 
 	it("drops the ordinary pending handle at compaction start without disabling later conversation commits", async () => {
 		const manager = SessionManager.inMemory("/tmp/project");
 		const pi = createPiHarness();
-		pi.appendEntry.mockImplementation((type, data) => { manager.appendCustomEntry(type, data); });
+		pi.appendEntry.mockImplementation((type, data) => {
+			manager.appendCustomEntry(type, data);
+		});
 		registerCursorSessionScope(pi);
 		registerCursorSessionAgentResume(pi);
 		const ctx = { cwd: "/tmp/project", sessionManager: manager };
 		await pi.runSessionStart(ctx);
 		const pending = {
-			runtime: "local" as const, agentId: "agent-conversation", poolKey: "pool-1",
+			runtime: "local" as const,
+			agentId: "agent-conversation",
+			poolKey: "pool-1",
 			sendState: { bootstrapped: true as const, contextFingerprint: "ordinary-context", incrementalSendCount: 0 },
 			storeIdentity: { version: 1 as const, stateRoot: "/tmp/store" },
 		};
@@ -630,28 +672,36 @@ describe("cursor-session-agent-resume", () => {
 		expect(manager.getEntries()).toHaveLength(0);
 		publishSend(pi, pending);
 		await pi.runTurnEnd({}, ctx);
-		expect(manager.getEntries()).toEqual([expect.objectContaining({
-			type: "custom", customType: CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE,
-			data: expect.objectContaining({ agentId: "agent-conversation", compactionGeneration: 0 }),
-		})]);
+		expect(manager.getEntries()).toEqual([
+			expect.objectContaining({
+				type: "custom",
+				customType: CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE,
+				data: expect.objectContaining({ agentId: "agent-conversation", compactionGeneration: 0 }),
+			}),
+		]);
 	});
 
 	it("publishes a send only at a turn boundary in the session lineage that issued it", async () => {
 		const manager = SessionManager.inMemory("/tmp/project");
 		const pi = createPiHarness();
-		pi.appendEntry.mockImplementation((type, data) => { manager.appendCustomEntry(type, data); });
+		pi.appendEntry.mockImplementation((type, data) => {
+			manager.appendCustomEntry(type, data);
+		});
 		registerCursorSessionScope(pi);
 		registerCursorSessionAgentResume(pi);
 		const ctx = { cwd: "/tmp/project", sessionManager: manager };
 		await pi.runSessionStart(ctx);
 		const handle: PendingCursorSessionAgentResumeHandle = {
-			runtime: "local", agentId: "agent-live", poolKey: "pool-1",
+			runtime: "local",
+			agentId: "agent-live",
+			poolKey: "pool-1",
 			sendState: { bootstrapped: true, contextFingerprint: "issued-context", incrementalSendCount: 0 },
 			storeIdentity: { version: 1, stateRoot: "/tmp/store" },
 		};
-		const resumeEntries = () => manager.getEntries().filter(
-			(entry) => entry.type === "custom" && entry.customType === CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE,
-		);
+		const resumeEntries = () =>
+			manager
+				.getEntries()
+				.filter((entry) => entry.type === "custom" && entry.customType === CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE);
 
 		// A live run is issued in one turn and committed in a later replay turn; earlier boundaries carry nothing.
 		manager.appendMessage({ role: "user", content: "issue the send", timestamp: 1 });
@@ -665,7 +715,9 @@ describe("cursor-session-agent-resume", () => {
 		await pi.runTurnEnd({}, ctx);
 		expect(manager.getBranch().slice(-2)).toEqual([
 			expect.objectContaining({ type: "message", message: expect.objectContaining({ role: "assistant" }) }),
-			expect.objectContaining({ data: expect.objectContaining({ agentId: "agent-live", sendState: handle.sendState }) }),
+			expect.objectContaining({
+				data: expect.objectContaining({ agentId: "agent-live", sendState: handle.sendState }),
+			}),
 		]);
 
 		for (const [lineageChange, change] of [

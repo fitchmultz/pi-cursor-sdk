@@ -132,6 +132,8 @@ const _invalidBeforeAgentStartInvoke = {
 	},
 } satisfies HarnessEventInvokeResult<"before_agent_start">;
 
+void _invalidSessionStart;
+void _invalidModelSelect;
 void _validBeforeAgentStartInvoke;
 void _invalidBeforeAgentStartInvoke;
 

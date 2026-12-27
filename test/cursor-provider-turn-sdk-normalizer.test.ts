@@ -4,7 +4,7 @@ import { CursorShellOutputTracker } from "../src/cursor-provider-turn-shell-outp
 import { CursorToolCompletionLedger } from "../src/cursor-provider-turn-tool-ledger.js";
 
 describe("resolveCursorToolCompletion", () => {
-	it.each(["delta", "step"] as const)("reconciles a unique shell in a %s completion with a different ID", source => {
+	it.each(["delta", "step"] as const)("reconciles a unique shell in a %s completion with a different ID", (source) => {
 		const ledger = new CursorToolCompletionLedger();
 		const shellOutput = new CursorShellOutputTracker();
 		ledger.registerStartedToolCall("started-shell", { name: "shell", args: { command: "echo done" } });
@@ -12,11 +12,22 @@ describe("resolveCursorToolCompletion", () => {
 		shellOutput.appendShellOutputDelta({ stream: "stdout", data: "done" });
 		const clear = vi.fn();
 		const resolution = resolveCursorToolCompletion({
-			source, callId: "completed-shell", toolCall: {
-				name: "shell", args: { command: "echo done" }, result: { status: "success", value: {} },
-			}, ledger, shellOutput, onClearStartedCallId: clear,
+			source,
+			callId: "completed-shell",
+			toolCall: {
+				name: "shell",
+				args: { command: "echo done" },
+				result: { status: "success", value: {} },
+			},
+			ledger,
+			shellOutput,
+			onClearStartedCallId: clear,
 		});
-		expect(resolution).toMatchObject({ action: "handle", matchedStartedCallId: "started-shell", toolCall: { result: { value: { stdout: "done" } } } });
+		expect(resolution).toMatchObject({
+			action: "handle",
+			matchedStartedCallId: "started-shell",
+			toolCall: { result: { value: { stdout: "done" } } },
+		});
 		expect(clear).toHaveBeenCalledWith("started-shell");
 		expect([...ledger.startedToolCallEntries()]).toEqual([]);
 	});
@@ -41,9 +52,15 @@ describe("resolveCursorToolCompletion", () => {
 			action: "ignore-bridge",
 			identity: "cursor-tool:bridge-1",
 		});
-		expect(resolveCursorToolCompletion({
-			source: "delta", callId: "bridge-1", toolCall: { toolName: "pi__run_test" }, ledger, shellOutput,
-		}).action).toBe("handle");
+		expect(
+			resolveCursorToolCompletion({
+				source: "delta",
+				callId: "bridge-1",
+				toolCall: { toolName: "pi__run_test" },
+				ledger,
+				shellOutput,
+			}).action,
+		).toBe("handle");
 	});
 
 	it("ignores bridge tool calls detected on the live run", () => {

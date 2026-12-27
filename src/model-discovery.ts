@@ -1,9 +1,4 @@
-import type {
-	ModelListItem,
-	ModelParameterDefinition,
-	ModelParameterValue,
-	ModelSelection,
-} from "@cursor/sdk";
+import type { ModelListItem, ModelParameterDefinition, ModelParameterValue, ModelSelection } from "@cursor/sdk";
 import type { ProviderModelConfig as PiProviderModelConfig } from "@earendil-works/pi-coding-agent";
 import type { ModelThinkingLevel, ThinkingLevelMap } from "@earendil-works/pi-ai";
 import {
@@ -31,11 +26,17 @@ const FALLBACK_CONTEXT_WINDOW = 128000;
 const FALLBACK_MAX_TOKENS = 16384;
 const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 const TEXT_AND_IMAGE_INPUT: ProviderModelConfig["input"] = ["text", "image"];
-const AUTH_SETUP_HINT = "/login (Use an API key -> Cursor) or CURSOR_API_KEY; startup discovery does not parse Pi CLI arguments, and Cursor Agent CLI/Desktop login is not reused";
+const AUTH_SETUP_HINT =
+	"/login (Use an API key -> Cursor) or CURSOR_API_KEY; startup discovery does not parse Pi CLI arguments, and Cursor Agent CLI/Desktop login is not reused";
 const CATALOG_REFRESH_HINT =
 	"After adding auth to an already-started pi session, run /cursor-refresh-models to refresh the full live Cursor model catalog without restarting pi.";
 
-export type CursorModelFallbackReason = "missing-api-key" | "cache-only" | "discovery-failed" | "empty-model-list" | "cached-after-error";
+export type CursorModelFallbackReason =
+	| "missing-api-key"
+	| "cache-only"
+	| "discovery-failed"
+	| "empty-model-list"
+	| "cached-after-error";
 
 export interface CursorModelFallbackIssue {
 	reason: CursorModelFallbackReason;
@@ -49,14 +50,14 @@ export interface CursorModelFallbackIssue {
  */
 export type CursorModelCatalogProvenance = { teamId?: number } & (
 	| { source: "live"; keyFingerprint: string; issue?: undefined }
-	| { source: "cache"; keyFingerprint: string; issue?: CursorModelFallbackIssue }
+	| { source: "cache"; keyFingerprint: string; issue?: CursorModelFallbackIssue | undefined }
 	| { source: "bundled"; keyFingerprint?: never; issue: CursorModelFallbackIssue }
 );
 
 export interface DiscoverModelsOptions {
 	/** Receives the provenance and selection metadata of each catalog this call applies. */
 	onCatalog?: (provenance: CursorModelCatalogProvenance, metadata?: readonly CursorModelMetadata[]) => void;
-	apiKey?: string;
+	apiKey?: string | undefined;
 	teamId?: number;
 	teamError?: string;
 	allowNetwork?: boolean;
@@ -70,7 +71,7 @@ export interface DiscoverModelsOptions {
 	) => Promise<boolean>;
 	// Bypass cache reads only when network is allowed; cache-only phases
 	// still prefer the matching catalog, even when forced.
-	forceRefresh?: boolean;
+	forceRefresh?: boolean | undefined;
 }
 
 export interface CursorModelMetadata {
@@ -79,14 +80,14 @@ export interface CursorModelMetadata {
 	selectionModelId: string;
 	displayName: string;
 	defaultParams: ModelParameterValue[];
-	catalogDefaultContext?: string;
-	context?: string;
+	catalogDefaultContext?: string | undefined;
+	context?: string | undefined;
 	contextWindow: number;
 	supportsFast: boolean;
 	defaultFast: boolean;
-	fastOverride?: boolean;
+	fastOverride?: boolean | undefined;
 	supportsReasoning: boolean;
-	thinkingLevelMap?: ThinkingLevelMap;
+	thinkingLevelMap?: ThinkingLevelMap | undefined;
 	parameterIds: {
 		context: boolean;
 		reasoning: boolean;
@@ -124,7 +125,9 @@ function getPreferredParameterValue(
 ): string | null {
 	for (const value of lowerValues) {
 		const candidate = getParameterValue(parameter, value);
-		if (candidate) return candidate;
+		if (candidate) {
+			return candidate;
+		}
 	}
 	return null;
 }
@@ -144,7 +147,9 @@ function getThinkingLevelMap(item: ModelListItem): ThinkingLevelMap | undefined 
 	const effortParameter = getParameter(item, "effort") ?? getParameter(item, "reasoning_effort");
 	const thinkingParameter = getParameter(item, "thinking");
 	const valueParameter = effortParameter ?? reasoningParameter ?? thinkingParameter;
-	if (!valueParameter) return undefined;
+	if (!valueParameter) {
+		return undefined;
+	}
 
 	if (valueParameter.id === "thinking" && hasBooleanValues(valueParameter)) {
 		return {
@@ -174,15 +179,21 @@ function getThinkingLevelMap(item: ModelListItem): ThinkingLevelMap | undefined 
 
 function parseContextWindow(value: string): number | undefined {
 	const match = /^(\d+(?:\.\d+)?)([km])$/i.exec(value.trim());
-	if (!match) return undefined;
+	if (!match) {
+		return undefined;
+	}
 	const amount = Number(match[1]);
 	const unit = match[2]?.toLowerCase();
-	if (!Number.isFinite(amount)) return undefined;
+	if (!Number.isFinite(amount)) {
+		return undefined;
+	}
 	return Math.round(amount * (unit === "m" ? 1000000 : 1000));
 }
 
 function getDefaultParams(item: ModelListItem): ModelParameterValue[] {
-	if (!item.variants?.length) return [];
+	if (!item.variants?.length) {
+		return [];
+	}
 	const defaultVariant = item.variants.find((variant) => variant.isDefault) ?? item.variants[0];
 	return cloneParams(defaultVariant?.params ?? []);
 }
@@ -193,7 +204,9 @@ function getParamValue(params: ModelParameterValue[], id: string): string | unde
 
 function getDisplayName(item: ModelListItem, optimizeFor?: string): string {
 	const displayName = item.displayName || item.id;
-	if (!optimizeFor) return displayName;
+	if (!optimizeFor) {
+		return displayName;
+	}
 	const variant = item.variants?.find(({ params }) => getParamValue(params, "optimize_for") === optimizeFor);
 	const mode = getParameter(item, "optimize_for")?.values.find(({ value }) => value === optimizeFor);
 	return variant?.displayName || `${displayName} ${mode?.displayName || optimizeFor}`;
@@ -201,9 +214,15 @@ function getDisplayName(item: ModelListItem, optimizeFor?: string): string {
 
 function getModelName({ displayName, context, fastOverride }: CursorModelMetadata, alias?: string): string {
 	const qualifiers: string[] = [];
-	if (alias) qualifiers.push(alias);
-	if (fastOverride === true) qualifiers.push("fast");
-	if (fastOverride === false) qualifiers.push("slow");
+	if (alias) {
+		qualifiers.push(alias);
+	}
+	if (fastOverride === true) {
+		qualifiers.push("fast");
+	}
+	if (fastOverride === false) {
+		qualifiers.push("slow");
+	}
 	const baseName = qualifiers.length > 0 ? `${displayName} (${qualifiers.join(", ")})` : displayName;
 	return context ? `${baseName} @ ${context}` : baseName;
 }
@@ -216,7 +235,9 @@ function getContextWindow(
 ): number {
 	for (const key of new Set(selectionKeys)) {
 		const contextWindow = contextWindowCache.get(key);
-		if (contextWindow !== undefined) return contextWindow;
+		if (contextWindow !== undefined) {
+			return contextWindow;
+		}
 	}
 	return (
 		(context ? parseContextWindow(context) : undefined) ??
@@ -227,14 +248,29 @@ function getContextWindow(
 }
 
 function toMetadata(
-	{ model: item, piModelId, selectionModelId, optimizeFor, context, fastOverride, contextWindowKey, baseContextWindowKey }: CursorModelSelectionIdentity,
+	{
+		model: item,
+		piModelId,
+		selectionModelId,
+		optimizeFor,
+		context,
+		fastOverride,
+		contextWindowKey,
+		baseContextWindowKey,
+	}: CursorModelSelectionIdentity,
 	contextWindowCache: Map<string, number>,
 ): CursorModelMetadata {
 	const defaultParams = getDefaultParams(item);
 	const catalogDefaultContext = getParamValue(defaultParams, "context");
-	if (optimizeFor) setParam(defaultParams, "optimize_for", optimizeFor);
-	if (context) setParam(defaultParams, "context", context);
-	if (fastOverride !== undefined) setParam(defaultParams, "fast", String(fastOverride));
+	if (optimizeFor) {
+		setParam(defaultParams, "optimize_for", optimizeFor);
+	}
+	if (context) {
+		setParam(defaultParams, "context", context);
+	}
+	if (fastOverride !== undefined) {
+		setParam(defaultParams, "fast", String(fastOverride));
+	}
 	const thinkingLevelMap = getThinkingLevelMap(item);
 	const fastValue = getParamValue(defaultParams, "fast")?.toLowerCase();
 	return {
@@ -245,7 +281,12 @@ function toMetadata(
 		defaultParams,
 		catalogDefaultContext,
 		...(context ? { context } : {}),
-		contextWindow: getContextWindow(contextWindowCache, [piModelId, contextWindowKey, baseContextWindowKey], context, item.id),
+		contextWindow: getContextWindow(
+			contextWindowCache,
+			[piModelId, contextWindowKey, baseContextWindowKey],
+			context,
+			item.id,
+		),
 		supportsFast: getParameter(item, "fast") !== undefined,
 		defaultFast: fastValue === "true",
 		...(fastOverride !== undefined ? { fastOverride } : {}),
@@ -300,11 +341,16 @@ const BUNDLED_ROUTER_MODES = { cost: "Auto Cost", balanced: "Auto Balance", inte
 
 /** For exact lookup only. Never install bundled parameters over the serving catalog. */
 export function getBundledCursorRouterModels(): ProviderModelConfig[] {
-	return Object.entries(BUNDLED_ROUTER_MODES).map(([value, name]) => toModelConfig({
-		piModelId: `${CURSOR_ROUTER_MODEL_ID}@${value}`,
-		supportsReasoning: false,
-		contextWindow: BUNDLED_CONTEXT_WINDOWS[CURSOR_ROUTER_MODEL_ID],
-	}, name));
+	return Object.entries(BUNDLED_ROUTER_MODES).map(([value, name]) =>
+		toModelConfig(
+			{
+				piModelId: `${CURSOR_ROUTER_MODEL_ID}@${value}`,
+				supportsReasoning: false,
+				contextWindow: BUNDLED_CONTEXT_WINDOWS[CURSOR_ROUTER_MODEL_ID],
+			},
+			name,
+		),
+	);
 }
 
 /** Plain snapshot so another extension copy can install the serving catalog's capabilities. */
@@ -313,16 +359,25 @@ export function snapshotCursorModelMetadata(): CursorModelMetadata[] {
 }
 
 export function invalidateCursorModelMetadataForCredential(keyFingerprint: string, teamId?: number): void {
-	if (!metadataCatalog || metadataCatalog.source === "bundled") return;
-	if (metadataCatalog.teamId === teamId && metadataCatalog.keyFingerprint === keyFingerprint) return;
+	if (!metadataCatalog || metadataCatalog.source === "bundled") {
+		return;
+	}
+	if (metadataCatalog.teamId === teamId && metadataCatalog.keyFingerprint === keyFingerprint) {
+		return;
+	}
 	metadataCatalog = undefined;
 	metadataByPiModelId.clear();
 }
 
-export function replaceCursorModelMetadata(entries: readonly CursorModelMetadata[], provenance: CursorModelCatalogProvenance): void {
+export function replaceCursorModelMetadata(
+	entries: readonly CursorModelMetadata[],
+	provenance: CursorModelCatalogProvenance,
+): void {
 	metadataCatalog = provenance;
 	metadataByPiModelId.clear();
-	for (const entry of entries) metadataByPiModelId.set(entry.piModelId, structuredClone(entry));
+	for (const entry of entries) {
+		metadataByPiModelId.set(entry.piModelId, structuredClone(entry));
+	}
 }
 
 function setParam(params: ModelParameterValue[], id: string, value: string): void {
@@ -336,7 +391,9 @@ function setParam(params: ModelParameterValue[], id: string, value: string): voi
 
 function deleteParam(params: ModelParameterValue[], id: string): void {
 	const index = params.findIndex((param) => param.id === id);
-	if (index >= 0) params.splice(index, 1);
+	if (index >= 0) {
+		params.splice(index, 1);
+	}
 }
 
 function applyThinkingLevel(
@@ -345,13 +402,21 @@ function applyThinkingLevel(
 	level: ModelThinkingLevel,
 ): void {
 	const mapped = metadata.thinkingLevelMap?.[level];
-	if (mapped === undefined || mapped === null) return;
-	const effortId = metadata.parameterIds.effort ? "effort" : metadata.parameterIds.reasoning_effort ? "reasoning_effort" : undefined;
+	if (mapped === undefined || mapped === null) {
+		return;
+	}
+	const effortId = metadata.parameterIds.effort
+		? "effort"
+		: metadata.parameterIds.reasoning_effort
+			? "reasoning_effort"
+			: undefined;
 
 	if (level === "off") {
 		if (metadata.parameterIds.thinking && mapped === "false") {
 			setParam(params, "thinking", mapped);
-			if (effortId) deleteParam(params, effortId);
+			if (effortId) {
+				deleteParam(params, effortId);
+			}
 			return;
 		}
 		if (metadata.parameterIds.reasoning) {
@@ -361,7 +426,9 @@ function applyThinkingLevel(
 	}
 
 	if (effortId) {
-		if (metadata.parameterIds.thinking) setParam(params, "thinking", "true");
+		if (metadata.parameterIds.thinking) {
+			setParam(params, "thinking", "true");
+		}
 		setParam(params, effortId, mapped);
 		return;
 	}
@@ -377,7 +444,9 @@ function applyThinkingLevel(
 }
 
 export function unavailableCursorRouterMode(modelId: string): Error {
-	return new Error(`Cursor Router mode cursor/${modelId} is unavailable in the current catalog. Run /cursor-refresh-models or choose an available model with /model.`);
+	return new Error(
+		`Cursor Router mode cursor/${modelId} is unavailable in the current catalog. Run /cursor-refresh-models or choose an available model with /model.`,
+	);
 }
 
 export function buildCursorModelSelection(
@@ -386,8 +455,12 @@ export function buildCursorModelSelection(
 	fastEnabled?: boolean,
 ): ModelSelection {
 	const metadata = getCursorModelMetadata(modelId);
-	if (!metadata && isCursorRouterVariantId(modelId)) throw unavailableCursorRouterMode(modelId);
-	if (!metadata) return { id: modelId };
+	if (!metadata && isCursorRouterVariantId(modelId)) {
+		throw unavailableCursorRouterMode(modelId);
+	}
+	if (!metadata) {
+		return { id: modelId };
+	}
 
 	const params = cloneParams(metadata.defaultParams);
 	applyThinkingLevel(metadata, params, thinkingLevel);
@@ -398,15 +471,21 @@ export function buildCursorModelSelection(
 
 	// Grok 4.7 rejects its explicit catalog-default context. Keep the selected
 	// variant's metadata intact and leave effort, fast and other contexts explicit.
-	if (metadata.baseModelId === "grok-4.7" && metadata.catalogDefaultContext !== undefined &&
-		getParamValue(params, "context") === metadata.catalogDefaultContext) {
+	if (
+		metadata.baseModelId === "grok-4.7" &&
+		metadata.catalogDefaultContext !== undefined &&
+		getParamValue(params, "context") === metadata.catalogDefaultContext
+	) {
 		deleteParam(params, "context");
 	}
 
 	return params.length > 0 ? { id: metadata.selectionModelId, params } : { id: metadata.selectionModelId };
 }
 
-async function useFallbackModels(options: DiscoverModelsOptions, issue: CursorModelFallbackIssue): Promise<ProviderModelConfig[]> {
+async function useFallbackModels(
+	options: DiscoverModelsOptions,
+	issue: CursorModelFallbackIssue,
+): Promise<ProviderModelConfig[]> {
 	const { FALLBACK_MODEL_ITEMS } = await import("./cursor-fallback-models.generated.js");
 	return publishModelItems(FALLBACK_MODEL_ITEMS, options, { source: "bundled", issue });
 }
@@ -424,12 +503,19 @@ async function publishModelItems(
 	const update = () => {
 		metadataCatalog = catalog;
 		metadataByPiModelId.clear();
-		for (const [id, value] of metadata) metadataByPiModelId.set(id, value);
-		if (catalog.source === "live") saveModelListCache(catalog.keyFingerprint, items);
+		for (const [id, value] of metadata) {
+			metadataByPiModelId.set(id, value);
+		}
+		if (catalog.source === "live") {
+			saveModelListCache(catalog.keyFingerprint, items);
+		}
 		options.onCatalog?.(catalog, snapshot);
 	};
-	if (options.publish) await options.publish(models, catalog, update, snapshot);
-	else update();
+	if (options.publish) {
+		await options.publish(models, catalog, update, snapshot);
+	} else {
+		update();
+	}
 	return models;
 }
 
@@ -449,9 +535,10 @@ export async function discoverModels(options: DiscoverModelsOptions = {}): Promi
 	const keyFingerprint = fingerprintApiKey(apiKey, options.teamId);
 
 	if (!options.forceRefresh || options.allowNetwork === false) {
-		const cachedModels = options.allowNetwork === false
-			? loadAnyCachedModelCatalog(keyFingerprint)?.models
-			: loadFreshCachedModels(keyFingerprint);
+		const cachedModels =
+			options.allowNetwork === false
+				? loadAnyCachedModelCatalog(keyFingerprint)?.models
+				: loadFreshCachedModels(keyFingerprint);
 		if (cachedModels && cachedModels.length > 0) {
 			return publishModelItems(cachedModels, options, { source: "cache", keyFingerprint });
 		}
@@ -486,11 +573,15 @@ export async function discoverModels(options: DiscoverModelsOptions = {}): Promi
 		// provenance visible so refresh commands do not claim a live refresh worked.
 		const cachedCatalog = loadAnyCachedModelCatalog(keyFingerprint);
 		if (cachedCatalog && cachedCatalog.models.length > 0) {
-			return publishModelItems(cachedCatalog.models, options, { source: "cache", keyFingerprint, issue: {
-				reason: "cached-after-error",
-				message: `Cursor model discovery failed; using cached Cursor model catalog from ${new Date(cachedCatalog.fetchedAt).toISOString()}. ${errorMessage}`,
-				errorMessage,
-			} });
+			return publishModelItems(cachedCatalog.models, options, {
+				source: "cache",
+				keyFingerprint,
+				issue: {
+					reason: "cached-after-error",
+					message: `Cursor model discovery failed; using cached Cursor model catalog from ${new Date(cachedCatalog.fetchedAt).toISOString()}. ${errorMessage}`,
+					errorMessage,
+				},
+			});
 		}
 		return useFallbackModels(options, {
 			reason: "discovery-failed",

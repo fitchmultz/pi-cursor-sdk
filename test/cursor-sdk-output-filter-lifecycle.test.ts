@@ -1,7 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import {
-	__testUtils, installCursorSdkOutputFilter, installCursorSdkProcessOutputFilter,
+	__testUtils,
+	installCursorSdkOutputFilter,
+	installCursorSdkProcessOutputFilter,
 	isCursorSdkOutputSuppressed,
 } from "../src/cursor-sdk-output-filter.js";
 import { prepareInstalledBootstrapEmitters } from "./helpers/cursor-sdk-bootstrap.js";
@@ -10,7 +12,12 @@ import { collectOutput } from "./helpers/process-output.js";
 describe("Cursor SDK process output filter lifetime", () => {
 	it.each([false, true])("shares published v1 leases and Bun cleanup across versions (mirrored=%s)", (mirrored) => {
 		const moduleUrl = new URL("../shared/cursor-sdk-output-filter.mjs", import.meta.url).href;
-		const result = spawnSync(process.execPath, ["--input-type=module", "--eval", `
+		const result = spawnSync(
+			process.execPath,
+			[
+				"--input-type=module",
+				"--eval",
+				`
 			import assert from "node:assert/strict";
 			import { AsyncLocalStorage } from "node:async_hooks";
 			const key = Symbol.for("pi-cursor-sdk:output-filter:v1");
@@ -71,7 +78,10 @@ describe("Cursor SDK process output filter lifetime", () => {
 			assert.equal(console.warn, log);
 			console.log(noise);
 			assert.equal(calls.at(-1), noise);
-		`], { encoding: "utf8", timeout: 10_000 });
+		`,
+			],
+			{ encoding: "utf8", timeout: 10_000 },
+		);
 		expect(result.error).toBeUndefined();
 		expect(result.status, result.stderr).toBe(0);
 	});
@@ -79,7 +89,11 @@ describe("Cursor SDK process output filter lifetime", () => {
 	it("intercepts the installed SDK logger and creation warnings on Bun", ({ skip }) => {
 		const filter = new URL("../shared/cursor-sdk-output-filter.mjs", import.meta.url).href;
 		const helper = new URL("./helpers/cursor-sdk-installed-modules.ts", import.meta.url).href;
-		const result = spawnSync("bun", ["--eval", `
+		const result = spawnSync(
+			"bun",
+			[
+				"--eval",
+				`
 			import { installCursorSdkProcessOutputFilter, suppressCursorSdkOutput, __testUtils } from ${JSON.stringify(filter)};
 			import { installedCursorModules } from ${JSON.stringify(helper)};
 			installCursorSdkProcessOutputFilter();
@@ -98,8 +112,13 @@ describe("Cursor SDK process output filter lifetime", () => {
 			__testUtils.resetProcessOutputFilter();
 			console.log("restored");
 			emit();
-		`], { encoding: "utf8", timeout: 25_000 });
-		if ((result.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") skip("Bun is not on PATH");
+		`,
+			],
+			{ encoding: "utf8", timeout: 25_000 },
+		);
+		if ((result.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+			skip("Bun is not on PATH");
+		}
 		expect(result.error).toBeUndefined();
 		expect(result.status, result.stderr).toBe(0);
 		expect(result.stderr).toBe("visible warning\n");
@@ -126,7 +145,9 @@ describe("Cursor SDK process output filter lifetime", () => {
 			expect(process.listenerCount("exit")).toBe(listeners.exit + 1);
 			// A distinct native module evaluation must reuse the full process state,
 			// including ALS scopes, not just a flag pointing at old stream wrappers.
-			const fresh = await import(/* @vite-ignore */ new URL("../shared/cursor-sdk-output-filter.mjs?lifetime-contract", import.meta.url).href) as typeof import("../shared/cursor-sdk-output-filter.mjs");
+			const fresh = (await import(
+				/* @vite-ignore */ new URL("../shared/cursor-sdk-output-filter.mjs?lifetime-contract", import.meta.url).href
+			)) as typeof import("../shared/cursor-sdk-output-filter.mjs");
 			expect(fresh.installCursorSdkProcessOutputFilter).not.toBe(installCursorSdkProcessOutputFilter);
 			fresh.installCursorSdkProcessOutputFilter();
 			expect(process.stdout.write).toBe(filtered);
@@ -136,13 +157,23 @@ describe("Cursor SDK process output filter lifetime", () => {
 			releaseTurn();
 			// No active provider/session lease: this is the asynchronous interval
 			// between old shutdown and replacement initialization, or failed reload.
-			await new Promise<void>(resolve => setImmediate(() => { sdk.completion(sdk.completions[1]!); resolve(); }));
+			await new Promise<void>((resolve) =>
+				setImmediate(() => {
+					sdk.completion(sdk.completions[1]!);
+					resolve();
+				}),
+			);
 			expect(output.stdout).toEqual([]);
 			const notices: string[] = [];
-			await fresh.withCursorSdkOutputNoticeHandler((kind) => { notices.push(kind); }, async () => {
-				await Promise.resolve();
-				process.stderr.write(sdk.parserWarning + "\n");
-			});
+			await fresh.withCursorSdkOutputNoticeHandler(
+				(kind) => {
+					notices.push(kind);
+				},
+				async () => {
+					await Promise.resolve();
+					process.stderr.write(sdk.parserWarning + "\n");
+				},
+			);
 			expect(notices).toEqual(["parserUnavailable"]);
 			expect(output.stderr).toEqual([]);
 			fresh.suppressCursorSdkOutput(() => {
@@ -165,9 +196,11 @@ describe("Cursor SDK process output filter lifetime", () => {
 			expect(detachedSuppression).toEqual([false]);
 			expect(Buffer.concat(output.stdout).toString()).toBe("VISIBLE detached warning after creation\n");
 			output.stdout.length = 0;
-			process.stderr.write('[hooks] Refusing to load user config via symlink path: /unsafe\n');
+			process.stderr.write("[hooks] Refusing to load user config via symlink path: /unsafe\n");
 			process.stderr.write(sdk.parserWarning + "\n"); // no owner: warning stays raw
-			expect(Buffer.concat(output.stderr).toString()).toBe(`[hooks] Refusing to load user config via symlink path: /unsafe\n${sdk.parserWarning}\n`);
+			expect(Buffer.concat(output.stderr).toString()).toBe(
+				`[hooks] Refusing to load user config via symlink path: /unsafe\n${sdk.parserWarning}\n`,
+			);
 			releaseTurn = installCursorSdkOutputFilter();
 			process.stdout.write("18:05:");
 			fresh.__testUtils.resetProcessOutputFilter();
@@ -180,21 +213,35 @@ describe("Cursor SDK process output filter lifetime", () => {
 			expect(process.listenerCount("exit")).toBe(listeners.exit);
 			filtered.call(process.stdout, "VISIBLE retained delegate\n");
 			expect(Buffer.concat(output.stdout).toString()).toBe("18:05:VISIBLE retained delegate\n");
-		} finally { releaseTurn?.(); __testUtils.resetProcessOutputFilter(); output.restore(); }
+		} finally {
+			releaseTurn?.();
+			__testUtils.resetProcessOutputFilter();
+			output.restore();
+		}
 	}, 30_000);
 
 	it.each([
-		{ explicit: false, temporary: false }, { explicit: true, temporary: false },
-		{ explicit: false, temporary: true }, { explicit: true, temporary: true },
+		{ explicit: false, temporary: false },
+		{ explicit: true, temporary: false },
+		{ explicit: false, temporary: true },
+		{ explicit: true, temporary: true },
 	])("flushes exit tails with explicit=$explicit temporary=$temporary", ({ explicit, temporary }) => {
 		const moduleUrl = new URL("../shared/cursor-sdk-output-filter.mjs", import.meta.url).href;
-		const result = spawnSync(process.execPath, ["--input-type=module", "--eval", `
+		const result = spawnSync(
+			process.execPath,
+			[
+				"--input-type=module",
+				"--eval",
+				`
 			import { installCursorSdkProcessOutputFilter, installCursorSdkOutputFilter } from ${JSON.stringify(moduleUrl)};
 			installCursorSdkProcessOutputFilter();
 			${temporary ? "installCursorSdkOutputFilter();" : ""}
 			process.stdout.write("18:05:");
 			${explicit ? "process.exit(0);" : ""}
-		`], { encoding: "utf8", timeout: 10_000 });
+		`,
+			],
+			{ encoding: "utf8", timeout: 10_000 },
+		);
 		expect(result.error).toBeUndefined();
 		expect(result.status, result.stderr).toBe(0);
 		expect(result.stdout).toBe("18:05:");
@@ -202,7 +249,12 @@ describe("Cursor SDK process output filter lifetime", () => {
 
 	it("keeps the lifetime sink when another beforeExit listener schedules more work", () => {
 		const moduleUrl = new URL("../shared/cursor-sdk-output-filter.mjs", import.meta.url).href;
-		const result = spawnSync(process.execPath, ["--input-type=module", "--eval", `
+		const result = spawnSync(
+			process.execPath,
+			[
+				"--input-type=module",
+				"--eval",
+				`
 			import { installCursorSdkProcessOutputFilter } from ${JSON.stringify(moduleUrl)};
 			installCursorSdkProcessOutputFilter();
 			process.stdout.write("18:05:");
@@ -210,7 +262,10 @@ describe("Cursor SDK process output filter lifetime", () => {
 				process.stdout.write('12:34:56.789 INFO  LocalCursorRulesService load completed\\n');
 				process.stdout.write('VISIBLE resumed work\\n');
 			}));
-		`], { encoding: "utf8", timeout: 10_000 });
+		`,
+			],
+			{ encoding: "utf8", timeout: 10_000 },
+		);
 		expect(result.error).toBeUndefined();
 		expect(result.status, result.stderr).toBe(0);
 		expect(result.stdout).toBe("18:05:VISIBLE resumed work\n");

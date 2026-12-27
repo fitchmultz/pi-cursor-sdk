@@ -59,8 +59,11 @@ function collectJsonlFiles(root) {
 		for (const name of readdirSync(dir)) {
 			const path = join(dir, name);
 			const st = statSync(path);
-			if (st.isDirectory()) walk(path);
-			else if (path.endsWith(".jsonl")) files.push(path);
+			if (st.isDirectory()) {
+				walk(path);
+			} else if (path.endsWith(".jsonl")) {
+				files.push(path);
+			}
 		}
 	}
 	walk(root);
@@ -101,12 +104,18 @@ function parseJsonlFile(file) {
 }
 
 function getMessageText(message) {
-	if (!message || typeof message !== "object") return "";
+	if (!message || typeof message !== "object") {
+		return "";
+	}
 	const parts = [];
-	if (typeof message.errorMessage === "string") parts.push(message.errorMessage);
+	if (typeof message.errorMessage === "string") {
+		parts.push(message.errorMessage);
+	}
 	if (Array.isArray(message.content)) {
 		for (const block of message.content) {
-			if (block?.type === "text" && typeof block.text === "string") parts.push(block.text);
+			if (block?.type === "text" && typeof block.text === "string") {
+				parts.push(block.text);
+			}
 		}
 	}
 	return parts.join("\n");
@@ -114,8 +123,12 @@ function getMessageText(message) {
 
 function isReplayErrorMessage(message, needle) {
 	const text = getMessageText(message);
-	if (!text.includes(needle)) return false;
-	if (message.role === "toolResult" && message.isError === true) return true;
+	if (!text.includes(needle)) {
+		return false;
+	}
+	if (message.role === "toolResult" && message.isError === true) {
+		return true;
+	}
 	if (message.role === "assistant" && (message.stopReason === "error" || typeof message.errorMessage === "string")) {
 		return true;
 	}
@@ -126,7 +139,9 @@ function scanReplayErrors(file, records) {
 	const hits = [];
 	for (const [index, record] of records.entries()) {
 		const message = record?.type === "message" ? record.message : undefined;
-		if (!message) continue;
+		if (!message) {
+			continue;
+		}
 		for (const needle of REPLAY_TOOL_NOT_FOUND) {
 			if (isReplayErrorMessage(message, needle)) {
 				hits.push({ line: index + 1, needle });
@@ -175,7 +190,9 @@ function main() {
 			const { records } = parseJsonlFile(file);
 			const hits = scanReplayErrors(file, records);
 			replayHitCount += hits.length;
-			if (hits.length > 0) failures += 1;
+			if (hits.length > 0) {
+				failures += 1;
+			}
 			console.log(
 				JSON.stringify({
 					file: relative(smokeDir, file),
@@ -203,7 +220,9 @@ function main() {
 				usage.length !== assistants.length ||
 				badUsage.length > 0 ||
 				replayHits.length > 0;
-			if (fileFailure) failures += 1;
+			if (fileFailure) {
+				failures += 1;
+			}
 			summary = {
 				file: relative(smokeDir, file),
 				lineCount,

@@ -2,7 +2,10 @@ import { AuthenticationError, IntegrationNotConnectedError, convertConnectError 
 import { ConnectError, Code } from "@connectrpc/connect";
 import { installedCursorConnect, installedCursorModules } from "./helpers/cursor-sdk-installed-modules.js";
 import { describe, expect, it } from "vitest";
-import { makeCursorSdkStallCutConnectError, makeWindowsCursorSdkStallCutConnectError } from "./helpers/cursor-sdk-stall-error.js";
+import {
+	makeCursorSdkStallCutConnectError,
+	makeWindowsCursorSdkStallCutConnectError,
+} from "./helpers/cursor-sdk-stall-error.js";
 import {
 	classifyCursorConnectError,
 	hasCursorSdkStackFrame,
@@ -15,7 +18,11 @@ import {
 
 // Synthetic errors use SDK frames from the retained .35 offline harness capture;
 // only the repo prefix is normalized. They are not new backend observations.
-function makeCursorSdkNetworkConnectError(): Error & { rawMessage: string; code: number; cause: NodeJS.ErrnoException } {
+function makeCursorSdkNetworkConnectError(): Error & {
+	rawMessage: string;
+	code: number;
+	cause: NodeJS.ErrnoException;
+} {
 	const error = new Error("[aborted] read ECONNRESET") as Error & {
 		rawMessage: string;
 		code: number;
@@ -78,7 +85,11 @@ function makeCursorSdkConnectionStalledRetriableError(
 	return error;
 }
 
-function makeProvenanceFreeNetworkConnectError(): Error & { rawMessage: string; code: number; cause: NodeJS.ErrnoException } {
+function makeProvenanceFreeNetworkConnectError(): Error & {
+	rawMessage: string;
+	code: number;
+	cause: NodeJS.ErrnoException;
+} {
 	const error = makeCursorSdkNetworkConnectError();
 	error.stack =
 		"ConnectError: [aborted] read ECONNRESET\n" +
@@ -119,9 +130,14 @@ describe("cursor-provider-errors", () => {
 
 	it("preserves structured loader details and causes without blaming the key or leaking headers", () => {
 		const error = {
-			name: "ResolveMessage", code: "ERR_MODULE_NOT_FOUND",
+			name: "ResolveMessage",
+			code: "ERR_MODULE_NOT_FOUND",
 			message: "Cannot find module '@cursor/sdk/auth' from '/extension/dist/cursor-sdk-runtime.js'",
-			cause: { name: "SyntaxError", message: "The requested module '@bufbuild/protobuf' does not provide an export named 'protoBase64' Bearer secret-key" },
+			cause: {
+				name: "SyntaxError",
+				message:
+					"The requested module '@bufbuild/protobuf' does not provide an export named 'protoBase64' Bearer secret-key",
+			},
 			headers: { authorization: "never-print-this-header" },
 		};
 		const message = sanitizeCursorProviderError(error, "secret-key", "local");
@@ -134,16 +150,25 @@ describe("cursor-provider-errors", () => {
 	});
 
 	it("keeps loader causes ahead of generic authentication wrappers", () => {
-		const message = sanitizeCursorProviderError(new Error("Authentication error", {
-			cause: { name: "ResolveMessage", code: "MODULE_NOT_FOUND", message: "Cannot find module '@cursor/sdk'" },
-		}), undefined, "local");
+		const message = sanitizeCursorProviderError(
+			new Error("Authentication error", {
+				cause: { name: "ResolveMessage", code: "MODULE_NOT_FOUND", message: "Cannot find module '@cursor/sdk'" },
+			}),
+			undefined,
+			"local",
+		);
 		expect(message).toContain("MODULE_NOT_FOUND");
 		expect(message).toContain("Cannot find module");
 		expect(message).not.toMatch(/API key|\/login/);
 	});
 
 	it("bounds cyclic error causes and scrubs before truncating", () => {
-		const error = { name: "ResolveMessage", code: "ERR_MODULE_NOT_FOUND", message: `Cannot find module ${"x".repeat(1900)} Bearer secret-key`, cause: {} };
+		const error = {
+			name: "ResolveMessage",
+			code: "ERR_MODULE_NOT_FOUND",
+			message: `Cannot find module ${"x".repeat(1900)} Bearer secret-key`,
+			cause: {},
+		};
 		error.cause = error;
 		const message = sanitizeCursorProviderError(error, "secret-key");
 		expect(message).toContain("ERR_MODULE_NOT_FOUND");
@@ -161,17 +186,22 @@ describe("cursor-provider-errors", () => {
 
 	it("keeps rejected store components actionable while scrubbing and bounding the path", () => {
 		const component = "/private/secret-key/.cursor/projects/work/sdk-agent-store";
-		const message = sanitizeCursorProviderError(new Error(
-			`Cursor local store path contains a link or non-directory: ${component}/${"x".repeat(1900)}`,
-		), "secret-key", "local");
+		const message = sanitizeCursorProviderError(
+			new Error(`Cursor local store path contains a link or non-directory: ${component}/${"x".repeat(1900)}`),
+			"secret-key",
+			"local",
+		);
 		expect(message).toContain("/private/[redacted]/.cursor/projects/work/sdk-agent-store/");
 		expect(message).not.toContain("secret-key");
 		expect(message.length).toBeLessThanOrEqual(1600);
 	});
 
-	it.each(["Invalid API key", "API key revoked", "Revoked API key"])("retains actionable guidance for %s", (message) => {
-		expect(sanitizeCursorProviderError({ name: "Error", message }, "secret-key", "local")).toContain("/login");
-	});
+	it.each(["Invalid API key", "API key revoked", "Revoked API key"])(
+		"retains actionable guidance for %s",
+		(message) => {
+			expect(sanitizeCursorProviderError({ name: "Error", message }, "secret-key", "local")).toContain("/login");
+		},
+	);
 
 	it("builds run metadata when SDK result text is the generic failure string", () => {
 		const detail = formatCursorSdkRunFailureDetail({
@@ -192,22 +222,47 @@ describe("cursor-provider-errors", () => {
 	});
 
 	it.each([
-		["non-generic SDK result", { id: "run-1", status: "error", result: "MCP tool call timed out after 60s" },
-			undefined, undefined, "MCP tool call timed out after 60s"],
-		["RunError terminal details", { id: "run-error", status: "error", result: "Cursor SDK run failed",
-			error: { message: "Backend rejected the run", code: "backend_rejected" } },
-			undefined, undefined, "Backend rejected the run (code: backend_rejected)"],
-		["run.error fallback", { id: "run-error-fallback", status: "error", result: "Cursor SDK run failed" },
-			undefined, { message: "Run handle failure", code: "run_handle_error" }, "Run handle failure (code: run_handle_error)"],
-		["run.result fallback", { id: "run-2", status: "error", result: "Cursor SDK run failed" },
-			"ConnectError: read ETIMEDOUT", undefined, "ConnectError: read ETIMEDOUT"],
+		[
+			"non-generic SDK result",
+			{ id: "run-1", status: "error", result: "MCP tool call timed out after 60s" },
+			undefined,
+			undefined,
+			"MCP tool call timed out after 60s",
+		],
+		[
+			"RunError terminal details",
+			{
+				id: "run-error",
+				status: "error",
+				result: "Cursor SDK run failed",
+				error: { message: "Backend rejected the run", code: "backend_rejected" },
+			},
+			undefined,
+			undefined,
+			"Backend rejected the run (code: backend_rejected)",
+		],
+		[
+			"run.error fallback",
+			{ id: "run-error-fallback", status: "error", result: "Cursor SDK run failed" },
+			undefined,
+			{ message: "Run handle failure", code: "run_handle_error" },
+			"Run handle failure (code: run_handle_error)",
+		],
+		[
+			"run.result fallback",
+			{ id: "run-2", status: "error", result: "Cursor SDK run failed" },
+			"ConnectError: read ETIMEDOUT",
+			undefined,
+			"ConnectError: read ETIMEDOUT",
+		],
 	] as const)("selects run failure detail from %s", (_source, result, runResult, runError, expected) => {
 		expect(formatCursorSdkRunFailureDetail(result, runResult, runError)).toBe(expected);
 	});
 
 	it("uses the installed AuthenticationError class only for cloud guidance", () => {
 		const error = new AuthenticationError("Invalid User API Key at https://alice:pw@api.cursor.com");
-		const localMessage = "Cursor SDK request failed because the Cursor SDK API key may be invalid or unauthorized. Cursor Agent CLI/Desktop login is not reused. Run /login -> Use an API key -> Cursor, verify CURSOR_API_KEY, or pass --api-key, then retry.";
+		const localMessage =
+			"Cursor SDK request failed because the Cursor SDK API key may be invalid or unauthorized. Cursor Agent CLI/Desktop login is not reused. Run /login -> Use an API key -> Cursor, verify CURSOR_API_KEY, or pass --api-key, then retry.";
 		const cloudMessage =
 			"Cursor Cloud Agents request failed because Cloud API authentication rejected the API key. Use a user API key from Cursor Dashboard -> API Keys or a service account API key from Team settings; Team Admin API keys are not supported as Cursor Cloud Agents credentials. Configure the key with /login -> Use an API key -> Cursor, CURSOR_API_KEY, or --api-key, then retry.";
 
@@ -295,9 +350,9 @@ describe("cursor-provider-errors", () => {
 			"failed during network or service I/O",
 		);
 		expect(sanitizeCursorProviderError("ConnectError: read ETIMEDOUT", "test-key")).toContain("Network error");
-		expect(sanitizeCursorProviderError(new Error("ConnectError: [unavailable] read ETIMEDOUT"), "test-key")).not.toContain(
-			"ETIMEDOUT",
-		);
+		expect(
+			sanitizeCursorProviderError(new Error("ConnectError: [unavailable] read ETIMEDOUT"), "test-key"),
+		).not.toContain("ETIMEDOUT");
 	});
 
 	it.each([
@@ -316,7 +371,9 @@ describe("cursor-provider-errors", () => {
 	it("finds a deeply wrapped stall marker and terminates on cyclic causes", () => {
 		const error = makeWindowsCursorSdkStallCutConnectError();
 		error.stack = String.raw`ConnectError: stream cut at C:\repo\node_modules\@cursor\sdk\dist\esm\110.js:1:1`;
-		for (let depth = 0; depth < 12; depth += 1) error.cause = { cause: error.cause };
+		for (let depth = 0; depth < 12; depth += 1) {
+			error.cause = { cause: error.cause };
+		}
 		expect(classifyCursorConnectError(error)).toEqual({ kind: "network", source: "cursor-sdk-stack" });
 
 		error.cause = { cause: error };
@@ -325,44 +382,55 @@ describe("cursor-provider-errors", () => {
 
 	it("requires SDK stack provenance even when the cause carries the stall marker", () => {
 		const error = makeCursorSdkStallCutConnectError();
-		error.cause = Object.defineProperty(new DOMException("Stream cut", "AbortError"), "cursorStallCut", { value: true });
+		error.cause = Object.defineProperty(new DOMException("Stream cut", "AbortError"), "cursorStallCut", {
+			value: true,
+		});
 		expect(classifyCursorConnectError(error)).toBeUndefined();
 	});
 
 	it("does not treat an unmarked SDK abort as retryable based on stall stack frames", () => {
 		const cause = new DOMException("This operation was aborted", "AbortError");
 		const error = Object.assign(new Error("[canceled] This operation was aborted", { cause }), {
-			name: "ConnectError", code: 1,
-			stack: "ConnectError: [canceled] This operation was aborted\n    at reportStall (/repo/node_modules/@cursor/sdk/dist/esm/110.js:1:1)",
+			name: "ConnectError",
+			code: 1,
+			stack:
+				"ConnectError: [canceled] This operation was aborted\n    at reportStall (/repo/node_modules/@cursor/sdk/dist/esm/110.js:1:1)",
 		});
 		expect(classifyCursorConnectError(error)).toEqual({ kind: "abort", source: "cursor-sdk-stack" });
 	});
 
-	it.each([2, "unknown"] as const)("does not classify incomplete wrapped abort causes as cancellation (outer code %s)", (code) => {
-		for (const cause of [
-			{ name: "ConnectError", code: 1 },
-			{ name: "ConnectError", code: 14, cause: { name: "AbortError" } },
-		]) {
-			const error = Object.assign(new Error("[unknown] [canceled] This operation was aborted"), {
-				name: "ConnectError", code, rawMessage: "[canceled] This operation was aborted", cause,
-				stack: "ConnectError: [unknown] [canceled] This operation was aborted\n" +
-					"    at file:///repo/node_modules/@cursor/sdk/dist/esm/769.js:1:19228",
-			});
-			expect(classifyCursorConnectError(error)).toBeUndefined();
-		}
-	});
+	it.each([2, "unknown"] as const)(
+		"does not classify incomplete wrapped abort causes as cancellation (outer code %s)",
+		(code) => {
+			for (const cause of [
+				{ name: "ConnectError", code: 1 },
+				{ name: "ConnectError", code: 14, cause: { name: "AbortError" } },
+			]) {
+				const error = Object.assign(new Error("[unknown] [canceled] This operation was aborted"), {
+					name: "ConnectError",
+					code,
+					rawMessage: "[canceled] This operation was aborted",
+					cause,
+					stack:
+						"ConnectError: [unknown] [canceled] This operation was aborted\n" +
+						"    at file:///repo/node_modules/@cursor/sdk/dist/esm/769.js:1:19228",
+				});
+				expect(classifyCursorConnectError(error)).toBeUndefined();
+			}
+		},
+	);
 
-	it.each([
-		"Connection stalled repeatedly",
-		"Connection stalled",
-	] as const)("recognizes installed Cursor SDK RetriableError %s as retryable network failure", (stalledMessage) => {
-		const error = makeCursorSdkConnectionStalledRetriableError(stalledMessage);
-		expect(classifyCursorConnectError(error)).toBeUndefined();
-		expect(isCursorSdkConnectionStalledError(error)).toBe(true);
-		const message = sanitizeCursorProviderError(error, "test-key");
-		expect(message).toContain("Network error");
-		expect(message).not.toMatch(/stalled(?: repeatedly)?/i);
-	});
+	it.each(["Connection stalled repeatedly", "Connection stalled"] as const)(
+		"recognizes installed Cursor SDK RetriableError %s as retryable network failure",
+		(stalledMessage) => {
+			const error = makeCursorSdkConnectionStalledRetriableError(stalledMessage);
+			expect(classifyCursorConnectError(error)).toBeUndefined();
+			expect(isCursorSdkConnectionStalledError(error)).toBe(true);
+			const message = sanitizeCursorProviderError(error, "test-key");
+			expect(message).toContain("Network error");
+			expect(message).not.toMatch(/stalled(?: repeatedly)?/i);
+		},
+	);
 
 	it("classifies Cursor backend unavailable ConnectErrors by code and details", () => {
 		const error = makeCursorBackendUnavailableConnectError();
@@ -406,7 +474,8 @@ describe("cursor-provider-errors", () => {
 
 	it("keeps provenance-free network errors generic", () => {
 		expect(classifyCursorConnectError(makeProvenanceFreeNetworkConnectError())).toEqual({
-			kind: "network", source: "generic-connect",
+			kind: "network",
+			source: "generic-connect",
 		});
 	});
 

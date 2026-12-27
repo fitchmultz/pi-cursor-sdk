@@ -2,12 +2,27 @@ import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { SessionManager, convertToLlm, createAgentSession, DefaultResourceLoader, ModelRuntime, SettingsManager, type AgentSession, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import {
+	SessionManager,
+	convertToLlm,
+	createAgentSession,
+	DefaultResourceLoader,
+	ModelRuntime,
+	SettingsManager,
+	type AgentSession,
+	type ExtensionContext,
+} from "@earendil-works/pi-coding-agent";
 import { createAssistantMessageEventStream, InMemoryCredentialStore, type Context } from "@earendil-works/pi-ai";
 import { processState } from "../shared/cursor-process-state.mjs";
 import type { CursorModelCatalogProvenance } from "../src/model-discovery.js";
 import { fingerprintApiKey } from "../src/model-list-cache.js";
-import { createPiHarness, makeAssistantMessage, makeModel, collectEvents, createExtensionTestContext } from "./helpers/pi-harness.js";
+import {
+	createPiHarness,
+	makeAssistantMessage,
+	makeModel,
+	collectEvents,
+	createExtensionTestContext,
+} from "./helpers/pi-harness.js";
 import type { createCursorLazyStream } from "../src/cursor-provider-lazy.js";
 import { registerCursorProviderBinding, type CursorServedCatalog } from "../src/cursor-provider-binding.js";
 import { registerCursorNativeToolDisplayState } from "../src/cursor-native-tool-display-state.js";
@@ -15,35 +30,63 @@ import { isOnlyLiveCursorSession, registerCursorSessionScope } from "../src/curs
 import { captureCursorRequestProjection, resolveCursorRequestProvenance } from "../src/cursor-request-provenance.js";
 import { streamCursor } from "../src/cursor-provider.js";
 
-vi.mock("../src/cursor-provider.js", () => ({ streamCursor: vi.fn(() => {
-	const stream = createAssistantMessageEventStream(); queueMicrotask(() => { const message = makeAssistantMessage(); stream.push({ type: "done", reason: "stop", message }); stream.end(message); }); return stream;
-}) }));
+vi.mock("../src/cursor-provider.js", () => ({
+	streamCursor: vi.fn(() => {
+		const stream = createAssistantMessageEventStream();
+		queueMicrotask(() => {
+			const message = makeAssistantMessage();
+			stream.push({ type: "done", reason: "stop", message });
+			stream.end(message);
+		});
+		return stream;
+	}),
+}));
 beforeEach(() => vi.mocked(streamCursor).mockClear());
 const liveCatalog = { source: "live", keyFingerprint: fingerprintApiKey("live-key") } as const;
 
 function fixture() {
 	const manager = SessionManager.inMemory("/tmp/provenance-owner");
 	manager.appendMessage({ role: "user", content: "Hello", timestamp: 1 });
-	const measured = makeAssistantMessage(); measured.api = "cursor-sdk"; measured.provider = "cursor"; measured.model = makeModel().id;
-	measured.usage.totalTokens = 100000; measured.timestamp = Date.now() + 86400000;
+	const measured = makeAssistantMessage();
+	measured.api = "cursor-sdk";
+	measured.provider = "cursor";
+	measured.model = makeModel().id;
+	measured.usage.totalTokens = 100000;
+	measured.timestamp = Date.now() + 86400000;
 	const measuredId = manager.appendMessage(measured);
-	const context = (): Context => ({ messages: structuredClone(convertToLlm(manager.buildSessionProjection().messages)) });
+	const context = (): Context => ({
+		messages: structuredClone(convertToLlm(manager.buildSessionProjection().messages)),
+	});
 	return { manager, measured, measuredId, context };
 }
 
 describe("canonical native request provenance", () => {
 	it("matches the native tool boundary independently of wrapper text and never treats a persisted user as a notice", () => {
 		const { manager, context } = fixture();
-		manager.appendMessage({ role: "toolResult", toolCallId: "bridge-1", toolName: "read", content: [], isError: false, timestamp: 2 });
+		manager.appendMessage({
+			role: "toolResult",
+			toolCallId: "bridge-1",
+			toolName: "read",
+			content: [],
+			isError: false,
+			timestamp: 2,
+		});
 		manager.appendCustomMessageEntry("subagent-notify", "child report", true);
 		const wrapped = context();
-		wrapped.messages = [...wrapped.messages.slice(1, -1), { role: "user", content: "<report>child report</report>", timestamp: 3 },
-			{ role: "user", content: "observation", timestamp: 4 }];
-		const resolve = () => resolveCursorRequestProvenance(captureCursorRequestProjection(manager), makeModel(), wrapped, "normal");
-		expect(resolve().background).toMatchObject({ toolCallId: "bridge-1", persistedLength: wrapped.messages.length - 1 });
+		wrapped.messages = [
+			...wrapped.messages.slice(1, -1),
+			{ role: "user", content: "<report>child report</report>", timestamp: 3 },
+			{ role: "user", content: "observation", timestamp: 4 },
+		];
+		const resolve = () =>
+			resolveCursorRequestProvenance(captureCursorRequestProjection(manager), makeModel(), wrapped, "normal");
+		expect(resolve().background).toMatchObject({
+			toolCallId: "bridge-1",
+			persistedLength: wrapped.messages.length - 1,
+		});
 		expect(resolve().occupancyFloor).toBeUndefined();
 		expect(resolve().nativeSourceRoles).toBeUndefined();
-		const tool = wrapped.messages.find(message => message.role === "toolResult")!;
+		const tool = wrapped.messages.find((message) => message.role === "toolResult")!;
 		tool.toolCallId = "another-run";
 		expect(resolve().background).toBeUndefined();
 		tool.toolCallId = "bridge-1";
@@ -54,9 +97,17 @@ describe("canonical native request provenance", () => {
 	it("invalidates retained future-clock usage after actual compaction or context edit", () => {
 		for (const checkpoint of ["compaction", "context_edit"]) {
 			const { manager, measuredId, context } = fixture();
-			if (checkpoint === "compaction") manager.appendCompaction("Short summary.", measuredId, 100000);
-			else manager.appendContextEdit(measuredId, { content: [{ type: "text", text: "Short replacement." }] });
-			const request = resolveCursorRequestProvenance(captureCursorRequestProjection(manager), makeModel(), context(), "normal");
+			if (checkpoint === "compaction") {
+				manager.appendCompaction("Short summary.", measuredId, 100000);
+			} else {
+				manager.appendContextEdit(measuredId, { content: [{ type: "text", text: "Short replacement." }] });
+			}
+			const request = resolveCursorRequestProvenance(
+				captureCursorRequestProjection(manager),
+				makeModel(),
+				context(),
+				"normal",
+			);
 			expect(request.purpose).toBe("normal");
 			expect(request.occupancyFloor).toBeUndefined();
 		}
@@ -64,25 +115,53 @@ describe("canonical native request provenance", () => {
 
 	it("preserves equal-ms postcheckpoint usage and ordinary quoted summary wrappers", () => {
 		const { manager, measuredId, measured, context } = fixture();
-		manager.appendMessage({ role: "user", timestamp: 2, content: "The conversation history before this point was compacted into the following summary:\n\n<summary>\nQuoted text\n</summary>" });
-		expect(resolveCursorRequestProvenance(captureCursorRequestProjection(manager), makeModel(), context(), "normal").occupancyFloor).toBe(100000);
+		manager.appendMessage({
+			role: "user",
+			timestamp: 2,
+			content:
+				"The conversation history before this point was compacted into the following summary:\n\n<summary>\nQuoted text\n</summary>",
+		});
+		expect(
+			resolveCursorRequestProvenance(captureCursorRequestProjection(manager), makeModel(), context(), "normal")
+				.occupancyFloor,
+		).toBe(100000);
 		const checkpoint = manager.appendCompaction("Summary", measuredId, 100000);
 		const timestamp = Date.parse(manager.getEntry(checkpoint)!.timestamp);
 		manager.appendMessage({ ...measured, timestamp, usage: { ...measured.usage, totalTokens: 1234 } });
-		expect(resolveCursorRequestProvenance(captureCursorRequestProjection(manager), makeModel(), context(), "normal").occupancyFloor).toBe(1234);
+		expect(
+			resolveCursorRequestProvenance(captureCursorRequestProjection(manager), makeModel(), context(), "normal")
+				.occupancyFloor,
+		).toBe(1234);
 	});
 
 	it("requires actual model compatibility and full converted projection equivalence", () => {
-		const { manager, context } = fixture(); const snapshot = captureCursorRequestProjection(manager); const model = makeModel();
+		const { manager, context } = fixture();
+		const snapshot = captureCursorRequestProjection(manager);
+		const model = makeModel();
 		expect(resolveCursorRequestProvenance(snapshot, model, context(), "normal").occupancyFloor).toBe(100000);
-		const reordered = context(); reordered.messages = reordered.messages.map(message => Object.fromEntries(Object.entries(message).reverse()) as typeof message);
+		const reordered = context();
+		reordered.messages = reordered.messages.map(
+			(message) => Object.fromEntries(Object.entries(message).reverse()) as typeof message,
+		);
 		expect(resolveCursorRequestProvenance(snapshot, model, reordered, "normal").occupancyFloor).toBe(100000);
-		for (const incompatible of [{ ...model, id: "routed-other" }, { ...model, provider: "other" }, { ...model, api: "other" }, { ...model, contextWindow: 1000 }]) {
-			expect(resolveCursorRequestProvenance(snapshot, incompatible, context(), "normal").occupancyFloor).toBeUndefined();
+		for (const incompatible of [
+			{ ...model, id: "routed-other" },
+			{ ...model, provider: "other" },
+			{ ...model, api: "other" },
+			{ ...model, contextWindow: 1000 },
+		]) {
+			expect(
+				resolveCursorRequestProvenance(snapshot, incompatible, context(), "normal").occupancyFloor,
+			).toBeUndefined();
 		}
-		const dropped = context(); dropped.messages = dropped.messages.filter(m => m.role !== "assistant");
-		const replaced = context(); const message = replaced.messages.find(m => m.role === "assistant")!; message.content = [{ type: "text", text: "Transformed." }];
-		for (const changed of [dropped, replaced]) expect(resolveCursorRequestProvenance(snapshot, model, changed, "normal").occupancyFloor).toBeUndefined();
+		const dropped = context();
+		dropped.messages = dropped.messages.filter((m) => m.role !== "assistant");
+		const replaced = context();
+		const message = replaced.messages.find((m) => m.role === "assistant")!;
+		message.content = [{ type: "text", text: "Transformed." }];
+		for (const changed of [dropped, replaced]) {
+			expect(resolveCursorRequestProvenance(snapshot, model, changed, "normal").occupancyFloor).toBeUndefined();
+		}
 		manager.appendContextEdit(manager.getLeafId()!, null);
 		expect(resolveCursorRequestProvenance(snapshot, model, context(), "normal").occupancyFloor).toBeUndefined();
 		expect(Object.isFrozen(snapshot.measurements)).toBe(true);
@@ -91,54 +170,101 @@ describe("canonical native request provenance", () => {
 	it.each(["error", "aborted", "zero", "infinite"])("rejects an unusable canonical measurement: %s", (kind) => {
 		const { manager, measured } = fixture();
 		manager.appendContextEdit(manager.getLeafId()!, null);
-		const invalid = { ...measured, usage: { ...measured.usage, totalTokens: kind === "zero" ? 0 : kind === "infinite" ? Infinity : 100000 }, stopReason: kind === "error" || kind === "aborted" ? kind : "stop" } as typeof measured;
+		const invalid = {
+			...measured,
+			usage: { ...measured.usage, totalTokens: kind === "zero" ? 0 : kind === "infinite" ? Infinity : 100000 },
+			stopReason: kind === "error" || kind === "aborted" ? kind : "stop",
+		} as typeof measured;
 		manager.appendMessage(invalid);
-		expect(resolveCursorRequestProvenance(captureCursorRequestProjection(manager), makeModel(), { messages: convertToLlm(manager.buildSessionProjection().messages) }, "normal").occupancyFloor).toBeUndefined();
+		expect(
+			resolveCursorRequestProvenance(
+				captureCursorRequestProjection(manager),
+				makeModel(),
+				{ messages: convertToLlm(manager.buildSessionProjection().messages) },
+				"normal",
+			).occupancyFloor,
+		).toBeUndefined();
 	});
 });
 
 describe("provider header receipts and operation membership", () => {
 	async function binding(sessionId?: string) {
-		const f = fixture(); const pi = createPiHarness(); registerCursorSessionScope(pi); registerCursorNativeToolDisplayState(pi); const register = registerCursorProviderBinding(pi); register([], () => {});
-		onTestFinished(async () => { await pi.runSessionShutdown({ reason: "quit" }); });
-		const ctx = createExtensionTestContext({ cwd: "/tmp/provenance-owner", sessionManager: { getBranch: () => f.manager.getBranch(), buildSessionProjection: () => f.manager.buildSessionProjection(), getSessionId: () => sessionId ?? f.manager.getSessionId(), getSessionFile: () => undefined } });
+		const f = fixture();
+		const pi = createPiHarness();
+		registerCursorSessionScope(pi);
+		registerCursorNativeToolDisplayState(pi);
+		const register = registerCursorProviderBinding(pi);
+		register([], () => {});
+		onTestFinished(async () => {
+			await pi.runSessionShutdown({ reason: "quit" });
+		});
+		const ctx = createExtensionTestContext({
+			cwd: "/tmp/provenance-owner",
+			sessionManager: {
+				getBranch: () => f.manager.getBranch(),
+				buildSessionProjection: () => f.manager.buildSessionProjection(),
+				getSessionId: () => sessionId ?? f.manager.getSessionId(),
+				getSessionFile: () => undefined,
+			},
+		});
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 		const stream = pi._registered[0]!.config.streamSimple! as ReturnType<typeof createCursorLazyStream>;
 		async function send(signal?: AbortSignal, model = makeModel(), context = f.context()) {
 			const headers = {};
 			await pi.invokeEventWithContext("before_provider_headers", { type: "before_provider_headers", headers }, ctx);
-			await collectEvents(stream(model, context, { signal, headers }));
+			await collectEvents(stream(model, context, { ...(signal && { signal }), headers }));
 			return vi.mocked(streamCursor).mock.calls.at(-1)?.[3];
 		}
 		return { ...f, pi, ctx, stream, send };
 	}
 
-	it.each(["compaction", "tree"] as const)("keeps %s purpose through sequential summaries and retries, not the next normal request", async (purpose) => {
-		const b = await binding(); const signal = new AbortController().signal;
-		if (purpose === "compaction") await b.pi.runSessionBeforeCompact({ signal });
-		else await b.pi.runSessionBeforeTree({ signal });
-		for (let i = 0; i < 3; i++) {
-			const ownership = await b.send(signal);
-			expect(ownership).toHaveProperty("request", { purpose });
-		}
-		expect(await b.send(new AbortController().signal)).toMatchObject({ request: { purpose: "normal", occupancyFloor: 100000 } });
-	});
+	it.each(["compaction", "tree"] as const)(
+		"keeps %s purpose through sequential summaries and retries, not the next normal request",
+		async (purpose) => {
+			const b = await binding();
+			const signal = new AbortController().signal;
+			if (purpose === "compaction") {
+				await b.pi.runSessionBeforeCompact({ signal });
+			} else {
+				await b.pi.runSessionBeforeTree({ signal });
+			}
+			for (let i = 0; i < 3; i++) {
+				const ownership = await b.send(signal);
+				expect(ownership).toHaveProperty("request", { purpose });
+			}
+			expect(await b.send(new AbortController().signal)).toMatchObject({
+				request: { purpose: "normal", occupancyFloor: 100000 },
+			});
+		},
+	);
 
 	it("captures scope and immutable canonical measurement at headers, dispatches actual model/context, and consumes once", async () => {
-		const b = await binding(); const model = makeModel(); const context = b.context(); const headers = {};
+		const b = await binding();
+		const model = makeModel();
+		const context = b.context();
+		const headers = {};
 		await b.pi.invokeEventWithContext("before_provider_headers", { type: "before_provider_headers", headers }, b.ctx);
 		await b.pi.runSessionStart({ cwd: "/tmp/sibling", sessionManager: { getSessionId: () => "sibling" } });
 		b.manager.appendContextEdit(b.measuredId, null);
 		await collectEvents(b.stream(model, context, { headers }));
-		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toMatchObject({ scope: { sessionId: b.manager.getSessionId(), cwd: "/tmp/provenance-owner" }, request: { purpose: "normal", occupancyFloor: 100000 } });
+		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toMatchObject({
+			scope: { sessionId: b.manager.getSessionId(), cwd: "/tmp/provenance-owner" },
+			request: { purpose: "normal", occupancyFloor: 100000 },
+		});
 		const repeated = await collectEvents(b.stream(model, context, { headers }));
-		expect(repeated.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("no native session request receipt") } });
+		expect(repeated.at(-1)).toMatchObject({
+			type: "error",
+			error: { errorMessage: expect.stringContaining("no native session request receipt") },
+		});
 	});
 
 	it("checks dispatched model and context without guessing auxiliary purpose", async () => {
 		const b = await binding();
-		expect(await b.send(undefined, { ...makeModel(), id: "physically-routed-model" })).toMatchObject({ request: { purpose: "normal" } });
-		const transformed = b.context(); transformed.messages = [];
+		expect(await b.send(undefined, { ...makeModel(), id: "physically-routed-model" })).toMatchObject({
+			request: { purpose: "normal" },
+		});
+		const transformed = b.context();
+		transformed.messages = [];
 		const ownership = await b.send(undefined, makeModel(), transformed);
 		expect(ownership).toHaveProperty("request", { purpose: "normal" });
 	});
@@ -148,37 +274,60 @@ describe("provider header receipts and operation membership", () => {
 		const headers = {};
 		await b.pi.invokeEventWithContext("before_provider_headers", { type: "before_provider_headers", headers }, b.ctx);
 		// 0.5.62 takes the shared receipt and delegates directly to its issuer.
-		const owners = processState("pi-cursor-sdk.provider-request-receipts.v1", () => new WeakMap<object, { serve: ReturnType<typeof createCursorLazyStream> }>());
+		const owners = processState(
+			"pi-cursor-sdk.provider-request-receipts.v1",
+			() => new WeakMap<object, { serve: ReturnType<typeof createCursorLazyStream> }>(),
+		);
 		const owner = owners.get(headers)!;
 		owners.delete(headers);
 		const native = await collectEvents(owner.serve(makeModel(), b.context(), { headers }));
 		expect(native.at(-1)?.type).toBe("done");
 
-		const replay = await collectEvents(b.stream(makeModel(), b.context(), { headers, sessionId: b.manager.getSessionId() }));
-		expect(replay.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("no native session request receipt") } });
+		const replay = await collectEvents(
+			b.stream(makeModel(), b.context(), { headers, sessionId: b.manager.getSessionId() }),
+		);
+		expect(replay.at(-1)).toMatchObject({
+			type: "error",
+			error: { errorMessage: expect.stringContaining("no native session request receipt") },
+		});
 		expect(streamCursor).toHaveBeenCalledTimes(1);
 	});
 
 	it.each(["active", "closed"])("delegates a one-shot receipt when the sibling registration is %s", async (state) => {
-		const a = await binding(); const b = await binding();
-		if (state === "closed") await b.pi.runSessionShutdown({ reason: "quit" });
+		const a = await binding();
+		const b = await binding();
+		if (state === "closed") {
+			await b.pi.runSessionShutdown({ reason: "quit" });
+		}
 		const headers = {};
 		await a.pi.invokeEventWithContext("before_provider_headers", { type: "before_provider_headers", headers }, a.ctx);
 		const events = await collectEvents(b.stream(makeModel(), a.context(), { headers }));
 		expect(events.at(-1)?.type).toBe("done");
 		const sessionId = a.manager.getSessionId();
-		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toMatchObject({ scope: { sessionId }, request: { purpose: "normal", occupancyFloor: 100000 } });
+		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toMatchObject({
+			scope: { sessionId },
+			request: { purpose: "normal", occupancyFloor: 100000 },
+		});
 		const replay = await collectEvents(a.stream(makeModel(), a.context(), { headers, sessionId }));
-		expect(replay.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("no native session request receipt") } });
+		expect(replay.at(-1)).toMatchObject({
+			type: "error",
+			error: { errorMessage: expect.stringContaining("no native session request receipt") },
+		});
 		expect(streamCursor).toHaveBeenCalledTimes(1);
 	});
 
 	it("rejects side calls through a closed registration even when they name a live sibling", async () => {
-		const a = await binding(); const b = await binding();
+		const a = await binding();
+		const b = await binding();
 		await b.pi.runSessionShutdown({ reason: "quit" });
 		for (const sessionId of [undefined, a.manager.getSessionId()]) {
-			const closed = await collectEvents(b.stream(makeModel(), a.context(), { sessionId }));
-			expect(closed.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("not active") } });
+			const closed = await collectEvents(
+				b.stream(makeModel(), a.context(), sessionId === undefined ? {} : { sessionId }),
+			);
+			expect(closed.at(-1)).toMatchObject({
+				type: "error",
+				error: { errorMessage: expect.stringContaining("not active") },
+			});
 		}
 		expect(streamCursor).not.toHaveBeenCalled();
 	});
@@ -189,7 +338,10 @@ describe("provider header receipts and operation membership", () => {
 		const events = await collectEvents(b.stream(makeModel(), b.context()));
 		expect(events.at(-1)?.type).toBe("done");
 		const ownership = vi.mocked(streamCursor).mock.calls.at(-1)?.[3];
-		expect(ownership).toMatchObject({ request: { purpose: "normal", receiptless: true }, scope: { sessionId: b.manager.getSessionId(), cwd: "/tmp/provenance-owner" } });
+		expect(ownership).toMatchObject({
+			request: { purpose: "normal", receiptless: true },
+			scope: { sessionId: b.manager.getSessionId(), cwd: "/tmp/provenance-owner" },
+		});
 		// A unique key per call: the session key would resume its pooled agent mid-turn.
 		expect(ownership!.scope.scopeKey).toContain("\0side-call:");
 		expect(ownership!.request).not.toHaveProperty("occupancyFloor");
@@ -206,7 +358,9 @@ describe("provider header receipts and operation membership", () => {
 		const b = await binding();
 		const headers = { "x-session-id": "side-call" };
 		for (const sessionId of [undefined, b.manager.getSessionId()]) {
-			const events = await collectEvents(b.stream(makeModel(), b.context(), { headers, sessionId }));
+			const events = await collectEvents(
+				b.stream(makeModel(), b.context(), { headers, ...(sessionId !== undefined && { sessionId }) }),
+			);
 			expect(events.at(-1)?.type).toBe("done");
 		}
 		expect(streamCursor).toHaveBeenCalledTimes(2);
@@ -226,7 +380,9 @@ describe("provider header receipts and operation membership", () => {
 	it.each(["", "  "])("treats a blank session id (%j) as an unnamed side call", async (sessionId) => {
 		const b = await binding();
 		await collectEvents(b.stream(makeModel(), b.context(), { sessionId }));
-		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toMatchObject({ request: { purpose: "normal", receiptless: true } });
+		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toMatchObject({
+			request: { purpose: "normal", receiptless: true },
+		});
 	});
 
 	it("never borrows the sole live session for an unknown or shut-down session id", async () => {
@@ -236,7 +392,10 @@ describe("provider header receipts and operation membership", () => {
 		expect(isOnlyLiveCursorSession(b.pi)).toBe(true);
 		for (const sessionId of ["unknown", sibling.manager.getSessionId()]) {
 			const events = await collectEvents(b.stream(makeModel(), b.context(), { sessionId }));
-			expect(events.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("no native session request receipt") } });
+			expect(events.at(-1)).toMatchObject({
+				type: "error",
+				error: { errorMessage: expect.stringContaining("no native session request receipt") },
+			});
 		}
 		expect(vi.mocked(streamCursor)).not.toHaveBeenCalled();
 	});
@@ -245,7 +404,10 @@ describe("provider header receipts and operation membership", () => {
 		const b = await binding();
 		await binding();
 		const events = await collectEvents(b.stream(makeModel(), b.context()));
-		expect(events.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("no native session request receipt") } });
+		expect(events.at(-1)).toMatchObject({
+			type: "error",
+			error: { errorMessage: expect.stringContaining("no native session request receipt") },
+		});
 		expect(vi.mocked(streamCursor)).not.toHaveBeenCalled();
 	});
 
@@ -253,15 +415,28 @@ describe("provider header receipts and operation membership", () => {
 		const b = await binding();
 		const sibling = await binding();
 		// Two live Cursor sessions: the sole-live rule cannot pick one, so only a named session can.
-		const named = await collectEvents(b.stream(makeModel(), b.context(), { sessionId: sibling.manager.getSessionId() }));
+		const named = await collectEvents(
+			b.stream(makeModel(), b.context(), { sessionId: sibling.manager.getSessionId() }),
+		);
 		expect(named.at(-1)?.type).toBe("done");
-		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toMatchObject({ scope: { sessionId: sibling.manager.getSessionId() }, request: { receiptless: true } });
-		const namedSelf = await collectEvents(sibling.stream(makeModel(), sibling.context(), { sessionId: b.manager.getSessionId() }));
+		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toMatchObject({
+			scope: { sessionId: sibling.manager.getSessionId() },
+			request: { receiptless: true },
+		});
+		const namedSelf = await collectEvents(
+			sibling.stream(makeModel(), sibling.context(), { sessionId: b.manager.getSessionId() }),
+		);
 		expect(namedSelf.at(-1)?.type).toBe("done");
-		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toMatchObject({ scope: { sessionId: b.manager.getSessionId() }, request: { receiptless: true } });
+		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toMatchObject({
+			scope: { sessionId: b.manager.getSessionId() },
+			request: { receiptless: true },
+		});
 		// An unknown session id names nothing attributable, so it keeps failing closed.
 		const unknown = await collectEvents(b.stream(makeModel(), b.context(), { sessionId: "not-a-cursor-session" }));
-		expect(unknown.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("no native session request receipt") } });
+		expect(unknown.at(-1)).toMatchObject({
+			type: "error",
+			error: { errorMessage: expect.stringContaining("no native session request receipt") },
+		});
 	});
 
 	it("cannot verify a named side call while an older live scope keeps its session id private", async () => {
@@ -271,10 +446,15 @@ describe("provider header receipts and operation membership", () => {
 		// Older copies publish a live scope on start, but no route that identifies its owner.
 		const older = createPiHarness();
 		registerCursorSessionScope(older);
-		onTestFinished(async () => { await older.runSessionShutdown({ reason: "quit" }); });
+		onTestFinished(async () => {
+			await older.runSessionShutdown({ reason: "quit" });
+		});
 		expect((await sideCall()).at(-1)?.type).toBe("done");
 		await older.runSessionStart({ sessionManager: { getSessionId: () => sessionId } });
-		expect((await sideCall()).at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("reload") } });
+		expect((await sideCall()).at(-1)).toMatchObject({
+			type: "error",
+			error: { errorMessage: expect.stringContaining("reload") },
+		});
 		expect(streamCursor).toHaveBeenCalledTimes(1);
 		expect(await b.send()).toMatchObject({ request: { purpose: "normal", occupancyFloor: 100000 } });
 		await older.runSessionShutdown({ reason: "quit" });
@@ -286,13 +466,19 @@ describe("provider header receipts and operation membership", () => {
 		const second = await binding("shared-session");
 		// Two runtimes on one persisted session: picking either would spend the other's ledger.
 		const ambiguous = await collectEvents(first.stream(makeModel(), first.context(), { sessionId: "shared-session" }));
-		expect(ambiguous.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("no native session request receipt") } });
+		expect(ambiguous.at(-1)).toMatchObject({
+			type: "error",
+			error: { errorMessage: expect.stringContaining("no native session request receipt") },
+		});
 		expect(vi.mocked(streamCursor)).not.toHaveBeenCalled();
 		// The survivor becomes addressable again once the other runtime is gone.
 		await second.pi.runSessionShutdown({ reason: "quit" });
 		const named = await collectEvents(first.stream(makeModel(), first.context(), { sessionId: "shared-session" }));
 		expect(named.at(-1)?.type).toBe("done");
-		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toMatchObject({ scope: { sessionId: "shared-session" }, request: { receiptless: true } });
+		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toMatchObject({
+			scope: { sessionId: "shared-session" },
+			request: { receiptless: true },
+		});
 	});
 
 	it("stops probing a directly disposed duplicate when routing to the surviving session", async () => {
@@ -300,7 +486,9 @@ describe("provider header receipts and operation membership", () => {
 		const survivor = await binding(sessionId);
 		const disposed = await binding(sessionId);
 		// AgentSession.dispose() invalidates the API without emitting session_shutdown.
-		const stale = vi.fn(() => { throw new Error("This extension ctx is stale after session replacement or reload."); });
+		const stale = vi.fn(() => {
+			throw new Error("This extension ctx is stale after session replacement or reload.");
+		});
 		Object.assign(disposed.pi, { getSessionName: stale });
 		expect(isOnlyLiveCursorSession(survivor.pi)).toBe(true);
 		stale.mockClear();
@@ -324,7 +512,10 @@ describe("provider header receipts and operation membership", () => {
 	describe("shared ModelRuntime bootstrap registrant", () => {
 		async function sharedRuntime() {
 			const f = fixture();
-			const bootstrap = createPiHarness(); registerCursorSessionScope(bootstrap); registerCursorNativeToolDisplayState(bootstrap); registerCursorProviderBinding(bootstrap)([], () => {});
+			const bootstrap = createPiHarness();
+			registerCursorSessionScope(bootstrap);
+			registerCursorNativeToolDisplayState(bootstrap);
+			registerCursorProviderBinding(bootstrap)([], () => {});
 			const stream = bootstrap._registered[0]!.config.streamSimple! as ReturnType<typeof createCursorLazyStream>;
 			// Pi evaluates every extension instance with its own module graph (jiti moduleCache: false).
 			vi.resetModules();
@@ -334,16 +525,34 @@ describe("provider header receipts and operation membership", () => {
 				scope: await import("../src/cursor-session-scope.js"),
 				display: await import("../src/cursor-native-tool-display-state.js"),
 			};
-			const session = createPiHarness(); sessionCopy.scope.registerCursorSessionScope(session); sessionCopy.display.registerCursorNativeToolDisplayState(session); sessionCopy.binding.registerCursorProviderBinding(session)([], () => {});
-			onTestFinished(async () => { await session.runSessionShutdown({ reason: "quit" }); });
-			const ctx = createExtensionTestContext({ cwd: "/tmp/provenance-owner", sessionManager: { getBranch: () => f.manager.getBranch(), buildSessionProjection: () => f.manager.buildSessionProjection(), getSessionId: () => f.manager.getSessionId(), getSessionFile: () => undefined } });
+			const session = createPiHarness();
+			sessionCopy.scope.registerCursorSessionScope(session);
+			sessionCopy.display.registerCursorNativeToolDisplayState(session);
+			sessionCopy.binding.registerCursorProviderBinding(session)([], () => {});
+			onTestFinished(async () => {
+				await session.runSessionShutdown({ reason: "quit" });
+			});
+			const ctx = createExtensionTestContext({
+				cwd: "/tmp/provenance-owner",
+				sessionManager: {
+					getBranch: () => f.manager.getBranch(),
+					buildSessionProjection: () => f.manager.buildSessionProjection(),
+					getSessionId: () => f.manager.getSessionId(),
+					getSessionFile: () => undefined,
+				},
+			});
 			await session.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 			async function receipt() {
 				const headers: Record<string, string> = {};
-				await session.invokeEventWithContext("before_provider_headers", { type: "before_provider_headers", headers }, ctx);
+				await session.invokeEventWithContext(
+					"before_provider_headers",
+					{ type: "before_provider_headers", headers },
+					ctx,
+				);
 				return headers;
 			}
-			const dispatch = (headers: Record<string, string>, signal?: AbortSignal) => collectEvents(stream(makeModel(), f.context(), { signal, headers }));
+			const dispatch = (headers: Record<string, string>, signal?: AbortSignal) =>
+				collectEvents(stream(makeModel(), f.context(), { ...(signal && { signal }), headers }));
 			return { ...f, session, sessionCopy, stream, receipt, dispatch };
 		}
 
@@ -353,60 +562,141 @@ describe("provider header receipts and operation membership", () => {
 			const events = await collectEvents(s.stream(makeModel(), s.context(), { sessionId }));
 			expect(events.at(-1)?.type).toBe("done");
 			const ownerStream = vi.mocked(s.sessionCopy.provider.streamCursor);
-			expect(ownerStream.mock.calls.at(-1)?.[3]).toMatchObject({ scope: { sessionId }, request: { receiptless: true } });
-			if (ownerStream !== vi.mocked(streamCursor)) expect(vi.mocked(streamCursor)).not.toHaveBeenCalled();
+			expect(ownerStream.mock.calls.at(-1)?.[3]).toMatchObject({
+				scope: { sessionId },
+				request: { receiptless: true },
+			});
+			if (ownerStream !== vi.mocked(streamCursor)) {
+				expect(vi.mocked(streamCursor)).not.toHaveBeenCalled();
+			}
 
 			const unnamed = await collectEvents(s.stream(makeModel(), s.context(), { sessionId: " " }));
-			expect(unnamed.at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("not active") } });
+			expect(unnamed.at(-1)).toMatchObject({
+				type: "error",
+				error: { errorMessage: expect.stringContaining("not active") },
+			});
 		});
 
 		it("serves the bound session that issued the receipt in that session's module", async () => {
-			const s = await sharedRuntime(); const signal = new AbortController().signal;
+			const s = await sharedRuntime();
+			const signal = new AbortController().signal;
 			await s.session.runSessionBeforeCompact({ signal });
 			const events = await s.dispatch(await s.receipt(), signal);
 			expect(events.at(-1)?.type).toBe("done");
 			const ownerStream = vi.mocked(s.sessionCopy.provider.streamCursor);
-			expect(ownerStream.mock.calls.at(-1)?.[3]).toMatchObject({ scope: { sessionId: s.manager.getSessionId(), cwd: "/tmp/provenance-owner" }, request: { purpose: "compaction" } });
-			if (ownerStream !== vi.mocked(streamCursor)) expect(vi.mocked(streamCursor)).not.toHaveBeenCalled();
+			expect(ownerStream.mock.calls.at(-1)?.[3]).toMatchObject({
+				scope: { sessionId: s.manager.getSessionId(), cwd: "/tmp/provenance-owner" },
+				request: { purpose: "compaction" },
+			});
+			if (ownerStream !== vi.mocked(streamCursor)) {
+				expect(vi.mocked(streamCursor)).not.toHaveBeenCalled();
+			}
 		});
 
 		it("rejects receipts from a shut-down session", async () => {
-			const s = await sharedRuntime(); const headers = await s.receipt();
+			const s = await sharedRuntime();
+			const headers = await s.receipt();
 			await s.session.runSessionShutdown({ reason: "quit" });
-			expect((await s.dispatch(headers)).at(-1)).toMatchObject({ type: "error", error: { errorMessage: expect.stringContaining("not active") } });
+			expect((await s.dispatch(headers)).at(-1)).toMatchObject({
+				type: "error",
+				error: { errorMessage: expect.stringContaining("not active") },
+			});
 			expect(vi.mocked(streamCursor)).not.toHaveBeenCalled();
 		});
 
 		it("reports the serving provider's catalog provenance, including through a composed wrapper, until shutdown or dispose", async () => {
-			const missingKey: CursorModelCatalogProvenance = { source: "bundled", issue: { reason: "missing-api-key", message: "bootstrap had no key" } };
+			const missingKey: CursorModelCatalogProvenance = {
+				source: "bundled",
+				issue: { reason: "missing-api-key", message: "bootstrap had no key" },
+			};
 			let next: CursorModelCatalogProvenance = missingKey;
-			const fastMetadata = { piModelId: "live-fast-model", baseModelId: "live-fast-model", selectionModelId: "live-fast-model", displayName: "Live", defaultParams: [], contextWindow: 1, supportsFast: true, defaultFast: false, supportsReasoning: false, parameterIds: { context: false, reasoning: false, effort: false, thinking: false, reasoning_effort: false, fast: true } };
+			const fastMetadata = {
+				piModelId: "live-fast-model",
+				baseModelId: "live-fast-model",
+				selectionModelId: "live-fast-model",
+				displayName: "Live",
+				defaultParams: [],
+				contextWindow: 1,
+				supportsFast: true,
+				defaultFast: false,
+				supportsReasoning: false,
+				parameterIds: {
+					context: false,
+					reasoning: false,
+					effort: false,
+					thinking: false,
+					reasoning_effort: false,
+					fast: true,
+				},
+			};
 			vi.doMock("../src/model-discovery.js", async () => {
 				const actual = await vi.importActual<typeof import("../src/model-discovery.js")>("../src/model-discovery.js");
-				return { ...actual, discoverModels: vi.fn(async (options: { publish?: (definitions: [], provenance: CursorModelCatalogProvenance, update: () => void) => Promise<unknown> }) => {
-					await options.publish?.([], next, () => {
-						actual.replaceCursorModelMetadata(next.issue ? [] : [fastMetadata], next);
-					});
-					return [];
-				}) };
+				return {
+					...actual,
+					discoverModels: vi.fn(
+						async (options: {
+							publish?: (
+								definitions: [],
+								provenance: CursorModelCatalogProvenance,
+								update: () => void,
+							) => Promise<unknown>;
+						}) => {
+							await options.publish?.([], next, () => {
+								actual.replaceCursorModelMetadata(next.issue ? [] : [fastMetadata], next);
+							});
+							return [];
+						},
+					),
+				};
 			});
 			try {
 				const load = async () => {
 					vi.resetModules();
-					return { binding: await import("../src/cursor-provider-binding.js"), discovery: await import("../src/model-discovery.js") };
+					return {
+						binding: await import("../src/cursor-provider-binding.js"),
+						discovery: await import("../src/model-discovery.js"),
+					};
 				};
-				const bootstrap = createPiHarness(); (await load()).binding.registerCursorProviderBinding(bootstrap)([], () => {});
+				const bootstrap = createPiHarness();
+				(await load()).binding.registerCursorProviderBinding(bootstrap)([], () => {});
 				const provider = bootstrap._registered[0]!.provider!;
-				const refresh = () => provider.refreshModels!({ allowNetwork: true, force: true, signal: new AbortController().signal, publish: async (publication) => { publication.update?.(); return true; } });
+				const refresh = () =>
+					provider.refreshModels!({
+						allowNetwork: true,
+						force: true,
+						signal: new AbortController().signal,
+						publish: async (publication) => {
+							publication.update?.();
+							return true;
+						},
+					});
 				await refresh();
-				const session = createPiHarness(); const seen: CursorServedCatalog[] = [];
-				onTestFinished(async () => { await session.runSessionShutdown({ reason: "quit" }); });
+				const session = createPiHarness();
+				const seen: CursorServedCatalog[] = [];
+				onTestFinished(async () => {
+					await session.runSessionShutdown({ reason: "quit" });
+				});
 				const sessionMods = await load();
-				sessionMods.binding.registerCursorProviderBinding(session)([], (provenance) => { seen.push(provenance); });
+				sessionMods.binding.registerCursorProviderBinding(session)([], (provenance) => {
+					seen.push(provenance);
+				});
 				next = liveCatalog;
-				const wrapped = { ...provider, streamSimple: () => { throw new Error("composed stream"); } };
-				const modelRegistry = { getProvider: () => wrapped, getRegisteredNativeProvider: () => provider, refresh } as unknown as ExtensionContext["modelRegistry"];
-				await session.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, createExtensionTestContext({ modelRegistry }));
+				const wrapped = {
+					...provider,
+					streamSimple: () => {
+						throw new Error("composed stream");
+					},
+				};
+				const modelRegistry = {
+					getProvider: () => wrapped,
+					getRegisteredNativeProvider: () => provider,
+					refresh,
+				} as unknown as ExtensionContext["modelRegistry"];
+				await session.invokeEventWithContext(
+					"session_start",
+					{ type: "session_start", reason: "startup" },
+					createExtensionTestContext({ modelRegistry }),
+				);
 				expect(seen).toEqual([missingKey, liveCatalog]);
 				expect(sessionMods.discovery.getCursorModelMetadata("live-fast-model")?.supportsFast).toBe(true);
 				sessionMods.discovery.invalidateCursorModelMetadataForCredential(fingerprintApiKey("other-key"));
@@ -415,13 +705,29 @@ describe("provider header receipts and operation membership", () => {
 				next = { source: "bundled", issue: { reason: "cache-only", message: "after shutdown" } };
 				await refresh();
 				expect(seen).toHaveLength(2);
-				const disposedSession = createPiHarness(); const disposedSeen: CursorServedCatalog[] = [];
-				onTestFinished(async () => { await disposedSession.runSessionShutdown({ reason: "quit" }); });
+				const disposedSession = createPiHarness();
+				const disposedSeen: CursorServedCatalog[] = [];
+				onTestFinished(async () => {
+					await disposedSession.runSessionShutdown({ reason: "quit" });
+				});
 				let disposeProbe = false;
-				Object.assign(disposedSession, { getSessionName: () => { if (disposeProbe) throw new Error("This extension ctx is stale after session replacement or reload."); return "disposed"; } });
-				(await load()).binding.registerCursorProviderBinding(disposedSession)([], (provenance) => { disposedSeen.push(provenance); });
+				Object.assign(disposedSession, {
+					getSessionName: () => {
+						if (disposeProbe) {
+							throw new Error("This extension ctx is stale after session replacement or reload.");
+						}
+						return "disposed";
+					},
+				});
+				(await load()).binding.registerCursorProviderBinding(disposedSession)([], (provenance) => {
+					disposedSeen.push(provenance);
+				});
 				next = liveCatalog;
-				await disposedSession.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, createExtensionTestContext({ modelRegistry }));
+				await disposedSession.invokeEventWithContext(
+					"session_start",
+					{ type: "session_start", reason: "startup" },
+					createExtensionTestContext({ modelRegistry }),
+				);
 				const beforeDispose = disposedSeen.length;
 				disposeProbe = true;
 				next = { source: "bundled", issue: { reason: "cache-only", message: "after dispose" } };
@@ -434,26 +740,67 @@ describe("provider header receipts and operation membership", () => {
 		});
 
 		it("follows a native provider that replaces the registration after session_start", async () => {
-			const ownStartup: CursorModelCatalogProvenance = { source: "bundled", issue: { reason: "missing-api-key", message: "own startup" } };
+			const ownStartup: CursorModelCatalogProvenance = {
+				source: "bundled",
+				issue: { reason: "missing-api-key", message: "own startup" },
+			};
 			let next: CursorModelCatalogProvenance = ownStartup;
 			vi.doMock("../src/model-discovery.js", async () => {
 				const actual = await vi.importActual<typeof import("../src/model-discovery.js")>("../src/model-discovery.js");
-				return { ...actual, discoverModels: vi.fn(async (options: { publish?: (definitions: [], provenance: CursorModelCatalogProvenance, update: () => void) => Promise<unknown> }) => {
-					await options.publish?.([], next, () => {});
-					return [];
-				}) };
+				return {
+					...actual,
+					discoverModels: vi.fn(
+						async (options: {
+							publish?: (
+								definitions: [],
+								provenance: CursorModelCatalogProvenance,
+								update: () => void,
+							) => Promise<unknown>;
+						}) => {
+							await options.publish?.([], next, () => {});
+							return [];
+						},
+					),
+				};
 			});
 			try {
-				const load = async () => { vi.resetModules(); return await import("../src/cursor-provider-binding.js"); };
-				const slot: { provider?: NonNullable<ReturnType<typeof createPiHarness>["_registered"][number]["provider"]> } = {};
-				const refreshCurrent = () => slot.provider?.refreshModels?.({ allowNetwork: true, force: true, signal: new AbortController().signal, publish: async (publication: { update?: () => void }) => { publication.update?.(); return true; } });
-				const modelRegistry = { getProvider: () => slot.provider && { ...slot.provider, streamSimple: () => undefined }, getRegisteredNativeProvider: () => slot.provider, refresh: async () => ({ aborted: false, errors: new Map() }) } as unknown as ExtensionContext["modelRegistry"];
-				const started = createPiHarness(); const seen: CursorServedCatalog[] = [];
-				onTestFinished(async () => { await started.runSessionShutdown({ reason: "quit" }); });
-				(await load()).registerCursorProviderBinding(started)([], (provenance) => { seen.push(provenance); });
+				const load = async () => {
+					vi.resetModules();
+					return await import("../src/cursor-provider-binding.js");
+				};
+				const slot: { provider: ReturnType<typeof createPiHarness>["_registered"][number]["provider"] } = {
+					provider: undefined,
+				};
+				const refreshCurrent = () =>
+					slot.provider?.refreshModels?.({
+						allowNetwork: true,
+						force: true,
+						signal: new AbortController().signal,
+						publish: async (publication: { update?: () => void }) => {
+							publication.update?.();
+							return true;
+						},
+					});
+				const modelRegistry = {
+					getProvider: () => slot.provider && { ...slot.provider, streamSimple: () => undefined },
+					getRegisteredNativeProvider: () => slot.provider,
+					refresh: async () => ({ aborted: false, errors: new Map() }),
+				} as unknown as ExtensionContext["modelRegistry"];
+				const started = createPiHarness();
+				const seen: CursorServedCatalog[] = [];
+				onTestFinished(async () => {
+					await started.runSessionShutdown({ reason: "quit" });
+				});
+				(await load()).registerCursorProviderBinding(started)([], (provenance) => {
+					seen.push(provenance);
+				});
 				slot.provider = started._registered[0]!.provider;
 				await refreshCurrent();
-				await started.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, createExtensionTestContext({ modelRegistry }));
+				await started.invokeEventWithContext(
+					"session_start",
+					{ type: "session_start", reason: "startup" },
+					createExtensionTestContext({ modelRegistry }),
+				);
 				expect(seen).toEqual([ownStartup]);
 				const replacement = createPiHarness();
 				(await load()).registerCursorProviderBinding(replacement)([], () => {});
@@ -469,33 +816,72 @@ describe("provider header receipts and operation membership", () => {
 
 		it("hands provider registration and its published catalog to a live shared-runtime sibling on shutdown without touching independent runtimes", async () => {
 			const makeDef = (id: string) => ({
-				id, name: id, reasoning: false, input: ["text"] as ("text" | "image")[],
-				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 128000, maxTokens: 16384,
+				id,
+				name: id,
+				reasoning: false,
+				input: ["text"] as ("text" | "image")[],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 128000,
+				maxTokens: 16384,
 			});
 			const makeMeta = (piModelId: string, baseModelId = piModelId, selectionModelId = piModelId) => ({
-				piModelId, baseModelId, selectionModelId, displayName: piModelId, defaultParams: [], contextWindow: 128000,
-				supportsFast: false, defaultFast: false, supportsReasoning: false,
-				parameterIds: { context: false, reasoning: false, effort: false, thinking: false, reasoning_effort: false, fast: false },
+				piModelId,
+				baseModelId,
+				selectionModelId,
+				displayName: piModelId,
+				defaultParams: [],
+				contextWindow: 128000,
+				supportsFast: false,
+				defaultFast: false,
+				supportsReasoning: false,
+				parameterIds: {
+					context: false,
+					reasoning: false,
+					effort: false,
+					thinking: false,
+					reasoning_effort: false,
+					fast: false,
+				},
 			});
 			let nextDefs = [makeDef("b-model"), makeDef("b-alias")];
 			let nextMeta = [makeMeta("b-model"), makeMeta("b-alias", "b-model", "b-model:fast")];
 			let next: CursorModelCatalogProvenance = liveCatalog;
 			vi.doMock("../src/model-discovery.js", async () => {
 				const actual = await vi.importActual<typeof import("../src/model-discovery.js")>("../src/model-discovery.js");
-				return { ...actual, discoverModels: vi.fn(async (options: { publish?: (definitions: typeof nextDefs, provenance: CursorModelCatalogProvenance, update: () => void, metadata?: typeof nextMeta) => Promise<unknown> }) => {
-					await options.publish?.(nextDefs, next, () => {}, nextMeta);
-					return nextDefs;
-				}) };
+				return {
+					...actual,
+					discoverModels: vi.fn(
+						async (options: {
+							publish?: (
+								definitions: typeof nextDefs,
+								provenance: CursorModelCatalogProvenance,
+								update: () => void,
+								metadata?: typeof nextMeta,
+							) => Promise<unknown>;
+						}) => {
+							await options.publish?.(nextDefs, next, () => {}, nextMeta);
+							return nextDefs;
+						},
+					),
+				};
 			});
 			try {
-				const load = async () => { vi.resetModules(); return await import("../src/cursor-provider-binding.js"); };
-				const sharedSlot: { provider?: NonNullable<ReturnType<typeof createPiHarness>["_registered"][number]["provider"]> } = {};
-				const independentSlot: { provider?: NonNullable<ReturnType<typeof createPiHarness>["_registered"][number]["provider"]> } = {};
-				const makeRegistry = (slot: typeof sharedSlot) => ({
-					getProviderAuth: async () => undefined,
-					getRegisteredNativeProvider: () => slot.provider,
-					refresh: async () => ({ aborted: false, errors: new Map() }),
-				}) as unknown as ExtensionContext["modelRegistry"];
+				const load = async () => {
+					vi.resetModules();
+					return await import("../src/cursor-provider-binding.js");
+				};
+				const sharedSlot: { provider: ReturnType<typeof createPiHarness>["_registered"][number]["provider"] } = {
+					provider: undefined,
+				};
+				const independentSlot: { provider: ReturnType<typeof createPiHarness>["_registered"][number]["provider"] } = {
+					provider: undefined,
+				};
+				const makeRegistry = (slot: typeof sharedSlot) =>
+					({
+						getProviderAuth: async () => undefined,
+						getRegisteredNativeProvider: () => slot.provider,
+						refresh: async () => ({ aborted: false, errors: new Map() }),
+					}) as unknown as ExtensionContext["modelRegistry"];
 				const wireRegistration = (harness: ReturnType<typeof createPiHarness>, slot: typeof sharedSlot) => {
 					const original = harness.registerProvider.bind(harness);
 					harness.registerProvider = ((...args: Parameters<typeof harness.registerProvider>) => {
@@ -503,27 +889,58 @@ describe("provider header receipts and operation membership", () => {
 						slot.provider = harness._registered.at(-1)?.provider;
 					}) as typeof harness.registerProvider;
 				};
-				const survivor = createPiHarness(); const survivorSeen: CursorServedCatalog[] = [];
+				const survivor = createPiHarness();
+				const survivorSeen: CursorServedCatalog[] = [];
 				wireRegistration(survivor, sharedSlot);
-				onTestFinished(async () => { await survivor.runSessionShutdown({ reason: "quit" }); });
-				(await load()).registerCursorProviderBinding(survivor)([makeDef("a-model")], (provenance) => { survivorSeen.push(provenance); }, [makeMeta("a-model")]);
+				onTestFinished(async () => {
+					await survivor.runSessionShutdown({ reason: "quit" });
+				});
+				(await load()).registerCursorProviderBinding(survivor)(
+					[makeDef("a-model")],
+					(provenance) => {
+						survivorSeen.push(provenance);
+					},
+					[makeMeta("a-model")],
+				);
 				const survivorProvider = sharedSlot.provider!;
-				await survivor.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, createExtensionTestContext({ modelRegistry: makeRegistry(sharedSlot) }));
+				await survivor.invokeEventWithContext(
+					"session_start",
+					{ type: "session_start", reason: "startup" },
+					createExtensionTestContext({ modelRegistry: makeRegistry(sharedSlot) }),
+				);
 
 				const independent = createPiHarness();
 				wireRegistration(independent, independentSlot);
-				onTestFinished(async () => { await independent.runSessionShutdown({ reason: "quit" }); });
+				onTestFinished(async () => {
+					await independent.runSessionShutdown({ reason: "quit" });
+				});
 				(await load()).registerCursorProviderBinding(independent)([makeDef("independent-model")], () => {});
 				const independentRegistrations = independent._registered.length;
-				await independent.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, createExtensionTestContext({ modelRegistry: makeRegistry(independentSlot) }));
+				await independent.invokeEventWithContext(
+					"session_start",
+					{ type: "session_start", reason: "startup" },
+					createExtensionTestContext({ modelRegistry: makeRegistry(independentSlot) }),
+				);
 
 				const closing = createPiHarness();
 				wireRegistration(closing, sharedSlot);
 				(await load()).registerCursorProviderBinding(closing)([makeDef("b-initial")], () => {});
-				await closing.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, createExtensionTestContext({ modelRegistry: makeRegistry(sharedSlot) }));
+				await closing.invokeEventWithContext(
+					"session_start",
+					{ type: "session_start", reason: "startup" },
+					createExtensionTestContext({ modelRegistry: makeRegistry(sharedSlot) }),
+				);
 				expect(sharedSlot.provider).not.toBe(survivorProvider);
-				await sharedSlot.provider!.refreshModels!({ allowNetwork: true, force: true, signal: new AbortController().signal, publish: async (publication: { update?: () => void }) => { publication.update?.(); return true; } });
-				expect(sharedSlot.provider!.getModels().map(m => m.id)).toContain("b-model");
+				await sharedSlot.provider!.refreshModels!({
+					allowNetwork: true,
+					force: true,
+					signal: new AbortController().signal,
+					publish: async (publication: { update?: () => void }) => {
+						publication.update?.();
+						return true;
+					},
+				});
+				expect(sharedSlot.provider!.getModels().map((m) => m.id)).toContain("b-model");
 
 				// Immediately after B shuts down (before any new refresh), A takes over
 				// with B's last published models and alias filter intact.
@@ -531,17 +948,29 @@ describe("provider header receipts and operation membership", () => {
 				expect(sharedSlot.provider).toBe(survivorProvider);
 				expect(independent._registered).toHaveLength(independentRegistrations);
 				const handedOffRows = sharedSlot.provider!.getModels();
-				expect(handedOffRows.map(m => m.id)).toContain("b-model");
-				expect(handedOffRows.map(m => m.id)).toContain("b-alias");
-				expect(handedOffRows.map(m => m.id)).not.toContain("a-model");
-				expect(sharedSlot.provider!.filterModels!(handedOffRows, undefined as never).map(m => m.id)).toContain("b-model");
-				expect(sharedSlot.provider!.filterModels!(handedOffRows, undefined as never).map(m => m.id)).not.toContain("b-alias");
+				expect(handedOffRows.map((m) => m.id)).toContain("b-model");
+				expect(handedOffRows.map((m) => m.id)).toContain("b-alias");
+				expect(handedOffRows.map((m) => m.id)).not.toContain("a-model");
+				expect(sharedSlot.provider!.filterModels!(handedOffRows, undefined as never).map((m) => m.id)).toContain(
+					"b-model",
+				);
+				expect(sharedSlot.provider!.filterModels!(handedOffRows, undefined as never).map((m) => m.id)).not.toContain(
+					"b-alias",
+				);
 
 				nextDefs = [makeDef("after-handoff")];
 				nextMeta = [makeMeta("after-handoff")];
 				next = { source: "cache", keyFingerprint: liveCatalog.keyFingerprint };
-				await sharedSlot.provider!.refreshModels!({ allowNetwork: true, force: true, signal: new AbortController().signal, publish: async (publication: { update?: () => void }) => { publication.update?.(); return true; } });
-				expect(sharedSlot.provider!.getModels().map(m => m.id)).toContain("after-handoff");
+				await sharedSlot.provider!.refreshModels!({
+					allowNetwork: true,
+					force: true,
+					signal: new AbortController().signal,
+					publish: async (publication: { update?: () => void }) => {
+						publication.update?.();
+						return true;
+					},
+				});
+				expect(sharedSlot.provider!.getModels().map((m) => m.id)).toContain("after-handoff");
 				expect(survivorSeen.at(-1)).toEqual(next);
 			} finally {
 				vi.doUnmock("../src/model-discovery.js");
@@ -549,88 +978,183 @@ describe("provider header receipts and operation membership", () => {
 			}
 		});
 
-		it.each(["live", "cache"] as const)("keeps a published %s catalog when an unstarted provider is refreshed offline without a key", async (source) => {
-			const previousKey = process.env.CURSOR_API_KEY;
-			delete process.env.CURSOR_API_KEY;
-			const { keyFingerprint } = liveCatalog;
-			const discover = vi.fn(async (options: { allowNetwork?: boolean; publish?: (definitions: [], provenance: CursorModelCatalogProvenance, update: () => void) => Promise<unknown> }) => {
-				await options.publish?.([], options.allowNetwork === false ? { source: "bundled", issue: { reason: "missing-api-key", message: "no key" } } : { source, keyFingerprint }, () => {});
-				return [];
-			});
-			vi.doMock("../src/model-discovery.js", async () => {
-				const actual = await vi.importActual<typeof import("../src/model-discovery.js")>("../src/model-discovery.js");
-				return { ...actual, discoverModels: discover };
-			});
-			try {
-				vi.resetModules();
-				const { registerCursorProviderBinding: register } = await import("../src/cursor-provider-binding.js");
-				const bootstrap = createPiHarness(); const seen: CursorServedCatalog[] = [];
-				register(bootstrap)([], (provenance) => { seen.push(provenance); });
-				const provider = bootstrap._registered[0]!.provider!;
-				const publish = async (publication: { update?: () => void }) => { publication.update?.(); return true; };
-				// A forced refresh fetches live; an ordinary one can serve the fresh matching cache.
-				await provider.refreshModels!({ allowNetwork: true, force: source === "live", signal: new AbortController().signal, credential: { type: "api_key", key: "live-key" }, publish });
-				await provider.refreshModels!({ allowNetwork: false, signal: new AbortController().signal, publish });
-				expect(discover).toHaveBeenCalledTimes(1);
-				// The kept catalog is republished, not fetched again.
-				expect(seen).toEqual([{ source, keyFingerprint }, { source: "cache", keyFingerprint }]);
-				vi.stubEnv("PI_CURSOR_TEAM_ID", "42");
-				await provider.refreshModels!({ allowNetwork: false, signal: new AbortController().signal, publish });
-				expect(discover).toHaveBeenCalledTimes(2);
-				expect(discover.mock.calls.at(-1)?.[0]).toHaveProperty("teamId", 42);
-				expect(seen.at(-1)?.source).toBe("bundled");
-			} finally {
-				vi.unstubAllEnvs();
-				if (previousKey === undefined) delete process.env.CURSOR_API_KEY;
-				else process.env.CURSOR_API_KEY = previousKey;
-				vi.doUnmock("../src/model-discovery.js");
-				vi.resetModules();
-			}
-		});
+		it.each(["live", "cache"] as const)(
+			"keeps a published %s catalog when an unstarted provider is refreshed offline without a key",
+			async (source) => {
+				const previousKey = process.env.CURSOR_API_KEY;
+				delete process.env.CURSOR_API_KEY;
+				const { keyFingerprint } = liveCatalog;
+				const discover = vi.fn(
+					async (options: {
+						allowNetwork?: boolean;
+						publish?: (
+							definitions: [],
+							provenance: CursorModelCatalogProvenance,
+							update: () => void,
+						) => Promise<unknown>;
+					}) => {
+						await options.publish?.(
+							[],
+							options.allowNetwork === false
+								? { source: "bundled", issue: { reason: "missing-api-key", message: "no key" } }
+								: { source, keyFingerprint },
+							() => {},
+						);
+						return [];
+					},
+				);
+				vi.doMock("../src/model-discovery.js", async () => {
+					const actual = await vi.importActual<typeof import("../src/model-discovery.js")>("../src/model-discovery.js");
+					return { ...actual, discoverModels: discover };
+				});
+				try {
+					vi.resetModules();
+					const { registerCursorProviderBinding: register } = await import("../src/cursor-provider-binding.js");
+					const bootstrap = createPiHarness();
+					const seen: CursorServedCatalog[] = [];
+					register(bootstrap)([], (provenance) => {
+						seen.push(provenance);
+					});
+					const provider = bootstrap._registered[0]!.provider!;
+					const publish = async (publication: { update?: () => void }) => {
+						publication.update?.();
+						return true;
+					};
+					// A forced refresh fetches live; an ordinary one can serve the fresh matching cache.
+					await provider.refreshModels!({
+						allowNetwork: true,
+						force: source === "live",
+						signal: new AbortController().signal,
+						credential: { type: "api_key", key: "live-key" },
+						publish,
+					});
+					await provider.refreshModels!({ allowNetwork: false, signal: new AbortController().signal, publish });
+					expect(discover).toHaveBeenCalledTimes(1);
+					// The kept catalog is republished, not fetched again.
+					expect(seen).toEqual([
+						{ source, keyFingerprint },
+						{ source: "cache", keyFingerprint },
+					]);
+					vi.stubEnv("PI_CURSOR_TEAM_ID", "42");
+					await provider.refreshModels!({ allowNetwork: false, signal: new AbortController().signal, publish });
+					expect(discover).toHaveBeenCalledTimes(2);
+					expect(discover.mock.calls.at(-1)?.[0]).toHaveProperty("teamId", 42);
+					expect(seen.at(-1)?.source).toBe("bundled");
+				} finally {
+					vi.unstubAllEnvs();
+					if (previousKey === undefined) {
+						delete process.env.CURSOR_API_KEY;
+					} else {
+						process.env.CURSOR_API_KEY = previousKey;
+					}
+					vi.doUnmock("../src/model-discovery.js");
+					vi.resetModules();
+				}
+			},
+		);
 	});
 
 	it("receives real official native headers and compaction/tree signals through sequential summaries and a retry", async () => {
 		const root = await mkdtemp(join(tmpdir(), "cursor-binding-native-"));
 		let session: AgentSession | undefined;
 		try {
-			const agentDir = join(root, "agent"); await mkdir(agentDir);
+			const agentDir = join(root, "agent");
+			await mkdir(agentDir);
 			const manager = SessionManager.create(root, join(root, "sessions"));
 			manager.appendMessage({ role: "user", content: "Prior history", timestamp: 1 });
-			const measured = makeAssistantMessage("Prior answer", 2); measured.usage.totalTokens = 100000;
+			const measured = makeAssistantMessage("Prior answer", 2);
+			measured.usage.totalTokens = 100000;
 			const target = manager.appendMessage(measured);
 			manager.appendMessage({ role: "user", content: "Unfinished long prefix ".repeat(100), timestamp: 3 });
 			manager.appendMessage(makeAssistantMessage("Retained tail ".repeat(100), 4));
-			const settingsManager = SettingsManager.inMemory({ defaultTools: [], compaction: { enabled: false, reserveTokens: 16384, keepRecentTokens: 1 }, retry: { enabled: true, maxRetries: 1, baseDelayMs: 1 } });
-			const modelConfig = { id: "test-model", name: "Test", reasoning: false, input: ["text"] as ("text" | "image")[], contextWindow: 128000, maxTokens: 16384, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
-			const runtime = await ModelRuntime.create({ credentials: new InMemoryCredentialStore(), modelsPath: null, modelsStorePath: join(root, "models.json"), allowModelNetwork: false });
-			runtime.registerProvider("cursor", { api: "cursor-sdk", apiKey: "offline-fixture", baseUrl: "http://127.0.0.1", models: [modelConfig] });
-			const loader = new DefaultResourceLoader({ cwd: root, agentDir, settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true, systemPromptOverride: () => "Offline binding test.", extensionFactories: [pi => {
-				registerCursorSessionScope(pi); registerCursorNativeToolDisplayState(pi); registerCursorProviderBinding(pi)([modelConfig], () => {});
-			}] });
+			const settingsManager = SettingsManager.inMemory({
+				defaultTools: [],
+				compaction: { enabled: false, reserveTokens: 16384, keepRecentTokens: 1 },
+				retry: { enabled: true, maxRetries: 1, baseDelayMs: 1 },
+			});
+			const modelConfig = {
+				id: "test-model",
+				name: "Test",
+				reasoning: false,
+				input: ["text"] as ("text" | "image")[],
+				contextWindow: 128000,
+				maxTokens: 16384,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			};
+			const runtime = await ModelRuntime.create({
+				credentials: new InMemoryCredentialStore(),
+				modelsPath: null,
+				modelsStorePath: join(root, "models.json"),
+				allowModelNetwork: false,
+			});
+			runtime.registerProvider("cursor", {
+				api: "cursor-sdk",
+				apiKey: "offline-fixture",
+				baseUrl: "http://127.0.0.1",
+				models: [modelConfig],
+			});
+			const loader = new DefaultResourceLoader({
+				cwd: root,
+				agentDir,
+				settingsManager,
+				noExtensions: true,
+				noSkills: true,
+				noPromptTemplates: true,
+				noThemes: true,
+				noContextFiles: true,
+				systemPromptOverride: () => "Offline binding test.",
+				extensionFactories: [
+					(pi) => {
+						registerCursorSessionScope(pi);
+						registerCursorNativeToolDisplayState(pi);
+						registerCursorProviderBinding(pi)([modelConfig], () => {});
+					},
+				],
+			});
 			await loader.reload();
-			({ session } = await createAgentSession({ cwd: root, agentDir, modelRuntime: runtime, model: runtime.getModel("cursor", "test-model")!, resourceLoader: loader, settingsManager, sessionManager: manager, tools: [] }));
+			({ session } = await createAgentSession({
+				cwd: root,
+				agentDir,
+				modelRuntime: runtime,
+				model: runtime.getModel("cursor", "test-model")!,
+				resourceLoader: loader,
+				settingsManager,
+				sessionManager: manager,
+				tools: [],
+			}));
 			await session.bindExtensions({});
 			await session.prompt("Ordinary first request");
-			expect(vi.mocked(streamCursor).mock.calls[0]?.[3]).toMatchObject({ request: { purpose: "normal", occupancyFloor: 100000 } });
+			expect(vi.mocked(streamCursor).mock.calls[0]?.[3]).toMatchObject({
+				request: { purpose: "normal", occupancyFloor: 100000 },
+			});
 			vi.mocked(streamCursor).mockClear();
 			vi.mocked(streamCursor).mockImplementationOnce(() => {
-				const stream = createAssistantMessageEventStream(); const message = makeAssistantMessage(); message.stopReason = "error"; message.errorMessage = "terminated";
-				queueMicrotask(() => { stream.push({ type: "error", reason: "error", error: message }); stream.end(message); }); return stream;
+				const stream = createAssistantMessageEventStream();
+				const message = makeAssistantMessage();
+				message.stopReason = "error";
+				message.errorMessage = "terminated";
+				queueMicrotask(() => {
+					stream.push({ type: "error", reason: "error", error: message });
+					stream.end(message);
+				});
+				return stream;
 			});
 			await session.compact();
 			expect(vi.mocked(streamCursor).mock.calls).toHaveLength(3);
-			for (const call of vi.mocked(streamCursor).mock.calls) expect(call[3]).toHaveProperty("request", { purpose: "compaction" });
-			expect(manager.getBranch().filter(entry => entry.type === "compaction")).toHaveLength(1);
+			for (const call of vi.mocked(streamCursor).mock.calls) {
+				expect(call[3]).toHaveProperty("request", { purpose: "compaction" });
+			}
+			expect(manager.getBranch().filter((entry) => entry.type === "compaction")).toHaveLength(1);
 			await session.prompt("Normal after compaction");
 			const normalRequest = vi.mocked(streamCursor).mock.calls.at(-1)?.[3]?.request;
 			expect(normalRequest?.purpose).toBe("normal");
 			expect(normalRequest?.occupancyFloor).toBeUndefined();
 			await session.navigateTree(target, { summarize: true });
 			expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toHaveProperty("request", { purpose: "tree" });
-			expect(manager.getBranch().filter(entry => entry.type === "branch_summary")).toHaveLength(1);
+			expect(manager.getBranch().filter((entry) => entry.type === "branch_summary")).toHaveLength(1);
 			const reopened = SessionManager.open(manager.getSessionFile()!, join(root, "sessions"));
-			expect(reopened.getEntries().filter(entry => entry.type === "compaction")).toHaveLength(1);
-			expect(reopened.getBranch().filter(entry => entry.type === "branch_summary")).toHaveLength(1);
+			expect(reopened.getEntries().filter((entry) => entry.type === "compaction")).toHaveLength(1);
+			expect(reopened.getBranch().filter((entry) => entry.type === "branch_summary")).toHaveLength(1);
 		} finally {
 			if (session) {
 				await session.abort();

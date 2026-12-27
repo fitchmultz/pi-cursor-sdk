@@ -45,7 +45,9 @@ export function registerCursorPiToolBridge(pi: CursorPiToolBridgeExtensionApi): 
 	const previous = bridges.get(pi);
 	if (previous) {
 		const reason = "Cursor pi tool bridge extension reloaded";
-		for (const id of activeCallsByPi.get(pi) ?? []) bridgeToolExecutionAbortTracker.abort(id, reason);
+		for (const id of activeCallsByPi.get(pi) ?? []) {
+			bridgeToolExecutionAbortTracker.abort(id, reason);
+		}
 		void previous.disposeAll(reason);
 	}
 	const bridge = new CursorPiToolBridgeRegistry(pi);
@@ -54,7 +56,9 @@ export function registerCursorPiToolBridge(pi: CursorPiToolBridgeExtensionApi): 
 	const activeCalls = new Set<string>();
 	activeCallsByPi.set(pi, activeCalls);
 	pi.on("tool_call", (event, ctx) => {
-		if (bridges.get(pi) !== bridge) return undefined;
+		if (bridges.get(pi) !== bridge) {
+			return undefined;
+		}
 		if (!bridge.hasPendingPiToolCallId(event.toolCallId)) {
 			return isCursorPiBridgeToolCallId(event.toolCallId)
 				? { block: true, reason: "Cursor pi bridge tool call is no longer pending" }
@@ -68,20 +72,30 @@ export function registerCursorPiToolBridge(pi: CursorPiToolBridgeExtensionApi): 
 				bridge.cancelPendingPiToolCallId(event.toolCallId, reason);
 			},
 		});
-		if (trackingStarted) return undefined;
+		if (trackingStarted) {
+			return undefined;
+		}
 		return { block: true, reason: "Cursor pi bridge tool execution was aborted before it started" };
 	});
 	pi.on("tool_result", (event) => {
-		if (activeCalls.delete(event.toolCallId)) bridgeToolExecutionAbortTracker.finish(event.toolCallId);
+		if (activeCalls.delete(event.toolCallId)) {
+			bridgeToolExecutionAbortTracker.finish(event.toolCallId);
+		}
 	});
 	pi.on("session_shutdown", async (event) => {
-		if (bridges.get(pi) !== bridge) return;
+		if (bridges.get(pi) !== bridge) {
+			return;
+		}
 		const reason = `Cursor pi tool bridge session shutdown: ${event.reason}`;
-		for (const id of activeCalls) bridgeToolExecutionAbortTracker.abort(id, reason);
+		for (const id of activeCalls) {
+			bridgeToolExecutionAbortTracker.abort(id, reason);
+		}
 		activeCalls.clear();
 		bridges.delete(pi);
 		activeCallsByPi.delete(pi);
-		if (registeredCursorPiToolBridge === bridge) registeredCursorPiToolBridge = [...bridges.values()].at(-1);
+		if (registeredCursorPiToolBridge === bridge) {
+			registeredCursorPiToolBridge = [...bridges.values()].at(-1);
+		}
 		await bridge.disposeAll(reason);
 	});
 	return bridge;
@@ -93,10 +107,7 @@ export function getRegisteredCursorPiToolBridge(pi?: object): CursorPiToolBridge
 
 export const __testUtils = {
 	CURSOR_PI_TOOL_BRIDGE_DIAGNOSTIC_PREFIX,
-	createRegistry(
-		pi: CursorPiToolBridgeSnapshotApi,
-		env: Record<string, string | undefined> = process.env,
-	) {
+	createRegistry(pi: CursorPiToolBridgeSnapshotApi, env: Record<string, string | undefined> = process.env) {
 		return new CursorPiToolBridgeRegistry(pi, env);
 	},
 	getRegisteredBridgeForTests() {

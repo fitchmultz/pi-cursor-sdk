@@ -32,10 +32,21 @@ function fixture(t) {
 	command(repo, "git", ["tag", "v0.9.0"]);
 	const base = command(repo, "git", ["rev-parse", "HEAD"]);
 	const receipt = join(directory, "catalog.json");
-	const env = { PATH: process.env.PATH, HOME: directory, GITHUB_REPOSITORY: "fitchmultz/pi-cursor-sdk",
-		GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "1", CURSOR_API_KEY: "catalog-key-for-test" };
-	return { repo, base, receipt, env, run: (...args) => spawnSync(process.execPath, [script, ...args],
-		{ cwd: repo, env, encoding: "utf8" }) };
+	const env = {
+		PATH: process.env.PATH,
+		HOME: directory,
+		GITHUB_REPOSITORY: "fitchmultz/pi-cursor-sdk",
+		GITHUB_RUN_ID: "123",
+		GITHUB_RUN_ATTEMPT: "1",
+		CURSOR_API_KEY: "catalog-key-for-test",
+	};
+	return {
+		repo,
+		base,
+		receipt,
+		env,
+		run: (...args) => spawnSync(process.execPath, [script, ...args], { cwd: repo, env, encoding: "utf8" }),
+	};
 }
 
 test("release preparation rejects a candidate whose bytes differ from its receipt before accessing GitHub", (t) => {
@@ -43,10 +54,29 @@ test("release preparation rejects a candidate whose bytes differ from its receip
 	const artifact = join(f.repo, "artifact");
 	mkdirSync(artifact);
 	writeFileSync(join(artifact, "candidate.tgz"), "different bytes");
-	writeFileSync(join(artifact, "release.json"), JSON.stringify({ repository: "fitchmultz/pi-cursor-sdk", source: f.base,
-		releaseSource: f.base, filename: "candidate.tgz", sha256: "not-the-candidate-hash" }));
-	const result = f.run("release-prepare", "--source", f.base, "--release-source", f.base, "--artifact", artifact,
-		"--catalog-receipt", join(f.repo, "not-needed.json"), "--evidence", join(f.repo, "evidence"));
+	writeFileSync(
+		join(artifact, "release.json"),
+		JSON.stringify({
+			repository: "fitchmultz/pi-cursor-sdk",
+			source: f.base,
+			releaseSource: f.base,
+			filename: "candidate.tgz",
+			sha256: "not-the-candidate-hash",
+		}),
+	);
+	const result = f.run(
+		"release-prepare",
+		"--source",
+		f.base,
+		"--release-source",
+		f.base,
+		"--artifact",
+		artifact,
+		"--catalog-receipt",
+		join(f.repo, "not-needed.json"),
+		"--evidence",
+		join(f.repo, "evidence"),
+	);
 	assert.equal(result.status, 1);
 	assert.match(result.stderr, /Candidate tarball SHA-256 differs/);
 });
@@ -66,13 +96,16 @@ function setupCatalogRepo(t, exitCode) {
 	mkdirSync(join(f.repo, "scripts"));
 	writeFileSync(join(f.repo, "src/cursor-fallback-models.generated.ts"), "catalog\n");
 	writeFileSync(join(f.repo, "scripts/refresh-cursor-model-snapshots.mjs"), "generator\n");
-	writeFileSync(join(f.repo, "package.json"), JSON.stringify({
-		name: "pi-cursor-sdk",
-		version: "1.0.0",
-		scripts: {
-			"check:cursor-snapshots": `node -e "console.log('catalog exit ${exitCode}'); process.exit(${exitCode})"`,
-		},
-	}) + "\n");
+	writeFileSync(
+		join(f.repo, "package.json"),
+		JSON.stringify({
+			name: "pi-cursor-sdk",
+			version: "1.0.0",
+			scripts: {
+				"check:cursor-snapshots": `node -e "console.log('catalog exit ${exitCode}'); process.exit(${exitCode})"`,
+			},
+		}) + "\n",
+	);
 	command(f.repo, "git", ["add", "."]);
 	command(f.repo, "git", ["commit", "--quiet", "-m", "catalog setup"]);
 	const head = command(f.repo, "git", ["rev-parse", "HEAD"]);
@@ -99,7 +132,10 @@ test("stale catalog receipts qualify the retained candidate against the previous
 	assert.equal(staleResult.status, 0, staleResult.stderr);
 	const staleReceipt = JSON.parse(readFileSync(stale.receipt, "utf8"));
 	assert.equal(staleReceipt.status, "stale");
-	assert.match(staleResult.stdout, /^::warning file=src\/cursor-fallback-models\.generated\.ts,title=Cursor fallback catalog is stale::/m);
+	assert.match(
+		staleResult.stdout,
+		/^::warning file=src\/cursor-fallback-models\.generated\.ts,title=Cursor fallback catalog is stale::/m,
+	);
 	const staleLog = readFileSync(`${stale.receipt}.log`, "utf8");
 	assert.equal(staleReceipt.outputSha256, createHash("sha256").update(staleLog).digest("hex"));
 	assert.doesNotMatch(staleLog, /^::warning /m);
@@ -112,47 +148,76 @@ test("stale catalog receipts qualify the retained candidate against the previous
 	const previous = join(directory, "previous.tgz");
 	command(stale.repo, "git", ["archive", "--format=tar.gz", "--prefix=package/", "-o", previous, stale.base]);
 	writeFileSync(join(artifact, "release-notes.md"), "Release notes\n");
-	writeFileSync(join(artifact, "release.json"), JSON.stringify({
-		repository: "fitchmultz/pi-cursor-sdk",
-		name: "pi-cursor-sdk",
-		version: "1.0.0",
-		source: stale.head,
-		releaseSource: stale.head,
-		filename: "candidate.tgz",
-		sha256: createHash("sha256").update(readFileSync(tarballPath)).digest("hex"),
-		integrity: `sha512-${createHash("sha512").update(readFileSync(tarballPath)).digest("base64")}`,
-		notes: "Release notes",
-	}));
+	writeFileSync(
+		join(artifact, "release.json"),
+		JSON.stringify({
+			repository: "fitchmultz/pi-cursor-sdk",
+			name: "pi-cursor-sdk",
+			version: "1.0.0",
+			source: stale.head,
+			releaseSource: stale.head,
+			filename: "candidate.tgz",
+			sha256: createHash("sha256").update(readFileSync(tarballPath)).digest("hex"),
+			integrity: `sha512-${createHash("sha512").update(readFileSync(tarballPath)).digest("base64")}`,
+			notes: "Release notes",
+		}),
+	);
 
 	// Exercise the scope and installer CLIs, substituting only GitHub and the registry.
 	const npm = join(directory, "npm");
-	writeFileSync(npm, `#!/usr/bin/env node
+	writeFileSync(
+		npm,
+		`#!/usr/bin/env node
 const { copyFileSync } = require("node:fs");
 const { join } = require("node:path");
 const destination = process.argv[process.argv.indexOf("--pack-destination") + 1];
 copyFileSync(${JSON.stringify(previous)}, join(destination, "previous.tgz"));
 console.log(JSON.stringify([{ name: "pi-cursor-sdk", version: "0.9.0", filename: "previous.tgz",
 	integrity: "sha512-${createHash("sha512").update(readFileSync(previous)).digest("base64")}" }]));
-`);
+`,
+	);
 	chmodSync(npm, 0o755);
 	const setup = join(directory, "services.mjs");
-	writeFileSync(setup, `
+	writeFileSync(
+		setup,
+		`
 process.execPath = ${JSON.stringify(join(directory, "node"))};
 globalThis.fetch = async url => {
 	if (url !== "https://api.github.com/repos/fitchmultz/pi-cursor-sdk/releases/latest") throw new Error(url);
 	return Response.json({ tag_name: "v0.9.0", draft: false, prerelease: false });
 };
-`);
-	const prepare = (name) => spawnSync(process.execPath, [
-		"--import", setup, script, "release-prepare", "--source", stale.head, "--release-source", stale.head,
-		"--artifact", artifact, "--catalog-receipt", stale.receipt, "--evidence", join(directory, name),
-	], { cwd: stale.repo, env: { ...stale.env, GH_TOKEN: "fixture" }, encoding: "utf8" });
+`,
+	);
+	const prepare = (name) =>
+		spawnSync(
+			process.execPath,
+			[
+				"--import",
+				setup,
+				script,
+				"release-prepare",
+				"--source",
+				stale.head,
+				"--release-source",
+				stale.head,
+				"--artifact",
+				artifact,
+				"--catalog-receipt",
+				stale.receipt,
+				"--evidence",
+				join(directory, name),
+			],
+			{ cwd: stale.repo, env: { ...stale.env, GH_TOKEN: "fixture" }, encoding: "utf8" },
+		);
 	const prepared = prepare("scope");
 	assert.equal(prepared.status, 0, prepared.stderr);
 	const scope = join(directory, "scope/scope.json");
 	const receipt = join(directory, "installers/receipt.json");
-	const qualified = spawnSync(process.execPath, [installers, "--scope", scope, "--receipt", receipt, "--pi", process.execPath],
-		{ cwd: stale.repo, env: stale.env, encoding: "utf8" });
+	const qualified = spawnSync(
+		process.execPath,
+		[installers, "--scope", scope, "--receipt", receipt, "--pi", process.execPath],
+		{ cwd: stale.repo, env: stale.env, encoding: "utf8" },
+	);
 	assert.equal(qualified.status, 0, qualified.stderr);
 	const result = JSON.parse(readFileSync(receipt, "utf8"));
 	assert.equal(result.status, "skipped");

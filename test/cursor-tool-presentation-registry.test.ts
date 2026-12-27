@@ -13,7 +13,9 @@ import {
 
 describe("cursor tool presentation registry", () => {
 	it("defines a presentation spec for every replay source tool name", () => {
-		for (const name of CURSOR_REPLAY_SOURCE_TOOL_NAMES) expect(getCursorToolVisibilityPolicy(name), name).toBeDefined();
+		for (const name of CURSOR_REPLAY_SOURCE_TOOL_NAMES) {
+			expect(getCursorToolVisibilityPolicy(name), name).toBeDefined();
+		}
 	});
 
 	it("excludes only the canonical neutral replay tool from bridge exposure", () => {
@@ -53,7 +55,9 @@ describe("cursor tool presentation registry", () => {
 	});
 
 	it("derives replay call summaries from registry display policy", () => {
-		expect(getCursorReplayCallSummary(CURSOR_REPLAY_ACTIVITY_TOOL_NAME, { activitySummary: "summary", toolName: "custom" })).toBe("summary");
+		expect(
+			getCursorReplayCallSummary(CURSOR_REPLAY_ACTIVITY_TOOL_NAME, { activitySummary: "summary", toolName: "custom" }),
+		).toBe("summary");
 		expect(getCursorReplayCallSummary(CURSOR_REPLAY_ACTIVITY_TOOL_NAME, { toolName: "custom" })).toBe("custom");
 		expect(getCursorReplayCallSummary("semSearch", { query: "main", targetDirectories: ["src"] })).toBe("main (1 dir)");
 		expect(getCursorReplayCallSummary("mcp", { toolName: "git", preview: "status" })).toBe("git · status");

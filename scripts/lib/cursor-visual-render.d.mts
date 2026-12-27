@@ -12,4 +12,9 @@ export declare function buildTerminalHtml(args: {
 		historyLines: number;
 	};
 }): string;
-export declare function writeTerminalScreenshot(htmlPath: string, pngPath: string, width: number, height: number): Promise<void>;
+export declare function writeTerminalScreenshot(
+	htmlPath: string,
+	pngPath: string,
+	width: number,
+	height: number,
+): Promise<void>;

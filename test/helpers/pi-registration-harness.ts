@@ -1,6 +1,12 @@
 import { vi } from "vitest";
 import type { Provider } from "@earendil-works/pi-ai";
-import { createEventBus, type ExtensionAPI, type ProviderConfig, type ToolInfo } from "@earendil-works/pi-coding-agent";
+import {
+	createEventBus,
+	defineTool,
+	type ExtensionAPI,
+	type ProviderConfig,
+	type ToolInfo,
+} from "@earendil-works/pi-coding-agent";
 import type { CursorNativeToolDisplayExtensionApi } from "../../src/cursor-native-tool-display-registration.js";
 import type cursorExtensionFactory from "../../src/index.js";
 import { createExtensionCommandContext } from "./context-fixtures.js";
@@ -42,7 +48,12 @@ export function createPiHarness(options: PiHarnessOptions = {}): PiHarness {
 	const initialTools =
 		options.initialTools ?? [...DEFAULT_BUILTIN_TOOL_NAMES].map((name) => createBuiltinToolInfo(name));
 	// Native getAllTools returns the extension's sourceInfo object, not a clone.
-	const sourceInfo: ToolInfo["sourceInfo"] = { source: "test", path: "pi-cursor-sdk-test", scope: "temporary", origin: "top-level" };
+	const sourceInfo: ToolInfo["sourceInfo"] = {
+		source: "test",
+		path: "pi-cursor-sdk-test",
+		scope: "temporary",
+		origin: "top-level",
+	};
 	let activeToolNames = [...(options.activeTools ?? DEFAULT_ACTIVE_TOOL_NAMES)];
 
 	const resolveFlagValue = (name: string): boolean | string | undefined => {
@@ -70,7 +81,8 @@ export function createPiHarness(options: PiHarnessOptions = {}): PiHarness {
 				name: providerOrName.id,
 				provider: providerOrName,
 				config: {
-					name: providerOrName.name, baseUrl: providerOrName.baseUrl,
+					name: providerOrName.name,
+					...(providerOrName.baseUrl !== undefined && { baseUrl: providerOrName.baseUrl }),
 					api: providerOrName.getModels()[0]?.api ?? "cursor-sdk",
 					models: [...providerOrName.getModels()],
 					streamSimple: providerOrName.streamSimple,
@@ -78,11 +90,13 @@ export function createPiHarness(options: PiHarnessOptions = {}): PiHarness {
 			});
 			return;
 		}
-		if (!config) throw new Error("Missing legacy provider config");
+		if (!config) {
+			throw new Error("Missing legacy provider config");
+		}
 		registered.push({ name: providerOrName, config });
 	});
 	const registerTool = vi.fn<ExtensionAPI["registerTool"]>((tool) => {
-		tools.push(tool as RegisteredTool);
+		tools.push(defineTool(tool));
 	}) as PiHarness["registerTool"];
 
 	const eventsEmitted: Array<{ channel: string; data: unknown }> = [];
@@ -106,7 +120,9 @@ export function createPiHarness(options: PiHarnessOptions = {}): PiHarness {
 		registerTool,
 		getAllTools: vi.fn<ExtensionAPI["getAllTools"]>(() => {
 			const toolsByName = new Map<string, ToolInfo>();
-			for (const tool of initialTools) toolsByName.set(tool.name, tool);
+			for (const tool of initialTools) {
+				toolsByName.set(tool.name, tool);
+			}
 			for (const tool of tools) {
 				toolsByName.set(tool.name, {
 					...createTestToolInfo(tool.name, tool.parameters, tool.description),

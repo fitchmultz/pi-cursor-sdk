@@ -109,7 +109,11 @@ describe("model-list-cache", () => {
 		],
 		[
 			"variant param without string id/value",
-			{ id: "raw-id", displayName: "Raw", variants: [{ params: [{ id: "context" }], displayName: "Raw", isDefault: true }] },
+			{
+				id: "raw-id",
+				displayName: "Raw",
+				variants: [{ params: [{ id: "context" }], displayName: "Raw", isDefault: true }],
+			},
 		],
 	])("ignores cache files with invalid model shapes: %s", (_label, model) => {
 		writeFileSync(
@@ -154,7 +158,9 @@ describe("model-list-cache", () => {
 
 	it.each([undefined, "not-a-number", "-1"])("uses the default TTL when env is unset or invalid: %s", (value) => {
 		vi.useFakeTimers({ toFake: ["Date"] });
-		if (value !== undefined) process.env.PI_CURSOR_SDK_MODEL_CACHE_TTL_MS = value;
+		if (value !== undefined) {
+			process.env.PI_CURSOR_SDK_MODEL_CACHE_TTL_MS = value;
+		}
 		saveModelListCache(fp, MODELS);
 		const savedAt = Date.now();
 		vi.setSystemTime(savedAt + DEFAULT_TTL_MS);

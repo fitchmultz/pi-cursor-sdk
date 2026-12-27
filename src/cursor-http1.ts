@@ -14,7 +14,7 @@ type CursorHttp1Sdk = {
 	Cursor: Pick<CursorSdkModule["Cursor"], "configure">;
 };
 
-type Http1Configuration = { cursor?: CursorHttp1Sdk["Cursor"] };
+type Http1Configuration = { cursor?: CursorHttp1Sdk["Cursor"] | undefined };
 // `cursor` is the SDK handle holding an extension-set `useHttp1ForAgent`; absent means the SDK default.
 // Every module copy, including released 0.5.11+ copies, shares this record so the last live session's
 // shutdown can reset it from any copy. Keep its key and shape, and mutate it in place: each copy keeps the
@@ -43,7 +43,9 @@ export function setCursorHttp1GlobalPreferenceAuthoritative(authoritative: boole
 }
 
 export function clearCursorSdkHttp1(): void {
-	if (configuration.cursor === undefined) return;
+	if (configuration.cursor === undefined) {
+		return;
+	}
 	configuration.cursor.configure({ local: { useHttp1ForAgent: null } });
 	configuration.cursor = undefined;
 }
@@ -57,7 +59,9 @@ export function configureCursorSdkHttp1(
 		configuration.cursor = sdk.Cursor;
 		return setting.value;
 	}
-	if (configuration.cursor === sdk.Cursor) clearCursorSdkHttp1();
+	if (configuration.cursor === sdk.Cursor) {
+		clearCursorSdkHttp1();
+	}
 	return undefined;
 }
 

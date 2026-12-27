@@ -58,7 +58,8 @@ interface CursorQuestionDetails {
 }
 
 interface CursorQuestionToolExtensionApi
-	extends Pick<ExtensionAPI, "getActiveTools" | "registerTool" | "setActiveTools" | "events">,
+	extends
+		Pick<ExtensionAPI, "getActiveTools" | "registerTool" | "setActiveTools" | "events">,
 		CursorModelLifecycleExtensionApi {}
 
 type RawQuestionOption = string | { label?: string; value?: string; description?: string };
@@ -76,26 +77,39 @@ type CursorAskQuestionParams = RawQuestion & {
 
 const QuestionOptionSchema = Type.Union([
 	Type.String(),
-	Type.Object({
-		label: Type.String({ description: "User-facing option label" }),
-		value: Type.Optional(Type.String({ description: "Optional value returned to Cursor; defaults to label" })),
-		description: Type.Optional(Type.String({ description: "Optional helper text shown by compatible pi UIs" })),
-	}, { additionalProperties: false }),
+	Type.Object(
+		{
+			label: Type.String({ description: "User-facing option label" }),
+			value: Type.Optional(Type.String({ description: "Optional value returned to Cursor; defaults to label" })),
+			description: Type.Optional(Type.String({ description: "Optional helper text shown by compatible pi UIs" })),
+		},
+		{ additionalProperties: false },
+	),
 ]);
 
-const QuestionSchema = Type.Object({
-	id: Type.Optional(Type.String({ description: "Stable question identifier" })),
-	question: Type.Optional(Type.String({ description: "Question to ask the user" })),
-	options: Type.Optional(Type.Array(QuestionOptionSchema, { description: "Choices the user can select" })),
-	allowCustom: Type.Optional(Type.Boolean({ description: "Allow a typed answer in addition to listed options; defaults to true" })),
-}, { additionalProperties: false });
+const QuestionSchema = Type.Object(
+	{
+		id: Type.Optional(Type.String({ description: "Stable question identifier" })),
+		question: Type.Optional(Type.String({ description: "Question to ask the user" })),
+		options: Type.Optional(Type.Array(QuestionOptionSchema, { description: "Choices the user can select" })),
+		allowCustom: Type.Optional(
+			Type.Boolean({ description: "Allow a typed answer in addition to listed options; defaults to true" }),
+		),
+	},
+	{ additionalProperties: false },
+);
 
-const CursorAskQuestionParamsSchema = Type.Object({
-	question: Type.Optional(Type.String({ description: "Question to ask the user" })),
-	options: Type.Optional(Type.Array(QuestionOptionSchema, { description: "Choices the user can select" })),
-	allowCustom: Type.Optional(Type.Boolean({ description: "Allow a typed answer in addition to listed options; defaults to true" })),
-	questions: Type.Optional(Type.Array(QuestionSchema, { description: "Ask multiple questions sequentially" })),
-}, { additionalProperties: false });
+const CursorAskQuestionParamsSchema = Type.Object(
+	{
+		question: Type.Optional(Type.String({ description: "Question to ask the user" })),
+		options: Type.Optional(Type.Array(QuestionOptionSchema, { description: "Choices the user can select" })),
+		allowCustom: Type.Optional(
+			Type.Boolean({ description: "Allow a typed answer in addition to listed options; defaults to true" }),
+		),
+		questions: Type.Optional(Type.Array(QuestionSchema, { description: "Ask multiple questions sequentially" })),
+	},
+	{ additionalProperties: false },
+);
 
 function normalizeOption(option: RawQuestionOption, index: number): CursorQuestionOption | undefined {
 	if (typeof option === "string") {
@@ -116,7 +130,9 @@ function normalizeOptions(options: RawQuestionOption[] | undefined): CursorQuest
 
 function normalizeQuestion(raw: RawQuestion, index: number): CursorQuestion | undefined {
 	const question = raw.question?.trim();
-	if (!question) return undefined;
+	if (!question) {
+		return undefined;
+	}
 	return {
 		id: raw.id?.trim() || `question_${index + 1}`,
 		question,
@@ -131,10 +147,14 @@ function normalizeQuestions(params: CursorAskQuestionParams): CursorQuestion[] {
 }
 
 function summarizeAnswers(answers: CursorQuestionAnswerDetails[]): string {
-	if (answers.length === 0) return "No answer was collected.";
+	const [answer] = answers;
+	if (!answer) {
+		return "No answer was collected.";
+	}
 	if (answers.length === 1) {
-		const [answer] = answers;
-		return answer.cancelled || answer.answer === null ? "User cancelled the question." : `User answered: ${answer.answer}`;
+		return answer.cancelled || answer.answer === null
+			? "User cancelled the question."
+			: `User answered: ${answer.answer}`;
 	}
 	return [
 		"User answered:",
@@ -145,7 +165,11 @@ function summarizeAnswers(answers: CursorQuestionAnswerDetails[]): string {
 	].join("\n");
 }
 
-function buildDetails(questions: CursorQuestion[], answers: CursorQuestionAnswerDetails[], uiAvailable: boolean): CursorQuestionDetails {
+function buildDetails(
+	questions: CursorQuestion[],
+	answers: CursorQuestionAnswerDetails[],
+	uiAvailable: boolean,
+): CursorQuestionDetails {
 	return {
 		questions,
 		answers,
@@ -172,7 +196,9 @@ const CUSTOM_ANSWER_CHOICE = "Type a custom answer";
 /** pi `select` returns the chosen string, so the custom entry must differ from every option, which is shown unchanged. */
 function customAnswerChoice(labels: readonly string[]): string {
 	let choice = CUSTOM_ANSWER_CHOICE;
-	for (let suffix = 2; labels.includes(choice); suffix += 1) choice = `${CUSTOM_ANSWER_CHOICE} (${suffix})`;
+	for (let suffix = 2; labels.includes(choice); suffix += 1) {
+		choice = `${CUSTOM_ANSWER_CHOICE} (${suffix})`;
+	}
 	return choice;
 }
 
@@ -184,10 +210,18 @@ async function askOneQuestion(
 	signal: AbortSignal | undefined,
 ): Promise<CursorQuestionAnswer> {
 	if (question.options.length > 0) {
-		const labels = question.options.map((option) => option.description ? `${option.label} — ${option.description}` : option.label);
+		const labels = question.options.map((option) =>
+			option.description ? `${option.label} — ${option.description}` : option.label,
+		);
 		const customChoice = question.allowCustom ? customAnswerChoice(labels) : undefined;
-		const selected = await ui.select(question.question, customChoice ? [...labels, customChoice] : labels, { signal });
-		if (!selected) return { kind: "cancelled", dialog: "select" };
+		const selected = await ui.select(
+			question.question,
+			customChoice ? [...labels, customChoice] : labels,
+			signal ? { signal } : {},
+		);
+		if (!selected) {
+			return { kind: "cancelled", dialog: "select" };
+		}
 		if (selected !== customChoice) {
 			const selectedIndex = labels.indexOf(selected);
 			const option = selectedIndex >= 0 ? question.options[selectedIndex] : undefined;
@@ -195,15 +229,20 @@ async function askOneQuestion(
 		}
 	}
 
-	const text = (await ui.input(question.question, "Type your answer", { signal }))?.trim();
+	const text = (await ui.input(question.question, "Type your answer", signal ? { signal } : {}))?.trim();
 	return text ? { kind: "custom", text } : { kind: "cancelled", dialog: "input" };
 }
 
-function syncCursorQuestionToolForModel(pi: Pick<ExtensionAPI, "getActiveTools" | "setActiveTools">, model: ExtensionContext["model"]): void {
+function syncCursorQuestionToolForModel(
+	pi: Pick<ExtensionAPI, "getActiveTools" | "setActiveTools">,
+	model: ExtensionContext["model"],
+): void {
 	const activeToolNames = new Set(pi.getActiveTools());
 	const shouldBeActive = !arePiToolsDisabled(pi) && isCursorModel(model) && resolveCursorPiToolBridgeEnabled();
 	const alreadyActive = activeToolNames.has(CURSOR_ASK_QUESTION_TOOL_NAME);
-	if (shouldBeActive === alreadyActive) return;
+	if (shouldBeActive === alreadyActive) {
+		return;
+	}
 	if (shouldBeActive) {
 		activeToolNames.add(CURSOR_ASK_QUESTION_TOOL_NAME);
 	} else {
@@ -220,7 +259,9 @@ function emitCursorAskQuestionBlockedEvent(
 }
 
 export function registerCursorQuestionTool(pi: CursorQuestionToolExtensionApi): void {
-	if (!resolveCursorAskQuestionEnabled()) return;
+	if (!resolveCursorAskQuestionEnabled()) {
+		return;
+	}
 
 	pi.registerTool({
 		name: CURSOR_ASK_QUESTION_TOOL_NAME,
@@ -253,7 +294,9 @@ export function registerCursorQuestionTool(pi: CursorQuestionToolExtensionApi): 
 				for (const question of questions) {
 					const answer = await askOneQuestion(question, ctx.ui, signal);
 					answers.push(toAnswerDetails(question, answer));
-					if (answer.kind === "cancelled") break;
+					if (answer.kind === "cancelled") {
+						break;
+					}
 				}
 
 				return {

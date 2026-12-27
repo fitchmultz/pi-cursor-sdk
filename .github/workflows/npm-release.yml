@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '17 12 * * *'
+    - cron: "17 12 * * *"
   workflow_dispatch:
 
 permissions:
@@ -35,7 +35,7 @@ jobs:
       release-source: ${{ needs.plan.outputs.release-source }}
       official-version: ${{ needs.plan.outputs.official-version }}
       fork-ref: ${{ needs.plan.outputs.fork-ref }}
-      workflow-path: '.github/workflows/pi-compatibility.yml'
+      workflow-path: ".github/workflows/pi-compatibility.yml"
       required-lanes: '[{"os":"ubuntu-26.04","host":"official","node":"24.22.3"},{"os":"ubuntu-26.04","host":"fork","node":"24.22.3"},{"os":"macos-latest","host":"official","node":"24.22.3"}]'
 
   checks:
@@ -96,7 +96,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.22.3'
+          node-version: "24.22.3"
           check-latest: true
           package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

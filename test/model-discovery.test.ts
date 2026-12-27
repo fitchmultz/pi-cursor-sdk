@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { assert, describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
 	discoverModels,
 	buildCursorModelSelection,
@@ -65,7 +65,14 @@ describe("discoverModels", () => {
 	it("returns generated fallback models when no API key", async () => {
 		delete process.env.CURSOR_API_KEY;
 		const issues: CursorModelFallbackIssue[] = [];
-		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY, onCatalog: ({ issue }) => { if (issue) issues.push(issue); } });
+		const models = await discoverModels({
+			apiKey: process.env.CURSOR_API_KEY,
+			onCatalog: ({ issue }) => {
+				if (issue) {
+					issues.push(issue);
+				}
+			},
+		});
 		expect(models.length).toBeGreaterThan(0);
 		expect(issues).toEqual([
 			expect.objectContaining({
@@ -73,6 +80,7 @@ describe("discoverModels", () => {
 				message: expect.stringContaining("CURSOR_API_KEY"),
 			}),
 		]);
+		assert.isDefined(issues[0]);
 		expect(issues[0].message).toContain("/login");
 		expect(issues[0].message).toContain("startup discovery does not parse Pi CLI arguments");
 		expect(issues[0].message).toContain("fallback models can run once auth exists");
@@ -101,7 +109,8 @@ describe("discoverModels", () => {
 
 	it("follows the advertised Router values and moving default, without flattening unrelated parameters", () => {
 		const router: ModelListItem = {
-			id: "auto-smart", displayName: "Auto",
+			id: "auto-smart",
+			displayName: "Auto",
 			parameters: [
 				{ id: "optimize_for", values: [{ value: "balanced" }, { value: "low_latency", displayName: "Quick" }] },
 				{ id: "opaque", values: [{ value: "a" }, { value: "b" }] },
@@ -109,31 +118,59 @@ describe("discoverModels", () => {
 			variants: [
 				{ displayName: "Auto Cost", params: [{ id: "optimize_for", value: "cost" }] },
 				{ displayName: "Balanced Router", params: [{ id: "optimize_for", value: "balanced" }] },
-				{ displayName: "Quick Router", isDefault: true, params: [{ id: "optimize_for", value: "low_latency" }, { id: "opaque", value: "b" }] },
+				{
+					displayName: "Quick Router",
+					isDefault: true,
+					params: [
+						{ id: "optimize_for", value: "low_latency" },
+						{ id: "opaque", value: "b" },
+					],
+				},
 			],
 		};
 		expect(register([router]).map(({ id, name }) => [id, name])).toEqual([
-			["auto-smart", "Auto"], ["auto-smart@balanced", "Balanced Router"], ["auto-smart@low_latency", "Quick Router"],
+			["auto-smart", "Auto"],
+			["auto-smart@balanced", "Balanced Router"],
+			["auto-smart@low_latency", "Quick Router"],
 		]);
+		assert.isDefined(router.variants?.[2]);
 		for (const id of ["auto-smart", "auto-smart@low_latency"]) {
-			expect(buildCursorModelSelection(id, "off")).toEqual({ id: "auto-smart", params: router.variants![2].params });
+			expect(buildCursorModelSelection(id, "off")).toEqual({ id: "auto-smart", params: router.variants[2].params });
 		}
 		expect(buildCursorModelSelection("auto-smart@balanced", "off").params).toEqual([
-			{ id: "optimize_for", value: "balanced" }, { id: "opaque", value: "b" },
+			{ id: "optimize_for", value: "balanced" },
+			{ id: "opaque", value: "b" },
 		]);
 		expect(() => buildCursorModelSelection("auto-smart@cost", "off")).toThrow(/auto-smart@cost.*unavailable.*\/model/);
 		register([]);
-		expect(() => buildCursorModelSelection("auto-smart@low_latency", "off")).toThrow(/auto-smart@low_latency.*unavailable/);
+		expect(() => buildCursorModelSelection("auto-smart@low_latency", "off")).toThrow(
+			/auto-smart@low_latency.*unavailable/,
+		);
 		expect(buildCursorModelSelection("custom@cost", "off")).toEqual({ id: "custom@cost" });
 	});
 
 	it("ignores adversarial Pi argv forms during startup discovery", async () => {
 		process.argv = [
-			"node", "pi", "--model", "anthropic/first", "--api-key", "first-key",
-			"--MODEL", "cursor/case", "--API-KEY", "case-key",
-			"--model=cursor/unsupported", "--api-key=equals-key",
-			"--models", "cursor/list-like", "--provider", "cursor",
-			"--model", "cursor/final", "--api-key", "last-key",
+			"node",
+			"pi",
+			"--model",
+			"anthropic/first",
+			"--api-key",
+			"first-key",
+			"--MODEL",
+			"cursor/case",
+			"--API-KEY",
+			"case-key",
+			"--model=cursor/unsupported",
+			"--api-key=equals-key",
+			"--models",
+			"cursor/list-like",
+			"--provider",
+			"cursor",
+			"--model",
+			"cursor/final",
+			"--api-key",
+			"last-key",
 		];
 
 		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
@@ -144,7 +181,11 @@ describe("discoverModels", () => {
 
 	it("uses an explicitly supplied provider-scoped refresh key", async () => {
 		mockedList.mockResolvedValueOnce([
-			{ id: "composer-2", displayName: "Composer 2", variants: [{ params: [], displayName: "Composer 2", isDefault: true }] },
+			{
+				id: "composer-2",
+				displayName: "Composer 2",
+				variants: [{ params: [], displayName: "Composer 2", isDefault: true }],
+			},
 		]);
 
 		const models = await discoverModels({ apiKey: " explicit-key " });
@@ -153,15 +194,25 @@ describe("discoverModels", () => {
 		expect(models.map((model) => model.id)).toEqual(["composer-2"]);
 	});
 
-	it.each([undefined, "   "])("never falls through an explicit missing native key %s to unrelated default auth or ambient env", async (apiKey) => {
-		writeStoredCursorApiKey("unrelated-default-key");
-		process.env.CURSOR_API_KEY = "unrelated-ambient-key";
-		const issues: CursorModelFallbackIssue[] = [];
-		const models = await discoverModels({ apiKey, onCatalog: ({ issue }) => { if (issue) issues.push(issue); } });
-		expect(models.some((model) => model.id === "composer-2.5")).toBe(true);
-		expect(issues[0].reason).toBe("missing-api-key");
-		expect(mockedList).not.toHaveBeenCalled();
-	});
+	it.each([undefined, "   "])(
+		"never falls through an explicit missing native key %s to unrelated default auth or ambient env",
+		async (apiKey) => {
+			writeStoredCursorApiKey("unrelated-default-key");
+			process.env.CURSOR_API_KEY = "unrelated-ambient-key";
+			const issues: CursorModelFallbackIssue[] = [];
+			const models = await discoverModels({
+				apiKey,
+				onCatalog: ({ issue }) => {
+					if (issue) {
+						issues.push(issue);
+					}
+				},
+			});
+			expect(models.some((model) => model.id === "composer-2.5")).toBe(true);
+			expect(issues[0]?.reason).toBe("missing-api-key");
+			expect(mockedList).not.toHaveBeenCalled();
+		},
+	);
 
 	it("sorts by base id while preserving Cursor SDK context value order inside each model", async () => {
 		process.env.CURSOR_API_KEY = "test-key-123";
@@ -183,7 +234,7 @@ describe("discoverModels", () => {
 		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
 
 		expect(mockedList).toHaveBeenCalledExactlyOnceWith({ apiKey: "test-key-123" });
-		expect(models[0].name).toBe("A Model @ 300k");
+		expect(models[0]?.name).toBe("A Model @ 300k");
 		expect(models.map((model) => model.id)).toEqual(["a-model@300k", "a-model@1m", "z-model@long", "z-model@short"]);
 		expect(getCursorModelMetadata("a-model@300k")?.defaultParams).toEqual([{ id: "context", value: "300k" }]);
 		expect(getCursorModelMetadata("z-model@long")?.defaultParams).toEqual([{ id: "context", value: "long" }]);
@@ -216,7 +267,7 @@ describe("discoverModels", () => {
 		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
 
 		expect(models.map((model) => model.id)).toEqual(["gpt-5.5@1m", "gpt-5.5@272k", "gpt-latest@1m", "gpt-latest@272k"]);
-		expect(models[2].name).toBe("GPT-5.5 (gpt-latest) @ 1m");
+		expect(models[2]?.name).toBe("GPT-5.5 (gpt-latest) @ 1m");
 		expect(getCursorModelMetadata("gpt-latest@272k")).toMatchObject({
 			baseModelId: "gpt-5.5",
 			selectionModelId: "gpt-latest",
@@ -287,12 +338,12 @@ describe("discoverModels", () => {
 			"gpt-5.4@1m:fast",
 			"gpt-5.4@1m:slow",
 		]);
-		expect(models[0].contextWindow).toBe(272000);
-		expect(models[1].contextWindow).toBe(272000);
-		expect(models[3].contextWindow).toBe(1000000);
-		expect(models[0].name).toBe("GPT-5.4 @ 272k");
-		expect(models[1].name).toBe("GPT-5.4 (fast) @ 272k");
-		expect(models[2].name).toBe("GPT-5.4 (slow) @ 272k");
+		expect(models[0]?.contextWindow).toBe(272000);
+		expect(models[1]?.contextWindow).toBe(272000);
+		expect(models[3]?.contextWindow).toBe(1000000);
+		expect(models[0]?.name).toBe("GPT-5.4 @ 272k");
+		expect(models[1]?.name).toBe("GPT-5.4 (fast) @ 272k");
+		expect(models[2]?.name).toBe("GPT-5.4 (slow) @ 272k");
 
 		const metadata = getCursorModelMetadata("gpt-5.4@272k");
 		expect(metadata).toMatchObject({
@@ -415,8 +466,9 @@ describe("discoverModels", () => {
 
 		expect(models).toHaveLength(catalogSize);
 		expect(models.find(({ id }) => id === "synthetic-model-0")?.contextWindow).toBe(654000);
-		expect(models.filter(({ id }) => id !== "synthetic-model-0").map(({ contextWindow }) => contextWindow))
-			.toEqual(Array(catalogSize - 1).fill(321000));
+		expect(models.filter(({ id }) => id !== "synthetic-model-0").map(({ contextWindow }) => contextWindow)).toEqual(
+			Array(catalogSize - 1).fill(321000),
+		);
 		const cacheReads = vi.mocked(readFileSync).mock.calls.filter(([path]) => path === cachePath).length;
 		expect(cacheReads).toBeGreaterThan(0);
 		expect(cacheReads).toBeLessThanOrEqual(3);
@@ -446,20 +498,29 @@ describe("discoverModels", () => {
 		saveCachedContextWindow("base-context-model@1m", 300000);
 		saveCachedContextWindow("base-context-model@1m:fast", 320000);
 		saveCachedContextWindow("observed-alias@1m", 310000);
-		const windowsById = Object.fromEntries(register([{
-			id: "base-context-model",
-			displayName: "Base Context Model",
-			aliases: ["observed-alias", "unobserved-alias"],
-			parameters: [
-				{ id: "context", displayName: "Context", values: [{ value: "1m" }] },
-				{ id: "fast", displayName: "Fast", values: [{ value: "false" }, { value: "true" }] },
-			],
-			variants: [{
-				displayName: "Default",
-				isDefault: true,
-				params: [{ id: "context", value: "1m" }, { id: "fast", value: "false" }],
-			}],
-		}]).map(({ id, contextWindow }) => [id, contextWindow]));
+		const windowsById = Object.fromEntries(
+			register([
+				{
+					id: "base-context-model",
+					displayName: "Base Context Model",
+					aliases: ["observed-alias", "unobserved-alias"],
+					parameters: [
+						{ id: "context", displayName: "Context", values: [{ value: "1m" }] },
+						{ id: "fast", displayName: "Fast", values: [{ value: "false" }, { value: "true" }] },
+					],
+					variants: [
+						{
+							displayName: "Default",
+							isDefault: true,
+							params: [
+								{ id: "context", value: "1m" },
+								{ id: "fast", value: "false" },
+							],
+						},
+					],
+				},
+			]).map(({ id, contextWindow }) => [id, contextWindow]),
+		);
 
 		expect(windowsById["observed-alias@1m"]).toBe(310000);
 		expect(windowsById["unobserved-alias@1m"]).toBe(300000);
@@ -489,7 +550,10 @@ describe("discoverModels", () => {
 	});
 
 	it("ignores malformed context-window cache values", async () => {
-		writeFileSync(join(tmpAgentDir, "cursor-sdk-context-windows.json"), JSON.stringify({ contextWindows: { "composer-2": "201000" } }));
+		writeFileSync(
+			join(tmpAgentDir, "cursor-sdk-context-windows.json"),
+			JSON.stringify({ contextWindows: { "composer-2": "201000" } }),
+		);
 		process.env.CURSOR_API_KEY = "test-key-123";
 		mockedList.mockResolvedValueOnce([
 			{
@@ -534,7 +598,7 @@ describe("discoverModels", () => {
 			},
 		]);
 		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
-		expect(models[0].thinkingLevelMap).toEqual({
+		expect(models[0]?.thinkingLevelMap).toEqual({
 			off: "none",
 			minimal: "minimal",
 			low: "low",
@@ -568,7 +632,7 @@ describe("discoverModels", () => {
 			},
 		]);
 		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
-		expect(models[0].thinkingLevelMap).toEqual({
+		expect(models[0]?.thinkingLevelMap).toEqual({
 			off: "false",
 			minimal: null,
 			low: null,
@@ -598,7 +662,7 @@ describe("discoverModels", () => {
 
 		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
 
-		expect(models[0].thinkingLevelMap).toEqual({
+		expect(models[0]?.thinkingLevelMap).toEqual({
 			off: null,
 			minimal: null,
 			low: "low",
@@ -613,65 +677,86 @@ describe("discoverModels", () => {
 		});
 	});
 
-	it.each(["effort", "reasoning_effort"])("maps boolean thinking plus %s to enabled effort levels and off without effort", async (effortId) => {
-		process.env.CURSOR_API_KEY = "test-key-123";
-		mockedList.mockResolvedValueOnce([
-			{
-				id: "claude-like",
-				displayName: "Claude Like",
-				parameters: [
-					{ id: "context", displayName: "Context", values: [{ value: "300k" }, { value: "1m" }] },
-					{ id: "thinking", displayName: "Thinking", values: [{ value: "false" }, { value: "true" }] },
-					{ id: effortId, displayName: "Effort", values: [{ value: "low" }, { value: "medium" }, { value: "high" }, { value: "xhigh" }, { value: "max" }, { value: "extra-high" }] },
-				],
-				variants: [
-					{
-						params: [
-							{ id: "thinking", value: "true" },
-							{ id: effortId, value: "medium" },
-							{ id: "context", value: "1m" },
-						],
-						displayName: "Claude Like",
-						isDefault: true,
-					},
-				],
-			},
-		]);
+	it.each(["effort", "reasoning_effort"])(
+		"maps boolean thinking plus %s to enabled effort levels and off without effort",
+		async (effortId) => {
+			process.env.CURSOR_API_KEY = "test-key-123";
+			mockedList.mockResolvedValueOnce([
+				{
+					id: "claude-like",
+					displayName: "Claude Like",
+					parameters: [
+						{ id: "context", displayName: "Context", values: [{ value: "300k" }, { value: "1m" }] },
+						{ id: "thinking", displayName: "Thinking", values: [{ value: "false" }, { value: "true" }] },
+						{
+							id: effortId,
+							displayName: "Effort",
+							values: [
+								{ value: "low" },
+								{ value: "medium" },
+								{ value: "high" },
+								{ value: "xhigh" },
+								{ value: "max" },
+								{ value: "extra-high" },
+							],
+						},
+					],
+					variants: [
+						{
+							params: [
+								{ id: "thinking", value: "true" },
+								{ id: effortId, value: "medium" },
+								{ id: "context", value: "1m" },
+							],
+							displayName: "Claude Like",
+							isDefault: true,
+						},
+					],
+				},
+			]);
 
-		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
+			const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
 
-		expect(models.map((model) => [model.id, model.contextWindow])).toEqual([
-			["claude-like@300k", 300000],
-			["claude-like@1m", 1000000],
-		]);
-		expect(models[0].thinkingLevelMap).toEqual({
-			off: "false",
-			minimal: null,
-			low: "low",
-			medium: "medium",
-			high: "high",
-			xhigh: "xhigh",
-			max: "max",
-		});
-		for (const level of ["low", "medium", "high", "xhigh", "max"] as const) {
-			expect(buildCursorModelSelection("claude-like@300k", level)).toEqual({
+			expect(models.map((model) => [model.id, model.contextWindow])).toEqual([
+				["claude-like@300k", 300000],
+				["claude-like@1m", 1000000],
+			]);
+			expect(models[0]?.thinkingLevelMap).toEqual({
+				off: "false",
+				minimal: null,
+				low: "low",
+				medium: "medium",
+				high: "high",
+				xhigh: "xhigh",
+				max: "max",
+			});
+			for (const level of ["low", "medium", "high", "xhigh", "max"] as const) {
+				expect(buildCursorModelSelection("claude-like@300k", level)).toEqual({
+					id: "claude-like",
+					params: [
+						{ id: "thinking", value: "true" },
+						{ id: effortId, value: level },
+						{ id: "context", value: "300k" },
+					],
+				});
+			}
+			expect(buildCursorModelSelection("claude-like@300k", "minimal", true)).toEqual({
 				id: "claude-like",
 				params: [
 					{ id: "thinking", value: "true" },
-					{ id: effortId, value: level },
+					{ id: effortId, value: "medium" },
 					{ id: "context", value: "300k" },
 				],
 			});
-		}
-		expect(buildCursorModelSelection("claude-like@300k", "minimal", true)).toEqual({
-			id: "claude-like",
-			params: [{ id: "thinking", value: "true" }, { id: effortId, value: "medium" }, { id: "context", value: "300k" }],
-		});
-		expect(buildCursorModelSelection("claude-like@300k", "off")).toEqual({
-			id: "claude-like",
-			params: [{ id: "thinking", value: "false" }, { id: "context", value: "300k" }],
-		});
-	});
+			expect(buildCursorModelSelection("claude-like@300k", "off")).toEqual({
+				id: "claude-like",
+				params: [
+					{ id: "thinking", value: "false" },
+					{ id: "context", value: "300k" },
+				],
+			});
+		},
+	);
 
 	it("uses id as name when displayName is missing", async () => {
 		process.env.CURSOR_API_KEY = "test-key-123";
@@ -679,7 +764,7 @@ describe("discoverModels", () => {
 			{ id: "raw-id", variants: [{ params: [], displayName: "raw-id", isDefault: true }] } as unknown as ModelListItem,
 		]);
 		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
-		expect(models[0].name).toBe("raw-id");
+		expect(models[0]?.name).toBe("raw-id");
 	});
 
 	it("uses first variant when no isDefault is marked", async () => {
@@ -696,11 +781,10 @@ describe("discoverModels", () => {
 			},
 		]);
 		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
-		expect(models[0].id).toBe("test-model");
+		expect(models[0]?.id).toBe("test-model");
 		expect(buildCursorModelSelection("test-model", "off")).toEqual({
 			id: "test-model",
 			params: [{ id: "reasoning", value: "low" }],
 		});
 	});
-
 });

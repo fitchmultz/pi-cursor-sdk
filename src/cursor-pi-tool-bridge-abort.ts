@@ -2,7 +2,7 @@ interface CursorPiToolBridgeActiveToolExecution {
 	toolCallId: string;
 	abort: () => Promise<void> | void;
 	cancelPending: (reason: string) => void;
-	signal?: AbortSignal;
+	signal?: AbortSignal | undefined;
 	onAbort?: () => void;
 }
 
@@ -14,7 +14,7 @@ class CursorPiToolBridgeToolExecutionAbortTracker {
 	track(
 		toolCallId: string,
 		options: {
-			signal?: AbortSignal;
+			signal?: AbortSignal | undefined;
 			abort: () => Promise<void> | void;
 			cancelPending: (reason: string) => void;
 		},
@@ -45,15 +45,21 @@ class CursorPiToolBridgeToolExecutionAbortTracker {
 
 	finish(toolCallId: string): void {
 		const execution = this.activeExecutions.get(toolCallId);
-		if (!execution) return;
-		if (execution.onAbort) execution.signal?.removeEventListener("abort", execution.onAbort);
+		if (!execution) {
+			return;
+		}
+		if (execution.onAbort) {
+			execution.signal?.removeEventListener("abort", execution.onAbort);
+		}
 		this.activeExecutions.delete(toolCallId);
 		this.uninstallProcessSignalHandlersIfIdle();
 	}
 
 	abort(toolCallId: string, reason: string): boolean {
 		const execution = this.activeExecutions.get(toolCallId);
-		if (!execution) return false;
+		if (!execution) {
+			return false;
+		}
 		this.finish(toolCallId);
 		this.cancelExecution(execution, reason);
 		this.abortExecution(execution);
@@ -83,14 +89,18 @@ class CursorPiToolBridgeToolExecutionAbortTracker {
 	};
 
 	private installProcessSignalHandlers(): void {
-		if (this.processSignalHandlersInstalled) return;
+		if (this.processSignalHandlersInstalled) {
+			return;
+		}
 		this.processSignalHandlersInstalled = true;
 		process.on("SIGINT", this.handleSigint);
 		process.on("SIGTERM", this.handleSigterm);
 	}
 
 	private uninstallProcessSignalHandlersIfIdle(): void {
-		if (!this.processSignalHandlersInstalled || this.activeExecutions.size > 0) return;
+		if (!this.processSignalHandlersInstalled || this.activeExecutions.size > 0) {
+			return;
+		}
 		this.processSignalHandlersInstalled = false;
 		process.off("SIGINT", this.handleSigint);
 		process.off("SIGTERM", this.handleSigterm);
@@ -100,11 +110,15 @@ class CursorPiToolBridgeToolExecutionAbortTracker {
 		signal: NodeJS.Signals,
 		options: { preserveProcessSignalBehavior?: boolean } = {},
 	): void {
-		if (this.activeExecutions.size === 0) return;
+		if (this.activeExecutions.size === 0) {
+			return;
+		}
 		const shouldRestoreDefaultSignalBehavior =
 			options.preserveProcessSignalBehavior !== true && !this.hasExternalProcessSignalListeners(signal);
 		this.abortAll(`Cursor pi bridge tool execution interrupted by ${signal}`);
-		if (shouldRestoreDefaultSignalBehavior) this.restoreDefaultProcessSignalBehavior(signal);
+		if (shouldRestoreDefaultSignalBehavior) {
+			this.restoreDefaultProcessSignalBehavior(signal);
+		}
 	}
 
 	private cancelExecution(execution: CursorPiToolBridgeActiveToolExecution, reason: string): void {

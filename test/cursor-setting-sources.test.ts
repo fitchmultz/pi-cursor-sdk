@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-	getEffectiveCursorSettingSources,
-	resolveCursorSettingSources,
-} from "../src/cursor-setting-sources.js";
+import { getEffectiveCursorSettingSources, resolveCursorSettingSources } from "../src/cursor-setting-sources.js";
 
 describe("resolveCursorSettingSources", () => {
 	it("resolves defaults, enable/disable aliases, and source lists", () => {
@@ -26,8 +23,11 @@ describe("getEffectiveCursorSettingSources", () => {
 			process.env.PI_CURSOR_SETTING_SOURCES = "plugins";
 			expect(getEffectiveCursorSettingSources()).toEqual(["plugins"]);
 		} finally {
-			if (previous === undefined) delete process.env.PI_CURSOR_SETTING_SOURCES;
-			else process.env.PI_CURSOR_SETTING_SOURCES = previous;
+			if (previous === undefined) {
+				delete process.env.PI_CURSOR_SETTING_SOURCES;
+			} else {
+				process.env.PI_CURSOR_SETTING_SOURCES = previous;
+			}
 		}
 	});
 });

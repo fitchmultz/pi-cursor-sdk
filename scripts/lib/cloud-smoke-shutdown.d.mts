@@ -18,13 +18,9 @@ export function awaitCloudSmokeShutdown(
 	tracking?: Promise<unknown>,
 ): Promise<Error>;
 
-export function checkpointCloudSmokeShutdown(
-	shutdown: CloudSmokeShutdownController,
-): Promise<void>;
+export function checkpointCloudSmokeShutdown(shutdown: CloudSmokeShutdownController): Promise<void>;
 
-export function createCloudSmokeTerminalFailureState(
-	rejectPending: (error: Error) => void,
-): {
+export function createCloudSmokeTerminalFailureState(rejectPending: (error: Error) => void): {
 	record(error: Error): void;
 	throwIfFailed(): void;
 };

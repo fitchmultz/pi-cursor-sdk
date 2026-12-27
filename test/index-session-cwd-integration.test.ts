@@ -34,7 +34,10 @@ function createMockAgent(): SDKAgent {
 		reload: vi.fn().mockResolvedValue(undefined),
 		listArtifacts: vi.fn().mockResolvedValue([]),
 		downloadArtifact: vi.fn().mockResolvedValue(Buffer.from("")),
-		getUsage: vi.fn().mockResolvedValue({ usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 }, runs: [] }),
+		getUsage: vi.fn().mockResolvedValue({
+			usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 },
+			runs: [],
+		}),
 		[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
 	};
 }
@@ -61,12 +64,7 @@ import { __testUtils as cursorSessionScopeTestUtils } from "../src/cursor-sessio
 import { __testUtils as cursorPiToolBridgeTestUtils } from "../src/cursor-pi-tool-bridge.js";
 import { __testUtils as cursorHttp1TestUtils } from "../src/cursor-http1.js";
 import { installCursorSessionStoreMock } from "./helpers/cursor-session-store.js";
-import {
-	collectEvents,
-	makeContext,
-	makeModel,
-	makeProviderModelConfig,
-} from "./helpers/pi-harness.js";
+import { collectEvents, makeContext, makeModel, makeProviderModelConfig } from "./helpers/pi-harness.js";
 
 import { createExtensionPi, resetIndexExtensionTestState } from "./helpers/index-extension-test-kit.js";
 
@@ -99,16 +97,22 @@ describe("extension session cwd integration", () => {
 		try {
 			const pi = createExtensionPi();
 			const manager = SessionManager.inMemory(sessionDir);
-			pi.appendEntry.mockImplementation((kind, data) => { manager.appendCustomEntry(kind, data); });
+			pi.appendEntry.mockImplementation((kind, data) => {
+				manager.appendCustomEntry(kind, data);
+			});
 			await extensionFactory(pi);
-			const ctx = { cwd: sessionDir, hasUI: false, sessionManager: {
-				getSessionId: () => manager.getSessionId(),
-				getSessionFile: () => manager.getSessionFile(),
-				getLeafId: () => manager.getLeafId(),
-				getLeafEntry: () => manager.getLeafEntry(),
-				getBranch: () => manager.getBranch(),
-				buildSessionProjection: () => manager.buildSessionProjection(),
-			} };
+			const ctx = {
+				cwd: sessionDir,
+				hasUI: false,
+				sessionManager: {
+					getSessionId: () => manager.getSessionId(),
+					getSessionFile: () => manager.getSessionFile(),
+					getLeafId: () => manager.getLeafId(),
+					getLeafEntry: () => manager.getLeafEntry(),
+					getBranch: () => manager.getBranch(),
+					buildSessionProjection: () => manager.buildSessionProjection(),
+				},
+			};
 			await pi.runSessionStart(ctx);
 
 			expect(pi.registerProvider).toHaveBeenCalledOnce();
@@ -117,7 +121,9 @@ describe("extension session cwd integration", () => {
 
 			const headers = {};
 			await pi.invokeEvent("before_provider_headers", { type: "before_provider_headers", headers }, ctx);
-			const events = await collectEvents(streamSimple!(makeModel("composer-2.5"), normalizeContext(makeContext()), { apiKey: "test-key", headers }));
+			const events = await collectEvents(
+				streamSimple!(makeModel("composer-2.5"), normalizeContext(makeContext()), { apiKey: "test-key", headers }),
+			);
 			expect(events.at(-1)).toMatchObject({ type: "done", reason: "stop" });
 
 			expect(mockedAgentCreate).toHaveBeenCalledWith(
@@ -130,8 +136,17 @@ describe("extension session cwd integration", () => {
 				}),
 			);
 			expect(mockedCursorConfigure).not.toHaveBeenCalled();
-			expect(manager.getEntries().filter(entry => entry.type === "custom" && entry.customType === "pi-cursor-sdk:usage-origin-v1")).toHaveLength(1);
-			expect(manager.getEntries().filter(entry => entry.type === "custom" && entry.customType === "pi-cursor-sdk:usage-v1").map(entry => entry.type === "custom" && (entry.data as { kind: string }).kind)).toEqual(["start", "run", "terminal", "billing"]);
+			expect(
+				manager
+					.getEntries()
+					.filter((entry) => entry.type === "custom" && entry.customType === "pi-cursor-sdk:usage-origin-v1"),
+			).toHaveLength(1);
+			expect(
+				manager
+					.getEntries()
+					.filter((entry) => entry.type === "custom" && entry.customType === "pi-cursor-sdk:usage-v1")
+					.map((entry) => entry.type === "custom" && (entry.data as { kind: string }).kind),
+			).toEqual(["start", "run", "terminal", "billing"]);
 			await pi.runSessionShutdown({ reason: "quit" });
 		} finally {
 			rmSync(sessionDir, { recursive: true, force: true });

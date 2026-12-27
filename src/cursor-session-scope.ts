@@ -1,6 +1,13 @@
 import { resolve } from "node:path";
 import { parseArgs } from "@earendil-works/pi-coding-agent";
-import type { ExtensionContext, ExtensionHandler, ProjectTrustHandler, SessionInfoChangedEvent, SessionStartEvent, SessionShutdownEvent } from "@earendil-works/pi-coding-agent";
+import type {
+	ExtensionContext,
+	ExtensionHandler,
+	ProjectTrustHandler,
+	SessionInfoChangedEvent,
+	SessionStartEvent,
+	SessionShutdownEvent,
+} from "@earendil-works/pi-coding-agent";
 import { processState } from "../shared/cursor-process-state.mjs";
 import { truncateCursorDisplayLine } from "./cursor-display-text.js";
 
@@ -47,7 +54,10 @@ const state = {
 };
 type ScopeRecord = typeof state;
 const scopes = new Map<object, ScopeRecord>();
-const liveScopes = processState("pi-cursor-sdk.live-session-scopes.v1", () => new Set<WeakRef<CursorSessionScopeExtensionApi>>());
+const liveScopes = processState(
+	"pi-cursor-sdk.live-session-scopes.v1",
+	() => new Set<WeakRef<CursorSessionScopeExtensionApi>>(),
+);
 const scopeChangeHandlers = new Map<object, CursorSessionScopeChangeHandler>();
 const scopeGenerations = new Map<string, number>([[ANONYMOUS_SESSION_SCOPE_KEY, 0]]);
 const projectTrustResolutionCwds = new Set<string>();
@@ -56,7 +66,10 @@ let nextRuntimeOwner = 1;
 let runtimeOwners = new WeakMap<object, number>();
 
 function persistentScopeKeyFor(record: Pick<ScopeRecord, "sessionFile" | "sessionId">): string {
-	return record.sessionFile ?? (record.sessionId ? `${EPHEMERAL_SESSION_SCOPE_PREFIX}${record.sessionId}` : ANONYMOUS_SESSION_SCOPE_KEY);
+	return (
+		record.sessionFile ??
+		(record.sessionId ? `${EPHEMERAL_SESSION_SCOPE_PREFIX}${record.sessionId}` : ANONYMOUS_SESSION_SCOPE_KEY)
+	);
 }
 
 function scopeKeyFor(record: ScopeRecord): string {
@@ -64,22 +77,33 @@ function scopeKeyFor(record: ScopeRecord): string {
 	return record.runtimeOwner === undefined ? persistent : `${persistent}\0runtime:${record.runtimeOwner}`;
 }
 
-export function cursorSessionScopeKeyForManager(manager: Pick<ExtensionContext["sessionManager"], "getSessionFile" | "getSessionId">): string {
+export function cursorSessionScopeKeyForManager(
+	manager: Pick<ExtensionContext["sessionManager"], "getSessionFile" | "getSessionId">,
+): string {
 	return persistentScopeKeyFor({
-		sessionFile: manager.getSessionFile(), sessionId: manager.getSessionId(),
+		sessionFile: manager.getSessionFile(),
+		sessionId: manager.getSessionId(),
 	});
 }
 
-export function cursorRuntimeSessionScopeKeyForManager(manager: Pick<ExtensionContext["sessionManager"], "getSessionFile" | "getSessionId">): string {
+export function cursorRuntimeSessionScopeKeyForManager(
+	manager: Pick<ExtensionContext["sessionManager"], "getSessionFile" | "getSessionId">,
+): string {
 	const persistent = cursorSessionScopeKeyForManager(manager);
 	const owner = runtimeOwners.get(manager);
 	return owner === undefined ? persistent : `${persistent}\0runtime:${owner}`;
 }
 
 export function getCursorSessionScopeSnapshot(pi?: object): CursorTurnScope {
-	if (!pi && scopes.size > 1) throw new Error("Cursor provider ownership requires a session-bound provider closure when multiple extensions are loaded.");
+	if (!pi && scopes.size > 1) {
+		throw new Error(
+			"Cursor provider ownership requires a session-bound provider closure when multiple extensions are loaded.",
+		);
+	}
 	const record = pi ? scopes.get(pi) : state;
-	if (!record) throw new Error("Cursor session binding is no longer active.");
+	if (!record) {
+		throw new Error("Cursor session binding is no longer active.");
+	}
 	const scopeKey = scopeKeyFor(record);
 	return Object.freeze({
 		cwd: record.sessionCwd,
@@ -108,8 +132,11 @@ export function liveCursorSessions(): object[] {
 	const live: object[] = [];
 	for (const reference of liveScopes) {
 		const pi = reference.deref();
-		if (pi && !isCursorExtensionDisposed(pi)) live.push(pi);
-		else liveScopes.delete(reference);
+		if (pi && !isCursorExtensionDisposed(pi)) {
+			live.push(pi);
+		} else {
+			liveScopes.delete(reference);
+		}
 	}
 	return live;
 }
@@ -138,7 +165,9 @@ export function getCursorSessionProjectTrusted(pi?: object): boolean {
 }
 
 function normalizeCursorSessionName(name: string | undefined): string | undefined {
-	if (name === undefined) return undefined;
+	if (name === undefined) {
+		return undefined;
+	}
 	return truncateCursorDisplayLine(name, MAX_CURSOR_SESSION_NAME_LENGTH) || undefined;
 }
 
@@ -171,11 +200,17 @@ function isCliProjectTrustApproved(args = process.argv.slice(2)): boolean {
 function resetCursorSessionScope(): void {
 	for (const reference of liveScopes) {
 		const pi = reference.deref();
-		if (!pi || scopes.has(pi)) liveScopes.delete(reference);
+		if (!pi || scopes.has(pi)) {
+			liveScopes.delete(reference);
+		}
 	}
 	Object.assign(state, {
-		sessionCwd: process.cwd(), sessionFile: undefined, sessionId: undefined,
-		sessionName: undefined, projectTrusted: false, sessionGeneration: 0,
+		sessionCwd: process.cwd(),
+		sessionFile: undefined,
+		sessionId: undefined,
+		sessionName: undefined,
+		projectTrusted: false,
+		sessionGeneration: 0,
 		runtimeOwner: undefined,
 	});
 	nextSessionGeneration = 1;
@@ -195,8 +230,12 @@ export function onCursorSessionScopeKeyChange(pi: object, handler: CursorSession
 export function registerCursorSessionScope(pi: CursorSessionScopeExtensionApi): void {
 	// A fresh binding has no previous pooled scope to steal from the last-bound mirror.
 	const record: ScopeRecord = {
-		sessionCwd: process.cwd(), sessionFile: undefined, sessionId: undefined,
-		sessionName: undefined, projectTrusted: false, sessionGeneration: 0,
+		sessionCwd: process.cwd(),
+		sessionFile: undefined,
+		sessionId: undefined,
+		sessionName: undefined,
+		projectTrusted: false,
+		sessionGeneration: 0,
 		runtimeOwner: undefined,
 	};
 	scopes.set(pi, record);
@@ -209,13 +248,17 @@ export function registerCursorSessionScope(pi: CursorSessionScopeExtensionApi): 
 	pi.on("session_start", async (_event, ctx) => {
 		const previousScopeKey = scopeKeyFor(record);
 		const wasBound = record.sessionGeneration > 0;
-		if (!runtimeOwners.has(ctx.sessionManager)) runtimeOwners.set(ctx.sessionManager, nextRuntimeOwner++);
+		if (!runtimeOwners.has(ctx.sessionManager)) {
+			runtimeOwners.set(ctx.sessionManager, nextRuntimeOwner++);
+		}
 		setCursorSessionScope(
 			ctx.cwd,
 			ctx.sessionManager.getSessionFile(),
 			ctx.sessionManager.getSessionId(),
-			ctx.isProjectTrusted()
-				&& (trustedCwds.has(resolve(ctx.cwd)) || projectTrustResolutionCwds.has(resolve(ctx.cwd)) || isCliProjectTrustApproved()),
+			ctx.isProjectTrusted() &&
+				(trustedCwds.has(resolve(ctx.cwd)) ||
+					projectTrustResolutionCwds.has(resolve(ctx.cwd)) ||
+					isCliProjectTrustApproved()),
 			ctx.sessionManager.getSessionName(),
 			runtimeOwners.get(ctx.sessionManager),
 		);

@@ -1,10 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { claimCursorLocalAgent } from "../src/cursor-local-agent-ownership.js";
 import { __testUtils as resumeTestUtils } from "../src/cursor-session-agent-resume.js";
-import {
-	acquireSessionCursorAgent,
-	__testUtils as sessionAgentTestUtils,
-} from "../src/cursor-session-agent.js";
+import { acquireSessionCursorAgent, __testUtils as sessionAgentTestUtils } from "../src/cursor-session-agent.js";
 import { __testUtils as cursorSessionScopeTestUtils } from "../src/cursor-session-scope.js";
 import { installCursorSessionStoreMock } from "./helpers/cursor-session-store.js";
 

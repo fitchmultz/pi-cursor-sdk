@@ -29,7 +29,7 @@ export class CursorLiveRunAbortError extends Error {
 }
 
 export type CursorLiveToolModelCall = { id?: string };
-export type CursorLiveNativeTool = CursorNativeToolDisplayItem & { modelCall?: CursorLiveToolModelCall };
+export type CursorLiveNativeTool = CursorNativeToolDisplayItem & { modelCall?: CursorLiveToolModelCall | undefined };
 
 export type CursorLiveQueuedEvent =
 	| { type: "thinking-delta"; text: string }
@@ -57,17 +57,17 @@ export type CursorLiveRunResources =
 
 /** Effective local policy captured when this SDK run was created. */
 export interface CursorLocalRunPolicy {
-	teamId?: number;
-	billingFingerprint?: string;
+	teamId?: number | undefined;
+	billingFingerprint?: string | undefined;
 	nativeToolsEnabled?: boolean;
-	sandboxEnabled?: boolean;
+	sandboxEnabled?: boolean | undefined;
 }
 
 export interface CursorLiveRun extends CursorLocalRunPolicy {
 	id: string;
 	agent: SDKAgent;
-	bridgeRun?: CursorPiToolBridgeRun;
-	sessionBridgeRun?: CursorPiToolBridgeRun;
+	bridgeRun?: CursorPiToolBridgeRun | undefined;
+	sessionBridgeRun?: CursorPiToolBridgeRun | undefined;
 	sessionAgentScopeKey: string;
 	sdkRun?: CursorLiveSdkRun;
 	steering: CursorLiveRunSteering;
@@ -79,28 +79,28 @@ export interface CursorLiveRun extends CursorLocalRunPolicy {
 	textDeltas: string[];
 	emittedText: string;
 	recordedToolDisplayIds: string[];
-	resumeNotice?: string;
+	resumeNotice?: string | undefined;
 	/** Committed at SDK completion; only terminal deliveries publish it, which replaced or released runs never reach. */
-	resumePublication?: CursorSessionAgentResumePublication;
+	resumePublication?: CursorSessionAgentResumePublication | undefined;
 	/** Written only by the coordinator's `settle()`; `release()` owns `resources`. */
 	outcome: CursorLiveRunOutcome;
 	resources: CursorLiveRunResources;
-	debugRecorder?: CursorSdkEventDebugRecorder;
-	nativeDisplay?: CursorNativeToolDisplayState;
+	debugRecorder?: CursorSdkEventDebugRecorder | undefined;
+	nativeDisplay?: CursorNativeToolDisplayState | undefined;
 	hasPendingStartedToolForModelCall?: (modelCallId: string) => boolean;
 }
 
 export interface CursorLiveRunCreateParams extends CursorLocalRunPolicy {
 	id: string;
 	agent: SDKAgent;
-	seenBackground?: ReadonlySet<string>;
-	bridgeRun?: CursorPiToolBridgeRun;
-	sessionBridgeRun?: CursorPiToolBridgeRun;
+	seenBackground?: ReadonlySet<string> | undefined;
+	bridgeRun?: CursorPiToolBridgeRun | undefined;
+	sessionBridgeRun?: CursorPiToolBridgeRun | undefined;
 	sessionAgentScopeKey?: string;
 	promptInputTokens: number;
 	textDeltas?: string[];
-	debugRecorder?: CursorSdkEventDebugRecorder;
-	nativeDisplay?: CursorNativeToolDisplayState;
+	debugRecorder?: CursorSdkEventDebugRecorder | undefined;
+	nativeDisplay?: CursorNativeToolDisplayState | undefined;
 }
 
 /** Starts the body only if the run is open after acquisition. Release during the body does not interrupt it. */
@@ -128,16 +128,28 @@ export interface CursorLiveRunCoordinator {
 	shiftEvent(run: CursorLiveRun): CursorLiveQueuedEvent | undefined;
 	collectNativeToolBatch(run: CursorLiveRun): CursorLiveNativeTool[];
 	collectBridgeToolBatch(run: CursorLiveRun): CursorPiBridgeToolRequest[];
-	consumeToolResults(run: CursorLiveRun, context: Context, getReplayId: CursorReplayIdResolver): CursorLiveToolResultConsumption;
+	consumeToolResults(
+		run: CursorLiveRun,
+		context: Context,
+		getReplayId: CursorReplayIdResolver,
+	): CursorLiveToolResultConsumption;
 	takeTurnInputTokens(run: CursorLiveRun, toolResultInputTokens: number): number;
 	takeSdkTurnUsage(run: CursorLiveRun, delivery?: CursorLiveSdkUsageDelivery): CursorLiveSdkUsage;
-	getPendingFromContext(context: Context, getReplayId: CursorReplayIdResolver, scopeKey: string): CursorLiveRun | undefined;
+	getPendingFromContext(
+		context: Context,
+		getReplayId: CursorReplayIdResolver,
+		scopeKey: string,
+	): CursorLiveRun | undefined;
 	getActiveForScope(scopeKey?: string): CursorLiveRun | undefined;
 	isReady(run: CursorLiveRun): boolean;
 	getChangeVersion(run: CursorLiveRun): number;
 	waitForProgress(run: CursorLiveRun, signal?: AbortSignal): Promise<void>;
 	waitForChange(run: CursorLiveRun, sinceVersion: number, signal?: AbortSignal): Promise<void>;
-	withRunLease<T>(run: CursorLiveRun, signal: AbortSignal | undefined, body: () => Promise<T>): Promise<CursorLiveRunLeaseResult<T>>;
+	withRunLease<T>(
+		run: CursorLiveRun,
+		signal: AbortSignal | undefined,
+		body: () => Promise<T>,
+	): Promise<CursorLiveRunLeaseResult<T>>;
 	requestIdleDispose(run: CursorLiveRun): void;
 	release(run: CursorLiveRun): Promise<void>;
 	count(): number;
@@ -152,7 +164,7 @@ function isPendingBridgeToolRequest(run: CursorLiveRun, request: CursorPiBridgeT
 
 export interface CursorLiveRunRecord {
 	id: string;
-	bridgeRun?: CursorLiveBridgeMatcher;
+	bridgeRun?: CursorLiveBridgeMatcher | undefined;
 	readonly issuedBridgeToolCallIds?: ReadonlySet<string>;
 	sessionAgentScopeKey?: string;
 }
@@ -162,12 +174,14 @@ type CursorReplayIdResolver = (toolCallId: string) => string | undefined;
 interface ProgressWaiter {
 	resolve: () => void;
 	reject: (error: unknown) => void;
-	signal?: AbortSignal;
+	signal?: AbortSignal | undefined;
 	onAbort?: () => void;
 }
 
 async function cancelCursorLiveSdkRun(run: CursorLiveRun): Promise<void> {
-	if (!run.sdkRun) return;
+	if (!run.sdkRun) {
+		return;
+	}
 	const guard = installCursorSdkProcessErrorGuard();
 	guard.suppressAbortErrors();
 	try {
@@ -206,7 +220,9 @@ export function hasTrailingUserMessagesAfterToolResults(context: Context): boole
 		sawTrailingUser = true;
 		index -= 1;
 	}
-	if (!sawTrailingUser) return false;
+	if (!sawTrailingUser) {
+		return false;
+	}
 
 	let sawToolResult = false;
 	while (index >= 0 && messages[index]?.role === "toolResult") {
@@ -222,9 +238,13 @@ export function matchesCursorLiveRunToolResult(
 	getReplayId: CursorReplayIdResolver,
 ): boolean {
 	const replayId = getReplayId(message.toolCallId);
-	if (replayId) return replayId === run.id;
-	return run.issuedBridgeToolCallIds?.has(message.toolCallId)
-		|| (run.bridgeRun?.hasPendingPiToolCallId(message.toolCallId) ?? false);
+	if (replayId) {
+		return replayId === run.id;
+	}
+	return (
+		run.issuedBridgeToolCallIds?.has(message.toolCallId) ||
+		(run.bridgeRun?.hasPendingPiToolCallId(message.toolCallId) ?? false)
+	);
 }
 
 export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDeps): CursorLiveRunCoordinator {
@@ -236,26 +256,41 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 	function getPrivateState(run: CursorLiveRun): CursorLiveRunPrivateState {
 		let state = privateStates.get(run);
 		if (!state) {
-			state = { version: 0, sdkUsage: new CursorLiveSdkUsageLedger(), waiters: new Set(), lease: { kind: "free" }, idle: { kind: "none" } };
+			state = {
+				version: 0,
+				sdkUsage: new CursorLiveSdkUsageLedger(),
+				waiters: new Set(),
+				lease: { kind: "free" },
+				idle: { kind: "none" },
+			};
 			privateStates.set(run, state);
 		}
 		return state;
 	}
 
 	function getOpen(runId: string | undefined): CursorLiveRun | undefined {
-		if (!runId) return undefined;
+		if (!runId) {
+			return undefined;
+		}
 		const run = pendingRuns.get(runId);
-		if (!run || run.resources.kind !== "open") return undefined;
+		if (!run || run.resources.kind !== "open") {
+			return undefined;
+		}
 		return run;
 	}
 
 	function isIdleExpiryEligible(run: CursorLiveRun, state: CursorLiveRunPrivateState): boolean {
-		return state.lease.kind === "free" && ![run.bridgeRun, run.sessionBridgeRun].some((bridge) => bridge?.hasPendingToolCalls());
+		return (
+			state.lease.kind === "free" &&
+			![run.bridgeRun, run.sessionBridgeRun].some((bridge) => bridge?.hasPendingToolCalls())
+		);
 	}
 
 	/** Every idle transition goes through here, so leaving `armed` always cancels its timer. */
 	function setIdleExpiry(state: CursorLiveRunPrivateState, idle: CursorLiveRunIdleExpiry): void {
-		if (state.idle.kind === "armed") clearTimeout(state.idle.timer);
+		if (state.idle.kind === "armed") {
+			clearTimeout(state.idle.timer);
+		}
 		state.idle = idle;
 	}
 
@@ -280,13 +315,17 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 		const waiters = [...state.waiters];
 		state.waiters.clear();
 		for (const waiter of waiters) {
-			if (waiter.onAbort) waiter.signal?.removeEventListener("abort", waiter.onAbort);
+			if (waiter.onAbort) {
+				waiter.signal?.removeEventListener("abort", waiter.onAbort);
+			}
 			waiter.resolve();
 		}
 	}
 
 	async function acquireLease(state: CursorLiveRunPrivateState, signal?: AbortSignal): Promise<HeldCursorLiveRunLease> {
-		if (signal?.aborted) throw new CursorLiveRunAbortError();
+		if (signal?.aborted) {
+			throw new CursorLiveRunAbortError();
+		}
 		if (state.lease.kind === "free") {
 			const lease: HeldCursorLiveRunLease = { kind: "held", queue: [] };
 			state.lease = lease;
@@ -301,7 +340,9 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 			};
 			const onAbort = (): void => {
 				const index = lease.queue.indexOf(grant);
-				if (index >= 0) lease.queue.splice(index, 1);
+				if (index >= 0) {
+					lease.queue.splice(index, 1);
+				}
 				reject(new CursorLiveRunAbortError());
 			};
 			lease.queue.push(grant);
@@ -318,7 +359,9 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 			return;
 		}
 		state.lease = { kind: "free" };
-		if (state.idle.kind === "requested") coordinator.requestIdleDispose(run);
+		if (state.idle.kind === "requested") {
+			coordinator.requestIdleDispose(run);
+		}
 	}
 
 	function unregister(run: CursorLiveRun): void {
@@ -350,7 +393,9 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 	async function releaseResources(run: CursorLiveRun, outcome: CursorLiveRunOutcome): Promise<void> {
 		const state = getPrivateState(run);
 		for (const unsubscribe of state.pendingCallUnsubscribers ?? []) {
-			try { unsubscribe(); } catch {
+			try {
+				unsubscribe();
+			} catch {
 				// Cleanup continues even if an observer cannot detach.
 			}
 		}
@@ -359,7 +404,9 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 		setIdleExpiry(state, { kind: "none" });
 		notifyProgress(run);
 		run.bridgeRun?.cancel("Cursor live run released");
-		for (const toolDisplayId of run.recordedToolDisplayIds) deps.deleteNativeToolDisplay(toolDisplayId);
+		for (const toolDisplayId of run.recordedToolDisplayIds) {
+			deps.deleteNativeToolDisplay(toolDisplayId);
+		}
 		run.recordedToolDisplayIds = [];
 		if (run.sessionBridgeRun) {
 			run.sessionBridgeRun.setOnToolRequest(undefined);
@@ -423,10 +470,16 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 			};
 			const state = getPrivateState(run);
 			state.pendingCallUnsubscribers = [...new Set([run.bridgeRun, run.sessionBridgeRun])].flatMap((bridge) =>
-				bridge ? [bridge.onPendingToolCallsChanged(() => {
-					notifyProgress(run);
-					if (state.idle.kind !== "none") coordinator.requestIdleDispose(run);
-				})] : [],
+				bridge
+					? [
+							bridge.onPendingToolCallsChanged(() => {
+								notifyProgress(run);
+								if (state.idle.kind !== "none") {
+									coordinator.requestIdleDispose(run);
+								}
+							}),
+						]
+					: [],
 			);
 			pendingRuns.set(run.id, run);
 			pendingRunIdsByScopeKey.set(sessionAgentScopeKey, run.id);
@@ -434,33 +487,47 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 		},
 
 		attachSdkRun(run, sdkRun): void {
-			if (run.resources.kind !== "open") return;
+			if (run.resources.kind !== "open") {
+				return;
+			}
 			run.sdkRun = sdkRun;
 		},
 
 		settle(run, outcome): void {
 			// Release already fixed this run's disposition; a later SDK outcome cannot change it.
-			if (run.resources.kind !== "open") return;
+			if (run.resources.kind !== "open") {
+				return;
+			}
 			run.outcome = outcome;
 			notifyProgress(run);
 			coordinator.requestIdleDispose(run);
 		},
 
 		recordSdkTurnEnded(run, usage): void {
-			if (run.resources.kind !== "open") return;
+			if (run.resources.kind !== "open") {
+				return;
+			}
 			getPrivateState(run).sdkUsage.recordTurnEnded(usage);
 			notifyProgress(run);
 		},
 
 		noteSdkModelCall(run, modelCallId, options): void {
-			if (run.resources.kind !== "open") return;
+			if (run.resources.kind !== "open") {
+				return;
+			}
 			getPrivateState(run).sdkUsage.noteModelCall(modelCallId);
-			if (options?.notify) notifyProgress(run);
+			if (options?.notify) {
+				notifyProgress(run);
+			}
 		},
 
 		recordSdkModelCallCompleted(run, modelCallId, usage): void {
-			if (run.resources.kind !== "open") return;
-			if (usage) getPrivateState(run).sdkUsage.recordModelCallCompleted(modelCallId, usage);
+			if (run.resources.kind !== "open") {
+				return;
+			}
+			if (usage) {
+				getPrivateState(run).sdkUsage.recordModelCallCompleted(modelCallId, usage);
+			}
 			notifyProgress(run);
 		},
 
@@ -469,28 +536,42 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 		},
 
 		hasPendingSiblingNativeTools(run, modelCallId): boolean {
-			if (run.resources.kind !== "open" || run.outcome.kind !== "running") return false;
-			if ([run.bridgeRun, run.sessionBridgeRun].some((bridge) => bridge?.hasPendingToolCalls())) return false;
+			if (run.resources.kind !== "open" || run.outcome.kind !== "running") {
+				return false;
+			}
+			if ([run.bridgeRun, run.sessionBridgeRun].some((bridge) => bridge?.hasPendingToolCalls())) {
+				return false;
+			}
 			return (
-				!getPrivateState(run).sdkUsage.hasRecordedModelCallUsage(modelCallId)
-				&& run.hasPendingStartedToolForModelCall?.(modelCallId) === true
+				!getPrivateState(run).sdkUsage.hasRecordedModelCallUsage(modelCallId) &&
+				run.hasPendingStartedToolForModelCall?.(modelCallId) === true
 			);
 		},
 
 		hasQueuedNativeToolUsage(run): boolean {
-			if (run.pendingEvents[0]?.type !== "tool") return false;
+			if (run.pendingEvents[0]?.type !== "tool") {
+				return false;
+			}
 			const { sdkUsage } = getPrivateState(run);
 			for (const event of run.pendingEvents) {
-				if (event.type !== "tool") break;
+				if (event.type !== "tool") {
+					break;
+				}
 				const id = event.tool.modelCall?.id;
-				if (!id || !sdkUsage.hasRecordedModelCallUsage(id)) return false;
+				if (!id || !sdkUsage.hasRecordedModelCallUsage(id)) {
+					return false;
+				}
 			}
 			return true;
 		},
 
 		queueEvent(run, event): void {
-			if (run.resources.kind !== "open") return;
-			if (event.type === "bridge-tool") run.issuedBridgeToolCallIds.add(event.request.piToolCallId);
+			if (run.resources.kind !== "open") {
+				return;
+			}
+			if (event.type === "bridge-tool") {
+				run.issuedBridgeToolCallIds.add(event.request.piToolCallId);
+			}
 			run.pendingEvents.push(event);
 			run.debugRecorder?.recordLiveRunEvent(event);
 			notifyProgress(run);
@@ -508,7 +589,9 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 			const tools: CursorLiveNativeTool[] = [];
 			while (run.pendingEvents[0]?.type === "tool") {
 				const event = run.pendingEvents.shift();
-				if (event?.type === "tool") tools.push(event.tool);
+				if (event?.type === "tool") {
+					tools.push(event.tool);
+				}
 			}
 			return tools;
 		},
@@ -544,7 +627,9 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 
 		getPendingFromContext(context, getReplayId, scopeKey): CursorLiveRun | undefined {
 			const run = getOpen(pendingRunIdsByScopeKey.get(scopeKey));
-			if (!run) return undefined;
+			if (!run) {
+				return undefined;
+			}
 			const messages = getCursorConversationMessages(context);
 			let index = messages.length - 1;
 			while (index >= 0 && messages[index]?.role === "user") {
@@ -553,8 +638,12 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 
 			for (; index >= 0; index -= 1) {
 				const message = messages[index];
-				if (message.role !== "toolResult") break;
-				if (matchesCursorLiveRunToolResult(run, message, getReplayId)) return run;
+				if (message?.role !== "toolResult") {
+					break;
+				}
+				if (matchesCursorLiveRunToolResult(run, message, getReplayId)) {
+					return run;
+				}
 			}
 			return undefined;
 		},
@@ -572,20 +661,30 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 		},
 
 		async waitForProgress(run, signal): Promise<void> {
-			if (signal?.aborted) throw new CursorLiveRunAbortError();
-			if (coordinator.isReady(run)) return;
+			if (signal?.aborted) {
+				throw new CursorLiveRunAbortError();
+			}
+			if (coordinator.isReady(run)) {
+				return;
+			}
 			await coordinator.waitForChange(run, getPrivateState(run).version, signal);
 		},
 
 		async waitForChange(run, sinceVersion, signal): Promise<void> {
-			if (signal?.aborted) throw new CursorLiveRunAbortError();
+			if (signal?.aborted) {
+				throw new CursorLiveRunAbortError();
+			}
 			const state = getPrivateState(run);
-			if (run.resources.kind !== "open" || state.version !== sinceVersion) return;
+			if (run.resources.kind !== "open" || state.version !== sinceVersion) {
+				return;
+			}
 			await new Promise<void>((resolve, reject) => {
 				const waiter: ProgressWaiter = { resolve, reject, signal };
 				const cleanup = (): void => {
 					state.waiters.delete(waiter);
-					if (waiter.onAbort) signal?.removeEventListener("abort", waiter.onAbort);
+					if (waiter.onAbort) {
+						signal?.removeEventListener("abort", waiter.onAbort);
+					}
 				};
 				const onAbort = (): void => {
 					cleanup();
@@ -610,15 +709,25 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 			});
 		},
 
-		async withRunLease<T>(run: CursorLiveRun, signal: AbortSignal | undefined, body: () => Promise<T>): Promise<CursorLiveRunLeaseResult<T>> {
+		async withRunLease<T>(
+			run: CursorLiveRun,
+			signal: AbortSignal | undefined,
+			body: () => Promise<T>,
+		): Promise<CursorLiveRunLeaseResult<T>> {
 			const state = getPrivateState(run);
 			const lease = await acquireLease(state, signal);
 			// Holding the lease defers expiry; passing it back rearms a full window.
-			if (state.idle.kind === "armed") setIdleExpiry(state, { kind: "requested" });
+			if (state.idle.kind === "armed") {
+				setIdleExpiry(state, { kind: "requested" });
+			}
 			try {
-				if (signal?.aborted) throw new CursorLiveRunAbortError();
+				if (signal?.aborted) {
+					throw new CursorLiveRunAbortError();
+				}
 				// The previous holder can release the run while this caller is queued.
-				if (run.resources.kind !== "open") return { kind: "released" };
+				if (run.resources.kind !== "open") {
+					return { kind: "released" };
+				}
 				return { kind: "leased", value: await body() };
 			} finally {
 				passLease(run, state, lease);
@@ -626,10 +735,14 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 		},
 
 		requestIdleDispose(run): void {
-			if (run.resources.kind !== "open") return;
+			if (run.resources.kind !== "open") {
+				return;
+			}
 			const state = getPrivateState(run);
 			setIdleExpiry(state, { kind: "requested" });
-			if (isIdleExpiryEligible(run, state)) setIdleExpiry(state, { kind: "armed", timer: startIdleExpiryTimer(run, state) });
+			if (isIdleExpiryEligible(run, state)) {
+				setIdleExpiry(state, { kind: "armed", timer: startIdleExpiryTimer(run, state) });
+			}
 		},
 
 		release(run): Promise<void> {

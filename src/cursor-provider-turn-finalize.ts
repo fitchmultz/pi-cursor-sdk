@@ -36,7 +36,9 @@ export async function cacheSdkContextWindow(
 		);
 		const checkpoint = await platform.checkpointStore.loadLatest(agentId);
 		const contextWindow = getCheckpointContextWindow(checkpoint);
-		if (contextWindow) saveCachedContextWindow(modelId, contextWindow);
+		if (contextWindow) {
+			saveCachedContextWindow(modelId, contextWindow);
+		}
 	} catch {
 		// Context-window cache failures must not affect response streaming.
 	}
@@ -45,11 +47,11 @@ export async function cacheSdkContextWindow(
 export interface BuildCursorRunOutcomeParams {
 	waitResult: Awaited<ReturnType<Awaited<ReturnType<SDKAgent["send"]>>["wait"]>>;
 	prepared: StartedCursorProviderTurn;
-	signal?: AbortSignal;
-	runResultFallback?: string;
-	runErrorFallback?: RunError;
-	resolvedApiKey?: string;
-	optionsApiKey?: string;
+	signal?: AbortSignal | undefined;
+	runResultFallback?: string | undefined;
+	runErrorFallback?: RunError | undefined;
+	resolvedApiKey?: string | undefined;
+	optionsApiKey?: string | undefined;
 }
 
 export function buildCursorRunOutcomeFromWait(params: BuildCursorRunOutcomeParams): CursorRunOutcome {
@@ -86,7 +88,9 @@ async function replayCursorTranscriptWebToolCalls(
 			offset: messageOffset,
 			store: turnStore,
 		});
-		if (transcriptToolCalls.length === 0) return;
+		if (transcriptToolCalls.length === 0) {
+			return;
+		}
 		sdkEventDebug?.recordCoordinatorEvent("cursor-transcript-web-tools", {
 			agentId,
 			messageOffset,
@@ -119,12 +123,12 @@ export interface AwaitFinalizeCursorRunOutcomeParams {
 	prepared: StartedCursorProviderTurn;
 	cursorAgentMessageOffset: number | undefined;
 	modelId: string;
-	signal?: AbortSignal;
-	runResultFallback?: string;
-	runErrorFallback?: RunError;
-	resolvedApiKey?: string;
-	optionsApiKey?: string;
-	sdkEventDebug?: CursorSdkEventDebugSink;
+	signal?: AbortSignal | undefined;
+	runResultFallback?: string | undefined;
+	runErrorFallback?: RunError | undefined;
+	resolvedApiKey?: string | undefined;
+	optionsApiKey?: string | undefined;
+	sdkEventDebug?: CursorSdkEventDebugSink | undefined;
 	waitResult?: Awaited<ReturnType<Awaited<ReturnType<SDKAgent["send"]>>["wait"]>>;
 	cacheContextWindow?: boolean;
 	/** Session agent id for checkpoint cache; defaults to run.agentId when omitted. */
@@ -133,7 +137,7 @@ export interface AwaitFinalizeCursorRunOutcomeParams {
 
 export interface FinalizedCursorRunOutcome {
 	outcome: CursorRunOutcome;
-	displayOnlyTraceBlock?: string;
+	displayOnlyTraceBlock?: string | undefined;
 }
 
 /**
@@ -146,7 +150,9 @@ export async function recordCursorProviderTerminalUsage(
 	status: "success" | "error" | "abort",
 	waitUsage?: unknown,
 ) {
-	if (prepared.runtime.usageTerminalAttempted) return undefined;
+	if (prepared.runtime.usageTerminalAttempted) {
+		return undefined;
+	}
 	prepared.runtime.usageTerminalAttempted = true;
 	try {
 		return await prepared.usage.recordTerminal({ status, waitUsage, handleUsage: prepared.runtime.sdkRun?.usage });
@@ -157,7 +163,9 @@ export async function recordCursorProviderTerminalUsage(
 }
 
 /** Single wait/finalize path for SDK runs: accounting, replay, incomplete tools, artifacts, context cache. */
-export async function awaitFinalizeCursorRunOutcome(params: AwaitFinalizeCursorRunOutcomeParams): Promise<FinalizedCursorRunOutcome> {
+export async function awaitFinalizeCursorRunOutcome(
+	params: AwaitFinalizeCursorRunOutcomeParams,
+): Promise<FinalizedCursorRunOutcome> {
 	const apiKey = params.resolvedApiKey ?? params.optionsApiKey;
 	let waitResult: Awaited<ReturnType<typeof params.run.wait>>;
 	try {
@@ -191,7 +199,7 @@ export async function awaitFinalizeCursorRunOutcome(params: AwaitFinalizeCursorR
 				waitResult,
 				apiKey,
 				teamId: params.prepared.teamId,
-				agentUsage: billing ? billing.status === "observed-pending-settlement" ? billing.snapshot : null : undefined,
+				agentUsage: billing ? (billing.status === "observed-pending-settlement" ? billing.snapshot : null) : undefined,
 			});
 		} catch (error) {
 			recordCursorCloudReportingError(params.sdkEventDebug, error, apiKey);
@@ -217,7 +225,11 @@ export async function awaitFinalizeCursorRunOutcome(params: AwaitFinalizeCursorR
 	} catch {
 		// Debug reporting must never affect provider execution.
 	}
-	if (params.prepared.runtimeTarget === "local" && params.prepared.execution === "conversation" && isCursorRunFinishedSuccessfully(outcome)) {
+	if (
+		params.prepared.runtimeTarget === "local" &&
+		params.prepared.execution === "conversation" &&
+		isCursorRunFinishedSuccessfully(outcome)
+	) {
 		await replayCursorTranscriptWebToolCalls(
 			params.run.agentId,
 			params.prepared.cwd,
@@ -233,7 +245,11 @@ export async function awaitFinalizeCursorRunOutcome(params: AwaitFinalizeCursorR
 	} catch {
 		// Debug artifact failures must never affect provider execution.
 	}
-	if (params.prepared.runtimeTarget === "local" && params.prepared.execution === "conversation" && params.cacheContextWindow !== false) {
+	if (
+		params.prepared.runtimeTarget === "local" &&
+		params.prepared.execution === "conversation" &&
+		params.cacheContextWindow !== false
+	) {
 		await cacheSdkContextWindow(
 			params.contextWindowAgentId ?? params.run.agentId,
 			params.modelId,

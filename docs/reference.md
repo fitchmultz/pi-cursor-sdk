@@ -12,15 +12,15 @@ OpenAI-compatible Cursor proxies are useful when you want a generic `/v1/chat/co
 
 For pi users, that translation is usually the wrong abstraction. `pi-cursor-sdk` is pi-specific on purpose: it lets Cursor remain Cursor while making it feel native in pi.
 
-| If you want... | Prefer |
-| --- | --- |
-| First-class Cursor usage inside pi | `pi-cursor-sdk` |
-| Cursor's local SDK agent loop preserved, not replaced by an OpenAI-shaped adapter | `pi-cursor-sdk` |
-| pi model picker, `/login`, `/model`, sessions, context display, footer/status UX | `pi-cursor-sdk` |
-| Cursor SDK local-agent tools, settings, MCP, and native replay surfaced in pi | `pi-cursor-sdk` |
-| pi extension tools exposed to Cursor through a local MCP bridge | `pi-cursor-sdk` |
-| A generic OpenAI-compatible localhost `/v1` API for non-pi clients | An OpenAI-compatible Cursor proxy |
-| One Cursor-ish endpoint shared across several unrelated tools | An OpenAI-compatible Cursor proxy |
+| If you want...                                                                    | Prefer                            |
+| --------------------------------------------------------------------------------- | --------------------------------- |
+| First-class Cursor usage inside pi                                                | `pi-cursor-sdk`                   |
+| Cursor's local SDK agent loop preserved, not replaced by an OpenAI-shaped adapter | `pi-cursor-sdk`                   |
+| pi model picker, `/login`, `/model`, sessions, context display, footer/status UX  | `pi-cursor-sdk`                   |
+| Cursor SDK local-agent tools, settings, MCP, and native replay surfaced in pi     | `pi-cursor-sdk`                   |
+| pi extension tools exposed to Cursor through a local MCP bridge                   | `pi-cursor-sdk`                   |
+| A generic OpenAI-compatible localhost `/v1` API for non-pi clients                | An OpenAI-compatible Cursor proxy |
+| One Cursor-ish endpoint shared across several unrelated tools                     | An OpenAI-compatible Cursor proxy |
 
 ## Quick start
 
@@ -231,12 +231,12 @@ Cursor `context` becomes a pi-visible model variant because it changes pi's nati
 
 Choose a mode in `/model` and press `Ctrl+S` to save it as your default for new sessions. Pi lists the modes your Cursor catalog advertises:
 
-| Model ID | Routing policy |
-| --- | --- |
-| `cursor/auto-smart` | Follow the active catalog's default (currently Auto Balance) |
-| `cursor/auto-smart@cost` | Auto Cost |
-| `cursor/auto-smart@balanced` | Auto Balance, even if Cursor changes the default |
-| `cursor/auto-smart@intelligence` | Auto Intelligence |
+| Model ID                         | Routing policy                                               |
+| -------------------------------- | ------------------------------------------------------------ |
+| `cursor/auto-smart`              | Follow the active catalog's default (currently Auto Balance) |
+| `cursor/auto-smart@cost`         | Auto Cost                                                    |
+| `cursor/auto-smart@balanced`     | Auto Balance, even if Cursor changes the default             |
+| `cursor/auto-smart@intelligence` | Auto Intelligence                                            |
 
 For example, set `defaultProvider` to `cursor` and `defaultModel` to `auto-smart@cost` in Pi settings to send `auto-smart` with `optimize_for=cost`. Pi's model store remembers known Router entries so it can recognize saved modes after catalog changes. If a saved mode becomes unavailable, the request stops instead of switching policies. Run `/cursor-refresh-models` to check availability or save another model in `/model`.
 
@@ -533,6 +533,7 @@ Cloud lifecycle commands are explicit and session-branch scoped:
 They only accept cloud agent IDs recorded in the current session branch or its branch-bound durable sidecar; agent intents are fsynced before send and returned run IDs are recorded before abort handling or waiting so rejected, failed, cancelled, or first-turn-crashed sends remain cleanup-eligible. Persistence failures fail closed with Cursor Cloud dashboard cleanup guidance.
 
 Local resume cleanup is explicit and session-ledger scoped:
+
 ```bash
 /cursor-local-resume-cleanup --dry-run
 /cursor-local-resume-cleanup --yes
@@ -547,7 +548,6 @@ Local agents receive auto-review only when enabled. Pi passes explicit sandbox s
 ## Images
 
 For request-equivalent native session inputs, images from the latest pending native user message are forwarded to Cursor, even when hidden model-visible notices follow it. Those notices travel as background context alongside the request, and the pending input group remains required under transcript budgeting. A custom-only continuation does not resubmit an old request or attachment. Request-local transforms that change payload/order lack canonical origin and retain conservative last-converted-user selection. Historical images are kept out of the transcript and appear only as `[image omitted from transcript]` placeholders, so follow-up questions about an earlier image should reattach the image or include a textual description. The extension advertises `text` and `image` input for Cursor models because Cursor's SDK accepts image messages and Cursor models are expected to support them.
-
 
 ## Context, compaction, and Cursor usage
 
@@ -801,6 +801,7 @@ Many runs never expose web activity as replayable SDK tool completions or local 
 ### I disabled MCP in pi but Cursor still has extra tools
 
 pi extension toggles and pi's MCP catalog do not control Cursor ambient MCP. Local Cursor agents load MCP servers from Cursor setting sources (`PI_CURSOR_SETTING_SOURCES=all` by default), including `~/.cursor/mcp.json`. To remove a server, edit or clear that file (or Cursor MCP settings) and restart the pi session, or narrow/disable sources with `PI_CURSOR_SETTING_SOURCES=none` or a comma-separated subset. See [Cursor tool surfaces in pi](./cursor-tool-surfaces.md).
+
 ### Cursor does not call my pi extension tool
 
 The local pi bridge only exposes tools that are active in the current pi session and present in pi's tool registry at Cursor run start. By default, it does not expose overlapping pi tool names that Cursor already has native equivalents for (`read`, `bash`, `write`, `edit`, `grep`, `find`, and `ls`). Opt in if you intentionally want Cursor to see both the Cursor-native tool and an overlapping built-in pi tool:
@@ -870,4 +871,3 @@ Capture `pi --version`, extension version, model, flags, the exact prompt, and a
 ### Cursor native tool cards conflict with another extension
 
 Cursor native replay is a display enhancement for TUI sessions and structured JSON/RPC consumers. It replays recorded Cursor SDK activity without re-running tools, and print mode remains text-first. See [Cursor native tool replay](./cursor-native-tool-replay.md) for conflict behavior and opt-out flags.
-

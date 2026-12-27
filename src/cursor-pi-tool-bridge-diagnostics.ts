@@ -63,7 +63,7 @@ interface CursorPiToolBridgeMcpToolsListDiagnostic {
 export interface CursorPiToolBridgeRequestDiagnosticFields {
 	runId: string;
 	bridgeCallId: string;
-	cursorMcpCallId?: string;
+	cursorMcpCallId?: string | undefined;
 	piToolCallId: string;
 	mcpToolName: string;
 	piToolName: string;
@@ -100,7 +100,9 @@ function assertNeverDiagnosticEvent(_event: never): never {
 	throw new Error("Unhandled Cursor pi tool bridge diagnostic event");
 }
 
-export function serializeCursorPiToolBridgeDiagnostic(event: CursorPiToolBridgeDiagnosticEvent): Record<string, unknown> {
+export function serializeCursorPiToolBridgeDiagnostic(
+	event: CursorPiToolBridgeDiagnosticEvent,
+): Record<string, unknown> {
 	switch (event.event) {
 		case "mcp_initialized":
 			return { event: event.event, runId: event.runId };
@@ -208,7 +210,9 @@ export function writeCursorPiToolBridgeDiagnostic(
 			// Diagnostics must never affect bridge execution.
 		}
 	}
-	if (!resolveCursorPiToolBridgeDebugEnabled(env)) return;
+	if (!resolveCursorPiToolBridgeDebugEnabled(env)) {
+		return;
+	}
 	try {
 		process.stderr.write(`${CURSOR_PI_TOOL_BRIDGE_DIAGNOSTIC_PREFIX} ${JSON.stringify(serialized)}\n`);
 	} catch {

@@ -38,7 +38,9 @@ describe("offline smoke entry points", () => {
 		expect(sdkEventsHelp.status).toBe(0);
 		expect(sdkEventsHelp.stdout).toContain("Capture timestamped Cursor SDK event timelines");
 		expect(providerEventsHelp.status).toBe(0);
-		expect(providerEventsHelp.stdout).toContain("Capture raw Cursor SDK onDelta/onStep payloads through pi's provider path");
+		expect(providerEventsHelp.stdout).toContain(
+			"Capture raw Cursor SDK onDelta/onStep payloads through pi's provider path",
+		);
 		expect(platformLiveHelp.status).toBe(0);
 		expect(platformLiveHelp.stdout).toContain("--prep-dir");
 		expect(cloudHelp.status).toBe(0);
@@ -79,7 +81,14 @@ describe("offline smoke entry points", () => {
 		const isolatedSelfTest = run("scripts/isolated-cursor-smoke.sh", ["--self-test"]);
 		expect(isolatedSelfTest.status).toBe(0);
 		expect(isolatedSelfTest.stdout).toContain("self-test PASS");
-		const invalidVisualArgs = run(process.execPath, ["scripts/visual-tui-smoke.mjs", "--label", "bad", "--prompt", "bad", "--expose-builtin-tools"]);
+		const invalidVisualArgs = run(process.execPath, [
+			"scripts/visual-tui-smoke.mjs",
+			"--label",
+			"bad",
+			"--prompt",
+			"bad",
+			"--expose-builtin-tools",
+		]);
 		expect(invalidVisualArgs.status).toBe(2);
 		expect(invalidVisualArgs.stderr).toContain("--expose-builtin-tools requires --bridge");
 	}, 90_000);

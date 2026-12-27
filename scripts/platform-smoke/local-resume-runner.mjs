@@ -1,11 +1,6 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import {
-	extractPlatformArtifactBundle,
-	scanArtifacts,
-	scanForSecrets,
-	writeCommand,
-} from "./artifacts.mjs";
+import { extractPlatformArtifactBundle, scanArtifacts, scanForSecrets, writeCommand } from "./artifacts.mjs";
 import { LOCAL_RESUME_SUITE_BY_NAME } from "./local-resume-suites.mjs";
 import {
 	bundleExtractedCheck,
@@ -17,14 +12,7 @@ import {
 	writeSuiteRunArtifacts,
 } from "./target-runtime.mjs";
 
-export async function executeLocalResumeSuite(
-	config,
-	targetName,
-	suiteName,
-	suiteDir,
-	slug,
-	leaseSession,
-) {
+export async function executeLocalResumeSuite(config, targetName, suiteName, suiteDir, slug, leaseSession) {
 	const startedAt = Date.now();
 	const variant = LOCAL_RESUME_SUITE_BY_NAME.get(suiteName);
 	const prepDir = leaseSession?.livePrepDir ?? `.platform-smoke-runs/local-resume-prep-${Date.now()}-${targetName}`;
@@ -37,48 +25,48 @@ export async function executeLocalResumeSuite(
 	);
 	writeCommand(suiteDir, command);
 
-	const leased = await withTargetLease({ config, targetName, suiteName, suiteDir, slug, leaseSession }, async (lease) => {
-		console.log(`  executing local resume smoke on ${targetName}...`);
-		const result = await runOnLeaseWithTransientRetry(
-			suiteDir,
-			targetName,
-			lease.leaseId,
-			command,
-			{
+	const leased = await withTargetLease(
+		{ config, targetName, suiteName, suiteDir, slug, leaseSession },
+		async (lease) => {
+			console.log(`  executing local resume smoke on ${targetName}...`);
+			const result = await runOnLeaseWithTransientRetry(suiteDir, targetName, lease.leaseId, command, {
 				shell: true,
 				timeout: 900_000,
 				allowEnv: ["CURSOR_API_KEY"],
 				sync: leaseSession?.sync,
 				config,
-			},
-		);
-		const bundleTransport = await fetchPlatformArtifactBundle(targetName, lease.leaseId, result.stdout, config);
-		if (!bundleTransport.ok) result.stderr = `${result.stderr}\n[platform-smoke] ${bundleTransport.error}`.trim();
-		const elapsed = Date.now() - startedAt;
-		writeSuiteRunArtifacts(suiteDir, result, startedAt, elapsed);
+			});
+			const bundleTransport = await fetchPlatformArtifactBundle(targetName, lease.leaseId, result.stdout, config);
+			if (!bundleTransport.ok) {
+				result.stderr = `${result.stderr}\n[platform-smoke] ${bundleTransport.error}`.trim();
+			}
+			const elapsed = Date.now() - startedAt;
+			writeSuiteRunArtifacts(suiteDir, result, startedAt, elapsed);
 
-		const bundle = extractPlatformArtifactBundle(suiteDir, bundleTransport.stdout);
-		const evidenceRoot = resolve(suiteDir, "local-resume-evidence");
-		const packedPackagePath = result.stdout.match(/^PLATFORM_PACKED_PACKAGE_PATH=(.+)$/m)?.[1]?.trim();
-		const evidence = summarizeLocalResumeEvidence(evidenceRoot, packedPackagePath);
-		writeFileSync(resolve(suiteDir, "local-resume-evidence.json"), JSON.stringify(evidence, null, 2));
-		return { result, elapsed, bundle, evidence };
-	});
-	if (!leased.ok) return leased.warmupFailure;
-	const { value: { result, elapsed, bundle, evidence }, stopResult } = leased;
+			const bundle = extractPlatformArtifactBundle(suiteDir, bundleTransport.stdout);
+			const evidenceRoot = resolve(suiteDir, "local-resume-evidence");
+			const packedPackagePath = result.stdout.match(/^PLATFORM_PACKED_PACKAGE_PATH=(.+)$/m)?.[1]?.trim();
+			const evidence = summarizeLocalResumeEvidence(evidenceRoot, packedPackagePath);
+			writeFileSync(resolve(suiteDir, "local-resume-evidence.json"), JSON.stringify(evidence, null, 2));
+			return { result, elapsed, bundle, evidence };
+		},
+	);
+	if (!leased.ok) {
+		return leased.warmupFailure;
+	}
+	const {
+		value: { result, elapsed, bundle, evidence },
+		stopResult,
+	} = leased;
 
 	const violations = [
-		...scanForSecrets(`${result.stdout}\n${result.stderr}`).map(
-			(violation) => ({ file: "process-output", violation }),
-		),
+		...scanForSecrets(`${result.stdout}\n${result.stderr}`).map((violation) => ({ file: "process-output", violation })),
 		...bundle.violations,
 		...scanArtifacts(suiteDir),
 	];
-	if (violations.length > 0)
-		writeFileSync(
-			resolve(suiteDir, "redaction-violations.json"),
-			JSON.stringify(violations, null, 2),
-		);
+	if (violations.length > 0) {
+		writeFileSync(resolve(suiteDir, "redaction-violations.json"), JSON.stringify(violations, null, 2));
+	}
 
 	const checks = [
 		{ id: "local-resume-exit-zero", fn: () => result.code === 0 },
@@ -97,7 +85,9 @@ export async function executeLocalResumeSuite(
 		},
 		{ id: "no-secrets", fn: () => violations.length === 0 },
 	];
-	if (stopResult) checks.push(stopLeaseCheck(stopResult));
+	if (stopResult) {
+		checks.push(stopLeaseCheck(stopResult));
+	}
 	const expectedFiles = [
 		"summary.json",
 		"target.json",
@@ -111,12 +101,9 @@ export async function executeLocalResumeSuite(
 		"local-resume-evidence/runtime-launches.jsonl",
 		"assertions.json",
 	];
-	if (stopResult)
-		expectedFiles.push(
-			"crabbox.stop.stdout.txt",
-			"crabbox.stop.stderr.txt",
-			"crabbox.stop.exit-code.txt",
-		);
+	if (stopResult) {
+		expectedFiles.push("crabbox.stop.stdout.txt", "crabbox.stop.stderr.txt", "crabbox.stop.exit-code.txt");
+	}
 	const { assertions } = finalizeSuiteArtifacts(
 		suiteDir,
 		checks,
@@ -130,25 +117,30 @@ export async function executeLocalResumeSuite(
 		},
 		expectedFiles,
 	);
-	console.log(
-		`  ${assertions.ok ? "PASS" : "FAIL"} ${suiteName} on ${targetName} (${elapsed}ms)`,
-	);
+	console.log(`  ${assertions.ok ? "PASS" : "FAIL"} ${suiteName} on ${targetName} (${elapsed}ms)`);
 	return { ok: assertions.ok, suiteDir, assertions };
 }
 
 function normalizedTargetPath(path) {
-	const normalized = String(path ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+	const normalized = String(path ?? "")
+		.replace(/\\/g, "/")
+		.replace(/\/+$/, "");
 	return /^[A-Za-z]:\//.test(normalized) ? normalized.toLowerCase() : normalized;
 }
 
 export function summarizeLocalResumeEvidence(root, packedPackagePath) {
 	const files = [];
 	function visit(dir) {
-		if (!existsSync(dir)) return;
+		if (!existsSync(dir)) {
+			return;
+		}
 		for (const entry of readdirSync(dir, { withFileTypes: true })) {
 			const path = resolve(dir, entry.name);
-			if (entry.isDirectory()) visit(path);
-			else if (entry.isFile()) files.push(path.slice(root.length + 1).replace(/\\/g, "/"));
+			if (entry.isDirectory()) {
+				visit(path);
+			} else if (entry.isFile()) {
+				files.push(path.slice(root.length + 1).replace(/\\/g, "/"));
+			}
 		}
 	}
 	visit(root);
@@ -173,10 +165,11 @@ export function summarizeLocalResumeEvidence(root, packedPackagePath) {
 		packedPackagePath,
 		runtimeLaunchCount,
 		runtimeExtensionPaths,
-		packedExtensionPathMatched: (expectedPath.startsWith("/") || /^[a-z]:\//.test(expectedPath))
-			&& runtimeLaunchCount > 0
-			&& runtimeRecordsValid
-			&& runtimeExtensionPaths.every((path) => normalizedTargetPath(path) === expectedPath),
+		packedExtensionPathMatched:
+			(expectedPath.startsWith("/") || /^[a-z]:\//.test(expectedPath)) &&
+			runtimeLaunchCount > 0 &&
+			runtimeRecordsValid &&
+			runtimeExtensionPaths.every((path) => normalizedTargetPath(path) === expectedPath),
 	};
 }
 

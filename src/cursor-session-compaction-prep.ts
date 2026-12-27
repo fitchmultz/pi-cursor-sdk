@@ -6,12 +6,12 @@ import { getCursorSessionScopeKey } from "./cursor-session-scope.js";
  * Release scoped conversation runs and reset the pool before compaction.
  * Summary execution owns a separate temporary agent, never this pool.
  */
-export async function prepareCursorSessionForCompaction(
-	scopeKey: string = getCursorSessionScopeKey(),
-): Promise<void> {
+export async function prepareCursorSessionForCompaction(scopeKey: string = getCursorSessionScopeKey()): Promise<void> {
 	while (true) {
 		const run = cursorLiveRuns.getActiveForScope(scopeKey);
-		if (!run) break;
+		if (!run) {
+			break;
+		}
 		await cursorLiveRuns.release(run);
 	}
 	await resetSessionCursorAgent(scopeKey);

@@ -25,11 +25,17 @@ function listSourceFiles(dir: string): string[] {
 	const files: string[] = [];
 	for (const entry of readdirSync(dir)) {
 		const path = join(dir, entry);
-		if (path.includes("node_modules") || path.includes("dist")) continue;
+		if (path.includes("node_modules") || path.includes("dist")) {
+			continue;
+		}
 		const stats = statSync(path);
 		if (stats.isDirectory()) {
 			files.push(...listSourceFiles(path));
-		} else if (SOURCE_FILE_EXTENSIONS.has(extension(path)) && !path.match(/\.d\.[cm]?ts$/) && !IGNORED_FILES.has(path)) {
+		} else if (
+			SOURCE_FILE_EXTENSIONS.has(extension(path)) &&
+			!path.match(/\.d\.[cm]?ts$/) &&
+			!IGNORED_FILES.has(path)
+		) {
 			files.push(path);
 		}
 	}
@@ -43,7 +49,9 @@ describe("production typing safety", () => {
 			const lines = readFileSync(file, "utf8").split(/\r?\n/);
 			for (const [index, line] of lines.entries()) {
 				for (const { label, pattern } of FORBIDDEN_PATTERNS) {
-					if (pattern.test(line)) violations.push(`${file}:${index + 1}: ${label}: ${line.trim()}`);
+					if (pattern.test(line)) {
+						violations.push(`${file}:${index + 1}: ${label}: ${line.trim()}`);
+					}
 				}
 			}
 		}

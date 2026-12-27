@@ -28,7 +28,9 @@ export function createRenderOptions(overrides: Partial<HarnessRenderResultOption
 	};
 }
 
-export function createRenderContext(overrides: Partial<HarnessRenderContextWithObjectArgs> = {}): HarnessRenderContextWithObjectArgs {
+export function createRenderContext(
+	overrides: Partial<HarnessRenderContextWithObjectArgs> = {},
+): HarnessRenderContextWithObjectArgs {
 	return {
 		args: {},
 		toolCallId: "test-tool-call",

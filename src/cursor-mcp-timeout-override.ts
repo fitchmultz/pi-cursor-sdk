@@ -32,50 +32,62 @@ let installedOverride: InstalledCursorMcpTimeoutOverride | undefined;
 
 function parsePositiveNumber(value: string | undefined): number | undefined {
 	const trimmed = value?.trim();
-	if (!trimmed) return undefined;
+	if (!trimmed) {
+		return undefined;
+	}
 	const parsed = Number(trimmed);
 	return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
 function normalizeOverrideTimeoutMs(timeoutMs: number): number {
-	if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return DEFAULT_CURSOR_MCP_TOOL_TIMEOUT_MS;
+	if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+		return DEFAULT_CURSOR_MCP_TOOL_TIMEOUT_MS;
+	}
 	return Math.min(Math.max(Math.trunc(timeoutMs), CURSOR_SDK_MCP_DEFAULT_TIMEOUT_MS), MAX_NODE_TIMER_DELAY_MS);
 }
 
-export function resolveCursorMcpToolTimeoutMs(
-	env: Record<string, string | undefined> = process.env,
-): number {
+export function resolveCursorMcpToolTimeoutMs(env: Record<string, string | undefined> = process.env): number {
 	const explicitMs = parsePositiveNumber(env[CURSOR_MCP_TOOL_TIMEOUT_MS_ENV]);
-	if (explicitMs !== undefined) return normalizeOverrideTimeoutMs(explicitMs);
+	if (explicitMs !== undefined) {
+		return normalizeOverrideTimeoutMs(explicitMs);
+	}
 
 	const explicitSeconds = parsePositiveNumber(env[CURSOR_MCP_TOOL_TIMEOUT_SECONDS_ENV]);
-	if (explicitSeconds !== undefined) return normalizeOverrideTimeoutMs(explicitSeconds * 1000);
+	if (explicitSeconds !== undefined) {
+		return normalizeOverrideTimeoutMs(explicitSeconds * 1000);
+	}
 
 	return DEFAULT_CURSOR_MCP_TOOL_TIMEOUT_MS;
 }
 
 function normalizeConnectTimeoutMs(timeoutMs: number): number {
-	if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return DEFAULT_CURSOR_MCP_CONNECT_TIMEOUT_MS;
+	if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+		return DEFAULT_CURSOR_MCP_CONNECT_TIMEOUT_MS;
+	}
 	return Math.min(
 		Math.max(Math.trunc(timeoutMs), MIN_CURSOR_MCP_CONNECT_TIMEOUT_MS),
 		CURSOR_SDK_MCP_DEFAULT_TIMEOUT_MS,
 	);
 }
 
-function resolveCursorMcpConnectTimeoutMs(
-	env: Record<string, string | undefined> = process.env,
-): number {
+function resolveCursorMcpConnectTimeoutMs(env: Record<string, string | undefined> = process.env): number {
 	const explicitMs = parsePositiveNumber(env[CURSOR_MCP_CONNECT_TIMEOUT_MS_ENV]);
-	if (explicitMs !== undefined) return normalizeConnectTimeoutMs(explicitMs);
+	if (explicitMs !== undefined) {
+		return normalizeConnectTimeoutMs(explicitMs);
+	}
 
 	const explicitSeconds = parsePositiveNumber(env[CURSOR_MCP_CONNECT_TIMEOUT_SECONDS_ENV]);
-	if (explicitSeconds !== undefined) return normalizeConnectTimeoutMs(explicitSeconds * 1000);
+	if (explicitSeconds !== undefined) {
+		return normalizeConnectTimeoutMs(explicitSeconds * 1000);
+	}
 
 	return DEFAULT_CURSOR_MCP_CONNECT_TIMEOUT_MS;
 }
 
 function isCursorSdkMcpProtocolTimeoutStack(stack: string | undefined): boolean {
-	if (!stack) return false;
+	if (!stack) {
+		return false;
+	}
 	return (
 		/(?:node_modules[/\\]@cursor[/\\]sdk|node_modules\/\@cursor\/sdk|@cursor\/sdk\/dist)/.test(stack) &&
 		/\b_setupTimeout\b|\bProtocol\._setupTimeout\b/.test(stack)
@@ -83,7 +95,9 @@ function isCursorSdkMcpProtocolTimeoutStack(stack: string | undefined): boolean 
 }
 
 function isCursorSdkMcpToolTimeoutStack(stack: string | undefined): boolean {
-	if (!stack) return false;
+	if (!stack) {
+		return false;
+	}
 	return (
 		isCursorSdkMcpProtocolTimeoutStack(stack) &&
 		/\bcallTool\b|\bClient\.callTool\b|\bMcpSdkClient\.callTool\b/.test(stack)
@@ -91,10 +105,14 @@ function isCursorSdkMcpToolTimeoutStack(stack: string | undefined): boolean {
 }
 
 function isCursorSdkMcpConnectTimeoutStack(stack: string | undefined): boolean {
-	if (!stack || !isCursorSdkMcpProtocolTimeoutStack(stack)) return false;
+	if (!stack || !isCursorSdkMcpProtocolTimeoutStack(stack)) {
+		return false;
+	}
 	// The SDK minifies the Client class name; the protocol method and SDK
 	// frame, not that constructor's spelling, establish this timeout purpose.
-	return /^\s*at (?:[\w$]+\.)?(?:connect|listTools|getTools)\s*\(.*(?:node_modules[/\\]@cursor[/\\]sdk|@cursor\/sdk\/dist)/m.test(stack);
+	return /^\s*at (?:[\w$]+\.)?(?:connect|listTools|getTools)\s*\(.*(?:node_modules[/\\]@cursor[/\\]sdk|@cursor\/sdk\/dist)/m.test(
+		stack,
+	);
 }
 
 function isCursorSdkDefaultMcpTimeout(delay: SetTimeoutDelay): boolean {
@@ -102,7 +120,10 @@ function isCursorSdkDefaultMcpTimeout(delay: SetTimeoutDelay): boolean {
 }
 
 function isCursorSdkMcpResetTimeoutStack(stack: string | undefined): boolean {
-	return !!stack && /^\s*at (?:[\w$]+\.)?_resetTimeout\s*\(.*(?:node_modules[/\\]@cursor[/\\]sdk|@cursor\/sdk\/dist)/m.test(stack);
+	return (
+		!!stack &&
+		/^\s*at (?:[\w$]+\.)?_resetTimeout\s*\(.*(?:node_modules[/\\]@cursor[/\\]sdk|@cursor\/sdk\/dist)/m.test(stack)
+	);
 }
 
 function createCursorMcpTimeoutOverride(
@@ -157,8 +178,12 @@ export function installCursorMcpToolTimeoutOverride(): CursorMcpToolTimeoutOverr
 
 export function restoreCursorMcpToolTimeoutOverride(): void {
 	const installation = installedOverride;
-	if (!installation) return;
+	if (!installation) {
+		return;
+	}
 	installedOverride = undefined;
 	// A later owner may wrap this override. Keep its wrapper installed.
-	if (globalThis.setTimeout === installation.setTimeout) globalThis.setTimeout = installation.delegate;
+	if (globalThis.setTimeout === installation.setTimeout) {
+		globalThis.setTimeout = installation.delegate;
+	}
 }

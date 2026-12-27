@@ -5,14 +5,21 @@ import { registerCursorOverflowNormalization } from "../src/cursor-provider-over
 import { createExtensionTestContext, makeAssistantMessage, makeModel } from "./helpers/pi-harness.js";
 
 function assistantError(errorMessage?: string): AssistantMessage {
-	return { ...makeAssistantMessage(""), provider: "cursor", stopReason: "error", errorMessage };
+	return {
+		...makeAssistantMessage(""),
+		provider: "cursor",
+		stopReason: "error",
+		...(errorMessage !== undefined && { errorMessage }),
+	};
 }
 
 function boundary() {
 	let handler: ExtensionHandler<MessageEndEvent, MessageEndEventResult> | undefined;
 	registerCursorOverflowNormalization({
 		on: (event: string, callback: unknown) => {
-			if (event === "message_end") handler = callback as typeof handler;
+			if (event === "message_end") {
+				handler = callback as typeof handler;
+			}
 			return () => {};
 		},
 	});
@@ -42,11 +49,20 @@ describe("registered Cursor overflow recovery", () => {
 	it("leaves throttling, auth, network and empty errors unchanged", async () => {
 		const deliver = boundary();
 		for (const detail of [
-			"Too many requests, retry after 30s", "rate limited by upstream", "throttlingException: slow down",
-			"Too many requests, retry after 10s", "rate limited: context window exceeded",
-			"Cursor SDK request failed because the API key may be invalid", "Network error: Cursor SDK request failed",
-			"Cursor SDK run failed.", undefined, "   ", "context_length_exceeded: prompt is too long",
-		]) expect(await deliver(assistantError(detail))).toBeUndefined();
+			"Too many requests, retry after 30s",
+			"rate limited by upstream",
+			"throttlingException: slow down",
+			"Too many requests, retry after 10s",
+			"rate limited: context window exceeded",
+			"Cursor SDK request failed because the API key may be invalid",
+			"Network error: Cursor SDK request failed",
+			"Cursor SDK run failed.",
+			undefined,
+			"   ",
+			"context_length_exceeded: prompt is too long",
+		]) {
+			expect(await deliver(assistantError(detail))).toBeUndefined();
+		}
 	});
 
 	it("scopes replacement to Cursor assistant errors, including the current-model fallback", async () => {

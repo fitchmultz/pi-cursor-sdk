@@ -56,14 +56,21 @@ function runNativeProbe<T>(source: string, env: NodeJS.ProcessEnv): T {
 	return JSON.parse(result.stdout) as T;
 }
 
-export function inspectNativeTrust(cwd: string, homeDir: string, agentDir: string): { requiresTrust: boolean; decision: boolean | null } {
-	return runNativeProbe(`
+export function inspectNativeTrust(
+	cwd: string,
+	homeDir: string,
+	agentDir: string,
+): { requiresTrust: boolean; decision: boolean | null } {
+	return runNativeProbe(
+		`
 const { hasTrustRequiringProjectResources, ProjectTrustStore } = await import(${JSON.stringify(trustManagerUrl)});
 console.log(JSON.stringify({
 	requiresTrust: hasTrustRequiringProjectResources(${JSON.stringify(cwd)}),
 	decision: new ProjectTrustStore(process.env.PI_CODING_AGENT_DIR).get(${JSON.stringify(cwd)}),
 }));
-`, isolatedPiEnv(homeDir, agentDir));
+`,
+		isolatedPiEnv(homeDir, agentDir),
+	);
 }
 
 function createTrustIsolatedFixtureRoot(): string {
@@ -71,19 +78,28 @@ function createTrustIsolatedFixtureRoot(): string {
 	// user skills. A redirected TMPDIR under the real home is therefore NOT isolated
 	// when the child has a synthetic HOME. Verify with the native child contract,
 	// falling back to Node's OS-default temp root without TMPDIR/TMP/TEMP overrides.
-	const systemTempEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
-		OS_ENV_KEYS.has(name.toUpperCase()) && !["TMPDIR", "TMP", "TEMP"].includes(name.toUpperCase()),
-	));
-	const systemTemp = runNativeProbe<string>('import { tmpdir } from "node:os"; console.log(JSON.stringify(tmpdir()));', systemTempEnv);
+	const systemTempEnv = Object.fromEntries(
+		Object.entries(process.env).filter(
+			([name]) => OS_ENV_KEYS.has(name.toUpperCase()) && !["TMPDIR", "TMP", "TEMP"].includes(name.toUpperCase()),
+		),
+	);
+	const systemTemp = runNativeProbe<string>(
+		'import { tmpdir } from "node:os"; console.log(JSON.stringify(tmpdir()));',
+		systemTempEnv,
+	);
 	for (const base of new Set([tmpdir(), systemTemp])) {
 		const root = mkdtempSync(join(base, "pi-cursor-project-trust-package-"));
 		let accepted = false;
 		try {
 			const snapshot = inspectNativeTrust(root, join(root, "home"), join(root, "agent"));
 			accepted = !snapshot.requiresTrust && snapshot.decision === null;
-			if (accepted) return root;
+			if (accepted) {
+				return root;
+			}
 		} finally {
-			if (!accepted) rmSync(root, { recursive: true, force: true });
+			if (!accepted) {
+				rmSync(root, { recursive: true, force: true });
+			}
 		}
 	}
 	throw new Error("Trust fixture requires a writable temp root without ancestor .agents/skills resources.");
@@ -129,7 +145,9 @@ function preparePackedProbeExtension(fixtureRoot: string): { packedPackageRoot: 
 	symlinkSync(join(packageRoot, "node_modules", "@cursor", "sdk"), join(cursorScope, "sdk"));
 	expect(existsSync(join(packedPackageRoot, "src", "index.ts"))).toBe(true);
 	const probeExtensionPath = join(packedPackageRoot, "src", "project-trust-contract-probe.ts");
-	writeFileSync(probeExtensionPath, `
+	writeFileSync(
+		probeExtensionPath,
+		`
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import cursorExtension from "./index.js";
@@ -164,7 +182,8 @@ export default async function (pi: any) {
 		});
 	});
 }
-`);
+`,
+	);
 	const packageJsonPath = join(packedPackageRoot, "package.json");
 	const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8")) as { pi?: { extensions?: string[] } };
 	packageJson.pi = { ...packageJson.pi, extensions: ["./src/project-trust-contract-probe.ts"] };
@@ -188,7 +207,11 @@ export function createTrustIsolatedRunRoot(fixtureRoot: string) {
 	return { runRoot, projectDir, agentDir, homeDir, markerPath };
 }
 
-export function createTrustIsolatedPackedFixture(): { fixtureRoot: string; packedPackageRoot: string; probeExtensionPath: string } {
+export function createTrustIsolatedPackedFixture(): {
+	fixtureRoot: string;
+	packedPackageRoot: string;
+	probeExtensionPath: string;
+} {
 	const fixtureRoot = createTrustIsolatedFixtureRoot();
 	try {
 		const { packedPackageRoot, probeExtensionPath } = preparePackedProbeExtension(fixtureRoot);
@@ -247,7 +270,9 @@ export function makeRunPi(readContext: () => ProjectTrustRunContext) {
 			args.push("--mode", "rpc");
 			input = `${JSON.stringify({ id: "contract-prompt", type: "prompt", message: "contract probe" })}\n`;
 		} else {
-			if (mode === "json") args.push("--mode", "json");
+			if (mode === "json") {
+				args.push("--mode", "json");
+			}
 			args.push("-p", "contract probe");
 		}
 		const options = {
@@ -258,44 +283,50 @@ export function makeRunPi(readContext: () => ProjectTrustRunContext) {
 			maxBuffer: 2 * 1024 * 1024,
 		};
 		let settled = false;
-		const result = mode === "rpc"
-			? await new Promise<{
-				error: Error | undefined;
-				signal: NodeJS.Signals | null;
-				status: number | null;
-				stdout: string;
-				stderr: string;
-			}>((resolveResult) => {
-				let protocolError: Error | undefined;
-				const child = execFile(process.execPath, args, { ...options, killSignal: "SIGKILL" }, (error, stdout, stderr) => {
-					stopReading();
-					resolveResult({
-							error: protocolError ?? error ?? undefined,
-						signal: error?.signal ?? null,
-						status: error ? (typeof error.code === "number" ? error.code : null) : 0,
-						stdout,
-						stderr,
-					});
-				});
-				const stopReading = attachJsonlLineReader(child.stdout!, (line) => {
-					try {
-						if (JSON.parse(line).type === "agent_settled") {
-							settled = true;
-							child.stdin!.end();
-						}
-					} catch (error) {
-							protocolError = error instanceof Error ? error : new Error(String(error));
+		const result =
+			mode === "rpc"
+				? await new Promise<{
+						error: Error | undefined;
+						signal: NodeJS.Signals | null;
+						status: number | null;
+						stdout: string;
+						stderr: string;
+					}>((resolveResult) => {
+						let protocolError: Error | undefined;
+						const child = execFile(
+							process.execPath,
+							args,
+							{ ...options, killSignal: "SIGKILL" },
+							(error, stdout, stderr) => {
+								stopReading();
+								resolveResult({
+									error: protocolError ?? error ?? undefined,
+									signal: error?.signal ?? null,
+									status: error ? (typeof error.code === "number" ? error.code : null) : 0,
+									stdout,
+									stderr,
+								});
+							},
+						);
+						const stopReading = attachJsonlLineReader(child.stdout!, (line) => {
+							try {
+								if (JSON.parse(line).type === "agent_settled") {
+									settled = true;
+									child.stdin!.end();
+								}
+							} catch (error) {
+								protocolError = error instanceof Error ? error : new Error(String(error));
+								child.kill("SIGKILL");
+							}
+						});
+						child.stdin!.on("error", (error) => {
+							protocolError = error;
 							child.kill("SIGKILL");
-						}
-					});
-				child.stdin!.on("error", (error) => {
-						protocolError = error;
-						child.kill("SIGKILL");
-					});
-				// EOF disposes active RPC work: subscribe first and keep stdin open until settlement.
-				child.stdin!.write(input);
-			})
-			: spawnSync(process.execPath, args, { ...options, input });
+						});
+						// EOF disposes active RPC work: subscribe first and keep stdin open until settlement.
+						child.stdin!.write(input);
+					})
+				: spawnSync(process.execPath, args, { ...options, input });
 		expect(result.error).toBeUndefined();
 		expect(result.signal).toBeNull();
 		expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(mode === "print" ? 1 : 0);
@@ -303,7 +334,11 @@ export function makeRunPi(readContext: () => ProjectTrustRunContext) {
 			expect(settled).toBe(true);
 			expect(result.stdout).toContain(JSON.stringify(rpcFramingText));
 		}
-		const events = readFileSync(markerPath, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as MarkerEvent);
+		const events = readFileSync(markerPath, "utf8")
+			.trim()
+			.split("\n")
+			.filter(Boolean)
+			.map((line) => JSON.parse(line) as MarkerEvent);
 		return { output: `${result.stdout}\n${result.stderr}`, events };
 	};
 }

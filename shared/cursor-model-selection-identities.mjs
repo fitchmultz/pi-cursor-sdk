@@ -18,7 +18,9 @@ function getAmbiguousAliases(models) {
 	for (const model of models) {
 		for (const rawAlias of model.aliases ?? []) {
 			const alias = rawAlias.trim();
-			if (!alias || alias === model.id) continue;
+			if (!alias || alias === model.id) {
+				continue;
+			}
 			const owners = ownersByAlias.get(alias) ?? new Set();
 			owners.add(model.id);
 			ownersByAlias.set(alias, owners);
@@ -31,23 +33,33 @@ function* getSelections(model, reservedIds, ambiguousAliases) {
 	const ids = [model.id];
 	for (const rawAlias of model.aliases ?? []) {
 		const alias = rawAlias.trim();
-		if (!alias || alias === model.id || ids.includes(alias) || reservedIds.has(alias) || ambiguousAliases.has(alias)) continue;
+		if (!alias || alias === model.id || ids.includes(alias) || reservedIds.has(alias) || ambiguousAliases.has(alias)) {
+			continue;
+		}
 		ids.push(alias);
 	}
-	const modes = model.id === CURSOR_ROUTER_MODEL_ID ? getParameter(model, "optimize_for")?.values ?? [] : [];
+	const modes = model.id === CURSOR_ROUTER_MODEL_ID ? (getParameter(model, "optimize_for")?.values ?? []) : [];
 	for (const selectionModelId of ids) {
 		// The qualified Router namespace belongs to Pi, never a raw SDK id or alias.
-		if (isCursorRouterVariantId(selectionModelId)) continue;
+		if (isCursorRouterVariantId(selectionModelId)) {
+			continue;
+		}
 		yield { selectionModelId };
-		for (const { value } of modes) yield { selectionModelId, optimizeFor: value };
+		for (const { value } of modes) {
+			yield { selectionModelId, optimizeFor: value };
+		}
 	}
 }
 
 function encodePiModelId(modelId, optimizeFor, context, fastOverride) {
 	const routed = optimizeFor ? `${modelId}@${optimizeFor}` : modelId;
 	const contextQualified = context ? `${routed}@${context}` : routed;
-	if (fastOverride === true) return `${contextQualified}:fast`;
-	if (fastOverride === false) return `${contextQualified}:slow`;
+	if (fastOverride === true) {
+		return `${contextQualified}:fast`;
+	}
+	if (fastOverride === false) {
+		return `${contextQualified}:slow`;
+	}
 	return contextQualified;
 }
 
@@ -69,7 +81,9 @@ export function getCursorModelSelectionIdentities(models) {
 			for (const context of contexts) {
 				for (const fastOverride of fastOverrides) {
 					const piModelId = encodePiModelId(selectionModelId, optimizeFor, context, fastOverride);
-					if (usedPiModelIds.has(piModelId)) continue;
+					if (usedPiModelIds.has(piModelId)) {
+						continue;
+					}
 					usedPiModelIds.add(piModelId);
 					const defaultEquivalent =
 						(fastOverride === true && defaultFast === "true") || (fastOverride === false && defaultFast === "false");
@@ -81,7 +95,12 @@ export function getCursorModelSelectionIdentities(models) {
 						...(fastOverride !== undefined ? { fastOverride } : {}),
 						piModelId,
 						contextWindowKey: defaultEquivalent ? encodePiModelId(selectionModelId, optimizeFor, context) : piModelId,
-						baseContextWindowKey: encodePiModelId(model.id, optimizeFor, context, defaultEquivalent ? undefined : fastOverride),
+						baseContextWindowKey: encodePiModelId(
+							model.id,
+							optimizeFor,
+							context,
+							defaultEquivalent ? undefined : fastOverride,
+						),
 					});
 				}
 			}
@@ -98,10 +117,14 @@ export function normalizeCursorContextWindowEntries(models, entries, source = "c
 	const normalized = new Map();
 	for (const [modelId, contextWindow] of entries) {
 		const canonicalId = modelId === "default" ? modelId : canonicalBySelectableId.get(modelId);
-		if (!canonicalId) continue;
+		if (!canonicalId) {
+			continue;
+		}
 		const existing = normalized.get(canonicalId);
 		if (existing !== undefined && existing !== contextWindow) {
-			throw new Error(`${source} assigns conflicting windows to equivalent selection ${canonicalId}: ${existing} and ${contextWindow}`);
+			throw new Error(
+				`${source} assigns conflicting windows to equivalent selection ${canonicalId}: ${existing} and ${contextWindow}`,
+			);
 		}
 		normalized.set(canonicalId, contextWindow);
 	}

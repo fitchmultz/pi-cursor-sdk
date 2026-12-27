@@ -27,15 +27,15 @@ export interface CursorCloudRunReport {
 	agentId: string;
 	runId: string;
 	branches: CursorCloudRunBranch[];
-	artifacts?: SDKArtifact[];
-	usage?: CursorCloudUsageReport;
+	artifacts?: SDKArtifact[] | undefined;
+	usage?: CursorCloudUsageReport | undefined;
 }
 
 export interface FetchCursorCloudRawUsageOptions {
 	agentId: string;
 	runId?: string;
 	apiKey: string | undefined;
-	teamId?: number;
+	teamId?: number | undefined;
 	baseUrl?: string;
 	fetchImpl?: typeof fetch;
 	timeoutMs?: number;
@@ -48,7 +48,9 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs = CLOUD_REPORT_TIMEOUT_MS
 		timer.unref?.();
 	});
 	return Promise.race([promise.catch(() => undefined), timeout]).finally(() => {
-		if (timer) clearTimeout(timer);
+		if (timer) {
+			clearTimeout(timer);
+		}
 	});
 }
 
@@ -62,7 +64,9 @@ function fetchJsonWithAbortTimeout(
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const request = (async () => {
 		const response = await fetchImpl(url, { ...init, signal: controller.signal });
-		if (!response.ok) return undefined;
+		if (!response.ok) {
+			return undefined;
+		}
 		return response.json();
 	})().catch(() => undefined);
 	const timeout = new Promise<undefined>((resolve) => {
@@ -73,7 +77,9 @@ function fetchJsonWithAbortTimeout(
 		timer.unref?.();
 	});
 	return Promise.race([request, timeout]).finally(() => {
-		if (timer) clearTimeout(timer);
+		if (timer) {
+			clearTimeout(timer);
+		}
 	});
 }
 
@@ -95,7 +101,9 @@ function readTokenUsage(value: unknown): TokenUsage | undefined {
 		cacheReadTokens === undefined ||
 		cacheWriteTokens === undefined ||
 		totalTokens === undefined
-	) return undefined;
+	) {
+		return undefined;
+	}
 	const reasoningTokens = readNonnegativeNumber(record, "reasoningTokens");
 	return {
 		inputTokens,
@@ -113,11 +121,15 @@ function readNonemptyString(record: Record<string, unknown> | undefined, key: st
 }
 
 function normalizeBranches(value: unknown): CursorCloudRunBranch[] {
-	if (!Array.isArray(value)) return [];
+	if (!Array.isArray(value)) {
+		return [];
+	}
 	return value.flatMap((item) => {
 		const record = asRecord(item);
 		const repoUrl = readNonemptyString(record, "repoUrl");
-		if (!repoUrl) return [];
+		if (!repoUrl) {
+			return [];
+		}
 		const branch = readNonemptyString(record, "branch");
 		const prUrl = readNonemptyString(record, "prUrl");
 		return branch || prUrl ? [{ repoUrl, ...(branch ? { branch } : {}), ...(prUrl ? { prUrl } : {}) }] : [];
@@ -125,8 +137,12 @@ function normalizeBranches(value: unknown): CursorCloudRunBranch[] {
 }
 
 function normalizeArtifacts(value: unknown): SDKArtifact[] | undefined {
-	if (value === undefined) return undefined;
-	if (!Array.isArray(value)) return undefined;
+	if (value === undefined) {
+		return undefined;
+	}
+	if (!Array.isArray(value)) {
+		return undefined;
+	}
 	return value.flatMap((item) => {
 		const record = asRecord(item);
 		const path = readNonemptyString(record, "path");
@@ -140,25 +156,38 @@ function normalizeUsage(value: unknown): CursorCloudUsageReport | undefined {
 	const record = asRecord(value);
 	const totalUsage = readTokenUsage(getRecord(record, "totalUsage"));
 	const runUsage = readTokenUsage(getRecord(record, "runUsage"));
-	return totalUsage || runUsage ? { ...(totalUsage ? { totalUsage } : {}), ...(runUsage ? { runUsage } : {}) } : undefined;
+	return totalUsage || runUsage
+		? { ...(totalUsage ? { totalUsage } : {}), ...(runUsage ? { runUsage } : {}) }
+		: undefined;
 }
 
 export async function fetchCursorCloudRawUsage(
 	options: FetchCursorCloudRawUsageOptions,
 ): Promise<CursorCloudUsageReport | undefined> {
-	if (!options.apiKey) return undefined;
+	if (!options.apiKey) {
+		return undefined;
+	}
 	try {
 		const baseUrl = options.baseUrl ?? DEFAULT_CURSOR_CLOUD_API_BASE_URL;
 		const url = new URL(`/v1/agents/${encodeURIComponent(options.agentId)}/usage`, baseUrl);
-		if (options.runId) url.searchParams.set("runId", options.runId);
+		if (options.runId) {
+			url.searchParams.set("runId", options.runId);
+		}
 		const fetchImpl = options.fetchImpl ?? fetch;
-		const body = asRecord(await fetchJsonWithAbortTimeout(fetchImpl, url, {
-			headers: {
-				Authorization: `Bearer ${options.apiKey}`,
-				"x-cursor-client-type": "sdk",
-				...(options.teamId === undefined ? {} : { "x-cursor-team-id": String(options.teamId) }),
-			},
-		}, options.timeoutMs));
+		const body = asRecord(
+			await fetchJsonWithAbortTimeout(
+				fetchImpl,
+				url,
+				{
+					headers: {
+						Authorization: `Bearer ${options.apiKey}`,
+						"x-cursor-client-type": "sdk",
+						...(options.teamId === undefined ? {} : { "x-cursor-team-id": String(options.teamId) }),
+					},
+				},
+				options.timeoutMs,
+			),
+		);
 		const runs = getArray(body, "runs") ?? [];
 		const matchingRun = options.runId
 			? runs.map(asRecord).find((run) => getString(run, "id") === options.runId)
@@ -187,8 +216,8 @@ export async function collectCursorCloudRunReport(options: {
 	run: Run;
 	waitResult: RunResult;
 	apiKey: string | undefined;
-	teamId?: number;
-	agentUsage?: unknown;
+	teamId?: number | undefined;
+	agentUsage?: unknown | undefined;
 }): Promise<CursorCloudRunReport> {
 	const listArtifacts = options.agent.listArtifacts;
 	const sdkUsage =
@@ -196,13 +225,20 @@ export async function collectCursorCloudRunReport(options: {
 			? mapCursorSdkAgentUsageToCloudReport(options.agentUsage, options.run.id)
 			: typeof options.agent.getUsage === "function"
 				? mapCursorSdkAgentUsageToCloudReport(
-					await withTimeout(Promise.resolve(options.agent.getUsage({ runId: options.run.id }))),
-					options.run.id,
-				)
+						await withTimeout(Promise.resolve(options.agent.getUsage({ runId: options.run.id }))),
+						options.run.id,
+					)
 				: undefined;
 	const [artifactResult, restUsage] = await Promise.all([
 		typeof listArtifacts === "function" ? withTimeout(listArtifacts.call(options.agent)) : undefined,
-		sdkUsage ? undefined : fetchCursorCloudRawUsage({ agentId: options.run.agentId, runId: options.run.id, apiKey: options.apiKey, teamId: options.teamId }),
+		sdkUsage
+			? undefined
+			: fetchCursorCloudRawUsage({
+					agentId: options.run.agentId,
+					runId: options.run.id,
+					apiKey: options.apiKey,
+					teamId: options.teamId,
+				}),
 	]);
 	const usage = sdkUsage ?? restUsage;
 	const waitBranches = getArray(getRecord(asRecord(options.waitResult), "git"), "branches");
@@ -224,7 +260,9 @@ function formatTokenUsage(usage: TokenUsage): string {
 		`cache write ${usage.cacheWriteTokens.toLocaleString("en-US")}`,
 		`total ${usage.totalTokens.toLocaleString("en-US")}`,
 	];
-	if (usage.reasoningTokens !== undefined) parts.splice(2, 0, `reasoning ${usage.reasoningTokens.toLocaleString("en-US")}`);
+	if (usage.reasoningTokens !== undefined) {
+		parts.splice(2, 0, `reasoning ${usage.reasoningTokens.toLocaleString("en-US")}`);
+	}
 	return parts.join(", ");
 }
 
@@ -237,19 +275,30 @@ function formatBranchLine(branch: CursorCloudRunBranch, apiKey: string | undefin
 	const branchName = remoteDisplayString(branch.branch, MAX_CLOUD_BRANCH_DISPLAY_LENGTH, apiKey);
 	const repoUrl = remoteDisplayString(branch.repoUrl, MAX_CLOUD_REPO_DISPLAY_LENGTH, apiKey);
 	const prUrl = remoteDisplayString(branch.prUrl, MAX_CLOUD_REPO_DISPLAY_LENGTH, apiKey);
-	if (branchName) lines.push(`- branch: ${branchName}${repoUrl ? ` (${repoUrl})` : ""}`);
-	if (prUrl) lines.push(`- PR: ${prUrl}`);
+	if (branchName) {
+		lines.push(`- branch: ${branchName}${repoUrl ? ` (${repoUrl})` : ""}`);
+	}
+	if (prUrl) {
+		lines.push(`- PR: ${prUrl}`);
+	}
 	return lines;
 }
 
-export function formatCursorCloudRunReport(report: CursorCloudRunReport, options: { apiKey?: string } = {}): string {
+export function formatCursorCloudRunReport(
+	report: CursorCloudRunReport,
+	options: { apiKey?: string | undefined } = {},
+): string {
 	const agentId = remoteDisplayString(report.agentId, MAX_CLOUD_ID_DISPLAY_LENGTH, options.apiKey) || "unknown";
 	const runId = remoteDisplayString(report.runId, MAX_CLOUD_ID_DISPLAY_LENGTH, options.apiKey) || "unknown";
 	const branches = normalizeBranches(report.branches);
 	const artifacts = normalizeArtifacts(report.artifacts);
 	const lines = ["Cursor cloud run:", `- agent: ${agentId}`, `- run: ${runId}`];
-	for (const branch of branches.slice(0, MAX_CLOUD_REPORT_BRANCHES)) lines.push(...formatBranchLine(branch, options.apiKey));
-	if (branches.length > MAX_CLOUD_REPORT_BRANCHES) lines.push(`- branches: +${branches.length - MAX_CLOUD_REPORT_BRANCHES} more`);
+	for (const branch of branches.slice(0, MAX_CLOUD_REPORT_BRANCHES)) {
+		lines.push(...formatBranchLine(branch, options.apiKey));
+	}
+	if (branches.length > MAX_CLOUD_REPORT_BRANCHES) {
+		lines.push(`- branches: +${branches.length - MAX_CLOUD_REPORT_BRANCHES} more`);
+	}
 	if (artifacts) {
 		if (artifacts.length === 0) {
 			lines.push("- artifacts: none");
@@ -260,11 +309,15 @@ export function formatCursorCloudRunReport(report: CursorCloudRunReport, options
 				const updatedAt = remoteDisplayString(artifact.updatedAt, MAX_CLOUD_ARTIFACT_DISPLAY_LENGTH, options.apiKey);
 				lines.push(`  - ${path} (${artifact.sizeBytes.toLocaleString("en-US")} bytes, updated ${updatedAt})`);
 			}
-			if (artifacts.length > MAX_CLOUD_REPORT_ARTIFACTS) lines.push(`  - +${artifacts.length - MAX_CLOUD_REPORT_ARTIFACTS} more`);
+			if (artifacts.length > MAX_CLOUD_REPORT_ARTIFACTS) {
+				lines.push(`  - +${artifacts.length - MAX_CLOUD_REPORT_ARTIFACTS} more`);
+			}
 		}
 	}
 	const normalizedUsage = normalizeUsage(report.usage);
 	const usage = normalizedUsage?.runUsage ?? normalizedUsage?.totalUsage;
-	if (usage) lines.push(`- raw usage (display only): ${formatTokenUsage(usage)}`);
+	if (usage) {
+		lines.push(`- raw usage (display only): ${formatTokenUsage(usage)}`);
+	}
 	return scrubSensitiveText(`${lines.join("\n")}\n`, options.apiKey);
 }

@@ -39,9 +39,11 @@ describe("CursorShellOutputTracker", () => {
 
 describe("formatCursorShellOutputProgressText", () => {
 	it("scrubs API keys from shell output progress", () => {
-		expect(formatCursorShellOutputProgressText(
-			{ callId: "shell-1", stream: "stderr", data: "Bearer secret-key\n" },
-			"secret-key",
-		)).not.toContain("secret-key");
+		expect(
+			formatCursorShellOutputProgressText(
+				{ callId: "shell-1", stream: "stderr", data: "Bearer secret-key\n" },
+				"secret-key",
+			),
+		).not.toContain("secret-key");
 	});
 });

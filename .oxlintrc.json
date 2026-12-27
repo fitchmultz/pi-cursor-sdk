@@ -597,7 +597,7 @@
 		},
 		{
 			"files": [
-				"src/cursor-sdk-runtime.ts",
+				"src/cursor-sdk-bootstrap.ts",
 				"test/cursor-provider-abort-boundaries.test.ts",
 				"test/cursor-provider-cloud-activity.test.ts",
 				"test/cursor-provider-cloud-env-validation.test.ts",

@@ -1,4 +1,13 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	appendFileSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { SessionManager, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -342,6 +351,32 @@ describe("origin usage recorder and supported view", () => {
 		expect(view.agents[0]).toMatchObject({ billingStatus: "unavailable", wholeAgent: revised });
 		expect(renderCursorUsageView(view)).toContain("Latest known billed tokens: 2");
 		expect(view.records.filter((record) => record.kind === "billing")).toHaveLength(34);
+	});
+	it("reloads a cached usage journal when another process appends a frame", async () => {
+		const s = setup();
+		const turn = await s.start(agent());
+		await turn.recordSnapshot();
+		const path = join(
+			s.root,
+			readdirSync(s.root).find((name) => name.endsWith(".journal"))!,
+		);
+		expect(readCursorUsageView(s.pi, s.ctx()).records.filter((record) => record.kind === "billing")).toHaveLength(1);
+		const frames = readFileSync(path, "utf8")
+			.trimEnd()
+			.split("\n")
+			.map((line) => JSON.parse(line));
+		const billing = frames.find((frame) => frame.kind === "billing");
+		expect(billing).toBeDefined();
+		appendFileSync(
+			path,
+			JSON.stringify({
+				...billing,
+				id: "external-billing-frame",
+				timestamp: "2030-01-01T00:00:00.000Z",
+			}) + "\n",
+		);
+		const view = readCursorUsageView(s.pi, s.ctx());
+		expect(view.records.filter((record) => record.kind === "billing")).toHaveLength(2);
 	});
 	it.each(["date without a time", "duplicate deletions"])("rejects journal records with %s", async (kind) => {
 		const s = setup();

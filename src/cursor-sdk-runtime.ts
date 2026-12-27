@@ -1,18 +1,17 @@
-// Vendor env must initialize before the static @cursor/sdk import below so
-// tree-sitter natives resolve when Pi lives outside this package's node_modules.
-import "./cursor-sdk-vendor-env.js";
-import * as CursorSdk from "@cursor/sdk";
+import type * as CursorSdk from "@cursor/sdk";
 
 export type CursorSdkModule = typeof CursorSdk;
 
+let cursorSdkPromise: Promise<CursorSdkModule> | undefined;
+
 /**
- * Load the Cursor SDK module.
+ * Load the Cursor SDK module on first use.
  *
- * Uses a static import so Pi's compiled-Bun extension graph includes @cursor/sdk
- * (a runtime dynamic bare import is omitted from that graph; see #228).
- * `loadCursorSdk` remains async for call-site compatibility and so vendor-env
- * side effects (imported above) always run before callers receive the module.
+ * The relative bootstrap module statically imports vendor-env and @cursor/sdk so
+ * Pi's compiled-Bun extension graph keeps @cursor/sdk reachable (#228), while the
+ * extension entrypoint avoids paying SDK evaluation until discovery or a turn needs it.
  */
 export async function loadCursorSdk(): Promise<CursorSdkModule> {
-	return CursorSdk;
+	cursorSdkPromise ??= import("./cursor-sdk-bootstrap.js").then((module) => module.default);
+	return cursorSdkPromise;
 }

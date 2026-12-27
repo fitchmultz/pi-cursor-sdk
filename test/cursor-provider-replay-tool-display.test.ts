@@ -94,7 +94,7 @@ describe("streamCursor native replay tool display", () => {
 				complete("a");
 				expect(preview).toHaveBeenCalledTimes(1);
 				expect(transcript).toHaveBeenCalledTimes(debug || disposition === "transcript_trace" ? 1 : 0);
-				const first = liveRun.pendingEvents[0];
+				const first = liveRun.pendingEvents.peek();
 				const transcriptEnd = "line 11\n... (13 more lines truncated)";
 				if (disposition === "queue_replay") {
 					expect(first).toMatchObject({
@@ -129,7 +129,7 @@ describe("streamCursor native replay tool display", () => {
 				expect(liveRun.pendingEvents).toHaveLength(count);
 				complete("b");
 				expect(preview).toHaveBeenCalledTimes(2);
-				const second = liveRun.pendingEvents[count];
+				const second = liveRun.pendingEvents.toArray()[count];
 				const text =
 					second?.type === "tool"
 						? second.tool.result.content[0]?.text

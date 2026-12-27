@@ -170,8 +170,9 @@ function isCursorSdkSpecifier(specifier: string): boolean {
 }
 
 function isAllowedCursorSdkStaticImport(relativePath: string, specifier: string): boolean {
-	// Compiled Bun Pi omits bare deps reached only via runtime dynamic import (#228).
-	return relativePath.endsWith("src/cursor-sdk-runtime.ts") && specifier === "@cursor/sdk";
+	// Compiled Bun Pi omits bare deps reached only via runtime dynamic import (#228);
+	// the relative bootstrap keeps @cursor/sdk statically reachable while loading lazily.
+	return relativePath.endsWith("src/cursor-sdk-bootstrap.ts") && specifier === "@cursor/sdk";
 }
 
 function isAllowedBridgeRunStaticImport(relativePath: string): boolean {
@@ -591,7 +592,7 @@ describe("Cursor SDK lazy runtime imports", () => {
 
 	it("requires static @cursor/sdk and bridge-run imports for compiled Bun Pi packaging (#228)", () => {
 		for (const [file, specifier] of [
-			["src/cursor-sdk-runtime.ts", "@cursor/sdk"],
+			["src/cursor-sdk-bootstrap.ts", "@cursor/sdk"],
 			["src/cursor-pi-tool-bridge-server.ts", "./cursor-pi-tool-bridge-run.js"],
 		] as const) {
 			const source = sourceFile(join(process.cwd(), file));
@@ -614,6 +615,12 @@ describe("Cursor SDK lazy runtime imports", () => {
 			visit(source);
 			expect(dynamicImports, file).not.toContain(specifier);
 		}
+		const runtimeSource = sourceFile(join(process.cwd(), "src/cursor-sdk-runtime.ts"));
+		expect(
+			runtimeSource.statements
+				.filter(ts.isImportDeclaration)
+				.some((node) => moduleText(node) === "@cursor/sdk" && isRuntimeImport(node)),
+		).toBe(false);
 	});
 
 	it("rejects static SDK subpaths and template SDK imports outside the runtime loaders", () => {

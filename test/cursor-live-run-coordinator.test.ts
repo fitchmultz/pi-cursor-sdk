@@ -233,6 +233,28 @@ describe("cursor live run coordinator", () => {
 		expect(run.pendingEvents).toEqual([]);
 	});
 
+	it("keeps pending event order and counts across deque shifts and replacement", () => {
+		const { coordinator } = makeCoordinator();
+		const run = startRun(coordinator);
+		for (let index = 0; index < 2048; index++) {
+			coordinator.queueEvent(run, { type: "text-delta", text: String(index) });
+		}
+		expect(coordinator.pendingEventCount(run)).toBe(2048);
+		expect(run.pendingEvents).toHaveLength(2048);
+		for (let index = 0; index < 1536; index++) {
+			expect(coordinator.shiftEvent(run)).toEqual({ type: "text-delta", text: String(index) });
+		}
+		expect(coordinator.pendingEventCount(run)).toBe(512);
+		expect(run.pendingEvents[0]).toEqual({ type: "text-delta", text: "1536" });
+		expect([...run.pendingEvents].at(-1)).toEqual({ type: "text-delta", text: "2047" });
+		run.pendingEvents = run.pendingEvents.filter((event) => event.type === "text-delta" && event.text === "2047");
+		expect(coordinator.pendingEventCount(run)).toBe(1);
+		expect(coordinator.peekEvent(run)).toEqual({ type: "text-delta", text: "2047" });
+		expect(coordinator.shiftEvent(run)).toEqual({ type: "text-delta", text: "2047" });
+		expect(coordinator.shiftEvent(run)).toBeUndefined();
+		expect(coordinator.pendingEventCount(run)).toBe(0);
+	});
+
 	it("does not emit an empty tool-use turn when every queued bridge call expired", async () => {
 		// All events are queued before draining; this case does not test batch-settling time.
 		vi.spyOn(scheduler, "wait").mockResolvedValue(undefined);

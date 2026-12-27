@@ -221,10 +221,11 @@ async function waitForCursorLiveSdkTurnEnded(run: CursorLiveRun, signal?: AbortS
 /** Flush sibling traces and report whether the last call can still extend this batch. */
 function flushEligibleNativeBatchTraces(turn: CursorLiveTurnState, run: CursorLiveRun): boolean {
 	const reordered: CursorLiveQueuedEvent[] = [];
+	const pendingEvents = run.pendingEvents;
 	let siblingInFlight = false;
 	let index = 0;
-	while (index < run.pendingEvents.length) {
-		const event = run.pendingEvents[index];
+	while (index < pendingEvents.length) {
+		const event = pendingEvents[index];
 		if (event?.type !== "tool") {
 			break;
 		}
@@ -233,12 +234,12 @@ function flushEligibleNativeBatchTraces(turn: CursorLiveTurnState, run: CursorLi
 		const modelCallId = event.tool.modelCall?.id;
 		const traceStart = index;
 		while (
-			index < run.pendingEvents.length &&
-			(run.pendingEvents[index]?.type === "thinking-delta" || run.pendingEvents[index]?.type === "thinking-completed")
+			index < pendingEvents.length &&
+			(pendingEvents[index]?.type === "thinking-delta" || pendingEvents[index]?.type === "thinking-completed")
 		) {
 			index += 1;
 		}
-		const next = run.pendingEvents[index];
+		const next = pendingEvents[index];
 		if (!next && modelCallId) {
 			siblingInFlight = cursorLiveRuns.hasPendingSiblingNativeTools(run, modelCallId);
 		}
@@ -252,14 +253,14 @@ function flushEligibleNativeBatchTraces(turn: CursorLiveTurnState, run: CursorLi
 			break;
 		}
 		for (let traceIndex = traceStart; traceIndex < index; traceIndex += 1) {
-			const traceEvent = run.pendingEvents[traceIndex];
+			const traceEvent = pendingEvents[traceIndex];
 			if (traceEvent && traceEvent.type !== "tool" && traceEvent.type !== "bridge-tool") {
 				emitCursorLiveQueuedEvent(turn, traceEvent, run);
 			}
 		}
 	}
 	if (index > reordered.length) {
-		run.pendingEvents = [...reordered, ...run.pendingEvents.slice(index)];
+		run.pendingEvents = [...reordered, ...pendingEvents.slice(index)];
 	}
 	return siblingInFlight;
 }
@@ -586,7 +587,7 @@ export async function drainCursorLiveRunTurn(
 	const debugRecorder = options.debugRecorder ?? run.debugRecorder;
 	debugRecorder?.recordDrainEvent("turn_start", {
 		runId: run.id,
-		pendingEventCount: run.pendingEvents.length,
+		pendingEventCount: cursorLiveRuns.pendingEventCount(run),
 		sdkOutcome: run.outcome.kind,
 	});
 	let outcome: CursorLiveRunTurnStopReason | undefined;
@@ -719,7 +720,7 @@ export async function drainCursorLiveRunTurn(
 		debugRecorder?.recordDrainEvent("turn_end", {
 			outcome: outcome ?? "error",
 			runId: run.id,
-			pendingEventCount: run.pendingEvents.length,
+			pendingEventCount: cursorLiveRuns.pendingEventCount(run),
 			sdkOutcome: run.outcome.kind,
 			...outcomeDetails,
 		});
@@ -794,7 +795,7 @@ export async function drainExistingCursorLiveRunBeforeSend(
 			turnDebugRecorder?.recordDrainEvent("pre_send_continuation", {
 				runId: run.id,
 				continuation,
-				pendingEventCount: run.pendingEvents.length,
+				pendingEventCount: cursorLiveRuns.pendingEventCount(run),
 				sdkOutcome: run.outcome.kind,
 			});
 			if (continuation === "replaceWithUserInput") {

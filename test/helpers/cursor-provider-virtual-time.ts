@@ -1,6 +1,7 @@
 import { getEventListeners } from "node:events";
 import { scheduler } from "node:timers/promises";
 import { afterEach, beforeEach, vi } from "vitest";
+import { loadCursorSdk } from "../../src/cursor-sdk-runtime.js";
 
 /**
  * Registers per-test fake Date/setTimeout/clearTimeout. Node's scheduler.wait and AbortSignal.timeout
@@ -9,7 +10,9 @@ import { afterEach, beforeEach, vi } from "vitest";
  */
 export function installCursorProviderVirtualTime(): void {
 	let restoreTimers: () => void;
-	beforeEach(() => {
+	beforeEach(async () => {
+		// Load the lazy SDK bootstrap before fake timers so its first import can settle.
+		await loadCursorSdk();
 		vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
 		const nativeWait = scheduler.wait.bind(scheduler);
 		const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);

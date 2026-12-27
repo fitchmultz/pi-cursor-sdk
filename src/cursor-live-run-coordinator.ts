@@ -63,6 +63,57 @@ export interface CursorLocalRunPolicy {
 	sandboxEnabled?: boolean | undefined;
 }
 
+class CursorLivePendingEventQueue {
+	private items: CursorLiveQueuedEvent[] = [];
+	private head = 0;
+
+	get length(): number {
+		return this.items.length - this.head;
+	}
+
+	toArray(): CursorLiveQueuedEvent[] {
+		return this.items.slice(this.head);
+	}
+
+	replace(events: CursorLiveQueuedEvent[]): void {
+		this.items = events.slice();
+		this.head = 0;
+	}
+
+	push(event: CursorLiveQueuedEvent): void {
+		this.items.push(event);
+	}
+
+	peek(): CursorLiveQueuedEvent | undefined {
+		return this.items[this.head];
+	}
+
+	shift(): CursorLiveQueuedEvent | undefined {
+		if (this.head >= this.items.length) {
+			return undefined;
+		}
+		const event = this.items[this.head];
+		this.head += 1;
+		if (this.head === this.items.length) {
+			this.items = [];
+			this.head = 0;
+		} else if (this.head >= 1024 && this.head * 2 >= this.items.length) {
+			this.items = this.items.slice(this.head);
+			this.head = 0;
+		}
+		return event;
+	}
+
+	*[Symbol.iterator](): IterableIterator<CursorLiveQueuedEvent> {
+		for (let index = this.head; index < this.items.length; index += 1) {
+			const event = this.items[index];
+			if (event !== undefined) {
+				yield event;
+			}
+		}
+	}
+}
+
 export interface CursorLiveRun extends CursorLocalRunPolicy {
 	id: string;
 	agent: SDKAgent;
@@ -143,6 +194,7 @@ export interface CursorLiveRunCoordinator {
 	getActiveForScope(scopeKey?: string): CursorLiveRun | undefined;
 	isReady(run: CursorLiveRun): boolean;
 	getChangeVersion(run: CursorLiveRun): number;
+	pendingEventCount(run: CursorLiveRun): number;
 	waitForProgress(run: CursorLiveRun, signal?: AbortSignal): Promise<void>;
 	waitForChange(run: CursorLiveRun, sinceVersion: number, signal?: AbortSignal): Promise<void>;
 	withRunLease<T>(
@@ -443,9 +495,20 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 		await deps.abandonSessionAgent(run.sessionAgentScopeKey);
 	}
 
+	const pendingQueues = new WeakMap<CursorLiveRun, CursorLivePendingEventQueue>();
+	function pendingQueue(run: CursorLiveRun): CursorLivePendingEventQueue {
+		let queue = pendingQueues.get(run);
+		if (!queue) {
+			queue = new CursorLivePendingEventQueue();
+			pendingQueues.set(run, queue);
+		}
+		return queue;
+	}
+
 	const coordinator: CursorLiveRunCoordinator = {
 		start(params): CursorLiveRun {
 			const sessionAgentScopeKey = params.sessionAgentScopeKey ?? getScopeKey();
+			const events = new CursorLivePendingEventQueue();
 			const run: CursorLiveRun = {
 				id: params.id,
 				agent: params.agent,
@@ -459,7 +522,12 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 				nativeDisplay: params.nativeDisplay,
 				accounting: createCursorLiveRunAccountingState(params.promptInputTokens),
 				steering: new CursorLiveRunSteering(params.seenBackground),
-				pendingEvents: [],
+				get pendingEvents(): CursorLiveQueuedEvent[] {
+					return events.toArray();
+				},
+				set pendingEvents(value: CursorLiveQueuedEvent[]) {
+					events.replace(value);
+				},
 				issuedBridgeToolCallIds: new Set(),
 				textDeltas: params.textDeltas ?? [],
 				emittedText: "",
@@ -468,6 +536,7 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 				resources: { kind: "open" },
 				debugRecorder: params.debugRecorder,
 			};
+			pendingQueues.set(run, events);
 			const state = getPrivateState(run);
 			state.pendingCallUnsubscribers = [...new Set([run.bridgeRun, run.sessionBridgeRun])].flatMap((bridge) =>
 				bridge
@@ -549,11 +618,12 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 		},
 
 		hasQueuedNativeToolUsage(run): boolean {
-			if (run.pendingEvents[0]?.type !== "tool") {
+			const queue = pendingQueue(run);
+			if (queue.peek()?.type !== "tool") {
 				return false;
 			}
 			const { sdkUsage } = getPrivateState(run);
-			for (const event of run.pendingEvents) {
+			for (const event of queue) {
 				if (event.type !== "tool") {
 					break;
 				}
@@ -572,23 +642,24 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 			if (event.type === "bridge-tool") {
 				run.issuedBridgeToolCallIds.add(event.request.piToolCallId);
 			}
-			run.pendingEvents.push(event);
+			pendingQueue(run).push(event);
 			run.debugRecorder?.recordLiveRunEvent(event);
 			notifyProgress(run);
 		},
 
 		peekEvent(run): CursorLiveQueuedEvent | undefined {
-			return run.pendingEvents[0];
+			return pendingQueue(run).peek();
 		},
 
 		shiftEvent(run): CursorLiveQueuedEvent | undefined {
-			return run.pendingEvents.shift();
+			return pendingQueue(run).shift();
 		},
 
 		collectNativeToolBatch(run): CursorLiveNativeTool[] {
 			const tools: CursorLiveNativeTool[] = [];
-			while (run.pendingEvents[0]?.type === "tool") {
-				const event = run.pendingEvents.shift();
+			const queue = pendingQueue(run);
+			while (queue.peek()?.type === "tool") {
+				const event = queue.shift();
 				if (event?.type === "tool") {
 					tools.push(event.tool);
 				}
@@ -598,8 +669,9 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 
 		collectBridgeToolBatch(run): CursorPiBridgeToolRequest[] {
 			const requests: CursorPiBridgeToolRequest[] = [];
-			while (run.pendingEvents[0]?.type === "bridge-tool") {
-				const event = run.pendingEvents.shift();
+			const queue = pendingQueue(run);
+			while (queue.peek()?.type === "bridge-tool") {
+				const event = queue.shift();
 				if (event?.type === "bridge-tool" && isPendingBridgeToolRequest(run, event.request)) {
 					requests.push(event.request);
 				}
@@ -653,11 +725,15 @@ export function createCursorLiveRunCoordinator(deps: CursorLiveRunCoordinatorDep
 		},
 
 		isReady(run): boolean {
-			return run.resources.kind !== "open" || run.pendingEvents.length > 0 || run.outcome.kind !== "running";
+			return run.resources.kind !== "open" || pendingQueue(run).length > 0 || run.outcome.kind !== "running";
 		},
 
 		getChangeVersion(run): number {
 			return getPrivateState(run).version;
+		},
+
+		pendingEventCount(run): number {
+			return pendingQueue(run).length;
 		},
 
 		async waitForProgress(run, signal): Promise<void> {

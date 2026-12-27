@@ -8,6 +8,7 @@ import {
 	lstatSync,
 	openSync,
 	readSync,
+	type Stats,
 	writeFileSync,
 } from "node:fs";
 import { dirname } from "node:path";
@@ -56,48 +57,190 @@ export function createRegularFileExclusive(path: string, flags: number, mode: nu
 	}
 }
 
-/** Bounded, fail-closed framed journals; an incomplete last frame is not recognized. */
-export function readDurableFramePrefix(
+export interface DurableFileIdentity {
+	dev: number;
+	ino: number;
+	size: number;
+	mtimeMs: number;
+}
+
+export interface DurableFramePrefix {
+	frames: unknown[];
+	incompleteTail: boolean;
+	identity?: DurableFileIdentity;
+}
+
+export interface DurableFrameValidator<T> {
+	readonly cacheKey: string;
+	readonly validateAll: (frames: unknown[]) => T;
+	readonly validateNext: (state: T, frame: unknown) => T;
+	readonly isCachedState: (value: unknown) => value is T;
+}
+
+interface CachedFrameFile {
+	identity: DurableFileIdentity;
+	frames: unknown[];
+	incompleteTail: boolean;
+	validations: Map<string, unknown>;
+}
+
+const MAX_CACHED_FRAMES = 32;
+const frameFileCache = new Map<string, CachedFrameFile>();
+
+function statIdentity(stat: { dev: number; ino: number; size: number; mtimeMs: number }): DurableFileIdentity {
+	return { dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs };
+}
+
+function identitiesMatch(
+	left: { dev: number; ino: number; size: number; mtimeMs: number },
+	right: { dev: number; ino: number; size: number; mtimeMs: number },
+): boolean {
+	return left.dev === right.dev && left.ino === right.ino && left.size === right.size && left.mtimeMs === right.mtimeMs;
+}
+
+function cacheFrameFile(path: string, entry: CachedFrameFile): void {
+	frameFileCache.delete(path);
+	frameFileCache.set(path, entry);
+	while (frameFileCache.size > MAX_CACHED_FRAMES) {
+		const oldest = frameFileCache.keys().next().value;
+		if (oldest === undefined) {
+			break;
+		}
+		frameFileCache.delete(oldest);
+	}
+}
+
+function existingRegularFileIdentity(path: string): DurableFileIdentity | "missing" | "unsafe" {
+	try {
+		const info = lstatSync(path);
+		if (!info.isFile()) {
+			return "unsafe";
+		}
+		return statIdentity(info);
+	} catch (error) {
+		if (isErrnoException(error, "ENOENT")) {
+			return "missing";
+		}
+		throw error;
+	}
+}
+
+function cachedFramePrefix(
 	path: string,
-	maxBytes = 16 * 1024 * 1024,
-): { frames: unknown[]; incompleteTail: boolean } {
+	current: DurableFileIdentity | "missing" | "unsafe",
+	maxBytes: number,
+): DurableFramePrefix | undefined {
+	if (current === "unsafe") {
+		return undefined;
+	}
+	if (current === "missing") {
+		frameFileCache.delete(path);
+		return { frames: [], incompleteTail: false };
+	}
+	const cached = frameFileCache.get(path);
+	if (!cached || !identitiesMatch(cached.identity, current)) {
+		return undefined;
+	}
+	if (cached.identity.size > maxBytes) {
+		throw new Error("journal exceeds size limit");
+	}
+	return {
+		frames: cached.frames,
+		incompleteTail: cached.incompleteTail,
+		identity: cached.identity,
+	};
+}
+
+function readJournalText(fd: number, size: number, maxBytes: number): string {
+	const buffer = Buffer.alloc(Math.min(size + 1, maxBytes + 1));
+	let length = 0;
+	while (length < buffer.length) {
+		const count = readSync(fd, buffer, length, buffer.length - length, length);
+		if (!count) {
+			break;
+		}
+		length += count;
+	}
+	if (length === buffer.length) {
+		throw new Error("journal changed or exceeds size limit");
+	}
+	return buffer.subarray(0, length).toString("utf8");
+}
+
+function parseFrameText(text: string): unknown[] {
+	const end = text.lastIndexOf("\n");
+	if (end < 0) {
+		return [];
+	}
+	return text
+		.slice(0, end)
+		.split("\n")
+		.map((line) => JSON.parse(line) as unknown);
+}
+
+function cachedValidationState<T>(
+	path: string,
+	prefix: DurableFramePrefix,
+	validator: DurableFrameValidator<T>,
+): T | undefined {
+	if (prefix.identity === undefined) {
+		return undefined;
+	}
+	const cached = frameFileCache.get(path);
+	if (!cached || !identitiesMatch(cached.identity, prefix.identity)) {
+		return undefined;
+	}
+	const value = cached.validations.get(validator.cacheKey);
+	return value !== undefined && validator.isCachedState(value) ? value : undefined;
+}
+
+function storeValidationState<T>(
+	path: string,
+	prefix: DurableFramePrefix,
+	validator: DurableFrameValidator<T>,
+	state: T,
+): void {
+	if (prefix.identity === undefined) {
+		return;
+	}
+	const cached = frameFileCache.get(path);
+	if (cached && identitiesMatch(cached.identity, prefix.identity)) {
+		cached.validations.set(validator.cacheKey, state);
+	}
+}
+
+/** Bounded, fail-closed framed journals; an incomplete last frame is not recognized. */
+export function readDurableFramePrefix(path: string, maxBytes = 16 * 1024 * 1024): DurableFramePrefix {
+	const current = existingRegularFileIdentity(path);
+	const cached = cachedFramePrefix(path, current, maxBytes);
+	if (cached) {
+		return cached;
+	}
+
 	let fd: number;
 	try {
 		fd = openExistingRegularFileNoFollow(path, constants.O_RDONLY);
 	} catch (error) {
 		if (isErrnoException(error, "ENOENT")) {
+			frameFileCache.delete(path);
 			return { frames: [], incompleteTail: false };
 		}
 		throw error;
 	}
 	try {
-		if (fstatSync(fd).size > maxBytes) {
+		const stat = fstatSync(fd);
+		if (stat.size > maxBytes) {
 			throw new Error("journal exceeds size limit");
 		}
-		const buffer = Buffer.alloc(Math.min(fstatSync(fd).size + 1, maxBytes + 1));
-		let length = 0;
-		while (length < buffer.length) {
-			const count = readSync(fd, buffer, length, buffer.length - length, length);
-			if (!count) {
-				break;
-			}
-			length += count;
+		const text = readJournalText(fd, stat.size, maxBytes);
+		const frames = parseFrameText(text);
+		const incompleteTail = !!text && !text.endsWith("\n");
+		const after = fstatSync(fd);
+		const identity = statIdentity(stat);
+		if (identitiesMatch(identity, after)) {
+			cacheFrameFile(path, { identity, frames, incompleteTail, validations: new Map() });
 		}
-		if (length === buffer.length) {
-			throw new Error("journal changed or exceeds size limit");
-		}
-		const text = buffer.subarray(0, length).toString("utf8");
-		const end = text.lastIndexOf("\n");
-		return {
-			frames:
-				end < 0
-					? []
-					: text
-							.slice(0, end)
-							.split("\n")
-							.map((line) => JSON.parse(line) as unknown),
-			incompleteTail: !!text && !text.endsWith("\n"),
-		};
+		return { frames, incompleteTail, identity };
 	} finally {
 		closeSync(fd);
 	}
@@ -109,6 +252,20 @@ export function readDurableFrames(path: string, maxBytes = 16 * 1024 * 1024): un
 		throw new Error("incomplete journal frame");
 	}
 	return result.frames;
+}
+
+export function readDurableFramesValidated<T>(
+	path: string,
+	validator: DurableFrameValidator<T>,
+	maxBytes = 16 * 1024 * 1024,
+): { frames: unknown[]; incompleteTail: boolean; state: T } {
+	const prefix = readDurableFramePrefix(path, maxBytes);
+	let state = cachedValidationState(path, prefix, validator);
+	if (state === undefined) {
+		state = validator.validateAll(prefix.frames);
+		storeValidationState(path, prefix, validator, state);
+	}
+	return { frames: prefix.frames, incompleteTail: prefix.incompleteTail, state };
 }
 
 export function fsyncDirectoryIfSupported(path: string): void {
@@ -124,25 +281,31 @@ export function fsyncDirectoryIfSupported(path: string): void {
 	}
 }
 
-export function appendDurableFrame(path: string, data: unknown, validate?: (frames: unknown[]) => void): void {
-	// Validate framing and the owner's complete candidate history once, before recognition.
-	const frames = readDurableFrames(path);
-	validate?.([...frames, data]);
+interface FrameWrite {
+	created: boolean;
+	openedStat: Stats;
+	afterStat: Stats;
+	frameBytes: number;
+}
+
+function writeFrameFile(path: string, data: unknown): FrameWrite {
 	let created = false;
-	let fd: number;
+	let fd: number | undefined;
 	try {
-		fd = createRegularFileExclusive(path, constants.O_RDWR | constants.O_APPEND, 0o600);
-		created = true;
-	} catch (error) {
-		if (!isErrnoException(error, "EEXIST")) {
-			throw error;
+		try {
+			fd = createRegularFileExclusive(path, constants.O_RDWR | constants.O_APPEND, 0o600);
+			created = true;
+		} catch (error) {
+			if (!isErrnoException(error, "EEXIST")) {
+				throw error;
+			}
+			fd = openExistingRegularFileNoFollow(path, constants.O_RDWR | constants.O_APPEND);
 		}
-		fd = openExistingRegularFileNoFollow(path, constants.O_RDWR | constants.O_APPEND);
-	}
-	try {
+		const openedStat = fstatSync(fd);
 		fchmodSync(fd, 0o600);
 		const frame = `${JSON.stringify(data)}\n`;
-		if (fstatSync(fd).size + Buffer.byteLength(frame) > 16 * 1024 * 1024) {
+		const frameBytes = Buffer.byteLength(frame);
+		if (openedStat.size + frameBytes > 16 * 1024 * 1024) {
 			throw new Error("journal exceeds size limit");
 		}
 		writeFileSync(fd, frame);
@@ -150,9 +313,84 @@ export function appendDurableFrame(path: string, data: unknown, validate?: (fram
 		if (created) {
 			fsyncDirectoryIfSupported(dirname(path));
 		}
+		const afterStat = fstatSync(fd);
+		return { created, openedStat, afterStat, frameBytes };
 	} finally {
-		closeSync(fd);
+		if (fd !== undefined) {
+			closeSync(fd);
+		}
 	}
+}
+
+function validateAppendPayload<T>(
+	path: string,
+	prefix: DurableFramePrefix,
+	validator: DurableFrameValidator<T> | undefined,
+	validateAllCompat: ((frames: unknown[]) => void) | undefined,
+	data: unknown,
+): T | undefined {
+	if (validator) {
+		const state = cachedValidationState(path, prefix, validator);
+		return state !== undefined ? validator.validateNext(state, data) : validator.validateAll([...prefix.frames, data]);
+	}
+	validateAllCompat?.([...prefix.frames, data]);
+	return undefined;
+}
+
+function writeAppendFrame(path: string, data: unknown): FrameWrite {
+	try {
+		return writeFrameFile(path, data);
+	} catch (error) {
+		frameFileCache.delete(path);
+		throw error;
+	}
+}
+
+interface AppendedFrame<T> {
+	written: FrameWrite;
+	data: unknown;
+	validator: DurableFrameValidator<T> | undefined;
+	nextState: T | undefined;
+}
+
+function rememberAppendedFrame<T>(path: string, prefix: DurableFramePrefix, append: AppendedFrame<T>): void {
+	const { written, data, validator, nextState } = append;
+	const prefixMatchesOpened =
+		prefix.identity !== undefined
+			? identitiesMatch(written.openedStat, prefix.identity)
+			: written.created && written.openedStat.size === 0;
+	const completeWrite = written.afterStat.size === written.openedStat.size + written.frameBytes;
+	if (!prefixMatchesOpened || !completeWrite) {
+		frameFileCache.delete(path);
+		return;
+	}
+	const validations = new Map<string, unknown>();
+	if (validator && nextState !== undefined) {
+		validations.set(validator.cacheKey, nextState);
+	}
+	cacheFrameFile(path, {
+		identity: statIdentity(written.afterStat),
+		frames: [...prefix.frames, data],
+		incompleteTail: false,
+		validations,
+	});
+}
+
+export function appendDurableFrame<T>(
+	path: string,
+	data: unknown,
+	validation?: DurableFrameValidator<T> | ((frames: unknown[]) => void),
+): void {
+	// Validate framing and the owner's complete candidate history once, before recognition.
+	const prefix = readDurableFramePrefix(path);
+	if (prefix.incompleteTail) {
+		throw new Error("incomplete journal frame");
+	}
+	const validator = typeof validation === "function" ? undefined : validation;
+	const validateAllCompat = typeof validation === "function" ? validation : undefined;
+	const nextState = validateAppendPayload(path, prefix, validator, validateAllCompat, data);
+	const written = writeAppendFrame(path, data);
+	rememberAppendedFrame(path, prefix, { written, data, validator, nextState });
 }
 
 /** Opens a read-write descriptor without following a swapped-in symlink. */

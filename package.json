@@ -81,7 +81,7 @@
 		"smoke:platform:ubuntu": "node scripts/platform-smoke.mjs run --target ubuntu",
 		"smoke:platform:all": "npm run smoke:platform:doctor && node scripts/platform-smoke.mjs run --target macos,ubuntu",
 		"format:check": "oxfmt --check .",
-		"lint": "oxlint --type-aware --deny-warnings .",
+		"lint": "oxlint --type-aware --deny-warnings --disable-nested-config .",
 		"typecheck:declarations": "node ./node_modules/typescript/bin/tsc -p tsconfig.declarations.json"
 	},
 	"dependencies": {

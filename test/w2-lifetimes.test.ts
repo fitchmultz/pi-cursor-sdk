@@ -147,6 +147,27 @@ function automation(dir: string, setup: string) {
 }
 
 describe.skipIf(process.platform === "win32")("owned command lifetimes", () => {
+	it("does not launch Crabbox when cancellation precedes the command", () => {
+		const dir = workspace();
+		executable(dir, "crabbox", "touch started");
+		const runner = new URL("../scripts/platform-smoke/crabbox-runner.mjs", import.meta.url).href;
+		const code = `import { execCrabbox } from ${JSON.stringify(runner)};
+			console.log(JSON.stringify(await execCrabbox(["run"], { signal: AbortSignal.abort() })));`;
+		const result = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
+			cwd: dir,
+			env: environment(dir),
+			encoding: "utf8",
+		});
+		expect(result.status, result.stderr).toBe(0);
+		expect(existsSync(join(dir, "started"))).toBe(false);
+		expect(JSON.parse(result.stdout)).toEqual({
+			stdout: "",
+			stderr: "",
+			code: 1,
+			signal: "SIGTERM",
+		});
+	});
+
 	it("cleans auth even when tmux startup fails", () => {
 		const dir = workspace();
 		executable(dir, "tmux", 'if [ "$1" = new-session ]; then test -f "$HOME/pi-agent/auth.json" && exit 9; fi');
@@ -210,12 +231,22 @@ describe.skipIf(process.platform === "win32")("owned command lifetimes", () => {
 
 		it(`stops the owned Crabbox lease before exiting on ${signal}`, async () => {
 			const dir = workspace();
+			// Only signal once the shell has launched a worker inheriting its pipes.
+			executable(
+				dir,
+				"sleep",
+				`if [ "$1" = 15 ]; then
+				${signal === "SIGTERM" ? "trap '' TERM" : ""}
+				echo "$$" > ready.tmp && mv ready.tmp ready
+			fi
+			exec /bin/sleep "$@"`,
+			);
 			executable(
 				dir,
 				"crabbox",
 				`case "$1" in
 				warmup) echo "leased test-lease";;
-				run) touch ready; exec sleep 15;;
+				run) sleep 15; echo done;;
 				stop) sleep 0.05; echo "$*" >> stopped;;
 			esac`,
 			);
@@ -223,9 +254,17 @@ describe.skipIf(process.platform === "win32")("owned command lifetimes", () => {
 			if (signal === "SIGINT") {
 				args.push("--suite", "platform-build");
 			}
-			await interrupted(dir, args, signal, () => {
-				expect(existsSync(join(dir, "stopped"))).toBe(false);
-			});
+			try {
+				await interrupted(dir, args, signal, () => {
+					expect(processRunning(readyPid(dir))).toBe(true);
+					expect(existsSync(join(dir, "stopped"))).toBe(false);
+				});
+				await expect.poll(() => processRunning(readyPid(dir))).toBe(false);
+			} finally {
+				if (existsSync(join(dir, "ready")) && processRunning(readyPid(dir))) {
+					process.kill(readyPid(dir), "SIGKILL");
+				}
+			}
 			expect(readFileSync(join(dir, "stopped"), "utf8")).toMatch(/^stop [^\n]+--id test-lease\n$/);
 		}, 10_000);
 

@@ -7,6 +7,7 @@
 
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
+import { DEFAULT_CHILD_SHUTDOWN_GRACE_MS, signalChild } from "../lib/cursor-child-process.mjs";
 
 const CRABBOX_BIN = process.env.PLATFORM_SMOKE_CRABBOX || "crabbox";
 
@@ -49,45 +50,59 @@ function buildCrabboxEnv(opts = {}) {
 
 /** Run a crabbox command, returning stdout+stderr+exit+signal. */
 export function execCrabbox(args, opts = {}) {
+	if (opts.signal?.aborted) {
+		return Promise.resolve({
+			stdout: "",
+			stderr: "",
+			code: 1,
+			signal: "SIGTERM",
+		});
+	}
 	return new Promise((resolvePromise) => {
 		const timeoutMs = opts.timeout ?? 0;
 		const child = spawn(CRABBOX_BIN, args, {
 			stdio: ["pipe", "pipe", "pipe"],
 			env: buildCrabboxEnv(opts),
 			...opts.spawnOpts,
+			detached: process.platform !== "win32",
 		});
 
-		const abort = () => child.kill("SIGKILL");
-		opts.signal?.addEventListener("abort", abort, { once: true });
 		const stdoutChunks = [];
 		const stderrChunks = [];
 		let timeout;
 		let killTimeout;
+		// A wrapper can exit while its workers still hold our output pipes open.
+		function terminate(graceMs) {
+			if (killTimeout) {
+				return;
+			}
+			clearTimeout(timeout);
+			signalChild(child, "SIGTERM");
+			killTimeout = setTimeout(() => signalChild(child, "SIGKILL"), graceMs);
+		}
+		const abort = () => terminate(DEFAULT_CHILD_SHUTDOWN_GRACE_MS);
+		opts.signal?.addEventListener("abort", abort, { once: true });
 		if (timeoutMs > 0) {
 			timeout = setTimeout(() => {
 				stderrChunks.push(Buffer.from(`\n[platform-smoke] crabbox command timed out after ${timeoutMs}ms\n`));
-				try {
-					child.kill("SIGTERM");
-				} catch {}
-				killTimeout = setTimeout(() => {
-					try {
-						child.kill("SIGKILL");
-					} catch {}
-				}, 10_000);
+				terminate(10_000);
 			}, timeoutMs);
 		}
 
 		child.stdout.on("data", (d) => stdoutChunks.push(d));
 		child.stderr.on("data", (d) => stderrChunks.push(d));
 
-		child.on("close", (code, signal) => {
+		function cleanup() {
 			opts.signal?.removeEventListener("abort", abort);
-			if (timeout) {
-				clearTimeout(timeout);
-			}
+			clearTimeout(timeout);
+			clearTimeout(killTimeout);
+		}
+
+		child.on("close", (code, signal) => {
 			if (killTimeout) {
-				clearTimeout(killTimeout);
+				signalChild(child, "SIGKILL");
 			}
+			cleanup();
 			resolvePromise({
 				stdout: Buffer.concat(stdoutChunks).toString(),
 				stderr: Buffer.concat(stderrChunks).toString(),
@@ -97,12 +112,7 @@ export function execCrabbox(args, opts = {}) {
 		});
 
 		child.on("error", (err) => {
-			if (timeout) {
-				clearTimeout(timeout);
-			}
-			if (killTimeout) {
-				clearTimeout(killTimeout);
-			}
+			cleanup();
 			resolvePromise({
 				stdout: Buffer.concat(stdoutChunks).toString(),
 				stderr: (Buffer.concat(stderrChunks).toString() + "\n" + err.message).trim(),

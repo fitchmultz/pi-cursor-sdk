@@ -3,13 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelListItem } from "@cursor/sdk";
-import { SessionManager, type ExtensionContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
+import { SessionManager, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { CURSOR_HTTP1_ENV, getCursorSdkUserConfigPath } from "../src/cursor-config.js";
-import {
-	__testUtils,
-	getEffectiveFastForModelId,
-	registerCursorRuntimeControls,
-} from "../src/cursor-state.js";
+import { __testUtils, getEffectiveFastForModelId, registerCursorRuntimeControls } from "../src/cursor-state.js";
 import { __testUtils as modelDiscoveryTestUtils } from "../src/model-discovery.js";
 import {
 	createExtensionCommandContext,
@@ -24,31 +20,33 @@ const modelItems: ModelListItem[] = [
 		id: "composer-2",
 		displayName: "Cursor Composer 2",
 		parameters: [{ id: "fast", displayName: "Fast", values: [{ value: "false" }, { value: "true" }] }],
-		variants: [{
-			params: [{ id: "fast", value: "true" }],
-			displayName: "Cursor Composer 2",
-			isDefault: true,
-		}],
+		variants: [
+			{
+				params: [{ id: "fast", value: "true" }],
+				displayName: "Cursor Composer 2",
+				isDefault: true,
+			},
+		],
 	},
 	{
 		id: "composer-2.5",
 		displayName: "Cursor Composer 2.5",
 		aliases: ["composer-2-5"],
 		parameters: [{ id: "fast", displayName: "Fast", values: [{ value: "false" }, { value: "true" }] }],
-		variants: [{
-			params: [{ id: "fast", value: "true" }],
-			displayName: "Cursor Composer 2.5",
-			isDefault: true,
-		}],
+		variants: [
+			{
+				params: [{ id: "fast", value: "true" }],
+				displayName: "Cursor Composer 2.5",
+				isDefault: true,
+			},
+		],
 	},
 ];
 
 function createFastHarness(options: { modelId?: string; branch?: SessionEntry[] } = {}) {
 	const pi = createPiHarness();
 	const ctx = createExtensionTestContext({
-		model: options.modelId
-			? { ...makeModel(options.modelId), provider: "cursor", api: "cursor-sdk" }
-			: undefined,
+		model: options.modelId ? { ...makeModel(options.modelId), provider: "cursor", api: "cursor-sdk" } : undefined,
 		sessionManager: {
 			getBranch: vi.fn(() => options.branch ?? []),
 		},
@@ -82,8 +80,11 @@ describe("Cursor fast preference persistence", () => {
 		} else {
 			process.env.PI_CODING_AGENT_DIR = originalAgentDir;
 		}
-		if (originalHttp1Env === undefined) delete process.env[CURSOR_HTTP1_ENV];
-		else process.env[CURSOR_HTTP1_ENV] = originalHttp1Env;
+		if (originalHttp1Env === undefined) {
+			delete process.env[CURSOR_HTTP1_ENV];
+		} else {
+			process.env[CURSOR_HTTP1_ENV] = originalHttp1Env;
+		}
 		rmSync(tmpAgentDir, { recursive: true, force: true });
 		vi.clearAllMocks();
 	});
@@ -117,7 +118,10 @@ describe("Cursor fast preference persistence", () => {
 
 		expect(readFileSync(getCursorSdkUserConfigPath(), "utf-8")).toBe(`{"secret":"${sentinel}`);
 		expect(pi.appendEntry).not.toHaveBeenCalled();
-		expect(ctx.ui.notify).toHaveBeenCalledWith(expect.stringContaining("Failed to save Cursor fast preference"), "error");
+		expect(ctx.ui.notify).toHaveBeenCalledWith(
+			expect.stringContaining("Failed to save Cursor fast preference"),
+			"error",
+		);
 		expect(vi.mocked(ctx.ui.notify).mock.calls.flat().join("\n")).not.toContain(sentinel);
 	});
 
@@ -170,7 +174,10 @@ describe("Cursor fast preference persistence", () => {
 
 		await commands.get("cursor-fast")!.handler("", commandCtx);
 
-		expect(ctx.ui.notify).toHaveBeenCalledWith(expect.stringContaining("Failed to save Cursor fast preference"), "error");
+		expect(ctx.ui.notify).toHaveBeenCalledWith(
+			expect.stringContaining("Failed to save Cursor fast preference"),
+			"error",
+		);
 		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:on");
 		expect(getEffectiveFastForModelId("composer-2")).toBe(true);
 		expect(pi.appendEntry).not.toHaveBeenCalled();
@@ -210,14 +217,16 @@ describe("Cursor fast preference persistence", () => {
 		"keeps failed append globally authoritative across tree restore (side effect: %s)",
 		async (sideEffect) => {
 			writeFileSync(getCursorSdkUserConfigPath(), JSON.stringify({ fastDefaults: { "composer-2": true } }));
-			const branch: SessionEntry[] = [{
-				type: "custom",
-				id: "existing-fast",
-				parentId: null,
-				timestamp: new Date(0).toISOString(),
-				customType: "cursor-fast-state",
-				data: { modelId: "composer-2", fast: true },
-			}];
+			const branch: SessionEntry[] = [
+				{
+					type: "custom",
+					id: "existing-fast",
+					parentId: null,
+					timestamp: new Date(0).toISOString(),
+					customType: "cursor-fast-state",
+					data: { modelId: "composer-2", fast: true },
+				},
+			];
 			const { pi, ctx, commandCtx, commands } = createFastHarness({ modelId: "composer-2", branch });
 			pi.appendEntry.mockImplementationOnce((customType, data) => {
 				if (sideEffect) {
@@ -246,16 +255,20 @@ describe("Cursor fast preference persistence", () => {
 
 	it("clears failed-append authority after a later successful append", async () => {
 		writeFileSync(getCursorSdkUserConfigPath(), JSON.stringify({ fastDefaults: { "composer-2": true } }));
-		const branch: SessionEntry[] = [{
-			type: "custom",
-			id: "initial-fast",
-			parentId: null,
-			timestamp: new Date(0).toISOString(),
-			customType: "cursor-fast-state",
-			data: { modelId: "composer-2", fast: true },
-		}];
+		const branch: SessionEntry[] = [
+			{
+				type: "custom",
+				id: "initial-fast",
+				parentId: null,
+				timestamp: new Date(0).toISOString(),
+				customType: "cursor-fast-state",
+				data: { modelId: "composer-2", fast: true },
+			},
+		];
 		const { pi, ctx, commandCtx, commands } = createFastHarness({ modelId: "composer-2", branch });
-		pi.appendEntry.mockImplementationOnce(() => { throw new Error("journal unavailable"); });
+		pi.appendEntry.mockImplementationOnce(() => {
+			throw new Error("journal unavailable");
+		});
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
 		await commands.get("cursor-fast")!.handler("", commandCtx);
@@ -275,16 +288,20 @@ describe("Cursor fast preference persistence", () => {
 
 	it("clears failed-append authority on session start", async () => {
 		writeFileSync(getCursorSdkUserConfigPath(), JSON.stringify({ fastDefaults: { "composer-2": true } }));
-		const branch: SessionEntry[] = [{
-			type: "custom",
-			id: "contrary-fast",
-			parentId: null,
-			timestamp: new Date(0).toISOString(),
-			customType: "cursor-fast-state",
-			data: { modelId: "composer-2", fast: true },
-		}];
+		const branch: SessionEntry[] = [
+			{
+				type: "custom",
+				id: "contrary-fast",
+				parentId: null,
+				timestamp: new Date(0).toISOString(),
+				customType: "cursor-fast-state",
+				data: { modelId: "composer-2", fast: true },
+			},
+		];
 		const { pi, ctx, commandCtx, commands } = createFastHarness({ modelId: "composer-2", branch });
-		pi.appendEntry.mockImplementationOnce(() => { throw new Error("journal unavailable"); });
+		pi.appendEntry.mockImplementationOnce(() => {
+			throw new Error("journal unavailable");
+		});
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
 		await commands.get("cursor-fast")!.handler("", commandCtx);
@@ -295,16 +312,20 @@ describe("Cursor fast preference persistence", () => {
 
 	it("keeps failed alias authority scoped away from legacy base-model preferences", async () => {
 		writeFileSync(getCursorSdkUserConfigPath(), JSON.stringify({ fastDefaults: { "composer-2-5": false } }));
-		const branch: SessionEntry[] = [{
-			type: "custom",
-			id: "legacy-fast",
-			parentId: null,
-			timestamp: new Date(0).toISOString(),
-			customType: "cursor-fast-state",
-			data: { baseModelId: "composer-2.5", fast: false },
-		}];
+		const branch: SessionEntry[] = [
+			{
+				type: "custom",
+				id: "legacy-fast",
+				parentId: null,
+				timestamp: new Date(0).toISOString(),
+				customType: "cursor-fast-state",
+				data: { baseModelId: "composer-2.5", fast: false },
+			},
+		];
 		const { pi, ctx, commandCtx, commands } = createFastHarness({ modelId: "composer-2-5", branch });
-		pi.appendEntry.mockImplementationOnce(() => { throw new Error("journal unavailable"); });
+		pi.appendEntry.mockImplementationOnce(() => {
+			throw new Error("journal unavailable");
+		});
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
 		await commands.get("cursor-fast")!.handler("", commandCtx);
@@ -337,12 +358,14 @@ describe("Cursor fast preference persistence", () => {
 		if (after.length === before.length) {
 			expect(after).toEqual(before);
 		} else {
-			expect(after).toEqual([...before, expect.objectContaining({
-				type: "custom",
-				customType: "cursor-fast-state",
-				data: { modelId: "composer-2", fast: false },
-			})]);
+			expect(after).toEqual([
+				...before,
+				expect.objectContaining({
+					type: "custom",
+					customType: "cursor-fast-state",
+					data: { modelId: "composer-2", fast: false },
+				}),
+			]);
 		}
 	});
-
 });

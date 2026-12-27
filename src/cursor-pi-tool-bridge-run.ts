@@ -51,7 +51,7 @@ interface PendingBridgeCall {
 	disposition: "queued" | "dispatched" | "settled";
 	readonly resolve: (result: CallToolResult) => void;
 	readonly reject: (error: Error) => void;
-	readonly signal?: AbortSignal;
+	readonly signal?: AbortSignal | undefined;
 	readonly onAbort: () => void;
 	timeout?: ReturnType<typeof setTimeout>;
 }
@@ -113,7 +113,9 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 	}
 
 	async start(): Promise<void> {
-		if (!this.enabled) return;
+		if (!this.enabled) {
+			return;
+		}
 		await this.createMcpServer();
 		const endpointUrl = await this.registry.registerRun(this.endpointPath, this);
 		this.mcpServers = { [MCP_SERVER_NAME]: { type: "http", url: endpointUrl } };
@@ -149,7 +151,9 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 
 	takeQueuedToolRequests(): CursorPiBridgeToolRequest[] {
 		const queued = this.queuedCalls();
-		for (const pending of queued) pending.disposition = "dispatched";
+		for (const pending of queued) {
+			pending.disposition = "dispatched";
+		}
 		return queued.map((pending) => pending.request);
 	}
 
@@ -160,7 +164,9 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 			return;
 		}
 		this.toolRequestHandler = { kind: "attached", handler };
-		for (const pending of this.queuedCalls()) this.dispatchPendingToolRequest(pending, handler);
+		for (const pending of this.queuedCalls()) {
+			this.dispatchPendingToolRequest(pending, handler);
+		}
 	}
 
 	setDebugRecorder(recorder?: CursorPiToolBridgeRunOptions["debugRecorder"]): void {
@@ -181,18 +187,26 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 		let resolvedCount = 0;
 		for (const toolResult of toolResults) {
 			const pending = this.pendingByPiToolCallId.get(toolResult.toolCallId);
-			if (!pending) continue;
+			if (!pending) {
+				continue;
+			}
 			this.resolvePending(pending, {
 				content: convertPiContentToMcpContent(toolResult.content),
 				isError: toolResult.isError || undefined,
 			});
 			resolvedCount += 1;
 		}
-		if (resolvedCount > 0) await waitForProtocolFlush();
+		if (resolvedCount > 0) {
+			await waitForProtocolFlush();
+		}
 	}
 
 	async resolveToolResultsFromContext(context: Context): Promise<void> {
-		await this.resolveToolResults(context.messages.map(asToolResultMessage).filter((message): message is ToolResultMessage => message !== undefined));
+		await this.resolveToolResults(
+			context.messages
+				.map(asToolResultMessage)
+				.filter((message): message is ToolResultMessage => message !== undefined),
+		);
 	}
 
 	hasPendingPiToolCallId(piToolCallId: string): boolean {
@@ -205,12 +219,16 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 
 	onPendingToolCallsChanged(listener: () => void): () => void {
 		this.pendingToolCallListeners.add(listener);
-		return () => { this.pendingToolCallListeners.delete(listener); };
+		return () => {
+			this.pendingToolCallListeners.delete(listener);
+		};
 	}
 
 	private notifyPendingToolCallsChanged(): void {
 		for (const listener of this.pendingToolCallListeners) {
-			try { listener(); } catch {
+			try {
+				listener();
+			} catch {
 				// Observers must not prevent call registration or protocol settlement.
 			}
 		}
@@ -218,22 +236,34 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 
 	cancelPendingPiToolCallId(piToolCallId: string, reason: string): boolean {
 		const pending = this.pendingByPiToolCallId.get(piToolCallId);
-		if (!pending) return false;
+		if (!pending) {
+			return false;
+		}
 		this.rejectPending(pending, new Error(reason), "cancelled");
 		return true;
 	}
 
 	isBridgeMcpToolCall(toolCall: unknown): boolean {
 		const record = asRecord(toolCall);
-		if (!record) return false;
+		if (!record) {
+			return false;
+		}
 		const toolName = getFirstStringByKeys(record, ["name", "toolName", "mcpToolName"], { nonEmpty: true });
-		if (toolName && this.knownMcpToolNames.has(toolName)) return true;
+		if (toolName && this.knownMcpToolNames.has(toolName)) {
+			return true;
+		}
 
 		const isMcpEnvelope = toolName === "mcp" || toolName === MCP_SERVER_NAME;
-		const cursorMcpCallId = getFirstStringByKeys(record, ["call_id", "callId", "id", "toolCallId", "requestId"], { nonEmpty: true });
-		if (cursorMcpCallId && this.knownCursorMcpCallIds.has(cursorMcpCallId) && isMcpEnvelope) return true;
+		const cursorMcpCallId = getFirstStringByKeys(record, ["call_id", "callId", "id", "toolCallId", "requestId"], {
+			nonEmpty: true,
+		});
+		if (cursorMcpCallId && this.knownCursorMcpCallIds.has(cursorMcpCallId) && isMcpEnvelope) {
+			return true;
+		}
 
-		if (containsKnownMcpToolName(toolCall, this.knownMcpToolNames)) return true;
+		if (containsKnownMcpToolName(toolCall, this.knownMcpToolNames)) {
+			return true;
+		}
 
 		return false;
 	}
@@ -249,7 +279,9 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 				cancelledRequestCount: calls.length,
 			});
 		}
-		for (const pending of calls) this.rejectAndAbortPending(pending, error, "cancelled");
+		for (const pending of calls) {
+			this.rejectAndAbortPending(pending, error, "cancelled");
+		}
 	}
 
 	private get disposed(): boolean {
@@ -265,10 +297,7 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 		this.cancel("Cursor pi tool bridge run disposed");
 		this.pendingToolCallListeners.clear();
 		await waitForProtocolFlush();
-		await Promise.allSettled([
-			this.mcpTransport?.close(),
-			this.mcpServer?.close(),
-		]);
+		await Promise.allSettled([this.mcpTransport?.close(), this.mcpServer?.close()]);
 		await this.registry.unregisterRun(this.endpointPath, this);
 		this.emitDiagnostic({
 			event: "run_disposed",
@@ -309,7 +338,12 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 		await server.connect(transport);
 	}
 
-	private enqueueToolRequest(mcpToolName: string, argsValue: unknown, cursorMcpCallId: string, signal?: AbortSignal): Promise<CallToolResult> {
+	private enqueueToolRequest(
+		mcpToolName: string,
+		argsValue: unknown,
+		cursorMcpCallId: string,
+		signal?: AbortSignal,
+	): Promise<CallToolResult> {
 		const piToolName = this.snapshot.mcpToolNameToPiToolName.get(mcpToolName);
 		if (!piToolName) {
 			return Promise.resolve({
@@ -317,7 +351,9 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 				isError: true,
 			});
 		}
-		if (this.disposed) return Promise.reject(new Error("Cursor pi tool bridge run is disposed"));
+		if (this.disposed) {
+			return Promise.reject(new Error("Cursor pi tool bridge run is disposed"));
+		}
 
 		this.toolCallCounter += 1;
 		const bridgeCallId = `${this.id}-bridge-${this.toolCallCounter}`;
@@ -363,7 +399,9 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 			}
 			this.emitRequestQueuedDiagnostic(request);
 			this.recordBridgeRaw({ kind: "queued", request });
-			if (handlerState.kind === "attached") this.dispatchPendingToolRequest(pending, handlerState.handler);
+			if (handlerState.kind === "attached") {
+				this.dispatchPendingToolRequest(pending, handlerState.handler);
+			}
 		});
 	}
 
@@ -372,11 +410,10 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 	}
 
 	/** Hands a still-queued call to its handler exactly once. */
-	private dispatchPendingToolRequest(
-		pending: PendingBridgeCall,
-		handler: CursorPiToolRequestHandler,
-	): void {
-		if (pending.disposition !== "queued") return;
+	private dispatchPendingToolRequest(pending: PendingBridgeCall, handler: CursorPiToolRequestHandler): void {
+		if (pending.disposition !== "queued") {
+			return;
+		}
 		pending.disposition = "dispatched";
 		try {
 			handler(pending.request);
@@ -386,16 +423,22 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 	}
 
 	private rejectQueuedToolRequestsWithoutHandler(reason: string): void {
-		for (const pending of this.queuedCalls()) this.rejectPending(pending, new Error(reason), "cancelled");
+		for (const pending of this.queuedCalls()) {
+			this.rejectPending(pending, new Error(reason), "cancelled");
+		}
 	}
 
 	/** The only way out of pending: clears the MCP abort listener and deadline, leaves the index, then answers Cursor once. */
 	private settle(pending: PendingBridgeCall, outcome: PendingBridgeCallOutcome): boolean {
-		if (pending.disposition === "settled") return false;
+		if (pending.disposition === "settled") {
+			return false;
+		}
 		pending.disposition = "settled";
 		pending.signal?.removeEventListener("abort", pending.onAbort);
 		clearTimeout(pending.timeout);
-		if (this.pendingByPiToolCallId.delete(pending.request.piToolCallId)) this.notifyPendingToolCallsChanged();
+		if (this.pendingByPiToolCallId.delete(pending.request.piToolCallId)) {
+			this.notifyPendingToolCallsChanged();
+		}
 		if (outcome.kind === "resolved") {
 			this.emitRequestResolvedDiagnostic(pending.request, outcome.result.isError === true);
 			this.recordBridgeRaw({ kind: "resolved", request: pending.request, result: outcome.result });
@@ -417,7 +460,11 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 		this.settle(pending, { kind: "resolved", result });
 	}
 
-	private rejectPending(pending: PendingBridgeCall, error: Error, kind: CursorPiToolBridgeRejectionKind = "error"): boolean {
+	private rejectPending(
+		pending: PendingBridgeCall,
+		error: Error,
+		kind: CursorPiToolBridgeRejectionKind = "error",
+	): boolean {
 		return this.settle(pending, { kind: "rejected", error, rejectionKind: kind });
 	}
 
@@ -460,7 +507,10 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 		this.emitDiagnostic({ event: "request_resolved", ...this.requestDiagnosticFields(request), isError });
 	}
 
-	private emitRequestRejectedDiagnostic(request: CursorPiBridgeToolRequest, rejectionKind: CursorPiToolBridgeRejectionKind): void {
+	private emitRequestRejectedDiagnostic(
+		request: CursorPiBridgeToolRequest,
+		rejectionKind: CursorPiToolBridgeRejectionKind,
+	): void {
 		this.emitDiagnostic({ event: "request_rejected", ...this.requestDiagnosticFields(request), rejectionKind });
 	}
 

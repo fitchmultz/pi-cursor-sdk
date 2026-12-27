@@ -25,13 +25,19 @@ export function isCursorShellToolCall(toolCall: unknown): boolean {
 }
 
 export function getCursorShellOutputDelta(update: InteractionUpdate): CursorShellOutputDelta | undefined {
-	if (update.type !== "shell-output-delta") return undefined;
+	if (update.type !== "shell-output-delta") {
+		return undefined;
+	}
 	const event = getField(update, "event");
 	const eventCase = getField(event, "case");
-	if (eventCase !== "stdout" && eventCase !== "stderr") return undefined;
+	if (eventCase !== "stdout" && eventCase !== "stderr") {
+		return undefined;
+	}
 	const value = getField(event, "value");
 	const data = getField(value, "data");
-	if (typeof data !== "string" || data.length === 0) return undefined;
+	if (typeof data !== "string" || data.length === 0) {
+		return undefined;
+	}
 	return { stream: eventCase, data };
 }
 
@@ -47,7 +53,9 @@ export function formatCursorShellOutputProgressText(
 	apiKey?: string,
 ): string | undefined {
 	const preview = getCursorShellOutputProgressPreview(progress.data);
-	if (!preview) return undefined;
+	if (!preview) {
+		return undefined;
+	}
 	return `Cursor shell ${progress.stream}: ${truncateCursorDisplayLine(scrubSensitiveText(preview, apiKey), 160)}\n`;
 }
 
@@ -55,22 +63,32 @@ export function mergeShellOutputDeltasIntoCursorToolCall(
 	toolCall: unknown,
 	deltas: CursorShellOutputDeltas | undefined,
 ): unknown {
-	if (!deltas) return toolCall;
+	if (!deltas) {
+		return toolCall;
+	}
 	const stdout = deltas.stdout.join("");
 	const stderr = deltas.stderr.join("");
-	if (!hasUsableText(stdout) && !hasUsableText(stderr)) return toolCall;
+	if (!hasUsableText(stdout) && !hasUsableText(stderr)) {
+		return toolCall;
+	}
 
 	const toolRecord = asRecord(toolCall);
 	const result = getField(toolRecord, "result");
 	const resultRecord = asRecord(result);
-	if (!toolRecord || !resultRecord || resultRecord.status !== "success") return toolCall;
+	if (!toolRecord || !resultRecord || resultRecord.status !== "success") {
+		return toolCall;
+	}
 
 	const value = getField(resultRecord, "value");
 	const valueRecord = asRecord(value);
 	const completedStdout = getField(valueRecord, "stdout");
 	const completedStderr = getField(valueRecord, "stderr");
-	if (hasUsableText(typeof completedStdout === "string" ? completedStdout : undefined)) return toolCall;
-	if (hasUsableText(typeof completedStderr === "string" ? completedStderr : undefined)) return toolCall;
+	if (hasUsableText(typeof completedStdout === "string" ? completedStdout : undefined)) {
+		return toolCall;
+	}
+	if (hasUsableText(typeof completedStderr === "string" ? completedStderr : undefined)) {
+		return toolCall;
+	}
 
 	return {
 		...toolRecord,
@@ -101,7 +119,9 @@ export class CursorShellOutputTracker {
 
 	onShellToolCleared(callId: string): void {
 		this.activeShellCallIds.delete(callId);
-		if (this.shellCallOutputs.get(callId)?.kind === "ambiguous") this.shellCallOutputs.delete(callId);
+		if (this.shellCallOutputs.get(callId)?.kind === "ambiguous") {
+			this.shellCallOutputs.delete(callId);
+		}
 	}
 
 	appendShellOutputDelta(delta: CursorShellOutputDelta): CursorShellOutputProgressDelta | undefined {
@@ -112,24 +132,34 @@ export class CursorShellOutputTracker {
 			return undefined;
 		}
 		const [callId] = this.activeShellCallIds;
-		if (!callId) return undefined;
+		if (!callId) {
+			return undefined;
+		}
 		let output = this.shellCallOutputs.get(callId);
 		if (!output) {
 			output = { kind: "collecting", deltas: { stdout: [], stderr: [] }, progressCount: 0 };
 			this.shellCallOutputs.set(callId, output);
 		}
-		if (output.kind === "ambiguous") return undefined;
+		if (output.kind === "ambiguous") {
+			return undefined;
+		}
 		output.deltas[delta.stream].push(delta.data);
 
-		if (!getCursorShellOutputProgressPreview(delta.data)) return undefined;
-		if (output.progressCount >= SHELL_OUTPUT_PROGRESS_MAX_DELTAS_PER_CALL) return undefined;
+		if (!getCursorShellOutputProgressPreview(delta.data)) {
+			return undefined;
+		}
+		if (output.progressCount >= SHELL_OUTPUT_PROGRESS_MAX_DELTAS_PER_CALL) {
+			return undefined;
+		}
 		output.progressCount += 1;
 		return { ...delta, callId };
 	}
 
 	takeDeltasForCall(callId: string): CursorShellOutputDeltas | undefined {
 		const output = this.shellCallOutputs.get(callId);
-		if (output?.kind !== "collecting") return undefined;
+		if (output?.kind !== "collecting") {
+			return undefined;
+		}
 		this.shellCallOutputs.delete(callId);
 		return output.deltas;
 	}

@@ -116,7 +116,9 @@ function defaultOutDir() {
 }
 
 function eventType(value) {
-	if (value && typeof value === "object" && typeof value.type === "string") return value.type;
+	if (value && typeof value === "object" && typeof value.type === "string") {
+		return value.type;
+	}
 	return "unknown";
 }
 
@@ -205,19 +207,16 @@ export function createEventJsonlSink(artifactDir, startedAt) {
 }
 
 function summarizeConversation(conversation) {
-	if (!conversation) return undefined;
-	if (Array.isArray(conversation)) return { turnCount: conversation.length };
+	if (!conversation) {
+		return undefined;
+	}
+	if (Array.isArray(conversation)) {
+		return { turnCount: conversation.length };
+	}
 	return conversation;
 }
 
-export function buildSummary({
-	artifactDir,
-	counts,
-	timing,
-	waitResult,
-	conversation,
-	includeConversation,
-}) {
+export function buildSummary({ artifactDir, counts, timing, waitResult, conversation, includeConversation }) {
 	return {
 		artifactDir,
 		files: {

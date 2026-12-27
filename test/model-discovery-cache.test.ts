@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelListItem } from "@cursor/sdk";
 import { fingerprintApiKey } from "../src/model-list-cache.js";
 import {
@@ -112,14 +112,23 @@ describe("discoverModels model-list cache", () => {
 		mockedList.mockResolvedValueOnce([MODEL]);
 		const catalogs: CursorModelCatalogProvenance[] = [];
 
-		const first = await discoverModels({ apiKey: process.env.CURSOR_API_KEY, onCatalog: (catalog) => catalogs.push(catalog) });
-		const second = await discoverModels({ apiKey: process.env.CURSOR_API_KEY, onCatalog: (catalog) => catalogs.push(catalog) });
+		const first = await discoverModels({
+			apiKey: process.env.CURSOR_API_KEY,
+			onCatalog: (catalog) => catalogs.push(catalog),
+		});
+		const second = await discoverModels({
+			apiKey: process.env.CURSOR_API_KEY,
+			onCatalog: (catalog) => catalogs.push(catalog),
+		});
 
 		expect(mockedList).toHaveBeenCalledTimes(1);
 		expect(second.map((model) => model.id)).toEqual(first.map((model) => model.id));
 		// Neither carries a fallback issue; only the response is live.
 		const keyFingerprint = fingerprintApiKey("cache-key");
-		expect(catalogs).toEqual([{ source: "live", keyFingerprint }, { source: "cache", keyFingerprint }]);
+		expect(catalogs).toEqual([
+			{ source: "live", keyFingerprint },
+			{ source: "cache", keyFingerprint },
+		]);
 	});
 
 	it("does not read the cache when disabled via env", async () => {
@@ -141,7 +150,14 @@ describe("discoverModels model-list cache", () => {
 		mockedList.mockResolvedValueOnce([MODEL]);
 		const issues: CursorModelFallbackIssue[] = [];
 
-		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY, onCatalog: ({ issue }) => { if (issue) issues.push(issue); } });
+		const models = await discoverModels({
+			apiKey: process.env.CURSOR_API_KEY,
+			onCatalog: ({ issue }) => {
+				if (issue) {
+					issues.push(issue);
+				}
+			},
+		});
 
 		expect(models.map((model) => model.id)).toEqual(["composer-2"]);
 		expect(issues).toEqual([]);
@@ -154,10 +170,19 @@ describe("discoverModels model-list cache", () => {
 
 		mockedList.mockRejectedValueOnce(new Error("network down"));
 		const issues: CursorModelFallbackIssue[] = [];
-		const refreshed = await discoverModels({ apiKey: process.env.CURSOR_API_KEY, forceRefresh: true, onCatalog: ({ issue }) => { if (issue) issues.push(issue); } });
+		const refreshed = await discoverModels({
+			apiKey: process.env.CURSOR_API_KEY,
+			forceRefresh: true,
+			onCatalog: ({ issue }) => {
+				if (issue) {
+					issues.push(issue);
+				}
+			},
+		});
 
 		expect(refreshed.map((model) => model.id)).toEqual(["composer-2"]);
 		expect(issues).toHaveLength(1);
+		assert.isDefined(issues[0]);
 		expect(issues[0].reason).toBe("cached-after-error");
 		expect(issues[0].message).toContain("using cached Cursor model catalog");
 		expect(issues[0].errorMessage).toContain("network down");
@@ -170,9 +195,18 @@ describe("discoverModels model-list cache", () => {
 
 		mockedList.mockRejectedValueOnce({});
 		const issues: CursorModelFallbackIssue[] = [];
-		await discoverModels({ apiKey: process.env.CURSOR_API_KEY, forceRefresh: true, onCatalog: ({ issue }) => { if (issue) issues.push(issue); } });
+		await discoverModels({
+			apiKey: process.env.CURSOR_API_KEY,
+			forceRefresh: true,
+			onCatalog: ({ issue }) => {
+				if (issue) {
+					issues.push(issue);
+				}
+			},
+		});
 
 		expect(issues).toHaveLength(1);
+		assert.isDefined(issues[0]);
 		expect(issues[0].reason).toBe("cached-after-error");
 		expect(issues[0].errorMessage).toBe("Cursor SDK request failed without further error details.");
 		expect(issues[0].message).not.toMatch(/API key|\/login/);

@@ -15,7 +15,7 @@ import {
  */
 type CursorLiveSdkTurnUsageObservation =
 	| { kind: "awaiting" }
-	| { kind: "available"; usage?: CursorSdkTurnUsage }
+	| { kind: "available"; usage?: CursorSdkTurnUsage | undefined }
 	| { kind: "suppressed" };
 
 export interface CursorLiveRunAccountingState {
@@ -25,7 +25,7 @@ export interface CursorLiveRunAccountingState {
 }
 
 export interface CursorLiveSdkUsage {
-	turn?: CursorSdkTurnUsage;
+	turn?: CursorSdkTurnUsage | undefined;
 	spend: CursorSdkSpend;
 }
 
@@ -77,7 +77,9 @@ export class CursorLiveSdkUsageLedger {
 
 	noteModelCall(id: string): number {
 		const existing = this.seqById.get(id);
-		if (existing !== undefined) return existing;
+		if (existing !== undefined) {
+			return existing;
+		}
 		const seq = this.nextSeq;
 		this.nextSeq += 1;
 		this.seqById.set(id, seq);
@@ -91,7 +93,9 @@ export class CursorLiveSdkUsageLedger {
 
 	recordModelCallCompleted(id: string, usage: CursorSdkTurnUsage): void {
 		const seq = this.noteModelCall(id);
-		if (this.calls.has(id)) return;
+		if (this.calls.has(id)) {
+			return;
+		}
 		const call: ModelCall = { usage, seq, coveredByAggregate: false };
 		this.calls.set(id, call);
 		this.currentCalls.add(call);
@@ -99,7 +103,9 @@ export class CursorLiveSdkUsageLedger {
 
 	/** A known charge, including zero, rules out fallback pricing for this delivery. */
 	private ensureCharge(): CursorSdkTurnUsage[] {
-		if (this.pendingSpend.kind === "estimate") this.pendingSpend = { kind: "charge", entries: [] };
+		if (this.pendingSpend.kind === "estimate") {
+			this.pendingSpend = { kind: "charge", entries: [] };
+		}
 		return this.pendingSpend.entries;
 	}
 
@@ -108,7 +114,9 @@ export class CursorLiveSdkUsageLedger {
 		let latest = usage;
 		for (const call of this.currentCalls) {
 			latest = call.usage;
-			if (!aggregate) continue;
+			if (!aggregate) {
+				continue;
+			}
 			call.coveredByAggregate = true;
 			if (hasValidCursorSdkUsagePartition(call.usage)) {
 				this.ensureCharge().push(call.usage);
@@ -118,18 +126,26 @@ export class CursorLiveSdkUsageLedger {
 		if (aggregate) {
 			const charges = this.ensureCharge();
 			const residual = subtractCursorSdkUsage(aggregate, this.attributed);
-			if (residual.inputTokens > 0 || residual.outputTokens > 0) charges.push(residual);
+			if (residual.inputTokens > 0 || residual.outputTokens > 0) {
+				charges.push(residual);
+			}
 		}
 		this.currentCalls.clear();
 		this.attributed = ZERO_USAGE;
-		if (this.observation.kind !== "suppressed") this.observation = { kind: "available", usage: latest };
+		if (this.observation.kind !== "suppressed") {
+			this.observation = { kind: "available", usage: latest };
+		}
 	}
 
 	/**
 	 * Use the latest represented model call for context occupancy; charge every new call or its
 	 * aggregate exactly once. Mark emitted calls even when the SDK hasn't reported their usage yet.
 	 */
-	takeUsage({ modelCallIds = [], terminal = false, estimateMissingSpend = false }: CursorLiveSdkUsageDelivery = {}): CursorLiveSdkUsage {
+	takeUsage({
+		modelCallIds = [],
+		terminal = false,
+		estimateMissingSpend = false,
+	}: CursorLiveSdkUsageDelivery = {}): CursorLiveSdkUsage {
 		const observation = this.observation;
 		let turn: CursorSdkTurnUsage | undefined;
 		this.observation = this.hasUntakenTurn ? { kind: "awaiting" } : { kind: "suppressed" };
@@ -139,7 +155,9 @@ export class CursorLiveSdkUsageLedger {
 				this.ensureCharge();
 			} else if (hasValidCursorSdkUsagePartition(call.usage)) {
 				this.ensureCharge().push(call.usage);
-				if (current) this.attributed = addCursorSdkUsage(this.attributed, call.usage);
+				if (current) {
+					this.attributed = addCursorSdkUsage(this.attributed, call.usage);
+				}
 			}
 		};
 		for (const id of modelCallIds) {
@@ -148,7 +166,9 @@ export class CursorLiveSdkUsageLedger {
 			const call = this.calls.get(id);
 			// Preserve the tombstone even if completion arrives after the tool turn.
 			this.calls.set(id, "emitted");
-			if (!call || call === "emitted") continue;
+			if (!call || call === "emitted") {
+				continue;
+			}
 			turn = call.usage;
 			chargeCall(call);
 		}
@@ -158,7 +178,9 @@ export class CursorLiveSdkUsageLedger {
 		if (terminal) {
 			let untakenTurn: CursorSdkTurnUsage | undefined;
 			for (const [id, call] of this.calls) {
-				if (call === "emitted") continue;
+				if (call === "emitted") {
+					continue;
+				}
 				this.calls.set(id, "emitted");
 				chargeCall(call);
 				if (call.seq > this.representedSeq) {
@@ -171,7 +193,9 @@ export class CursorLiveSdkUsageLedger {
 			}
 		}
 		turn ??= observation.kind === "available" ? observation.usage : undefined;
-		if (!estimateMissingSpend) this.ensureCharge();
+		if (!estimateMissingSpend) {
+			this.ensureCharge();
+		}
 		const spend = this.pendingSpend;
 		this.pendingSpend = { kind: "estimate" };
 		return { turn, spend };
@@ -193,12 +217,20 @@ export function consumeCursorLiveToolResults(
 
 	for (const message of context.messages) {
 		const toolResult = asToolResultMessage(message);
-		if (!toolResult) continue;
-		if (consumedToolResultIds.has(toolResult.toolCallId)) continue;
-		if (!isMatchingToolResult(toolResult)) continue;
+		if (!toolResult) {
+			continue;
+		}
+		if (consumedToolResultIds.has(toolResult.toolCallId)) {
+			continue;
+		}
+		if (!isMatchingToolResult(toolResult)) {
+			continue;
+		}
 		consumedToolResultIds.add(toolResult.toolCallId);
 		toolResults.push(toolResult);
-		toolResultInputTokens += estimateCursorPromptMessageTokens(toolResult, { charsPerToken: CURSOR_APPROX_CHARS_PER_TOKEN });
+		toolResultInputTokens += estimateCursorPromptMessageTokens(toolResult, {
+			charsPerToken: CURSOR_APPROX_CHARS_PER_TOKEN,
+		});
 	}
 
 	return {

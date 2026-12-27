@@ -5,19 +5,19 @@ on:
     inputs:
       automation-ref:
         type: string
-        default: ''
+        default: ""
       fork-artifact:
         description: Fork host prepared in this release run
         type: string
-        default: ''
+        default: ""
       official-version:
         description: Official stable version resolved for this run; blank resolves latest
         type: string
-        default: ''
+        default: ""
       fork-ref:
         description: Maintained fork commit resolved for this run; blank resolves main
         type: string
-        default: ''
+        default: ""
 
 jobs:
   resolve:
@@ -41,7 +41,7 @@ jobs:
       actions: read
       contents: read
     env:
-      PI_OFFLINE: '1'
+      PI_OFFLINE: "1"
       PI_CURSOR_SETTING_SOURCES: none
     steps:
       - name: Require resolved latest hosts
@@ -54,7 +54,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.22.3'
+          node-version: "24.22.3"
           cache: npm
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,7 +101,7 @@ jobs:
     permissions:
       contents: read
     env:
-      PI_OFFLINE: '1'
+      PI_OFFLINE: "1"
       PI_CURSOR_SETTING_SOURCES: none
     steps:
       - name: Require resolved latest hosts
@@ -114,7 +114,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.22.3'
+          node-version: "24.22.3"
           cache: npm
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

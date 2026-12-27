@@ -84,9 +84,11 @@ const fixture = JSON.parse(
 describe("installed Cursor SDK turn-ended usage contract", () => {
 	it("passes the same tool object to onStep before the matching model-call ID arrives in onDelta", async () => {
 		const modules = (await installedCursorModules())("./src/agent/run-interaction-accumulator.ts");
-		const Accumulator = Object.values(modules).find((value) =>
-			typeof value === "function" && typeof value.prototype?.apply === "function" &&
-			typeof value.prototype?.flushPendingStep === "function",
+		const Accumulator = Object.values(modules).find(
+			(value) =>
+				typeof value === "function" &&
+				typeof value.prototype?.apply === "function" &&
+				typeof value.prototype?.flushPendingStep === "function",
 		) as new (options: {
 			onStep(event: { step: { message: unknown } }): void;
 			onDelta(event: { update: InteractionUpdate }): void;
@@ -120,18 +122,24 @@ describe("installed Cursor SDK turn-ended usage contract", () => {
 		// The SDK documents the raw semantics this provider already mapped from observation.
 		const deltaTypes = readFileSync(join(sdkRoot, "dist/esm/vendor/cursor-sdk-shared/delta-types.d.ts"), "utf8");
 		const normalizedDeltaTypes = deltaTypes.replace(/\s*\*\s*/g, " ");
-		expect(normalizedDeltaTypes).toContain("`turn-ended` usage: `inputTokens` is the whole prompt, cache reads and writes included");
+		expect(normalizedDeltaTypes).toContain(
+			"`turn-ended` usage: `inputTokens` is the whole prompt, cache reads and writes included",
+		);
 		expect(normalizedDeltaTypes).toContain(
 			"One model call's tokens, sent when the call finishes. Counted like `turn-ended` usage: `inputTokens` is the whole prompt, cache reads and writes included. The turn's `turn-ended` usage is the turn's total. /\nexport declare const ModelCallCompletedUpdateSchema:",
 		);
 
 		// Published toTokenUsage/sumTokenUsage: totalTokens = inputTokens + outputTokens. Cache fields are not added again.
 		const transformSource = (await installedCursorModules()).factorySource("./src/agent/usage-types.ts");
-		const totals = [...transformSource.matchAll(
-			/\{inputTokens:([\w$]+),outputTokens:([\w$]+),cacheReadTokens:[\w$]+,cacheWriteTokens:[\w$]+,totalTokens:([^,}]+)[,}]/g,
-		)];
+		const totals = [
+			...transformSource.matchAll(
+				/\{inputTokens:([\w$]+),outputTokens:([\w$]+),cacheReadTokens:[\w$]+,cacheWriteTokens:[\w$]+,totalTokens:([^,}]+)[,}]/g,
+			),
+		];
 		expect(totals).toHaveLength(2);
-		for (const [, input, output, total] of totals) expect(total).toBe(`${input}+${output}`);
+		for (const [, input, output, total] of totals) {
+			expect(total).toBe(`${input}+${output}`);
+		}
 		expect(fixture.installedSdkPublishedTransform.totalTokensFormula).toBe("inputTokens + outputTokens");
 
 		const [first, second] = fixture.observedRawTurnEnded;
@@ -170,9 +178,9 @@ describe("installed Cursor SDK turn-ended usage contract", () => {
 			// The stale trusted occupancy floor must not override fresh LOCAL turn counts.
 			applyCursorUsage(partial, model, context, 7, { runtime: "local", turn: turn!, occupancyFloor: 100000 });
 			expect(partial.usage).toMatchObject(fixture.expectedPiMappingFromRawTurnEnded[index]!);
-			expect(
-				partial.usage.input + partial.usage.cacheRead + partial.usage.cacheWrite + partial.usage.output,
-			).toBe(partial.usage.totalTokens);
+			expect(partial.usage.input + partial.usage.cacheRead + partial.usage.cacheWrite + partial.usage.output).toBe(
+				partial.usage.totalTokens,
+			);
 			// Explicitly reject the additive four-field total (published by SDK 1.0.x) for raw local turn-ended samples.
 			const additiveFourFieldTotal =
 				sample.usage.inputTokens +
@@ -188,7 +196,11 @@ describe("installed Cursor SDK turn-ended usage contract", () => {
 			const modelCallUsage = readCursorSdkModelCallUsageFromUpdate(modelCallUpdate);
 			expect(modelCallUsage).toEqual(sample.usage);
 			const modelCallPartial = makeAssistantMessage();
-			applyCursorUsage(modelCallPartial, model, context, 7, { runtime: "local", turn: modelCallUsage!, occupancyFloor: 100000 });
+			applyCursorUsage(modelCallPartial, model, context, 7, {
+				runtime: "local",
+				turn: modelCallUsage!,
+				occupancyFloor: 100000,
+			});
 			expect(modelCallPartial.usage).toMatchObject(fixture.expectedPiMappingFromRawTurnEnded[index]!);
 		}
 	});

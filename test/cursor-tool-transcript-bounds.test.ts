@@ -4,9 +4,7 @@ import { CURSOR_REPLAY_ACTIVITY_TOOL_NAME } from "../src/cursor-tool-presentatio
 import { buildCursorPiToolDisplay, formatCursorToolTranscript } from "../src/cursor-tool-transcript.js";
 import { getCursorDisplayDetailSummary } from "./helpers/cursor-display-details.js";
 
-
 describe("formatCursorToolTranscript bounds and aliases", () => {
-
 	it("normalizes replay-only Cursor edit and write paths for pi display", () => {
 		const editDisplay = buildCursorPiToolDisplay(
 			{
@@ -47,19 +45,32 @@ describe("formatCursorToolTranscript bounds and aliases", () => {
 			{ cwd: "/repo" },
 		);
 
-		expect(editDisplay.args).toEqual({ path: "src/index.ts", activityTitle: "Cursor edit", activitySummary: "src/index.ts" });
+		expect(editDisplay.args).toEqual({
+			path: "src/index.ts",
+			activityTitle: "Cursor edit",
+			activitySummary: "src/index.ts",
+		});
 		expect(nativeEditDisplay.args).toEqual({ path: "src/index.ts", edits: [{ oldText: "old", newText: "new" }] });
-		expect(pathOnlyWriteDisplay.args).toEqual({ path: "new.txt", activityTitle: "Cursor write", activitySummary: "new.txt" });
+		expect(pathOnlyWriteDisplay.args).toEqual({
+			path: "new.txt",
+			activityTitle: "Cursor write",
+			activitySummary: "new.txt",
+		});
 		expect(contentWriteDisplay.args).toEqual({ path: "new.txt", content: "hello\n" });
 		expect(editDisplay.toolName).toBe(CURSOR_REPLAY_ACTIVITY_TOOL_NAME);
 		expect(nativeEditDisplay.toolName).toBe("edit");
 		expect(pathOnlyWriteDisplay.toolName).toBe(CURSOR_REPLAY_ACTIVITY_TOOL_NAME);
 		expect(contentWriteDisplay.toolName).toBe("write");
-		expect(editDisplay.result.content[0].text).toContain("edit src/index.ts");
-		expect(pathOnlyWriteDisplay.result.content[0].text).toContain("write new.txt");
-		expect(pathOnlyWriteDisplay.result.details).toMatchObject({ variant: "activity", sourceToolName: "write", title: "Cursor write", path: "new.txt" });
-		expect(editDisplay.result.content[0].text).toContain("--- a/src/index.ts\n+++ b/src/index.ts");
-		expect(editDisplay.result.content[0].text).not.toContain("/repo");
+		expect(editDisplay.result.content[0]?.text).toContain("edit src/index.ts");
+		expect(pathOnlyWriteDisplay.result.content[0]?.text).toContain("write new.txt");
+		expect(pathOnlyWriteDisplay.result.details).toMatchObject({
+			variant: "activity",
+			sourceToolName: "write",
+			title: "Cursor write",
+			path: "new.txt",
+		});
+		expect(editDisplay.result.content[0]?.text).toContain("--- a/src/index.ts\n+++ b/src/index.ts");
+		expect(editDisplay.result.content[0]?.text).not.toContain("/repo");
 		expect(editDisplay.result.details).toMatchObject({
 			variant: "activity",
 			sourceToolName: "edit",
@@ -137,7 +148,7 @@ describe("formatCursorToolTranscript bounds and aliases", () => {
 		);
 
 		expect(display.args).toEqual({ path: "README.md" });
-		expect(display.result.content[0].text).toBe(
+		expect(display.result.content[0]?.text).toBe(
 			`${Array.from({ length: 20 }, (_, index) => `line ${index + 1}`).join("\n")}\n\n[5 more lines in file. Use offset=21 to continue.]`,
 		);
 	});
@@ -206,7 +217,10 @@ describe("formatCursorToolTranscript bounds and aliases", () => {
 		const emptyCursorGlobDisplay = buildCursorPiToolDisplay({
 			type: "glob",
 			args: { globPattern: "**/*.missing", targetDirectory: "src" },
-			result: { status: "success", value: { files: [], totalFiles: 0, clientTruncated: false, ripgrepTruncated: false } },
+			result: {
+				status: "success",
+				value: { files: [], totalFiles: 0, clientTruncated: false, ripgrepTruncated: false },
+			},
 		});
 
 		expect(grepDisplay).toMatchObject({
@@ -221,11 +235,11 @@ describe("formatCursorToolTranscript bounds and aliases", () => {
 			result: { content: [{ type: "text", text: "src/index.ts\nsrc/context.ts" }] },
 			isError: false,
 		});
-		expect(emptyGrepDisplay.result.content[0].text).toBe("(no matches)");
-		expect(emptyWorkspaceGrepDisplay.result.content[0].text).toBe("(no matches)");
-		expect(fileOnlyContentGrepDisplay.result.content[0].text).toBe("./package.json");
-		expect(emptyGlobDisplay.result.content[0].text).toBe("No files found matching pattern");
-		expect(emptyCursorGlobDisplay.result.content[0].text).toBe("No files found matching pattern");
+		expect(emptyGrepDisplay.result.content[0]?.text).toBe("(no matches)");
+		expect(emptyWorkspaceGrepDisplay.result.content[0]?.text).toBe("(no matches)");
+		expect(fileOnlyContentGrepDisplay.result.content[0]?.text).toBe("./package.json");
+		expect(emptyGlobDisplay.result.content[0]?.text).toBe("No files found matching pattern");
+		expect(emptyCursorGlobDisplay.result.content[0]?.text).toBe("No files found matching pattern");
 	});
 
 	it("bounds large Cursor read output", () => {
@@ -233,7 +247,10 @@ describe("formatCursorToolTranscript bounds and aliases", () => {
 			{
 				name: "read",
 				args: { path: "big.txt" },
-				result: { status: "success", value: { content: Array.from({ length: 20 }, (_, index) => `line ${index}`).join("\n") } },
+				result: {
+					status: "success",
+					value: { content: Array.from({ length: 20 }, (_, index) => `line ${index}`).join("\n") },
+				},
 			},
 			{ maxLines: 3, maxChars: 1000 },
 		);
@@ -280,11 +297,14 @@ describe("formatCursorToolTranscript bounds and aliases", () => {
 			isError: false,
 		});
 		expect(display.args.activitySummary).toContain("query=");
-		expect(display.result.content[0].text.length).toBeLessThan(1200);
+		expect(display.result.content[0]?.text.length).toBeLessThan(1200);
 	});
 
 	it("bounds unknown future Cursor tool error completions with neutral activity cards", () => {
-		const largeError = { message: "x".repeat(5000), details: Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`field-${index}`, "y".repeat(200)])) };
+		const largeError = {
+			message: "x".repeat(5000),
+			details: Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`field-${index}`, "y".repeat(200)])),
+		};
 		const toolCall = {
 			name: "futureBrokenWidget",
 			args: {
@@ -313,8 +333,8 @@ describe("formatCursorToolTranscript bounds and aliases", () => {
 			isError: true,
 		});
 		expect(display.args.activitySummary).toBeUndefined();
-		expect(display.result.content[0].text.length).toBeLessThan(1200);
-		expect(display.result.content[0].text).not.toContain("x".repeat(500));
+		expect(display.result.content[0]?.text.length).toBeLessThan(1200);
+		expect(display.result.content[0]?.text).not.toContain("x".repeat(500));
 		expect(getCursorDisplayDetailSummary(display)).toBeUndefined();
 		expect(JSON.stringify(display.result.details ?? {})).not.toContain("x".repeat(500));
 	});
@@ -330,7 +350,7 @@ describe("formatCursorToolTranscript bounds and aliases", () => {
 			expect(display.args).toMatchObject({
 				activityTitle: `Cursor ${inheritedName}`,
 			});
-				expect(display.result.details).toMatchObject({
+			expect(display.result.details).toMatchObject({
 				variant: "activity",
 				sourceToolName: CURSOR_REPLAY_UNREGISTERED_ACTIVITY_TOOL_NAME,
 				title: `Cursor ${inheritedName}`,

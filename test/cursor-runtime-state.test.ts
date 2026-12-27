@@ -4,13 +4,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { CURSOR_HTTP1_ENV, getCursorSdkUserConfigPath } from "../src/cursor-config.js";
-import {
-	__testUtils,
-	CURSOR_FOOTER_ENV,
-	registerCursorRuntimeControls,
-} from "../src/cursor-state.js";
+import { __testUtils, CURSOR_FOOTER_ENV, registerCursorRuntimeControls } from "../src/cursor-state.js";
 import { getCursorCliConfig, getCursorSessionConfig } from "../src/cursor-runtime-state.js";
 import {
 	__testUtils as cursorSessionScopeTestUtils,
@@ -46,16 +42,18 @@ const RUNTIME_ENV_NAMES = [
 	CURSOR_FOOTER_ENV,
 ] as const;
 
-function createCursorRuntimeHarness(options: {
-	branch?: SessionEntry[];
-	cursorRuntimeFlag?: string;
-	cursorCloudContextFlag?: string;
-	cursorCloudAckFlag?: boolean;
-	confirm?: boolean;
-	hasUI?: boolean;
-	cwd?: string;
-	projectTrusted?: boolean;
-} = {}) {
+function createCursorRuntimeHarness(
+	options: {
+		branch?: SessionEntry[];
+		cursorRuntimeFlag?: string;
+		cursorCloudContextFlag?: string;
+		cursorCloudAckFlag?: boolean;
+		confirm?: boolean;
+		hasUI?: boolean;
+		cwd?: string;
+		projectTrusted?: boolean;
+	} = {},
+) {
 	const pi = createPiHarness({
 		flagValues: {
 			"cursor-runtime": options.cursorRuntimeFlag ?? "",
@@ -111,52 +109,89 @@ describe("Cursor cloud runtime state", () => {
 			delete process.env[name];
 		}
 		__testUtils.resetCursorModeStateForTests();
-		modelDiscoveryTestUtils.registerModelItems([{
-			id: "gpt-5.5",
-			displayName: "GPT-5.5",
-			parameters: [
-				{ id: "context", displayName: "Context", values: [{ value: "1m" }] },
-				{ id: "fast", displayName: "Fast", values: [{ value: "false" }, { value: "true" }] },
-			],
-			variants: [{
-				params: [{ id: "context", value: "1m" }, { id: "fast", value: "false" }],
+		modelDiscoveryTestUtils.registerModelItems([
+			{
+				id: "gpt-5.5",
 				displayName: "GPT-5.5",
-				isDefault: true,
-			}],
-		}]);
+				parameters: [
+					{ id: "context", displayName: "Context", values: [{ value: "1m" }] },
+					{ id: "fast", displayName: "Fast", values: [{ value: "false" }, { value: "true" }] },
+				],
+				variants: [
+					{
+						params: [
+							{ id: "context", value: "1m" },
+							{ id: "fast", value: "false" },
+						],
+						displayName: "GPT-5.5",
+						isDefault: true,
+					},
+				],
+			},
+		]);
 	});
 
 	afterEach(() => {
-		if (originalAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-		else process.env.PI_CODING_AGENT_DIR = originalAgentDir;
+		if (originalAgentDir === undefined) {
+			delete process.env.PI_CODING_AGENT_DIR;
+		} else {
+			process.env.PI_CODING_AGENT_DIR = originalAgentDir;
+		}
 		for (const name of RUNTIME_ENV_NAMES) {
 			const value = originalEnv.get(name);
-			if (value === undefined) delete process.env[name];
-			else process.env[name] = value;
+			if (value === undefined) {
+				delete process.env[name];
+			} else {
+				process.env[name] = value;
+			}
 		}
 		originalEnv.clear();
 		rmSync(tmpAgentDir, { recursive: true, force: true });
 		vi.clearAllMocks();
 	});
 
-	it.each(["0", "false", "off", "none", "no", "disabled", " OFF "])("clears an existing footer when PI_CURSOR_FOOTER=%s", async value => {
-		const harness = createCursorRuntimeHarness();
-		await harness.pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, harness.ctx);
-		expect(harness.ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off");
-		process.env[CURSOR_FOOTER_ENV] = value;
-		await harness.pi.invokeEventWithContext("session_tree", { type: "session_tree", oldLeafId: null, newLeafId: null }, harness.ctx);
-		expect(harness.ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", undefined);
-		process.env[CURSOR_FOOTER_ENV] = "1";
-		await harness.pi.invokeEventWithContext("session_tree", { type: "session_tree", oldLeafId: null, newLeafId: null }, harness.ctx);
-		expect(harness.ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off");
-	});
+	it.each(["0", "false", "off", "none", "no", "disabled", " OFF "])(
+		"clears an existing footer when PI_CURSOR_FOOTER=%s",
+		async (value) => {
+			const harness = createCursorRuntimeHarness();
+			await harness.pi.invokeEventWithContext(
+				"session_start",
+				{ type: "session_start", reason: "startup" },
+				harness.ctx,
+			);
+			expect(harness.ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off");
+			process.env[CURSOR_FOOTER_ENV] = value;
+			await harness.pi.invokeEventWithContext(
+				"session_tree",
+				{ type: "session_tree", oldLeafId: null, newLeafId: null },
+				harness.ctx,
+			);
+			expect(harness.ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", undefined);
+			process.env[CURSOR_FOOTER_ENV] = "1";
+			await harness.pi.invokeEventWithContext(
+				"session_tree",
+				{ type: "session_tree", oldLeafId: null, newLeafId: null },
+				harness.ctx,
+			);
+			expect(harness.ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off");
+		},
+	);
 
-	it.each([undefined, "", "unknown", "1", "true", "on", "yes", "enabled"])("keeps the default footer visible for PI_CURSOR_FOOTER=%s", async value => {
-		if (value !== undefined) process.env[CURSOR_FOOTER_ENV] = value;
-		const harness = createCursorRuntimeHarness({ cursorRuntimeFlag: "cloud" });
-		await harness.pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, harness.ctx);
-		expect(harness.ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:cloud · fast:n/a");
-	});
+	it.each([undefined, "", "unknown", "1", "true", "on", "yes", "enabled"])(
+		"keeps the default footer visible for PI_CURSOR_FOOTER=%s",
+		async (value) => {
+			if (value !== undefined) {
+				process.env[CURSOR_FOOTER_ENV] = value;
+			}
+			const harness = createCursorRuntimeHarness({ cursorRuntimeFlag: "cloud" });
+			await harness.pi.invokeEventWithContext(
+				"session_start",
+				{ type: "session_start", reason: "startup" },
+				harness.ctx,
+			);
+			expect(harness.ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:cloud · fast:n/a");
+		},
+	);
 
 	it("rejects an invalid runtime before SDK creation with the footer hidden", async () => {
 		await resetCursorProviderTestState();
@@ -296,15 +331,24 @@ describe("Cursor cloud runtime state", () => {
 
 		expect(harness.confirm).toHaveBeenCalledOnce();
 		expect(harness.confirm).toHaveBeenCalledWith("Enable Cursor Cloud runtime?", expect.any(String));
-		const disclosure = vi.mocked(harness.ctx.ui.confirm).mock.calls[0][1];
-		for (const clause of ["remotely", "bootstrap opt-in", "Pi-local tools", "branch", "archive or delete", "Max Mode", "Cursor API pricing", "spend-limit"]) {
+		const disclosure = vi.mocked(harness.ctx.ui.confirm).mock.calls[0]?.[1];
+		for (const clause of [
+			"remotely",
+			"bootstrap opt-in",
+			"Pi-local tools",
+			"branch",
+			"archive or delete",
+			"Max Mode",
+			"Cursor API pricing",
+			"spend-limit",
+		]) {
 			expect(disclosure).toContain(clause);
 		}
 		expect(harness.pi.appendEntry).toHaveBeenCalledWith("cursor-runtime-state", {
 			runtime: "cloud",
 			cloudAcknowledged: true,
 		});
-		expect(harness.confirm.mock.invocationCallOrder[0]).toBeLessThan(harness.pi.appendEntry.mock.invocationCallOrder[0]);
+		expect(harness.confirm).toHaveBeenCalledBefore(harness.pi.appendEntry);
 	});
 
 	it("keeps cloud acknowledgement across cloud to local to cloud changes", async () => {
@@ -440,9 +484,15 @@ describe("Cursor cloud runtime state", () => {
 				writeFileSync(join(cwd, ".pi", "settings.json"), "{}\n");
 				mkdirSync(join(cwd, ".pi", "cursor-sdk.json"));
 			}
-			const harness = createCursorRuntimeHarness({ cwd, confirm: true });
-			if (cwd) cursorSessionScopeTestUtils.recordProjectTrustResolution(cwd);
-			await harness.pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, harness.ctx);
+			const harness = createCursorRuntimeHarness({ ...(cwd && { cwd }), confirm: true });
+			if (cwd) {
+				cursorSessionScopeTestUtils.recordProjectTrustResolution(cwd);
+			}
+			await harness.pi.invokeEventWithContext(
+				"session_start",
+				{ type: "session_start", reason: "startup" },
+				harness.ctx,
+			);
 
 			await harness.commands.get("cursor-runtime")!.handler(`cloud --save-${target}`, harness.commandCtx);
 
@@ -459,38 +509,37 @@ describe("Cursor cloud runtime state", () => {
 		},
 	);
 
-	it.each(["user", "project"] as const)(
-		"reports persisted %s config when the session append fails",
-		async (target) => {
-			const cwd = target === "project" ? join(tmpAgentDir, "partial-project") : undefined;
-			if (cwd) {
-				mkdirSync(join(cwd, ".pi"), { recursive: true });
-				writeFileSync(join(cwd, ".pi", "settings.json"), "{}\n");
-			}
-			const harness = createCursorRuntimeHarness({ cwd, confirm: true });
-			if (cwd) cursorSessionScopeTestUtils.recordProjectTrustResolution(cwd);
-			await harness.pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, harness.ctx);
-			harness.pi.appendEntry.mockImplementationOnce(() => {
-				throw new Error("journal unavailable");
-			});
+	it.each(["user", "project"] as const)("reports persisted %s config when the session append fails", async (target) => {
+		const cwd = target === "project" ? join(tmpAgentDir, "partial-project") : undefined;
+		if (cwd) {
+			mkdirSync(join(cwd, ".pi"), { recursive: true });
+			writeFileSync(join(cwd, ".pi", "settings.json"), "{}\n");
+		}
+		const harness = createCursorRuntimeHarness({ ...(cwd && { cwd }), confirm: true });
+		if (cwd) {
+			cursorSessionScopeTestUtils.recordProjectTrustResolution(cwd);
+		}
+		await harness.pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, harness.ctx);
+		harness.pi.appendEntry.mockImplementationOnce(() => {
+			throw new Error("journal unavailable");
+		});
 
-			await harness.commands.get("cursor-runtime")!.handler(`cloud --save-${target}`, harness.commandCtx);
+		await harness.commands.get("cursor-runtime")!.handler(`cloud --save-${target}`, harness.commandCtx);
 
-			const configPath = target === "user"
-				? join(tmpAgentDir, "cursor-sdk.json")
-				: join(cwd!, ".pi", "cursor-sdk.json");
-			expect(JSON.parse(readFileSync(configPath, "utf8"))).toMatchObject({ runtime: "cloud" });
-			expect(harness.ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:cloud · fast:n/a");
-			expect(harness.ctx.ui.notify).toHaveBeenCalledWith(
-				expect.stringContaining(`${target === "user" ? "User" : "Project"} config was saved, but persisting the session runtime entry failed.`),
-				"error",
-			);
-			expect(harness.ctx.ui.notify).toHaveBeenCalledWith(
-				expect.stringContaining(`Effective runtime is cloud (source: ${target})`),
-				"error",
-			);
-		},
-	);
+		const configPath = target === "user" ? join(tmpAgentDir, "cursor-sdk.json") : join(cwd!, ".pi", "cursor-sdk.json");
+		expect(JSON.parse(readFileSync(configPath, "utf8"))).toMatchObject({ runtime: "cloud" });
+		expect(harness.ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:cloud · fast:n/a");
+		expect(harness.ctx.ui.notify).toHaveBeenCalledWith(
+			expect.stringContaining(
+				`${target === "user" ? "User" : "Project"} config was saved, but persisting the session runtime entry failed.`,
+			),
+			"error",
+		);
+		expect(harness.ctx.ui.notify).toHaveBeenCalledWith(
+			expect.stringContaining(`Effective runtime is cloud (source: ${target})`),
+			"error",
+		);
+	});
 
 	it("keeps the session runtime when a session-only runtime entry cannot be appended", async () => {
 		const harness = createCursorRuntimeHarness({ confirm: true });
@@ -511,7 +560,11 @@ describe("Cursor cloud runtime state", () => {
 
 	it("saves acknowledged cloud runtime to user config", async () => {
 		const harness = createCursorRuntimeHarness({ confirm: true });
-		await harness.pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, harness.commandCtx);
+		await harness.pi.invokeEventWithContext(
+			"session_start",
+			{ type: "session_start", reason: "startup" },
+			harness.commandCtx,
+		);
 		await harness.commands.get("cursor-runtime")!.handler("cloud --save-user", harness.commandCtx);
 		expect(JSON.parse(readFileSync(join(tmpAgentDir, "cursor-sdk.json"), "utf8"))).toEqual({
 			runtime: "cloud",
@@ -524,8 +577,12 @@ describe("Cursor cloud runtime state", () => {
 		mkdirSync(join(cwd, ".pi"), { recursive: true });
 		const configPath = join(cwd, ".pi", "cursor-sdk.json");
 		writeFileSync(configPath, JSON.stringify({ runtime: "local" }));
-		const harness = createCursorRuntimeHarness({ cwd, confirm: true });
-		await harness.pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, harness.commandCtx);
+		const harness = createCursorRuntimeHarness({ ...(cwd && { cwd }), confirm: true });
+		await harness.pi.invokeEventWithContext(
+			"session_start",
+			{ type: "session_start", reason: "startup" },
+			harness.commandCtx,
+		);
 
 		await harness.commands.get("cursor-runtime")!.handler("cloud --save-project", harness.commandCtx);
 
@@ -547,7 +604,11 @@ describe("Cursor cloud runtime state", () => {
 		writeFileSync(configPath, JSON.stringify({ runtime: "local" }));
 		const harness = createCursorRuntimeHarness({ cwd, projectTrusted: false });
 		cursorSessionScopeTestUtils.recordProjectTrustResolution(cwd);
-		await harness.pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, harness.commandCtx);
+		await harness.pi.invokeEventWithContext(
+			"session_start",
+			{ type: "session_start", reason: "startup" },
+			harness.commandCtx,
+		);
 
 		await harness.commands.get("cursor-runtime")!.handler("cloud --save-project", harness.commandCtx);
 
@@ -572,7 +633,11 @@ describe("Cursor cloud runtime state", () => {
 		);
 		const harness = createCursorRuntimeHarness({ cwd });
 		cursorSessionScopeTestUtils.recordProjectTrustResolution(cwd);
-		await harness.pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, harness.commandCtx);
+		await harness.pi.invokeEventWithContext(
+			"session_start",
+			{ type: "session_start", reason: "startup" },
+			harness.commandCtx,
+		);
 		rmSync(settingsPath);
 
 		await harness.commands.get("cursor-runtime")!.handler("local --save-project", harness.commandCtx);
@@ -586,20 +651,29 @@ describe("Cursor cloud runtime state", () => {
 
 	it.each(["user", "project"] as const)("preserves forward-compatible fields on %s runtime save", async (target) => {
 		const cwd = join(tmpAgentDir, `future-${target}`);
-		const configPath = target === "user"
-			? join(tmpAgentDir, "cursor-sdk.json")
-			: join(cwd, ".pi", "cursor-sdk.json");
+		const configPath = target === "user" ? join(tmpAgentDir, "cursor-sdk.json") : join(cwd, ".pi", "cursor-sdk.json");
 		mkdirSync(target === "user" ? tmpAgentDir : join(cwd, ".pi"), { recursive: true });
-		if (target === "project") writeFileSync(join(cwd, ".pi", "settings.json"), "{}\n");
-		writeFileSync(configPath, JSON.stringify({
-			runtime: "local",
-			future: { enabled: true },
-			cloud: { acknowledged: false, futureCloud: "kept" },
-			local: { resume: false, futureLocal: 7 },
-		}));
-		const harness = createCursorRuntimeHarness({ cwd, confirm: true });
-		if (target === "project") cursorSessionScopeTestUtils.recordProjectTrustResolution(cwd);
-		await harness.pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, harness.commandCtx);
+		if (target === "project") {
+			writeFileSync(join(cwd, ".pi", "settings.json"), "{}\n");
+		}
+		writeFileSync(
+			configPath,
+			JSON.stringify({
+				runtime: "local",
+				future: { enabled: true },
+				cloud: { acknowledged: false, futureCloud: "kept" },
+				local: { resume: false, futureLocal: 7 },
+			}),
+		);
+		const harness = createCursorRuntimeHarness({ ...(cwd && { cwd }), confirm: true });
+		if (target === "project") {
+			cursorSessionScopeTestUtils.recordProjectTrustResolution(cwd);
+		}
+		await harness.pi.invokeEventWithContext(
+			"session_start",
+			{ type: "session_start", reason: "startup" },
+			harness.commandCtx,
+		);
 
 		await harness.commands.get("cursor-runtime")!.handler(`cloud --save-${target}`, harness.commandCtx);
 
@@ -614,29 +688,38 @@ describe("Cursor cloud runtime state", () => {
 		});
 	});
 
-	it.each(["user", "project"] as const)("rejects malformed %s config before write or session append", async (target) => {
-		const cwd = join(tmpAgentDir, `malformed-${target}`);
-		const configPath = target === "user"
-			? join(tmpAgentDir, "cursor-sdk.json")
-			: join(cwd, ".pi", "cursor-sdk.json");
-		mkdirSync(target === "user" ? tmpAgentDir : join(cwd, ".pi"), { recursive: true });
-		if (target === "project") writeFileSync(join(cwd, ".pi", "settings.json"), "{}\n");
-		const sentinel = "PI_CURSOR_MALFORMED_SECRET";
-		writeFileSync(configPath, `{"secret":"${sentinel}`);
-		const harness = createCursorRuntimeHarness({ cwd });
-		if (target === "project") cursorSessionScopeTestUtils.recordProjectTrustResolution(cwd);
-		await harness.pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, harness.commandCtx);
+	it.each(["user", "project"] as const)(
+		"rejects malformed %s config before write or session append",
+		async (target) => {
+			const cwd = join(tmpAgentDir, `malformed-${target}`);
+			const configPath = target === "user" ? join(tmpAgentDir, "cursor-sdk.json") : join(cwd, ".pi", "cursor-sdk.json");
+			mkdirSync(target === "user" ? tmpAgentDir : join(cwd, ".pi"), { recursive: true });
+			if (target === "project") {
+				writeFileSync(join(cwd, ".pi", "settings.json"), "{}\n");
+			}
+			const sentinel = "PI_CURSOR_MALFORMED_SECRET";
+			writeFileSync(configPath, `{"secret":"${sentinel}`);
+			const harness = createCursorRuntimeHarness({ cwd });
+			if (target === "project") {
+				cursorSessionScopeTestUtils.recordProjectTrustResolution(cwd);
+			}
+			await harness.pi.invokeEventWithContext(
+				"session_start",
+				{ type: "session_start", reason: "startup" },
+				harness.commandCtx,
+			);
 
-		await harness.commands.get("cursor-runtime")!.handler(`local --save-${target}`, harness.commandCtx);
+			await harness.commands.get("cursor-runtime")!.handler(`local --save-${target}`, harness.commandCtx);
 
-		expect(readFileSync(configPath, "utf8")).toBe(`{"secret":"${sentinel}`);
-		expect(harness.pi.appendEntry).not.toHaveBeenCalled();
-		expect(harness.ctx.ui.notify).toHaveBeenCalledWith(
-			expect.stringContaining(`Failed to save Cursor runtime preference to ${target} config`),
-			"error",
-		);
-		expect(vi.mocked(harness.ctx.ui.notify).mock.calls.flat().join("\n")).not.toContain(sentinel);
-	});
+			expect(readFileSync(configPath, "utf8")).toBe(`{"secret":"${sentinel}`);
+			expect(harness.pi.appendEntry).not.toHaveBeenCalled();
+			expect(harness.ctx.ui.notify).toHaveBeenCalledWith(
+				expect.stringContaining(`Failed to save Cursor runtime preference to ${target} config`),
+				"error",
+			);
+			expect(vi.mocked(harness.ctx.ui.notify).mock.calls.flat().join("\n")).not.toContain(sentinel);
+		},
+	);
 
 	it("saves a project cloud default without project acknowledgement in a trusted project", async () => {
 		const cwd = join(tmpAgentDir, "trusted-project");
@@ -646,9 +729,13 @@ describe("Cursor cloud runtime state", () => {
 			join(cwd, ".pi", "cursor-sdk.json"),
 			JSON.stringify({ fastDefaults: { "composer-2": false }, local: { resume: false } }),
 		);
-		const harness = createCursorRuntimeHarness({ cwd, confirm: true });
+		const harness = createCursorRuntimeHarness({ ...(cwd && { cwd }), confirm: true });
 		cursorSessionScopeTestUtils.recordProjectTrustResolution(cwd);
-		await harness.pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, harness.commandCtx);
+		await harness.pi.invokeEventWithContext(
+			"session_start",
+			{ type: "session_start", reason: "startup" },
+			harness.commandCtx,
+		);
 		await harness.commands.get("cursor-runtime")!.handler("cloud --save-project", harness.commandCtx);
 		expect(JSON.parse(readFileSync(join(cwd, ".pi", "cursor-sdk.json"), "utf8"))).toEqual({
 			fastDefaults: { "composer-2": false },
@@ -682,25 +769,36 @@ describe("Cursor cloud model selection", () => {
 		] as const;
 
 		for (const { modelId, flag } of cases) {
-			const pi = createPiHarness({ flagValues: {
-				"cursor-runtime": "cloud",
-				"cursor-cloud-allow-local-state": true,
-				"cursor-cloud-ack": true,
-				[flag]: true,
-			} });
+			const pi = createPiHarness({
+				flagValues: {
+					"cursor-runtime": "cloud",
+					"cursor-cloud-allow-local-state": true,
+					"cursor-cloud-ack": true,
+					[flag]: true,
+				},
+			});
 			registerCursorSessionScope(pi);
 			registerCursorNativeToolDisplayState(pi);
 			registerCursorRuntimeControls(pi);
 			await pi.runSessionStart({ model: makeModel(modelId) });
-			await collectEvents(streamCursor(makeModel(modelId), {
-				systemPrompt: "Be helpful.",
-				messages: [{ role: "user", content: "hello", timestamp: 1 }],
-			}, { apiKey: "test-key" }, captureProviderTestOwnership(makeModel(modelId), { messages: [] }, getCursorSessionScopeSnapshot(pi), pi)));
+			await collectEvents(
+				streamCursor(
+					makeModel(modelId),
+					{
+						systemPrompt: "Be helpful.",
+						messages: [{ role: "user", content: "hello", timestamp: 1 }],
+					},
+					{ apiKey: "test-key" },
+					captureProviderTestOwnership(makeModel(modelId), { messages: [] }, getCursorSessionScopeSnapshot(pi), pi),
+				),
+			);
 			await pi.runSessionShutdown({ reason: "quit" });
 		}
 
-		expect(mockedCreate.mock.calls.map((_, index) =>
-			getCreatedAgentOptions(index).model?.params?.find((param) => param.id === "fast")?.value,
-		)).toEqual(cases.map(({ expected }) => expected));
+		expect(
+			mockedCreate.mock.calls.map(
+				(_, index) => getCreatedAgentOptions(index).model?.params?.find((param) => param.id === "fast")?.value,
+			),
+		).toEqual(cases.map(({ expected }) => expected));
 	});
 });

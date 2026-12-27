@@ -17,10 +17,14 @@ function getMcpToolName(args: Record<string, unknown>): string | undefined {
 export function resolveTranscriptToolName(rawName: string, args: Record<string, unknown>): string {
 	const normalized = normalizeToolName(rawName);
 	const directWebKind = classifyCursorWebToolKind(rawName) ?? classifyCursorWebToolKind(normalized);
-	if (directWebKind) return directWebKind;
+	if (directWebKind) {
+		return directWebKind;
+	}
 	if (normalized === "mcp") {
 		const mcpWebKind = classifyCursorWebToolKind(getMcpToolName(args));
-		if (mcpWebKind) return mcpWebKind;
+		if (mcpWebKind) {
+			return mcpWebKind;
+		}
 	}
 	return normalized;
 }

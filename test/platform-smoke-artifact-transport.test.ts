@@ -1,5 +1,15 @@
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	readdirSync,
+	rmSync,
+	symlinkSync,
+	truncateSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -14,15 +24,20 @@ function encodeBinaryText(value: string, encoding: "utf16le" | "utf16be" | "utf3
 	if (encoding.startsWith("utf16")) {
 		const result = Buffer.from(value, "utf16le");
 		if (encoding === "utf16be") {
-			for (let index = 0; index < result.length; index += 2) [result[index], result[index + 1]] = [result[index + 1]!, result[index]!];
+			for (let index = 0; index < result.length; index += 2) {
+				[result[index], result[index + 1]] = [result[index + 1]!, result[index]!];
+			}
 		}
 		return result;
 	}
 	const codePoints = [...value].map((character) => character.codePointAt(0)!);
 	const result = Buffer.alloc(codePoints.length * 4);
 	for (let index = 0; index < codePoints.length; index++) {
-		if (encoding === "utf32le") result.writeUInt32LE(codePoints[index]!, index * 4);
-		else result.writeUInt32BE(codePoints[index]!, index * 4);
+		if (encoding === "utf32le") {
+			result.writeUInt32LE(codePoints[index]!, index * 4);
+		} else {
+			result.writeUInt32BE(codePoints[index]!, index * 4);
+		}
 	}
 	return result;
 }
@@ -32,21 +47,57 @@ describe("platform smoke artifact transport", () => {
 
 	const duplicateSecret = "credential-free-review-secret-123456789";
 	const duplicateCases = [
-		{ name: "auth field", text: `{"apiKey":"${duplicateSecret}","apiKey":"placeholder"}`, violation: "potential auth/token assignment" },
-		{ name: "escaped key and value", text: String.raw`{"api\u004bey":"credential-free-review-\u0073ecret-123456789","apiKey":"placeholder"}`, violation: "potential auth/token assignment" },
-		{ name: "overwritten container", text: `{"nested":[{"apiKey":"${duplicateSecret}"}],"nested":{}}`, violation: "potential auth/token assignment" },
+		{
+			name: "auth field",
+			text: `{"apiKey":"${duplicateSecret}","apiKey":"placeholder"}`,
+			violation: "potential auth/token assignment",
+		},
+		{
+			name: "escaped key and value",
+			text: String.raw`{"api\u004bey":"credential-free-review-\u0073ecret-123456789","apiKey":"placeholder"}`,
+			violation: "potential auth/token assignment",
+		},
+		{
+			name: "overwritten container",
+			text: `{"nested":[{"apiKey":"${duplicateSecret}"}],"nested":{}}`,
+			violation: "potential auth/token assignment",
+		},
 		{ name: "numeric token", text: '{"token":123456789012,"token":1}', violation: "potential auth/token assignment" },
-		{ name: "numeric overflow", text: `{"token":${"7".repeat(400)},"token":1}`, violation: "potential auth/token assignment" },
-		{ name: "bearer in array", text: `[{"text":"Bearer ${duplicateSecret}","text":null}]`, violation: "potential bearer token" },
-		{ name: "credential URL", text: '{"url":"https://user:password@example.com/repo","url":"@scope/pkg"}', violation: "potential credential-bearing URL" },
-		{ name: "literal escaped value", text: String.raw`{"value":"credential-free-review-\u0073ecret-123456789","value":false}`, violation: "CURSOR_API_KEY literal found" },
-		{ name: "literal escaped key in overwritten object", text: String.raw`{"nested":{"credential-free-review-\u0073ecret-123456789":1},"nested":[]}`, violation: "CURSOR_API_KEY literal found" },
-	].flatMap((fixture) => [false, true]
-		.filter((withEnv) => withEnv || fixture.violation !== "CURSOR_API_KEY literal found")
-		.map((withEnv) => ({ ...fixture, withEnv })));
+		{
+			name: "numeric overflow",
+			text: `{"token":${"7".repeat(400)},"token":1}`,
+			violation: "potential auth/token assignment",
+		},
+		{
+			name: "bearer in array",
+			text: `[{"text":"Bearer ${duplicateSecret}","text":null}]`,
+			violation: "potential bearer token",
+		},
+		{
+			name: "credential URL",
+			text: '{"url":"https://user:password@example.com/repo","url":"@scope/pkg"}',
+			violation: "potential credential-bearing URL",
+		},
+		{
+			name: "literal escaped value",
+			text: String.raw`{"value":"credential-free-review-\u0073ecret-123456789","value":false}`,
+			violation: "CURSOR_API_KEY literal found",
+		},
+		{
+			name: "literal escaped key in overwritten object",
+			text: String.raw`{"nested":{"credential-free-review-\u0073ecret-123456789":1},"nested":[]}`,
+			violation: "CURSOR_API_KEY literal found",
+		},
+	].flatMap((fixture) =>
+		[false, true]
+			.filter((withEnv) => withEnv || fixture.violation !== "CURSOR_API_KEY literal found")
+			.map((withEnv) => ({ ...fixture, withEnv })),
+	);
 
 	it.each(["metadata.json", "session.jsonl"])("never bundles overwritten secret members in %s", async (path) => {
-		const { buildPlatformArtifactBundle, extractPlatformArtifactBundle, formatPlatformArtifactBundle } = await import(artifactsModule);
+		const { buildPlatformArtifactBundle, extractPlatformArtifactBundle, formatPlatformArtifactBundle } = await import(
+			artifactsModule
+		);
 		for (const fixture of duplicateCases) {
 			vi.stubEnv("CURSOR_API_KEY", fixture.withEnv ? duplicateSecret : undefined);
 			const root = mkdtempSync(join(tmpdir(), "platform-duplicate-source-"));
@@ -54,7 +105,12 @@ describe("platform smoke artifact transport", () => {
 			try {
 				writeFileSync(join(root, path), fixture.text + "\n");
 				const bundle = buildPlatformArtifactBundle(root, "evidence");
-				expect.soft(bundle.files.map((file: { path: string }) => file.path), fixture.name).toEqual(["evidence/bundle-redaction-violations.json"]);
+				expect
+					.soft(
+						bundle.files.map((file: { path: string }) => file.path),
+						fixture.name,
+					)
+					.toEqual(["evidence/bundle-redaction-violations.json"]);
 				const result = extractPlatformArtifactBundle(out, formatPlatformArtifactBundle(bundle));
 				expect.soft(result.violations, fixture.name).toContainEqual({ file: path, violation: fixture.violation });
 				expect.soft(existsSync(join(out, "evidence", path)), fixture.name).toBe(false);
@@ -66,32 +122,44 @@ describe("platform smoke artifact transport", () => {
 		}
 	});
 
-	it.each(["metadata.json", "session.jsonl"])("rejects overwritten secrets during validation and forged-envelope extraction of %s", async (path) => {
-		const { extractPlatformArtifactBundle, formatPlatformArtifactBundle, PLATFORM_ARTIFACT_BUNDLE_START, PLATFORM_ARTIFACT_BUNDLE_END } = await import(artifactsModule);
-		for (const fixture of duplicateCases) {
-			vi.stubEnv("CURSOR_API_KEY", fixture.withEnv ? duplicateSecret : undefined);
-			const out = mkdtempSync(join(tmpdir(), "platform-duplicate-forged-"));
-			try {
-				const content = Buffer.from(fixture.text + "\n");
-				const bundle = { files: [
-					{ path: "evidence/first.txt", size: 4, contentBase64: Buffer.from("safe").toString("base64") },
-					{ path: `evidence/${path}`, size: content.length, contentBase64: content.toString("base64") },
-				] };
-				// The formatter invokes bundle validation; bypass it to test the receiver independently.
-				expect.soft(() => formatPlatformArtifactBundle(bundle), fixture.name).toThrow();
-				const compressed = gzipSync(Buffer.from(JSON.stringify(bundle)));
-				const envelope = `${PLATFORM_ARTIFACT_BUNDLE_START}\n${JSON.stringify({
-					encoding: "gzip-base64", size: compressed.length,
-					sha256: createHash("sha256").update(compressed).digest("hex"), contentBase64: compressed.toString("base64"),
-				})}\n${PLATFORM_ARTIFACT_BUNDLE_END}\n`;
-				expect.soft(extractPlatformArtifactBundle(out, envelope).ok, fixture.name).toBe(false);
-				expect.soft(readdirSync(out), fixture.name).toEqual([]);
-			} finally {
-				vi.unstubAllEnvs();
-				rmSync(out, { recursive: true, force: true });
+	it.each(["metadata.json", "session.jsonl"])(
+		"rejects overwritten secrets during validation and forged-envelope extraction of %s",
+		async (path) => {
+			const {
+				extractPlatformArtifactBundle,
+				formatPlatformArtifactBundle,
+				PLATFORM_ARTIFACT_BUNDLE_START,
+				PLATFORM_ARTIFACT_BUNDLE_END,
+			} = await import(artifactsModule);
+			for (const fixture of duplicateCases) {
+				vi.stubEnv("CURSOR_API_KEY", fixture.withEnv ? duplicateSecret : undefined);
+				const out = mkdtempSync(join(tmpdir(), "platform-duplicate-forged-"));
+				try {
+					const content = Buffer.from(fixture.text + "\n");
+					const bundle = {
+						files: [
+							{ path: "evidence/first.txt", size: 4, contentBase64: Buffer.from("safe").toString("base64") },
+							{ path: `evidence/${path}`, size: content.length, contentBase64: content.toString("base64") },
+						],
+					};
+					// The formatter invokes bundle validation; bypass it to test the receiver independently.
+					expect.soft(() => formatPlatformArtifactBundle(bundle), fixture.name).toThrow();
+					const compressed = gzipSync(Buffer.from(JSON.stringify(bundle)));
+					const envelope = `${PLATFORM_ARTIFACT_BUNDLE_START}\n${JSON.stringify({
+						encoding: "gzip-base64",
+						size: compressed.length,
+						sha256: createHash("sha256").update(compressed).digest("hex"),
+						contentBase64: compressed.toString("base64"),
+					})}\n${PLATFORM_ARTIFACT_BUNDLE_END}\n`;
+					expect.soft(extractPlatformArtifactBundle(out, envelope).ok, fixture.name).toBe(false);
+					expect.soft(readdirSync(out), fixture.name).toEqual([]);
+				} finally {
+					vi.unstubAllEnvs();
+					rmSync(out, { recursive: true, force: true });
+				}
 			}
-		}
-	});
+		},
+	);
 
 	it.each(["metadata.json", "session.jsonl"])("final-scans all overwritten members in retained %s", async (path) => {
 		const { scanArtifacts } = await import(artifactsModule);
@@ -109,26 +177,44 @@ describe("platform smoke artifact transport", () => {
 	});
 
 	it("retains benign duplicate members, scoped IDs and escaped docs byte-for-byte", async () => {
-		const { buildPlatformArtifactBundle, extractPlatformArtifactBundle, formatPlatformArtifactBundle, scanArtifacts } = await import(artifactsModule);
+		const { buildPlatformArtifactBundle, extractPlatformArtifactBundle, formatPlatformArtifactBundle, scanArtifacts } =
+			await import(artifactsModule);
 		const root = mkdtempSync(join(tmpdir(), "platform-benign-duplicate-"));
 		const out = mkdtempSync(join(tmpdir(), "platform-benign-duplicate-out-"));
 		// Container punctuation must end scalar auth context, not label array elements as tokens.
 		const document = String.raw`{"apiKey":["ordinary-long-identifier"],"api\u004bey":{},"ownerToken":1,"ownerToken":2,"name":"@scope/first","name":"@scope/second","docs":"apiKey=\"placeholder\" CURSOR_API_KEY=\"your-key\"","nested":[{"id":"agent-first","id":"agent-second"}],"empty":null,"enabled":true,"count":-1.25e+2}`;
-		const record = { ownerToken: 1, packageName: "@scope/package", text: 'CURSOR_API_KEY="your-key" apiKey="placeholder"', usage: { input: 3 }, id: "agent-fixture" };
+		const record = {
+			ownerToken: 1,
+			packageName: "@scope/package",
+			text: 'CURSOR_API_KEY="your-key" apiKey="placeholder"',
+			usage: { input: 3 },
+			id: "agent-fixture",
+		};
 		const inputs = {
 			"metadata.json": document + "\n",
 			"session.jsonl": `${document}\r\n\r\n["@scope/pkg",null,false,42,{"apiKey":[],"id":"agent-fixture"}]\r\n`,
 			"pretty.json": JSON.stringify(record, null, 2) + "\n",
-			"ordinary.jsonl": [record, { type: "compaction", summary: record.text }, { type: "message", message: { role: "assistant", content: [] } }].map(value => JSON.stringify(value)).join("\r\n") + "\r\n",
+			"ordinary.jsonl":
+				[
+					record,
+					{ type: "compaction", summary: record.text },
+					{ type: "message", message: { role: "assistant", content: [] } },
+				]
+					.map((value) => JSON.stringify(value))
+					.join("\r\n") + "\r\n",
 		};
 		try {
-			for (const [path, content] of Object.entries(inputs)) writeFileSync(join(root, path), content);
+			for (const [path, content] of Object.entries(inputs)) {
+				writeFileSync(join(root, path), content);
+			}
 			expect(scanArtifacts(root)).toEqual([]);
 			const bundle = buildPlatformArtifactBundle(root, "evidence");
 			expect(bundle.files).toHaveLength(4);
 			const result = extractPlatformArtifactBundle(out, formatPlatformArtifactBundle(bundle));
 			expect(result.ok).toBe(true);
-			for (const [path, content] of Object.entries(inputs)) expect(readFileSync(join(out, "evidence", path))).toEqual(Buffer.from(content));
+			for (const [path, content] of Object.entries(inputs)) {
+				expect(readFileSync(join(out, "evidence", path))).toEqual(Buffer.from(content));
+			}
 			expect(JSON.parse(readFileSync(join(out, "evidence/pretty.json"), "utf8"))).toEqual(record);
 			expect(result.violations).toEqual([]);
 			expect(scanArtifacts(out)).toEqual([]);
@@ -139,29 +225,49 @@ describe("platform smoke artifact transport", () => {
 	});
 
 	it("fails qualification on malformed structured artifacts without repairing or dropping rows", async () => {
-		const { extractPlatformArtifactBundle, formatPlatformArtifactBundle, scanArtifacts } = await import(artifactsModule);
-		const { bundleExtractedCheck, finalizeSuiteArtifacts } = await import("../scripts/platform-smoke/target-runtime.mjs" as string);
+		const { extractPlatformArtifactBundle, formatPlatformArtifactBundle, scanArtifacts } = await import(
+			artifactsModule
+		);
+		const { bundleExtractedCheck, finalizeSuiteArtifacts } = await import(
+			"../scripts/platform-smoke/target-runtime.mjs" as string
+		);
 		const root = mkdtempSync(join(tmpdir(), "platform-malformed-"));
-		const inputs = { "metadata.json": '{"ownerToken":[redacted]}', "session.jsonl": '{"type":"session"}\n{"broken":\n{"type":"message"}\n' };
+		const inputs = {
+			"metadata.json": '{"ownerToken":[redacted]}',
+			"session.jsonl": '{"type":"session"}\n{"broken":\n{"type":"message"}\n',
+		};
 		try {
-			const files = Object.entries(inputs).map(([path, text]) => ({ path, size: Buffer.byteLength(text), contentBase64: Buffer.from(text).toString("base64") }));
+			const files = Object.entries(inputs).map(([path, text]) => ({
+				path,
+				size: Buffer.byteLength(text),
+				contentBase64: Buffer.from(text).toString("base64"),
+			}));
 			const result = extractPlatformArtifactBundle(root, formatPlatformArtifactBundle({ files }));
 			expect(result.ok).toBe(false);
 			expect(result.extraction).toBe("committed");
 			expect(bundleExtractedCheck("bundle-extracted", result).error).toBe(
 				"extraction committed (2 structured artifact violations)",
 			);
-			for (const [path, content] of Object.entries(inputs)) expect(readFileSync(join(root, path), "utf8")).toBe(content);
+			for (const [path, content] of Object.entries(inputs)) {
+				expect(readFileSync(join(root, path), "utf8")).toBe(content);
+			}
 			expect(scanArtifacts(root)).toContainEqual({ file: "metadata.json", violation: "invalid JSON" });
 			expect(scanArtifacts(root)).toContainEqual({ file: "session.jsonl", violation: "invalid JSONL at line 2" });
-			const finalized = finalizeSuiteArtifacts(root, [bundleExtractedCheck("bundle-extracted", result)], {}, Object.keys(inputs));
+			const finalized = finalizeSuiteArtifacts(
+				root,
+				[bundleExtractedCheck("bundle-extracted", result)],
+				{},
+				Object.keys(inputs),
+			);
 			expect(finalized.assertions.ok).toBe(false);
 			expect(finalized.assertions.checks).toContainEqual({
 				id: "bundle-extracted",
 				ok: false,
 				error: "extraction committed (2 structured artifact violations)",
 			});
-			expect(finalized.assertions.checks).toContainEqual(expect.objectContaining({ id: "structured-artifacts-parseable", ok: false }));
+			expect(finalized.assertions.checks).toContainEqual(
+				expect.objectContaining({ id: "structured-artifacts-parseable", ok: false }),
+			);
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}
@@ -173,20 +279,40 @@ describe("platform smoke artifact transport", () => {
 		vi.stubEnv("CURSOR_API_KEY", secret);
 		try {
 			for (const value of [
-				{ apiKey: 'abcdefghijkl\\"mnopqrst' }, { accessToken: "abcdefghijklmnop" },
-				{ cookie: "abcdefghijklmnop" }, { session: "abcdefghijklmnop" }, { token: 123456789012 },
-				{ nested: [{ text: `Bearer ${secret}` }] }, { [secret]: "ordinary" },
-				{ url: "https://user:password@example.com/repo" }, { url: "user:password@example.com:repo" },
-			]) expect(scanArtifactSecrets("metadata.json", Buffer.from(JSON.stringify(value))).length).toBeGreaterThan(0);
-			expect(scanArtifactSecrets("session.jsonl", '{"text":"fixture-\\u0073ecret-123456789"}\n')).toContain("CURSOR_API_KEY literal found");
-			expect(scanArtifactSecrets("metadata.json", '{"ownerToken":1,"name":"@scope/pkg","id":"agent-fixture","enabled":true,"empty":null}')).toEqual([]);
+				{ apiKey: 'abcdefghijkl\\"mnopqrst' },
+				{ accessToken: "abcdefghijklmnop" },
+				{ cookie: "abcdefghijklmnop" },
+				{ session: "abcdefghijklmnop" },
+				{ token: 123456789012 },
+				{ nested: [{ text: `Bearer ${secret}` }] },
+				{ [secret]: "ordinary" },
+				{ url: "https://user:password@example.com/repo" },
+				{ url: "user:password@example.com:repo" },
+			]) {
+				expect(scanArtifactSecrets("metadata.json", Buffer.from(JSON.stringify(value))).length).toBeGreaterThan(0);
+			}
+			expect(scanArtifactSecrets("session.jsonl", '{"text":"fixture-\\u0073ecret-123456789"}\n')).toContain(
+				"CURSOR_API_KEY literal found",
+			);
+			expect(
+				scanArtifactSecrets(
+					"metadata.json",
+					'{"ownerToken":1,"name":"@scope/pkg","id":"agent-fixture","enabled":true,"empty":null}',
+				),
+			).toEqual([]);
 		} finally {
 			vi.unstubAllEnvs();
 		}
 	});
 
 	it("still redacts log secrets and rejects secret-bearing structured transport before writing", async () => {
-		const { buildPlatformArtifactBundle, extractPlatformArtifactBundle, formatPlatformArtifactBundle, redactSecrets, scanForSecrets } = await import(artifactsModule);
+		const {
+			buildPlatformArtifactBundle,
+			extractPlatformArtifactBundle,
+			formatPlatformArtifactBundle,
+			redactSecrets,
+			scanForSecrets,
+		} = await import(artifactsModule);
 		const root = mkdtempSync(join(tmpdir(), "platform-structured-secret-"));
 		const out = mkdtempSync(join(tmpdir(), "platform-structured-secret-out-"));
 		try {
@@ -194,9 +320,13 @@ describe("platform smoke artifact transport", () => {
 			const text = `Authorization: Bearer ${secret}`;
 			expect(redactSecrets(text)).not.toContain(secret);
 			expect(scanForSecrets(redactSecrets(text))).toEqual([]);
-			for (const name of ["metadata.json", "session.jsonl"]) writeFileSync(join(root, name), JSON.stringify({ apiKey: secret }) + "\n");
+			for (const name of ["metadata.json", "session.jsonl"]) {
+				writeFileSync(join(root, name), JSON.stringify({ apiKey: secret }) + "\n");
+			}
 			const bundle = buildPlatformArtifactBundle(root, "evidence");
-			expect(bundle.files.map((file: { path: string }) => file.path)).toEqual(["evidence/bundle-redaction-violations.json"]);
+			expect(bundle.files.map((file: { path: string }) => file.path)).toEqual([
+				"evidence/bundle-redaction-violations.json",
+			]);
 			const result = extractPlatformArtifactBundle(out, formatPlatformArtifactBundle(bundle));
 			expect(result.violations.length).toBeGreaterThan(0);
 			expect(existsSync(join(out, "evidence/metadata.json"))).toBe(false);
@@ -208,13 +338,17 @@ describe("platform smoke artifact transport", () => {
 	});
 
 	it("detects a Cursor key in binary artifacts and never transports or extracts the binary", async () => {
-		const { buildPlatformArtifactBundle, extractPlatformArtifactBundle, formatPlatformArtifactBundle, scanArtifacts } = await import(artifactsModule);
+		const { buildPlatformArtifactBundle, extractPlatformArtifactBundle, formatPlatformArtifactBundle, scanArtifacts } =
+			await import(artifactsModule);
 		const root = mkdtempSync(join(tmpdir(), "platform-binary-secret-"));
 		const out = mkdtempSync(join(tmpdir(), "platform-binary-secret-out-"));
 		const previousKey = process.env.CURSOR_API_KEY;
 		process.env.CURSOR_API_KEY = "cursor-binary-secret-123456789";
 		try {
-			writeFileSync(join(root, "leak.bin"), Buffer.concat([Buffer.from([0, 255, 0]), Buffer.from(process.env.CURSOR_API_KEY), Buffer.from([0])]));
+			writeFileSync(
+				join(root, "leak.bin"),
+				Buffer.concat([Buffer.from([0, 255, 0]), Buffer.from(process.env.CURSOR_API_KEY), Buffer.from([0])]),
+			);
 			const findings = scanArtifacts(root);
 			const bundle = buildPlatformArtifactBundle(root, "evidence");
 			const extracted = extractPlatformArtifactBundle(out, formatPlatformArtifactBundle(bundle));
@@ -226,8 +360,11 @@ describe("platform smoke artifact transport", () => {
 			expect(extracted.violations).toContainEqual({ file: "leak.bin", violation: "CURSOR_API_KEY literal found" });
 			expect(existsSync(join(out, "evidence", "leak.bin"))).toBe(false);
 		} finally {
-			if (previousKey === undefined) delete process.env.CURSOR_API_KEY;
-			else process.env.CURSOR_API_KEY = previousKey;
+			if (previousKey === undefined) {
+				delete process.env.CURSOR_API_KEY;
+			} else {
+				process.env.CURSOR_API_KEY = previousKey;
+			}
 			rmSync(root, { recursive: true, force: true });
 			rmSync(out, { recursive: true, force: true });
 		}
@@ -254,10 +391,15 @@ describe("platform smoke artifact transport", () => {
 				expect(findings).toContainEqual({ file: `leak-${encoding}.bin`, violation: "CURSOR_API_KEY literal found" });
 			}
 			const bundle = buildPlatformArtifactBundle(root, "evidence");
-			expect(bundle.files.map((file: { path: string }) => file.path)).toEqual(["evidence/bundle-redaction-violations.json"]);
+			expect(bundle.files.map((file: { path: string }) => file.path)).toEqual([
+				"evidence/bundle-redaction-violations.json",
+			]);
 		} finally {
-			if (previousKey === undefined) delete process.env.CURSOR_API_KEY;
-			else process.env.CURSOR_API_KEY = previousKey;
+			if (previousKey === undefined) {
+				delete process.env.CURSOR_API_KEY;
+			} else {
+				process.env.CURSOR_API_KEY = previousKey;
+			}
 			rmSync(root, { recursive: true, force: true });
 		}
 	});
@@ -278,7 +420,7 @@ describe("platform smoke artifact transport", () => {
 				`api_key=\`${secret}\``,
 				"api_key=`abcdefghijkl${value}`",
 				`api_key='${secret}`,
-				...['&', ')', ']', '#'].map((delimiter) => `api_key=${secret}${delimiter}`),
+				...["&", ")", "]", "#"].map((delimiter) => `api_key=${secret}${delimiter}`),
 			]) {
 				expect(scanForSecrets(literal), literal).toContain("potential auth/token assignment");
 				expect(redactSecrets(literal), literal).not.toContain("abcdefghijklmnop");
@@ -293,16 +435,25 @@ describe("platform smoke artifact transport", () => {
 				expect(scanForSecrets(redacted)).toEqual([]);
 			}
 			for (const sourceExpression of [
-				"apiKey = resolveCursorApiKey(await", "apiKey = params.apiKey", "Token = options.charsPerToken",
+				"apiKey = resolveCursorApiKey(await",
+				"apiKey = params.apiKey",
+				"Token = options.charsPerToken",
 				"Authorization: `Bearer ${options.apiKey}`",
-				"charsPerToken=123456789012", "myApiKey=123456789012", "notauthorization=123456789012",
+				"charsPerToken=123456789012",
+				"myApiKey=123456789012",
+				"notauthorization=123456789012",
 			]) {
 				expect(scanForSecrets(sourceExpression), sourceExpression).toEqual([]);
 			}
 			expect(scanForSecrets("apiKey=abcdefghijklmnopqrst ".repeat(20_000))).toEqual([]);
-			expect(scanArtifacts(root)).toContainEqual({ file: "evidence.txt", violation: "potential auth/token assignment" });
+			expect(scanArtifacts(root)).toContainEqual({
+				file: "evidence.txt",
+				violation: "potential auth/token assignment",
+			});
 			const bundle = buildPlatformArtifactBundle(root, "evidence");
-			expect(bundle.files.map((file: { path: string }) => file.path)).toEqual(["evidence/bundle-redaction-violations.json"]);
+			expect(bundle.files.map((file: { path: string }) => file.path)).toEqual([
+				"evidence/bundle-redaction-violations.json",
+			]);
 			expect(JSON.stringify(bundle)).not.toContain(secret);
 		} finally {
 			rmSync(root, { recursive: true, force: true });
@@ -310,7 +461,8 @@ describe("platform smoke artifact transport", () => {
 	});
 
 	it("redacts secret-bearing paths and rejects secret bundle metadata", async () => {
-		const { buildPlatformArtifactBundle, extractPlatformArtifactBundle, formatPlatformArtifactBundle, scanArtifacts } = await import(artifactsModule);
+		const { buildPlatformArtifactBundle, extractPlatformArtifactBundle, formatPlatformArtifactBundle, scanArtifacts } =
+			await import(artifactsModule);
 		const previousKey = process.env.CURSOR_API_KEY;
 		const key = "cursor-path-secret-123456789";
 		process.env.CURSOR_API_KEY = key;
@@ -328,20 +480,48 @@ describe("platform smoke artifact transport", () => {
 			expect(JSON.stringify(readdirSync(out, { recursive: true }))).not.toContain(key);
 
 			const pathContent = Buffer.from("safe");
-			expect(() => formatPlatformArtifactBundle({ files: [{
-				path: `evidence/${key}.txt`, contentBase64: pathContent.toString("base64"), size: pathContent.length,
-			}] })).toThrow();
+			expect(() =>
+				formatPlatformArtifactBundle({
+					files: [
+						{
+							path: `evidence/${key}.txt`,
+							contentBase64: pathContent.toString("base64"),
+							size: pathContent.length,
+						},
+					],
+				}),
+			).toThrow();
 			const secretContent = Buffer.from(key);
-			expect(() => formatPlatformArtifactBundle({ files: [{
-				path: "evidence/safe.txt", contentBase64: secretContent.toString("base64"), size: secretContent.length,
-			}] })).toThrow();
+			expect(() =>
+				formatPlatformArtifactBundle({
+					files: [
+						{
+							path: "evidence/safe.txt",
+							contentBase64: secretContent.toString("base64"),
+							size: secretContent.length,
+						},
+					],
+				}),
+			).toThrow();
 			expect(() => formatPlatformArtifactBundle({ root: key, files: [] })).toThrow();
-			expect(() => formatPlatformArtifactBundle({ files: [{
-				path: "evidence/safe.txt", contentBase64: pathContent.toString("base64"), size: pathContent.length, metadata: key,
-			}] })).toThrow();
+			expect(() =>
+				formatPlatformArtifactBundle({
+					files: [
+						{
+							path: "evidence/safe.txt",
+							contentBase64: pathContent.toString("base64"),
+							size: pathContent.length,
+							metadata: key,
+						},
+					],
+				}),
+			).toThrow();
 		} finally {
-			if (previousKey === undefined) delete process.env.CURSOR_API_KEY;
-			else process.env.CURSOR_API_KEY = previousKey;
+			if (previousKey === undefined) {
+				delete process.env.CURSOR_API_KEY;
+			} else {
+				process.env.CURSOR_API_KEY = previousKey;
+			}
 			rmSync(root, { recursive: true, force: true });
 			rmSync(out, { recursive: true, force: true });
 		}
@@ -360,7 +540,8 @@ describe("platform smoke artifact transport", () => {
 	});
 
 	it("scans a secret-bearing .env but transports only violation evidence", async () => {
-		const { buildPlatformArtifactBundle, extractPlatformArtifactBundle, formatPlatformArtifactBundle, scanArtifacts } = await import(artifactsModule);
+		const { buildPlatformArtifactBundle, extractPlatformArtifactBundle, formatPlatformArtifactBundle, scanArtifacts } =
+			await import(artifactsModule);
 		const root = mkdtempSync(join(tmpdir(), "platform-env-secret-"));
 		const out = mkdtempSync(join(tmpdir(), "platform-env-secret-out-"));
 		const previousKey = process.env.CURSOR_API_KEY;
@@ -372,12 +553,17 @@ describe("platform smoke artifact transport", () => {
 			const extracted = extractPlatformArtifactBundle(out, formatPlatformArtifactBundle(bundle));
 
 			expect(findings).toContainEqual({ file: ".env.local", violation: "CURSOR_API_KEY literal found" });
-			expect(bundle.files.map((file: { path: string }) => file.path)).toEqual(["evidence/bundle-redaction-violations.json"]);
+			expect(bundle.files.map((file: { path: string }) => file.path)).toEqual([
+				"evidence/bundle-redaction-violations.json",
+			]);
 			expect(extracted.violations).toContainEqual({ file: ".env.local", violation: "CURSOR_API_KEY literal found" });
 			expect(existsSync(join(out, "evidence", ".env.local"))).toBe(false);
 		} finally {
-			if (previousKey === undefined) delete process.env.CURSOR_API_KEY;
-			else process.env.CURSOR_API_KEY = previousKey;
+			if (previousKey === undefined) {
+				delete process.env.CURSOR_API_KEY;
+			} else {
+				process.env.CURSOR_API_KEY = previousKey;
+			}
 			rmSync(root, { recursive: true, force: true });
 			rmSync(out, { recursive: true, force: true });
 		}
@@ -397,8 +583,11 @@ describe("platform smoke artifact transport", () => {
 
 	it("rejects binary content under an allowlisted text extension before transport or extraction", async () => {
 		const {
-			buildPlatformArtifactBundle, extractPlatformArtifactBundle, formatPlatformArtifactBundle,
-			PLATFORM_ARTIFACT_BUNDLE_END, PLATFORM_ARTIFACT_BUNDLE_START,
+			buildPlatformArtifactBundle,
+			extractPlatformArtifactBundle,
+			formatPlatformArtifactBundle,
+			PLATFORM_ARTIFACT_BUNDLE_END,
+			PLATFORM_ARTIFACT_BUNDLE_START,
 		} = await import(artifactsModule);
 		const root = mkdtempSync(join(tmpdir(), "platform-binary-text-extension-"));
 		const out = mkdtempSync(join(tmpdir(), "platform-binary-text-extension-out-"));
@@ -416,7 +605,9 @@ describe("platform smoke artifact transport", () => {
 			expect(evidence.reasons).toEqual(["binary-content"]);
 			expect(JSON.stringify(bundle)).not.toContain("repo-password");
 
-			const rawBundle = { files: [{ path: "artifacts/terminal.ansi", contentBase64: content.toString("base64"), size: content.length }] };
+			const rawBundle = {
+				files: [{ path: "artifacts/terminal.ansi", contentBase64: content.toString("base64"), size: content.length }],
+			};
 			expect(() => formatPlatformArtifactBundle(rawBundle)).toThrow();
 			const compressed = gzipSync(Buffer.from(JSON.stringify(rawBundle)));
 			const stdout = `${PLATFORM_ARTIFACT_BUNDLE_START}\n${JSON.stringify({
@@ -435,11 +626,15 @@ describe("platform smoke artifact transport", () => {
 
 	it("rejects unknown binary extensions from canonical bundles", async () => {
 		const {
-			extractPlatformArtifactBundle, formatPlatformArtifactBundle,
-			PLATFORM_ARTIFACT_BUNDLE_END, PLATFORM_ARTIFACT_BUNDLE_START,
+			extractPlatformArtifactBundle,
+			formatPlatformArtifactBundle,
+			PLATFORM_ARTIFACT_BUNDLE_END,
+			PLATFORM_ARTIFACT_BUNDLE_START,
 		} = await import(artifactsModule);
 		const content = Buffer.from("safe");
-		const bundle = { files: [{ path: "evidence/file.bin", contentBase64: content.toString("base64"), size: content.length }] };
+		const bundle = {
+			files: [{ path: "evidence/file.bin", contentBase64: content.toString("base64"), size: content.length }],
+		};
 		expect(() => formatPlatformArtifactBundle(bundle)).toThrow();
 		const compressed = gzipSync(Buffer.from(JSON.stringify(bundle)));
 		const stdout = `${PLATFORM_ARTIFACT_BUNDLE_START}\n${JSON.stringify({
@@ -478,20 +673,33 @@ describe("platform smoke artifact transport", () => {
 	});
 
 	it("round-trips local-resume session, debug, and runtime evidence through the canonical bundle", async () => {
-		const { buildPlatformArtifactBundle, extractPlatformArtifactBundle, formatPlatformArtifactBundle } = await import(artifactsModule);
+		const { buildPlatformArtifactBundle, extractPlatformArtifactBundle, formatPlatformArtifactBundle } = await import(
+			artifactsModule
+		);
 		const root = mkdtempSync(join(tmpdir(), "local-resume-bundle-source-"));
 		const out = mkdtempSync(join(tmpdir(), "local-resume-bundle-out-"));
 		try {
 			mkdirSync(join(root, "sessions"), { recursive: true });
 			mkdirSync(join(root, "debug", "sessions", "s1"), { recursive: true });
 			writeFileSync(join(root, "sessions", "session.jsonl"), "{}\n");
-			writeFileSync(join(root, "debug", "sessions", "s1", "session.json"), JSON.stringify({ payload: "x".repeat(100_000) }) + "\n");
-			writeFileSync(join(root, "runtime-launches.jsonl"), JSON.stringify({ extensionPath: "/packed/node_modules/pi-cursor-sdk" }) + "\n");
+			writeFileSync(
+				join(root, "debug", "sessions", "s1", "session.json"),
+				JSON.stringify({ payload: "x".repeat(100_000) }) + "\n",
+			);
+			writeFileSync(
+				join(root, "runtime-launches.jsonl"),
+				JSON.stringify({ extensionPath: "/packed/node_modules/pi-cursor-sdk" }) + "\n",
+			);
 			const stdout = formatPlatformArtifactBundle(buildPlatformArtifactBundle(root, "local-resume-evidence"));
 			expect(extractPlatformArtifactBundle(out, stdout).ok).toBe(true);
 			expect(readFileSync(join(out, "local-resume-evidence", "sessions", "session.jsonl"), "utf8")).toBe("{}\n");
-			expect(JSON.parse(readFileSync(join(out, "local-resume-evidence", "debug", "sessions", "s1", "session.json"), "utf8")).payload).toHaveLength(100_000);
-			expect(readFileSync(join(out, "local-resume-evidence", "runtime-launches.jsonl"), "utf8")).toContain("/packed/node_modules/pi-cursor-sdk");
+			expect(
+				JSON.parse(readFileSync(join(out, "local-resume-evidence", "debug", "sessions", "s1", "session.json"), "utf8"))
+					.payload,
+			).toHaveLength(100_000);
+			expect(readFileSync(join(out, "local-resume-evidence", "runtime-launches.jsonl"), "utf8")).toContain(
+				"/packed/node_modules/pi-cursor-sdk",
+			);
 			expect(Math.max(...stdout.split("\n").map((line: string) => line.length))).toBeLessThan(32768);
 		} finally {
 			rmSync(root, { recursive: true, force: true });
@@ -538,13 +746,18 @@ describe("platform smoke artifact transport", () => {
 			}
 			expect(preservedExitCode).toBe(7);
 			expect(marker).toContain(PLATFORM_ARTIFACT_BUNDLE_FILE_MARKER);
-			const metadata = JSON.parse(marker.slice(marker.indexOf(PLATFORM_ARTIFACT_BUNDLE_FILE_MARKER) + PLATFORM_ARTIFACT_BUNDLE_FILE_MARKER.length));
+			const metadata = JSON.parse(
+				marker.slice(
+					marker.indexOf(PLATFORM_ARTIFACT_BUNDLE_FILE_MARKER) + PLATFORM_ARTIFACT_BUNDLE_FILE_MARKER.length,
+				),
+			);
 			expect(metadata.path).toBe(".platform-artifact-bundle.gz");
 			expect(readFileSync(outsideSentinel, "utf8")).toBe("outside-writer-sentinel");
 			const compressed = readFileSync(resolve(metadata.path));
 			const offsets: number[] = [];
 			const runOptions: unknown[] = [];
-			const chunkRun = (mutate?: (chunk: { offset: number; total: number; bytes: number; contentBase64: string }) => void) =>
+			const chunkRun =
+				(mutate?: (chunk: { offset: number; total: number; bytes: number; contentBase64: string }) => void) =>
 				async (_target: string, _lease: string, command: string[], options: unknown) => {
 					const option = (name: string) => command[command.indexOf(name) + 1]!;
 					const offset = Number(option("--offset"));
@@ -552,24 +765,39 @@ describe("platform smoke artifact transport", () => {
 					offsets.push(offset);
 					runOptions.push(options);
 					const content = compressed.subarray(offset, offset + length);
-					const chunk = { offset, total: compressed.length, bytes: content.length, contentBase64: content.toString("base64") };
+					const chunk = {
+						offset,
+						total: compressed.length,
+						bytes: content.length,
+						contentBase64: content.toString("base64"),
+					};
 					mutate?.(chunk);
 					return { code: 0, signal: null, stderr: "", stdout: `PLATFORM_BUNDLE_CHUNK_JSON=${JSON.stringify(chunk)}\n` };
 				};
 			const fetched = await fetchPlatformArtifactBundle("macos", "lease", marker, {}, chunkRun());
 			expect(fetched.ok).toBe(true);
-			expect(offsets).toEqual(Array.from({ length: Math.ceil(compressed.length / (32 * 1024)) }, (_, index) => index * 32 * 1024));
+			expect(offsets).toEqual(
+				Array.from({ length: Math.ceil(compressed.length / (32 * 1024)) }, (_, index) => index * 32 * 1024),
+			);
 			expect(runOptions).toEqual(offsets.map(() => ({ timeout: 120_000, sync: false, config: {} })));
 			expect(extractPlatformArtifactBundle(out, fetched.stdout).ok).toBe(true);
 			expect(readFileSync(join(out, "artifacts", "terminal.ansi"), "utf8")).toBe(terminal);
 
 			writeFileSync(join(chunkRoot, metadata.path), compressed);
-			const chunkCli = run(process.execPath, [
-				resolve("scripts/platform-smoke/artifact-bundle-chunk.mjs"),
-				"--path", metadata.path,
-				"--offset", "0",
-				"--length", String(Math.min(32 * 1024, compressed.length)),
-			], process.env, chunkRoot);
+			const chunkCli = run(
+				process.execPath,
+				[
+					resolve("scripts/platform-smoke/artifact-bundle-chunk.mjs"),
+					"--path",
+					metadata.path,
+					"--offset",
+					"0",
+					"--length",
+					String(Math.min(32 * 1024, compressed.length)),
+				],
+				process.env,
+				chunkRoot,
+			);
 			expect(chunkCli.status, chunkCli.stderr).toBe(0);
 			expect(chunkCli.stderr).toBe("");
 			expect(chunkCli.stdout).toContain("PLATFORM_BUNDLE_CHUNK_JSON=");
@@ -577,7 +805,10 @@ describe("platform smoke artifact transport", () => {
 			const envelopeLines = fetched.stdout.trim().split(/\r?\n/);
 			const envelope = JSON.parse(envelopeLines[1]!);
 			envelope.contentBase64 += "!!!";
-			expect(extractPlatformArtifactBundle(out, `${envelopeLines[0]}\n${JSON.stringify(envelope)}\n${envelopeLines[2]}\n`).ok).toBe(false);
+			expect(
+				extractPlatformArtifactBundle(out, `${envelopeLines[0]}\n${JSON.stringify(envelope)}\n${envelopeLines[2]}\n`)
+					.ok,
+			).toBe(false);
 			const badInnerBundle = {
 				root: "bad",
 				files: [{ path: "artifacts/bad.txt", contentBase64: Buffer.from("x").toString("base64"), size: 2 }],
@@ -592,26 +823,48 @@ describe("platform smoke artifact transport", () => {
 			expect(extractPlatformArtifactBundle(out, badInnerSize).ok).toBe(false);
 
 			for (const mutate of [
-				(chunk: { offset: number }) => { chunk.offset += 1; },
-				(chunk: { total: number }) => { chunk.total += 1; },
-				(chunk: { bytes: number }) => { chunk.bytes -= 1; },
-				(chunk: { contentBase64: string }) => { chunk.contentBase64 += "!!!"; },
+				(chunk: { offset: number }) => {
+					chunk.offset += 1;
+				},
+				(chunk: { total: number }) => {
+					chunk.total += 1;
+				},
+				(chunk: { bytes: number }) => {
+					chunk.bytes -= 1;
+				},
+				(chunk: { contentBase64: string }) => {
+					chunk.contentBase64 += "!!!";
+				},
 			]) {
 				expect((await fetchPlatformArtifactBundle("macos", "lease", marker, {}, chunkRun(mutate))).ok).toBe(false);
 			}
-			expect((await fetchPlatformArtifactBundle("macos", "lease", marker, {}, chunkRun((chunk) => {
-				const content = Buffer.from(chunk.contentBase64, "base64");
-				content[0] ^= 1;
-				chunk.contentBase64 = content.toString("base64");
-			}))).ok).toBe(false);
+			expect(
+				(
+					await fetchPlatformArtifactBundle(
+						"macos",
+						"lease",
+						marker,
+						{},
+						chunkRun((chunk) => {
+							const content = Buffer.from(chunk.contentBase64, "base64");
+							content.writeUInt8(content.readUInt8(0) ^ 1, 0);
+							chunk.contentBase64 = content.toString("base64");
+						}),
+					)
+				).ok,
+			).toBe(false);
 			const oversized = marker.replace(`"size":${metadata.size}`, `"size":${20 * 1024 * 1024 + 1}`);
 			const nested = marker.replace(".platform-artifact-bundle.gz", "parent/.platform-artifact-bundle.gz");
 			let invalidMetadataRuns = 0;
 			for (const invalidMarker of [oversized, nested]) {
-				expect((await fetchPlatformArtifactBundle("macos", "lease", invalidMarker, {}, async () => {
-					invalidMetadataRuns += 1;
-					throw new Error("must not run");
-				})).ok).toBe(false);
+				expect(
+					(
+						await fetchPlatformArtifactBundle("macos", "lease", invalidMarker, {}, async () => {
+							invalidMetadataRuns += 1;
+							throw new Error("must not run");
+						})
+					).ok,
+				).toBe(false);
 			}
 			expect(invalidMetadataRuns).toBe(0);
 		} finally {
@@ -658,5 +911,4 @@ if (result.crabboxMinVersion !== "0.26.0") process.exit(1);
 		expect(result.stdout).toContain('"ubuntuImage":"example/node:24"');
 		expect(result.stdout).toContain('"crabboxMinVersion":"0.26.0"');
 	});
-
 });

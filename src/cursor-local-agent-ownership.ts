@@ -8,11 +8,15 @@ const claims = processState("pi-cursor-sdk.local-agent-claims.v1", () => new Set
 
 export function claimCursorLocalAgent(identity: CursorSessionStoreIdentity, agentId: string): (() => void) | undefined {
 	const key = JSON.stringify([identity.stateRoot, agentId]);
-	if (claims.has(key)) return undefined;
+	if (claims.has(key)) {
+		return undefined;
+	}
 	claims.add(key);
 	let released = false;
 	return () => {
-		if (released) return;
+		if (released) {
+			return;
+		}
 		released = true;
 		claims.delete(key);
 	};

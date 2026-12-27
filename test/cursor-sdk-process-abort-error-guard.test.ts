@@ -12,16 +12,14 @@ function makeCursorSdkStalledRepeatedlyRetriableError(): Error {
 	const error = new Error("Connection stalled repeatedly");
 	error.name = "RetriableError";
 	error.stack =
-		"RetriableError: Connection stalled repeatedly\n" +
-		"    at /repo/node_modules/@cursor/sdk/dist/esm/110.js:1:1";
+		"RetriableError: Connection stalled repeatedly\n" + "    at /repo/node_modules/@cursor/sdk/dist/esm/110.js:1:1";
 	return error;
 }
 
 function makeCursorSdkRawAbortDomException(): DOMException {
 	const error = new DOMException("This operation was aborted", "AbortError");
 	error.stack =
-		"AbortError: This operation was aborted\n" +
-		"    at /repo/node_modules/@cursor/sdk/dist/esm/110.js:1:1";
+		"AbortError: This operation was aborted\n" + "    at /repo/node_modules/@cursor/sdk/dist/esm/110.js:1:1";
 	return error;
 }
 
@@ -36,11 +34,16 @@ function makeCursorSdkRawAbortError(): Error {
 
 function processListenerCalled(event: "uncaughtException" | "unhandledRejection", error: unknown): boolean {
 	let called = false;
-	const listener = () => { called = true; };
+	const listener = () => {
+		called = true;
+	};
 	process.once(event, listener);
 	try {
-		if (event === "uncaughtException") emitProcessEvent(event, error as Error, "uncaughtException");
-		else emitProcessEvent(event, error, Promise.resolve());
+		if (event === "uncaughtException") {
+			emitProcessEvent(event, error as Error, "uncaughtException");
+		} else {
+			emitProcessEvent(event, error, Promise.resolve());
+		}
 		return called;
 	} finally {
 		process.removeListener(event, listener);
@@ -50,7 +53,11 @@ function processListenerCalled(event: "uncaughtException" | "unhandledRejection"
 describe("Cursor SDK raw AbortError process guard", () => {
 	it.each([
 		{ label: "the unhandledRejection path", event: "unhandledRejection", makeError: makeCursorSdkRawAbortDomException },
-		{ label: "a plain Error variant with Cursor SDK provenance", event: "uncaughtException", makeError: makeCursorSdkRawAbortError },
+		{
+			label: "a plain Error variant with Cursor SDK provenance",
+			event: "uncaughtException",
+			makeError: makeCursorSdkRawAbortError,
+		},
 	] as const)("suppresses $label", ({ event, makeError }) => {
 		const guard = installCursorSdkProcessErrorGuard();
 		guard.suppressAbortErrors();

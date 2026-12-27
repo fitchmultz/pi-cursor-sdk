@@ -49,36 +49,45 @@ export function writeVisualManifest(path, options, artifacts, failure) {
 		jsonl: manifestExistingPath(artifacts.jsonlPath),
 	};
 	for (const [key, value] of Object.entries(paths)) {
-		if (value === undefined) delete paths[key];
+		if (value === undefined) {
+			delete paths[key];
+		}
 	}
-	writeUtf8(path, `${JSON.stringify({
-		schemaVersion: 1,
-		kind: "visual-tui-smoke-manifest",
-		label: options.label,
-		safeLabel: options.safeLabel,
-		promptLength: options.prompt.length,
-		promptSha256: promptDigest(options.prompt),
-		width: options.width,
-		height: options.height,
-		model: options.model,
-		mode: options.mode,
-		cwd: options.cwd,
-		ext: options.ext,
-		outDir: options.outDir,
-		sessionDir: options.sessionDir,
-		sessionId: options.sessionId,
-		waitMs: options.waitMs,
-		startupMs: options.startupMs,
-		screenshot: options.screenshot,
-		paths,
-		// pi's pane state when it was read; cleanup's tmux hangup is not proof that pi exited.
-		...(artifacts.pi ? { pi: artifacts.pi } : {}),
-		command: {
-			argv: redactedArgv(process.argv.slice(2)),
-			cwd: process.cwd(),
-			pid: process.pid,
-		},
-		...(failure ? { failure } : {}),
-		writtenAt: new Date().toISOString(),
-	}, null, 2)}\n`);
+	writeUtf8(
+		path,
+		`${JSON.stringify(
+			{
+				schemaVersion: 1,
+				kind: "visual-tui-smoke-manifest",
+				label: options.label,
+				safeLabel: options.safeLabel,
+				promptLength: options.prompt.length,
+				promptSha256: promptDigest(options.prompt),
+				width: options.width,
+				height: options.height,
+				model: options.model,
+				mode: options.mode,
+				cwd: options.cwd,
+				ext: options.ext,
+				outDir: options.outDir,
+				sessionDir: options.sessionDir,
+				sessionId: options.sessionId,
+				waitMs: options.waitMs,
+				startupMs: options.startupMs,
+				screenshot: options.screenshot,
+				paths,
+				// pi's pane state when it was read; cleanup's tmux hangup is not proof that pi exited.
+				...(artifacts.pi ? { pi: artifacts.pi } : {}),
+				command: {
+					argv: redactedArgv(process.argv.slice(2)),
+					cwd: process.cwd(),
+					pid: process.pid,
+				},
+				...(failure ? { failure } : {}),
+				writtenAt: new Date().toISOString(),
+			},
+			null,
+			2,
+		)}\n`,
+	);
 }

@@ -28,7 +28,10 @@ const CARD_PATTERNS = [
 		pattern: /^\s*read\s+(?:\.\/package\.json|.*[\\/]package\.j(?:son|s))\s*$/i,
 		wrappedPattern: /^\s*read\s+.*[\\/]package\.(?:json|js\s+on|j\s*son)\s*$/i,
 	},
-	{ id: "bridge-read-failure", pattern: /^\s*(?:read \.\/definitely-missing-platform-smoke-file\.txt|ENOENT: no such file)\s*/i },
+	{
+		id: "bridge-read-failure",
+		pattern: /^\s*(?:read \.\/definitely-missing-platform-smoke-file\.txt|ENOENT: no such file)\s*/i,
+	},
 	{ id: "bridge-shell-success", pattern: /^\s*bridge visual smoke\s*$/i },
 	{ id: "http1-status", pattern: /\bcursor:local\b.*\bhttp1\b/i },
 	{ id: "footer-status", pattern: /\bgrok-4\.6\b|\bcomposer-2-5\b|\bcomposer-2\.5\b/i },
@@ -49,8 +52,12 @@ export function detectCards(lines) {
 
 	for (let i = 0; i < lines.length; i++) {
 		for (const card of CARD_PATTERNS) {
-			if (seen.has(card.id)) continue;
-			if (!matchesCardAt(lines, i, card)) continue;
+			if (seen.has(card.id)) {
+				continue;
+			}
+			if (!matchesCardAt(lines, i, card)) {
+				continue;
+			}
 			seen.add(card.id);
 			cards.push({
 				id: card.id,
@@ -68,7 +75,7 @@ export function detectCards(lines) {
 export function writeCardArtifacts(dir, cards) {
 	mkdirSync(resolve(dir, "cards"), { recursive: true });
 
-	const cardsData = cards.map(c => ({
+	const cardsData = cards.map((c) => ({
 		id: c.id,
 		label: c.label,
 		startLine: c.startLine,
@@ -88,7 +95,7 @@ body { font-family: monospace; background: #1e1e1e; color: #d4d4d4; padding: 20p
 .card .meta { color: #888; font-size: 12px; }
 </style></head><body>
 <h1>Cards Gallery</h1>
-${cardsData.map(c => `<div class="card"><h3>${c.label}</h3><div class="meta">line ${c.startLine}</div></div>`).join("\n")}
+${cardsData.map((c) => `<div class="card"><h3>${c.label}</h3><div class="meta">line ${c.startLine}</div></div>`).join("\n")}
 </body></html>`;
 
 	writeFileSync(resolve(dir, "cards", "index.html"), html);
@@ -96,6 +103,6 @@ ${cardsData.map(c => `<div class="card"><h3>${c.label}</h3><div class="meta">lin
 
 /** Assert that required cards are present as distinct exact evidence ids. */
 export function assertRequiredCards(_dir, detectedCards, requiredCards) {
-	const detectedIds = new Set(detectedCards.map(c => c.id));
+	const detectedIds = new Set(detectedCards.map((c) => c.id));
 	return requiredCards.map((req) => ({ id: `card-${req}`, ok: detectedIds.has(req) }));
 }

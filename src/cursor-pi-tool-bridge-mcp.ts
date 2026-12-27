@@ -9,7 +9,9 @@ import { asRecord, getString, stringifyUnknown } from "./cursor-record-utils.js"
 
 export function normalizeMcpInputSchema(schema: unknown): CursorPiMcpInputSchema {
 	const record = asRecord(schema);
-	if (record?.type === "object") return record as CursorPiMcpInputSchema;
+	if (record?.type === "object") {
+		return record as CursorPiMcpInputSchema;
+	}
 	return { type: "object", properties: {} };
 }
 
@@ -88,7 +90,10 @@ export function convertPiContentToMcpContent(content: unknown): CallToolResult["
 			continue;
 		}
 		if (record && isNonImageMediaType(record.type)) {
-			const metadata = ["mimeType", "filename", "note"].map((key) => getString(record, key)).filter(Boolean).join(", ");
+			const metadata = ["mimeType", "filename", "note"]
+				.map((key) => getString(record, key))
+				.filter(Boolean)
+				.join(", ");
 			mcpContent.push({ type: "text", text: `[${record.type} omitted${metadata ? `: ${metadata}` : ""}]` });
 			continue;
 		}
@@ -103,18 +108,28 @@ export function asToolResultMessage(value: Context["messages"][number]): ToolRes
 }
 
 export function containsKnownMcpToolName(value: unknown, knownMcpToolNames: ReadonlySet<string>, depth = 0): boolean {
-	if (depth > 4) return false;
-	if (Array.isArray(value)) return value.some((entry) => containsKnownMcpToolName(entry, knownMcpToolNames, depth + 1));
+	if (depth > 4) {
+		return false;
+	}
+	if (Array.isArray(value)) {
+		return value.some((entry) => containsKnownMcpToolName(entry, knownMcpToolNames, depth + 1));
+	}
 	const record = asRecord(value);
-	if (!record) return false;
+	if (!record) {
+		return false;
+	}
 
 	for (const field of ["tool", "toolName", "name", "mcpToolName", "serverToolName"]) {
 		const fieldValue = record[field];
-		if (typeof fieldValue === "string" && knownMcpToolNames.has(fieldValue)) return true;
+		if (typeof fieldValue === "string" && knownMcpToolNames.has(fieldValue)) {
+			return true;
+		}
 	}
 
 	for (const nestedField of ["args", "arguments", "input"]) {
-		if (containsKnownMcpToolName(record[nestedField], knownMcpToolNames, depth + 1)) return true;
+		if (containsKnownMcpToolName(record[nestedField], knownMcpToolNames, depth + 1)) {
+			return true;
+		}
 	}
 
 	return false;

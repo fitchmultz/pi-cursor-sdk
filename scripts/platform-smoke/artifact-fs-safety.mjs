@@ -5,8 +5,16 @@
  */
 
 import {
-	closeSync, constants, fstatSync, lstatSync, openSync, readSync,
-	readdirSync, realpathSync, unlinkSync, writeSync,
+	closeSync,
+	constants,
+	fstatSync,
+	lstatSync,
+	openSync,
+	readSync,
+	readdirSync,
+	realpathSync,
+	unlinkSync,
+	writeSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
@@ -18,23 +26,38 @@ function sameFileIdentity(left, right) {
 }
 
 function sameStableFileSnapshot(left, right) {
-	return sameFileIdentity(left, right) && left.size === right.size && left.mode === right.mode &&
-		left.nlink === right.nlink && left.mtimeNs === right.mtimeNs && left.ctimeNs === right.ctimeNs;
+	return (
+		sameFileIdentity(left, right) &&
+		left.size === right.size &&
+		left.mode === right.mode &&
+		left.nlink === right.nlink &&
+		left.mtimeNs === right.mtimeNs &&
+		left.ctimeNs === right.ctimeNs
+	);
 }
 
 function sameDirectorySnapshot(left, right, immutable) {
-	return sameFileIdentity(left, right) && (!immutable || (
-		left.ctimeMs === right.ctimeMs && left.mtimeMs === right.mtimeMs && left.size === right.size &&
-		left.mode === right.mode && left.nlink === right.nlink
-	));
+	return (
+		sameFileIdentity(left, right) &&
+		(!immutable ||
+			(left.ctimeMs === right.ctimeMs &&
+				left.mtimeMs === right.mtimeMs &&
+				left.size === right.size &&
+				left.mode === right.mode &&
+				left.nlink === right.nlink))
+	);
 }
 
 export function reverifyDirectory(directory) {
 	try {
 		const current = lstatSync(directory.path);
-		return current.isDirectory() && !current.isSymbolicLink() &&
+		return (
+			current.isDirectory() &&
+			!current.isSymbolicLink() &&
 			sameDirectorySnapshot(directory.stat, current, directory.immutable) &&
-			(directory.descriptor === undefined || sameDirectorySnapshot(directory.stat, fstatSync(directory.descriptor), directory.immutable));
+			(directory.descriptor === undefined ||
+				sameDirectorySnapshot(directory.stat, fstatSync(directory.descriptor), directory.immutable))
+		);
 	} catch {
 		return false;
 	}
@@ -45,23 +68,37 @@ export function reverifyDirectories(directories) {
 }
 
 export function openRegularFileNoFollow(path, parentDirectories = []) {
-	if (!reverifyDirectories(parentDirectories)) throw new Error("parent directory changed before file open");
+	if (!reverifyDirectories(parentDirectories)) {
+		throw new Error("parent directory changed before file open");
+	}
 	const before = lstatSync(path);
-	if (!before.isFile() || before.isSymbolicLink()) throw new Error("path is not a regular file");
-	if (!reverifyDirectories(parentDirectories)) throw new Error("parent directory changed before file open");
+	if (!before.isFile() || before.isSymbolicLink()) {
+		throw new Error("path is not a regular file");
+	}
+	if (!reverifyDirectories(parentDirectories)) {
+		throw new Error("parent directory changed before file open");
+	}
 	let descriptor;
 	try {
 		descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
 		const opened = fstatSync(descriptor);
 		const after = lstatSync(path);
-		if (!opened.isFile() || !after.isFile() || after.isSymbolicLink() || !sameFileIdentity(before, opened) ||
-			!sameFileIdentity(opened, after) || !reverifyDirectories(parentDirectories)) {
+		if (
+			!opened.isFile() ||
+			!after.isFile() ||
+			after.isSymbolicLink() ||
+			!sameFileIdentity(before, opened) ||
+			!sameFileIdentity(opened, after) ||
+			!reverifyDirectories(parentDirectories)
+		) {
 			throw new Error("path changed while opening regular file");
 		}
 		return descriptor;
 	} catch (error) {
 		if (descriptor !== undefined) {
-			try { closeSync(descriptor); } catch {}
+			try {
+				closeSync(descriptor);
+			} catch {}
 		}
 		throw error;
 	}
@@ -84,19 +121,28 @@ export function boundedFileSnapshot(path, maxBytes = MAX_BUNDLE_FILE_BYTES, pare
 			let offset = 0;
 			while (offset < content.length) {
 				const bytesRead = readSync(descriptor, content, offset, content.length - offset, null);
-				if (bytesRead === 0) break;
+				if (bytesRead === 0) {
+					break;
+				}
 				offset += bytesRead;
 			}
 			const after = fstatSync(descriptor, { bigint: true });
-			result = offset === Number(before.size) && sameStableFileSnapshot(before, after) && reverifyDirectories(parentDirectories)
-				? { ok: true, content }
-				: { ok: false, reason: "file-changed" };
+			result =
+				offset === Number(before.size) &&
+				sameStableFileSnapshot(before, after) &&
+				reverifyDirectories(parentDirectories)
+					? { ok: true, content }
+					: { ok: false, reason: "file-changed" };
 		}
 	} catch {
 		result = { ok: false, reason: "file-read" };
 	}
 	if (descriptor !== undefined) {
-		try { closeSync(descriptor); } catch { return { ok: false, reason: "file-close" }; }
+		try {
+			closeSync(descriptor);
+		} catch {
+			return { ok: false, reason: "file-close" };
+		}
 	}
 	return result;
 }
@@ -112,34 +158,55 @@ export function boundedFileSnapshot(path, maxBytes = MAX_BUNDLE_FILE_BYTES, pare
  */
 export function openTrustedDirectory(path, { immutable = false, created = false } = {}) {
 	const before = lstatSync(path);
-	if (!before.isDirectory() || before.isSymbolicLink()) throw new Error("trusted directory target is not a real directory");
+	if (!before.isDirectory() || before.isSymbolicLink()) {
+		throw new Error("trusted directory target is not a real directory");
+	}
 	let descriptor;
 	try {
 		descriptor = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
 		const opened = fstatSync(descriptor);
 		const after = lstatSync(path);
-		if (!opened.isDirectory() || !after.isDirectory() || after.isSymbolicLink() ||
-			!sameFileIdentity(before, opened) || !sameFileIdentity(opened, after)) throw new Error("trusted directory target changed");
+		if (
+			!opened.isDirectory() ||
+			!after.isDirectory() ||
+			after.isSymbolicLink() ||
+			!sameFileIdentity(before, opened) ||
+			!sameFileIdentity(opened, after)
+		) {
+			throw new Error("trusted directory target changed");
+		}
 		return { path, stat: opened, descriptor, immutable, created };
 	} catch (error) {
-		if (descriptor !== undefined) try { closeSync(descriptor); } catch {}
+		if (descriptor !== undefined) {
+			try {
+				closeSync(descriptor);
+			} catch {}
+		}
 		throw error;
 	}
 }
 
 function closeDirectory(directory) {
-	if (directory?.descriptor !== undefined) closeSync(directory.descriptor);
+	if (directory?.descriptor !== undefined) {
+		closeSync(directory.descriptor);
+	}
 }
 
 function canonicalTraversalRoot(root) {
 	const lexicalRoot = resolve(root);
 	const final = lstatSync(lexicalRoot);
-	if (!final.isDirectory() || final.isSymbolicLink()) throw new Error("artifact root is not a real directory");
+	if (!final.isDirectory() || final.isSymbolicLink()) {
+		throw new Error("artifact root is not a real directory");
+	}
 	const actualRoot = realpathSync(lexicalRoot);
 	for (const lexicalBase of [resolve(process.cwd()), resolve(tmpdir())]) {
 		const rel = relative(lexicalBase, lexicalRoot);
-		if (isAbsolute(rel) || rel === ".." || rel.startsWith(`..${sep}`)) continue;
-		if (actualRoot === resolve(realpathSync(lexicalBase), rel)) return actualRoot;
+		if (isAbsolute(rel) || rel === ".." || rel.startsWith(`..${sep}`)) {
+			continue;
+		}
+		if (actualRoot === resolve(realpathSync(lexicalBase), rel)) {
+			return actualRoot;
+		}
 	}
 	throw new Error("artifact root is outside a trusted canonical base");
 }
@@ -164,9 +231,13 @@ export function walkArtifactTree(root, handlers) {
 		const guards = [...ancestors, directory];
 		let entries;
 		try {
-			if (!reverifyDirectories(guards)) throw new Error("artifact directory changed before read");
+			if (!reverifyDirectories(guards)) {
+				throw new Error("artifact directory changed before read");
+			}
 			entries = readdirSync(directory.path, { withFileTypes: true });
-			if (!reverifyDirectories(guards)) throw new Error("artifact directory changed after read");
+			if (!reverifyDirectories(guards)) {
+				throw new Error("artifact directory changed after read");
+			}
 		} catch {
 			report(handlers.directoryRead, directory.path);
 			return;
@@ -178,21 +249,33 @@ export function walkArtifactTree(root, handlers) {
 			}
 			const path = resolve(directory.path, entry.name);
 			let stat;
-			try { stat = lstatSync(path); } catch {
+			try {
+				stat = lstatSync(path);
+			} catch {
 				report(handlers.fileRead, path);
 				continue;
 			}
 			if (stat.isDirectory() && !stat.isSymbolicLink()) {
-				if (isNonArtifactInfrastructureDirectory(entry.name)) continue;
+				if (isNonArtifactInfrastructureDirectory(entry.name)) {
+					continue;
+				}
 				let child;
 				try {
 					child = openTrustedDirectory(path, { immutable: true });
-					if (!reverifyDirectories(guards)) throw new Error("artifact ancestor changed");
+					if (!reverifyDirectories(guards)) {
+						throw new Error("artifact ancestor changed");
+					}
 					walk(child, guards);
 				} catch {
 					report(handlers.directoryRead, path);
 				} finally {
-					if (child) try { closeDirectory(child); } catch { report(handlers.directoryRead, path); }
+					if (child) {
+						try {
+							closeDirectory(child);
+						} catch {
+							report(handlers.directoryRead, path);
+						}
+					}
 				}
 				if (!reverifyDirectories(guards)) {
 					report(handlers.directoryRead, directory.path);
@@ -205,14 +288,24 @@ export function walkArtifactTree(root, handlers) {
 			}
 		}
 	}
-	try { walk(rootDirectory, []); } finally {
-		try { closeDirectory(rootDirectory); } catch { report(handlers.directoryRead, rootDirectory.path); }
+	try {
+		walk(rootDirectory, []);
+	} finally {
+		try {
+			closeDirectory(rootDirectory);
+		} catch {
+			report(handlers.directoryRead, rootDirectory.path);
+		}
 	}
 }
 
 function missingPath(path) {
-	try { return { stat: lstatSync(path) }; } catch (error) {
-		if (error?.code === "ENOENT") return {};
+	try {
+		return { stat: lstatSync(path) };
+	} catch (error) {
+		if (error?.code === "ENOENT") {
+			return {};
+		}
 		throw error;
 	}
 }
@@ -231,15 +324,23 @@ function preflightExtraction(outputDir, files) {
 		const paths = [...directoryPaths].sort((left, right) => left.split(/[/\\]/).length - right.split(/[/\\]/).length);
 		for (const path of paths) {
 			const { stat } = missingPath(path);
-			if (stat && (!stat.isDirectory() || stat.isSymbolicLink())) throw new Error("artifact destination parent is not a real directory");
+			if (stat && (!stat.isDirectory() || stat.isSymbolicLink())) {
+				throw new Error("artifact destination parent is not a real directory");
+			}
 		}
 		for (const file of files) {
 			const path = resolve(outputDir, file.path);
-			if (missingPath(path).stat) throw new Error("artifact destination already exists");
+			if (missingPath(path).stat) {
+				throw new Error("artifact destination already exists");
+			}
 		}
 		return { root };
 	} catch (error) {
-		if (root.descriptor !== undefined) try { closeSync(root.descriptor); } catch {}
+		if (root.descriptor !== undefined) {
+			try {
+				closeSync(root.descriptor);
+			} catch {}
+		}
 		throw error;
 	}
 }
@@ -254,7 +355,9 @@ export function writeExtractedFiles(outputDir, files) {
 		outcome = writeExtractedFilesAnchored(preflight.root.path, files, preflight.root.stat);
 	} catch {}
 	if (preflight?.root.descriptor !== undefined) {
-		try { closeSync(preflight.root.descriptor); } catch {}
+		try {
+			closeSync(preflight.root.descriptor);
+		} catch {}
 	}
 	return outcome;
 }
@@ -266,7 +369,11 @@ export function writeBundleSpillFile(path, content) {
 	let stat;
 	let failure;
 	try {
-		descriptor = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+		descriptor = openSync(
+			path,
+			constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+			0o600,
+		);
 		stat = fstatSync(descriptor);
 		const afterOpen = lstatSync(path);
 		if (!stat.isFile() || !afterOpen.isFile() || afterOpen.isSymbolicLink() || !sameFileIdentity(stat, afterOpen)) {
@@ -275,24 +382,37 @@ export function writeBundleSpillFile(path, content) {
 		let offset = 0;
 		while (offset < content.length) {
 			const written = writeSync(descriptor, content, offset, content.length - offset);
-			if (written < 1) throw new Error("platform artifact bundle write made no progress");
+			if (written < 1) {
+				throw new Error("platform artifact bundle write made no progress");
+			}
 			offset += written;
 		}
 		const afterWrite = lstatSync(path);
-		if (!afterWrite.isFile() || afterWrite.isSymbolicLink() || !sameFileIdentity(stat, fstatSync(descriptor)) || !sameFileIdentity(stat, afterWrite)) {
+		if (
+			!afterWrite.isFile() ||
+			afterWrite.isSymbolicLink() ||
+			!sameFileIdentity(stat, fstatSync(descriptor)) ||
+			!sameFileIdentity(stat, afterWrite)
+		) {
 			throw new Error("platform artifact bundle changed while writing");
 		}
 	} catch (error) {
 		failure = error;
 	}
 	if (descriptor !== undefined) {
-		try { closeSync(descriptor); } catch (error) { failure ??= error; }
+		try {
+			closeSync(descriptor);
+		} catch (error) {
+			failure ??= error;
+		}
 	}
 	if (failure) {
 		if (stat) {
 			try {
 				const current = lstatSync(path);
-				if (current.isFile() && !current.isSymbolicLink() && sameFileIdentity(stat, current)) unlinkSync(path);
+				if (current.isFile() && !current.isSymbolicLink() && sameFileIdentity(stat, current)) {
+					unlinkSync(path);
+				}
 			} catch {}
 		}
 		throw failure;

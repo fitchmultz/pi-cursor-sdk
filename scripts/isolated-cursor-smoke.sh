@@ -7,7 +7,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/lib/cursor-smoke-shell.sh
 . "$ROOT/scripts/lib/cursor-smoke-shell.sh"
-SMOKE_LOG_PREFIX=isolated-smoke
+export SMOKE_LOG_PREFIX=isolated-smoke
 
 REAL_HOME="${REAL_HOME:-$HOME}"
 PI_AGENT_DIR="${PI_AGENT_DIR:-$REAL_HOME/.pi/agent}"
@@ -80,6 +80,23 @@ fail() { smoke_fail "$@"; }
 seed_pi_agent_home() { smoke_seed_pi_agent_home "$@"; }
 has_auth_provider() { smoke_has_auth_provider "$1" "$HOME_DIR/.pi/agent/auth.json"; }
 run_with_timeout() { smoke_run_with_timeout_or_fail "$@"; }
+
+interrupt_smoke() {
+	local pid
+	trap '' INT TERM
+	# The timeout helper owns both PIDs while its wait is interruptible.
+	for pid in "${smoke_watcher_pid:-}" "${smoke_child_pid:-}"; do
+		[[ -n "$pid" ]] || continue
+		kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+	done
+	sleep 0.2
+	for pid in "${smoke_watcher_pid:-}" "${smoke_child_pid:-}"; do
+		[[ -n "$pid" ]] || continue
+		kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+		wait "$pid" 2>/dev/null || true
+	done
+	exit "$1"
+}
 
 build_smoke_env_arrays() {
 	smoke_build_cursor_sdk_event_debug_unsets
@@ -285,6 +302,7 @@ fi
 
 if [[ -n "${SECRETS_FILE:-}" && -f "$SECRETS_FILE" ]]; then
 	set +u
+	# PIF-454: SECRETS_FILE is the caller's runtime path, unavailable to ShellCheck.
 	# shellcheck disable=SC1090
 	source "$SECRETS_FILE"
 	set -u
@@ -305,6 +323,13 @@ SEALED_PATH="$(smoke_build_sealed_node_path "$NODE_BIN" "$PATH")"
 build_smoke_env_arrays
 
 mkdir -p "$PACK_DIR" "$EXTRACT_DIR" "$PROJECT_DIR" "$SESSION_ROOT" "$HOME_DIR"
+seeded_auth="$HOME_DIR/.pi/agent/auth.json"
+if [[ -f "$AUTH_JSON" ]]; then
+	[[ ! -e "$seeded_auth" && ! -L "$seeded_auth" ]] || fail "refusing to overwrite $seeded_auth"
+	trap 'rm -f -- "$seeded_auth"' EXIT
+fi
+trap 'interrupt_smoke 130' INT
+trap 'interrupt_smoke 143' TERM
 seed_pi_agent_home "$HOME_DIR"
 
 log "isolated root: $ISOLATED"

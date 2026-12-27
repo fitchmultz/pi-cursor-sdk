@@ -6,19 +6,25 @@ export const CHILD_PROCESS_TREE_SPAWN_OPTIONS = Object.freeze({
 // Node emits 'close' only after the process ends and its piped output streams close; 'exit' can
 // come first, e.g. while a descendant still holds the inherited stdout.
 function isChildClosed(child) {
-	if (child.exitCode === null && child.signalCode === null) return false;
+	if (child.exitCode === null && child.signalCode === null) {
+		return false;
+	}
 	return child.stdio.every((stream, fd) => fd === 0 || !stream || stream.closed);
 }
 
 export function waitForChildClose(child) {
-	if (isChildClosed(child)) return Promise.resolve(child.exitCode ?? 1);
+	if (isChildClosed(child)) {
+		return Promise.resolve(child.exitCode ?? 1);
+	}
 	return new Promise((resolve) => {
 		child.once("close", (code) => resolve(code ?? 1));
 	});
 }
 
 export function signalChild(child, signal) {
-	if (!child.pid) return;
+	if (!child.pid) {
+		return;
+	}
 	try {
 		process.kill(-child.pid, signal);
 	} catch {
@@ -31,7 +37,9 @@ export function signalChild(child, signal) {
 }
 
 function waitForChildCloseWithin(child, timeoutMs) {
-	if (isChildClosed(child)) return Promise.resolve(true);
+	if (isChildClosed(child)) {
+		return Promise.resolve(true);
+	}
 	return new Promise((resolve) => {
 		const finish = (closed) => {
 			clearTimeout(timer);
@@ -63,7 +71,9 @@ async function waitForPosixProcessGroupExit(pid, timeoutMs) {
 
 export async function terminateChild(child, { graceMs = DEFAULT_CHILD_SHUTDOWN_GRACE_MS } = {}) {
 	const pid = child.pid;
-	if (!pid) return;
+	if (!pid) {
+		return;
+	}
 	const timeoutMs = Number.isFinite(graceMs) ? Math.max(1, Math.trunc(graceMs)) : DEFAULT_CHILD_SHUTDOWN_GRACE_MS;
 	try {
 		child.stdin?.end?.();
@@ -72,7 +82,9 @@ export async function terminateChild(child, { graceMs = DEFAULT_CHILD_SHUTDOWN_G
 	}
 	await waitForChildCloseWithin(child, timeoutMs);
 
-	if (posixProcessGroupExists(pid)) signalChild(child, "SIGTERM");
+	if (posixProcessGroupExists(pid)) {
+		signalChild(child, "SIGTERM");
+	}
 	let groupExited = await waitForPosixProcessGroupExit(pid, timeoutMs);
 	if (!groupExited) {
 		signalChild(child, "SIGKILL");
@@ -93,7 +105,9 @@ export function describeProcessExit(code, signal) {
 export function parseJsonLines(stdout) {
 	const events = [];
 	for (const line of stdout.split("\n")) {
-		if (!line.trim()) continue;
+		if (!line.trim()) {
+			continue;
+		}
 		try {
 			events.push(JSON.parse(line));
 		} catch {

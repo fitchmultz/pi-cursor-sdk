@@ -10,19 +10,21 @@ export function resolveCursorSdkPlatformPackageDirectory(
 	try {
 		const require = createRequire(fromModuleUrl);
 		const sdkEntry = require.resolve("@cursor/sdk");
-		return dirname(require.resolve(`@cursor/sdk-${process.platform}-${process.arch}/package.json`, {
-			paths: [dirname(sdkEntry)],
-		}));
+		return dirname(
+			require.resolve(`@cursor/sdk-${process.platform}-${process.arch}/package.json`, {
+				paths: [dirname(sdkEntry)],
+			}),
+		);
 	} catch {
 		return undefined;
 	}
 }
 
-export function resolveBundledCursorRipgrepPath(
-	fromModuleUrl: string | URL = import.meta.url,
-): string | undefined {
+export function resolveBundledCursorRipgrepPath(fromModuleUrl: string | URL = import.meta.url): string | undefined {
 	const packageDirectory = resolveCursorSdkPlatformPackageDirectory(fromModuleUrl);
-	if (!packageDirectory) return undefined;
+	if (!packageDirectory) {
+		return undefined;
+	}
 	try {
 		const ripgrepPath = join(packageDirectory, "bin", process.platform === "win32" ? "rg.exe" : "rg");
 		accessSync(ripgrepPath, constants.X_OK);
@@ -34,9 +36,13 @@ export function resolveBundledCursorRipgrepPath(
 
 export function ensureCursorRipgrepPath(): string | undefined {
 	const configuredPath = process.env[RIPGREP_ENV];
-	if (configuredPath && isAbsolute(configuredPath)) return configuredPath;
+	if (configuredPath && isAbsolute(configuredPath)) {
+		return configuredPath;
+	}
 
 	const bundledPath = resolveBundledCursorRipgrepPath();
-	if (bundledPath) process.env[RIPGREP_ENV] = bundledPath;
+	if (bundledPath) {
+		process.env[RIPGREP_ENV] = bundledPath;
+	}
 	return bundledPath;
 }

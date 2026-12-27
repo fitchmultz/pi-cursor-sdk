@@ -1,5 +1,7 @@
 # pi-cursor-sdk
 
+Follow the [agent baseline](https://fitchhub.com/standards/agent-baseline.md) and [Oxlint and Oxfmt standard](https://fitchhub.com/standards/oxlint-oxfmt.md).
+
 ## Overview
 
 `pi-cursor-sdk` registers `@cursor/sdk`-backed local and cloud models under the `cursor` Pi provider. Package dependencies, Node/Pi baselines, and scripts live in `package.json`; TypeScript projects live in `tsconfig*.json` (`@typescript/typescript6` is dev-only for AST/SDK contract tests because TypeScript 7 exposes no stable compiler API).

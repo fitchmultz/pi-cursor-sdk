@@ -7,8 +7,8 @@ export const NATIVE_CURSOR_TOOL_NAMES = [
 	...CURSOR_REPLAY_TOOL_NAMES,
 ] as readonly NativeCursorToolName[];
 
-export type BuiltinNativeCursorToolName = typeof BUILTIN_NATIVE_CURSOR_TOOL_NAMES[number];
-export type NativeCursorToolName = BuiltinNativeCursorToolName | typeof CURSOR_REPLAY_TOOL_NAMES[number];
+export type BuiltinNativeCursorToolName = (typeof BUILTIN_NATIVE_CURSOR_TOOL_NAMES)[number];
+export type NativeCursorToolName = BuiltinNativeCursorToolName | (typeof CURSOR_REPLAY_TOOL_NAMES)[number];
 
 export function isNativeCursorToolName(toolName: string): toolName is NativeCursorToolName {
 	return NATIVE_CURSOR_TOOL_NAMES.some((nativeToolName) => nativeToolName === toolName);

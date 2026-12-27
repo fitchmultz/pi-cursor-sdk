@@ -104,17 +104,18 @@ export function readCursorReplaySummaryNumber(
 	return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
-export function readCursorReplaySummaryStringArray(
-	args: CursorReplaySummaryArgs | undefined,
-	key: string,
-): string[] {
+export function readCursorReplaySummaryStringArray(args: CursorReplaySummaryArgs | undefined, key: string): string[] {
 	const value = args?.[key as keyof CursorReplaySummaryArgs];
 	return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
 }
 
 function formatReplayRecordingDurationMs(ms: number | undefined): string | undefined {
-	if (ms === undefined || !Number.isFinite(ms) || ms < 0) return undefined;
-	if (ms < 1000) return `${Math.round(ms)}ms`;
+	if (ms === undefined || !Number.isFinite(ms) || ms < 0) {
+		return undefined;
+	}
+	if (ms < 1000) {
+		return `${Math.round(ms)}ms`;
+	}
 	const seconds = ms / 1000;
 	return seconds < 60 ? `${seconds.toFixed(1)}s` : `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
 }
@@ -141,8 +142,12 @@ export function summarizeReplayTodoCount(args: CursorReplayTodoSummaryArgs | und
 	const pendingCount = readCursorReplaySummaryNumber(args, "pendingCount");
 	if (totalCount !== undefined && completedCount !== undefined) {
 		const parts = [`${completedCount}/${totalCount} completed`];
-		if (inProgressCount && inProgressCount > 0) parts.push(`${inProgressCount} in progress`);
-		if (pendingCount && pendingCount > 0) parts.push(`${pendingCount} pending`);
+		if (inProgressCount && inProgressCount > 0) {
+			parts.push(`${inProgressCount} in progress`);
+		}
+		if (pendingCount && pendingCount > 0) {
+			parts.push(`${pendingCount} pending`);
+		}
 		return parts.join(", ");
 	}
 	return totalCount !== undefined ? `${totalCount} item${totalCount === 1 ? "" : "s"}` : undefined;
@@ -168,8 +173,12 @@ export function summarizeReplayTask(args: CursorReplayTaskSummaryArgs | undefine
 	const subjectParts = [description].filter((part): part is string => Boolean(part));
 	const subject = subjectParts.length > 0 ? subjectParts.join(" · ") : undefined;
 	const head = metadataParts.length > 0 ? [subject, ...metadataParts].filter(Boolean).join(" · ") : subject;
-	if (metadataParts.length > 0) return head;
-	if (head && preview && preview !== description && preview !== subagentName) return `${head}: ${preview}`;
+	if (metadataParts.length > 0) {
+		return head;
+	}
+	if (head && preview && preview !== description && preview !== subagentName) {
+		return `${head}: ${preview}`;
+	}
 	return head ?? preview;
 }
 
@@ -182,24 +191,32 @@ export function summarizeReplayMcp(args: CursorReplayMcpSummaryArgs | undefined)
 export function summarizeReplayRecordScreen(args: CursorReplayRecordScreenSummaryArgs | undefined): string | undefined {
 	const path = readCursorReplaySummaryString(args, "path");
 	const duration = formatReplayRecordingDurationMs(readCursorReplaySummaryNumber(args, "recordingDurationMs"));
-	if (path && duration) return `${path} · ${duration}`;
+	if (path && duration) {
+		return `${path} · ${duration}`;
+	}
 	return path ?? readCursorReplaySummaryString(args, "mode");
 }
 
 export function formatReplaySemSearchQuery(args: CursorReplaySemSearchSummaryArgs | undefined): string | undefined {
 	const query = readCursorReplaySummaryString(args, "query");
-	if (!query) return undefined;
+	if (!query) {
+		return undefined;
+	}
 	const targetDirectories = readCursorReplaySummaryStringArray(args, "targetDirectories");
 	const dirHint =
-		targetDirectories.length > 0 ? ` (${targetDirectories.length} dir${targetDirectories.length === 1 ? "" : "s"})` : "";
+		targetDirectories.length > 0
+			? ` (${targetDirectories.length} dir${targetDirectories.length === 1 ? "" : "s"})`
+			: "";
 	return `${query}${dirHint}`;
 }
 
-export function summarizeReplayGenericActivity(args: CursorReplayNeutralActivitySummaryArgs | undefined): string | undefined {
+export function summarizeReplayGenericActivity(
+	args: CursorReplayNeutralActivitySummaryArgs | undefined,
+): string | undefined {
 	return (
-		readCursorReplaySummaryString(args, "path")
-		?? readCursorReplaySummaryString(args, "toolName")
-		?? formatReplaySemSearchQuery(args)
+		readCursorReplaySummaryString(args, "path") ??
+		readCursorReplaySummaryString(args, "toolName") ??
+		formatReplaySemSearchQuery(args)
 	);
 }
 

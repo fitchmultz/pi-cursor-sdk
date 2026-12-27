@@ -1,59 +1,125 @@
 import { createHash } from "node:crypto";
-import { chmodSync, closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	closeSync,
+	existsSync,
+	mkdtempSync,
+	openSync,
+	readFileSync,
+	rmSync,
+	unlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import {
-	MAX_BUNDLE_AGGREGATE_BYTES, MAX_BUNDLE_FILE_BYTES, MAX_BUNDLE_FILE_COUNT,
-	MAX_BUNDLE_PATH_BYTES, MAX_BUNDLE_PATH_COMPONENTS, MAX_INFLATED_BUNDLE_JSON_BYTES,
+	MAX_BUNDLE_AGGREGATE_BYTES,
+	MAX_BUNDLE_FILE_BYTES,
+	MAX_BUNDLE_FILE_COUNT,
+	MAX_BUNDLE_PATH_BYTES,
+	MAX_BUNDLE_PATH_COMPONENTS,
+	MAX_INFLATED_BUNDLE_JSON_BYTES,
 } from "./artifact-bundle-contract.mjs";
 
 const MAGIC = Buffer.from([80, 73, 65, 82, 84, 48, 49, 0]);
 /** Exit statuses documented in `artifact-openat-extract.c` `main()`. */
-const HELPER_EXIT_OUTCOMES = new Map([[0, "committed"], [2, "rejected"], [3, "rolled-back"], [4, "rollback-incomplete"]]);
+const HELPER_EXIT_OUTCOMES = new Map([
+	[0, "committed"],
+	[2, "rejected"],
+	[3, "rolled-back"],
+	[4, "rollback-incomplete"],
+]);
 /** Compiled once per process: `unattempted`, then `ready` with its path or `unavailable`. */
 let helper = { kind: "unattempted" };
 
+/** @param {readonly string[]} args */
+export function compileArtifactExtractor(args) {
+	const options = { encoding: "utf8", timeout: 30_000, maxBuffer: 1024 * 1024 };
+	const flags = ["-std=c23", "-Wall", "-Wextra", "-Werror", "-Wpedantic"];
+	const candidates = ["cc", "clang", "gcc-15", "gcc-14"];
+	for (const compiler of candidates) {
+		const probe = spawnSync(compiler, [...flags, "-x", "c", "-fsyntax-only", "-"], {
+			...options,
+			input: "void *p = nullptr;\n",
+		});
+		if (probe.status === 0) {
+			return spawnSync(compiler, [...flags, ...args], options);
+		}
+	}
+	console.error(`Artifact extraction requires an ISO C23 compiler on PATH (tried ${candidates.join(", ")}).`);
+}
+
 function compileHelper() {
-	if (helper.kind !== "unattempted") return helper;
+	if (helper.kind !== "unattempted") {
+		return helper;
+	}
 	const source = fileURLToPath(new URL("./artifact-openat-extract.c", import.meta.url));
 	const content = readFileSync(source);
 	const nativeLimits = [
-		MAX_INFLATED_BUNDLE_JSON_BYTES, MAX_BUNDLE_FILE_COUNT, MAX_BUNDLE_FILE_BYTES,
-		MAX_BUNDLE_AGGREGATE_BYTES, MAX_BUNDLE_PATH_BYTES, MAX_BUNDLE_PATH_COMPONENTS,
+		MAX_INFLATED_BUNDLE_JSON_BYTES,
+		MAX_BUNDLE_FILE_COUNT,
+		MAX_BUNDLE_FILE_BYTES,
+		MAX_BUNDLE_AGGREGATE_BYTES,
+		MAX_BUNDLE_PATH_BYTES,
+		MAX_BUNDLE_PATH_COMPONENTS,
 	];
-	const key = createHash("sha256").update(content).update(process.platform).update(process.arch)
+	const key = createHash("sha256")
+		.update(content)
+		.update(process.platform)
+		.update(process.arch)
 		.update(nativeLimits.join(":"))
-		.digest("hex").slice(0, 16);
+		.digest("hex")
+		.slice(0, 16);
 	const directory = mkdtempSync(join(tmpdir(), `pi-cursor-artifact-openat-${key}-`));
-	chmodSync(directory, 0o700);
-	const output = join(directory, "extract");
-	const compiled = spawnSync("cc", [
-		"-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
-		`-DMAX_INPUT=${MAX_INFLATED_BUNDLE_JSON_BYTES}`,
-		`-DMAX_FILES=${MAX_BUNDLE_FILE_COUNT}`,
-		`-DMAX_FILE_BYTES=${MAX_BUNDLE_FILE_BYTES}`,
-		`-DMAX_TOTAL_BYTES=${MAX_BUNDLE_AGGREGATE_BYTES}`,
-		`-DMAX_PATH_BYTES=${MAX_BUNDLE_PATH_BYTES}`,
-		`-DMAX_PATH_COMPONENTS=${MAX_BUNDLE_PATH_COMPONENTS}`,
-		"-o", output, source,
-	], {
-		encoding: "utf8",
-		timeout: 30_000,
-		maxBuffer: 1024 * 1024,
-	});
-	if (compiled.status !== 0 || compiled.error || !existsSync(output)) {
-		rmSync(directory, { recursive: true, force: true });
-		helper = { kind: "unavailable" };
-		return helper;
+	function cleanup() {
+		process.off("exit", cleanup);
+		process.off("SIGINT", interrupted);
+		process.off("SIGTERM", interrupted);
+		try {
+			rmSync(directory, { recursive: true, force: true });
+		} catch {
+			// Cleanup must not intercept another shutdown handler or change its exit code.
+		}
 	}
-	chmodSync(output, 0o700);
-	helper = { kind: "ready", path: output };
-	process.once("exit", () => {
-		try { rmSync(directory, { recursive: true, force: true }); } catch {}
-	});
-	return helper;
+	function interrupted(signal) {
+		cleanup();
+		// The CLI may also own a lease. Let its signal handler finish that cleanup.
+		if (process.listenerCount(signal) === 0) {
+			process.exit(signal === "SIGINT" ? 130 : 143);
+		}
+	}
+	process.once("exit", cleanup);
+	process.on("SIGINT", interrupted);
+	process.on("SIGTERM", interrupted);
+	try {
+		chmodSync(directory, 0o700);
+		const output = join(directory, "extract");
+		const compiled = compileArtifactExtractor([
+			"-O2",
+			`-DMAX_INPUT=${MAX_INFLATED_BUNDLE_JSON_BYTES}`,
+			`-DMAX_FILES=${MAX_BUNDLE_FILE_COUNT}`,
+			`-DMAX_FILE_BYTES=${MAX_BUNDLE_FILE_BYTES}`,
+			`-DMAX_TOTAL_BYTES=${MAX_BUNDLE_AGGREGATE_BYTES}`,
+			`-DMAX_PATH_BYTES=${MAX_BUNDLE_PATH_BYTES}`,
+			`-DMAX_PATH_COMPONENTS=${MAX_BUNDLE_PATH_COMPONENTS}`,
+			"-o",
+			output,
+			source,
+		]);
+		if (compiled?.status !== 0 || compiled.error || !existsSync(output)) {
+			helper = { kind: "unavailable" };
+			return helper;
+		}
+		chmodSync(output, 0o700);
+		helper = { kind: "ready", path: output };
+		return helper;
+	} finally {
+		if (helper.kind !== "ready") {
+			cleanup();
+		}
+	}
 }
 
 function encodeFiles(files) {
@@ -72,7 +138,9 @@ function encodeFiles(files) {
 
 function writePosix(outputDir, files, expectedRoot) {
 	const prepared = compileHelper();
-	if (prepared.kind !== "ready") return "rejected";
+	if (prepared.kind !== "ready") {
+		return "rejected";
+	}
 	let inputDirectory;
 	let inputFd;
 	try {
@@ -94,11 +162,17 @@ function writePosix(outputDir, files, expectedRoot) {
 		return "rejected";
 	} finally {
 		try {
-			if (inputFd !== undefined) closeSync(inputFd);
+			if (inputFd !== undefined) {
+				closeSync(inputFd);
+			}
 		} catch {
 			// Continue to remove the private input directory.
 		} finally {
-			if (inputDirectory) try { rmSync(inputDirectory, { recursive: true, force: true }); } catch {}
+			if (inputDirectory) {
+				try {
+					rmSync(inputDirectory, { recursive: true, force: true });
+				} catch {}
+			}
 		}
 	}
 }

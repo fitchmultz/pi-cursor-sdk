@@ -13,7 +13,15 @@ export {
 import { isRegisteredCursorNativeToolName } from "./cursor-native-tool-display-state.js";
 import { isExcludedFromCursorBridgeExposure } from "./cursor-tool-presentation-registry.js";
 
-const OVERLAPPING_CURSOR_NATIVE_PI_BUILTIN_TOOL_NAMES = new Set(["read", "bash", "write", "edit", "grep", "find", "ls"]);
+const OVERLAPPING_CURSOR_NATIVE_PI_BUILTIN_TOOL_NAMES = new Set([
+	"read",
+	"bash",
+	"write",
+	"edit",
+	"grep",
+	"find",
+	"ls",
+]);
 
 export function createEmptySnapshot(): CursorPiToolBridgeSnapshot {
 	return {
@@ -28,7 +36,9 @@ function isOverlappingCursorNativePiToolName(toolName: string): boolean {
 }
 
 export function buildCursorPiToolBridgeSurfaceSignature(snapshot: CursorPiToolBridgeSnapshot): string {
-	if (snapshot.tools.length === 0) return "bridge:empty";
+	if (snapshot.tools.length === 0) {
+		return "bridge:empty";
+	}
 	const serializedTools = snapshot.tools
 		.map((tool) =>
 			JSON.stringify({
@@ -61,9 +71,15 @@ export function buildCursorPiToolBridgeSnapshot(
 	const exposeOverlappingBuiltins = options.exposeOverlappingBuiltins === true;
 
 	for (const tool of allTools) {
-		if (!activeToolNames.has(tool.name)) continue;
-		if (isExcludedFromCursorBridgeExposure(tool.name) && isRegisteredCursorNativeToolName(tool.name, pi)) continue;
-		if (!exposeOverlappingBuiltins && isOverlappingCursorNativePiToolName(tool.name)) continue;
+		if (!activeToolNames.has(tool.name)) {
+			continue;
+		}
+		if (isExcludedFromCursorBridgeExposure(tool.name) && isRegisteredCursorNativeToolName(tool.name, pi)) {
+			continue;
+		}
+		if (!exposeOverlappingBuiltins && isOverlappingCursorNativePiToolName(tool.name)) {
+			continue;
+		}
 
 		const mcpToolName = createMcpToolName(tool.name, usedMcpToolNames);
 		const description = tool.description || `Run pi tool ${tool.name}`;

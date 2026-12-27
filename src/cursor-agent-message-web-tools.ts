@@ -17,18 +17,24 @@ interface CursorTranscriptWebToolPayload {
 
 function getOneofCaseValue(value: unknown, caseName: string): unknown {
 	const record = asRecord(value);
-	if (!record) return undefined;
-	if (record.case === caseName) return record.value;
+	if (!record) {
+		return undefined;
+	}
+	if (record.case === caseName) {
+		return record.value;
+	}
 	return record[caseName];
 }
 
 export async function countCursorAgentMessages(agentId: string, cwd: string, store?: LocalAgentStore): Promise<number> {
 	const { Agent } = await loadCursorSdk();
-	return (await Agent.messages.list(agentId, {
-		runtime: "local",
-		cwd,
-		...(store ? { store } : {}),
-	})).length;
+	return (
+		await Agent.messages.list(agentId, {
+			runtime: "local",
+			cwd,
+			...(store ? { store } : {}),
+		})
+	).length;
 }
 
 export async function loadCursorTranscriptWebToolCallsAfterOffset(options: {
@@ -37,7 +43,9 @@ export async function loadCursorTranscriptWebToolCallsAfterOffset(options: {
 	offset: number | undefined;
 	store?: LocalAgentStore;
 }): Promise<CursorTranscriptCompletedToolCall[]> {
-	if (options.offset === undefined) return [];
+	if (options.offset === undefined) {
+		return [];
+	}
 	const { Agent } = await loadCursorSdk();
 	const messages = await Agent.messages.list(options.agentId, {
 		runtime: "local",
@@ -49,16 +57,22 @@ export async function loadCursorTranscriptWebToolCallsAfterOffset(options: {
 	return collectCursorTranscriptWebToolCalls(messages);
 }
 
-export function collectCursorTranscriptWebToolCalls(messages: readonly AgentMessage[]): CursorTranscriptCompletedToolCall[] {
+export function collectCursorTranscriptWebToolCalls(
+	messages: readonly AgentMessage[],
+): CursorTranscriptCompletedToolCall[] {
 	const toolCalls: CursorTranscriptCompletedToolCall[] = [];
 	for (const [messageIndex, message] of messages.entries()) {
 		const messageId = message.uuid || `${message.agent_id || "cursor-agent"}:${messageIndex}`;
 		const steps = getAgentConversationSteps(message.message);
 		for (const [stepIndex, step] of steps.entries()) {
 			const webTool = getStepWebToolPayload(step);
-			if (!webTool) continue;
+			if (!webTool) {
+				continue;
+			}
 			const converted = convertCursorTranscriptWebTool(webTool);
-			if (!converted) continue;
+			if (!converted) {
+				continue;
+			}
 			const args = asRecord(converted.args);
 			const toolCallId = getString(args, "toolCallId") ?? getString(args, "tool_call_id") ?? `${stepIndex}`;
 			toolCalls.push({
@@ -90,23 +104,33 @@ function getStepWebToolPayload(step: unknown): CursorTranscriptWebToolPayload | 
 		getOneofCaseValue(tool, "webSearchToolCall") ??
 		getOneofCaseValue(toolCall, "webSearchToolCall") ??
 		toolCallRecord?.webSearchToolCall;
-	if (webSearchPayload) return { kind: "webSearch", payload: webSearchPayload };
+	if (webSearchPayload) {
+		return { kind: "webSearch", payload: webSearchPayload };
+	}
 
 	const webFetchPayload =
 		getOneofCaseValue(tool, "webFetchToolCall") ??
 		getOneofCaseValue(toolCall, "webFetchToolCall") ??
 		toolCallRecord?.webFetchToolCall;
-	if (webFetchPayload) return { kind: "webFetch", payload: webFetchPayload };
+	if (webFetchPayload) {
+		return { kind: "webFetch", payload: webFetchPayload };
+	}
 	return undefined;
 }
 
-function convertCursorTranscriptWebTool(webTool: CursorTranscriptWebToolPayload): { name: string; args: Record<string, unknown>; result: unknown } | undefined {
+function convertCursorTranscriptWebTool(
+	webTool: CursorTranscriptWebToolPayload,
+): { name: string; args: Record<string, unknown>; result: unknown } | undefined {
 	const payload = asRecord(webTool.payload);
-	if (!payload) return undefined;
+	if (!payload) {
+		return undefined;
+	}
 	const rawArgs = asRecord(payload.args) ?? {};
 	const args = normalizeWebToolArgs(webTool.kind, rawArgs);
 	const result = normalizeWebToolResult(payload.result);
-	if (!result) return undefined;
+	if (!result) {
+		return undefined;
+	}
 	return {
 		name: webTool.kind,
 		args,
@@ -114,20 +138,33 @@ function convertCursorTranscriptWebTool(webTool: CursorTranscriptWebToolPayload)
 	};
 }
 
-function normalizeWebToolArgs(kind: "webSearch" | "webFetch", rawArgs: Record<string, unknown>): Record<string, unknown> {
+function normalizeWebToolArgs(
+	kind: "webSearch" | "webFetch",
+	rawArgs: Record<string, unknown>,
+): Record<string, unknown> {
 	const args = { ...rawArgs };
 	if (kind === "webSearch") {
-		const query = getString(args, "searchTerm") ?? getString(args, "search_term") ?? getString(args, "query") ?? getString(args, "q");
-		if (query && !args.searchTerm) args.searchTerm = query;
+		const query =
+			getString(args, "searchTerm") ??
+			getString(args, "search_term") ??
+			getString(args, "query") ??
+			getString(args, "q");
+		if (query && !args.searchTerm) {
+			args.searchTerm = query;
+		}
 		return args;
 	}
 	const url = getString(args, "url") ?? getString(args, "uri") ?? getString(args, "href");
-	if (url && !args.url) args.url = url;
+	if (url && !args.url) {
+		args.url = url;
+	}
 	return args;
 }
 
 function normalizeWebToolResult(result: unknown): unknown | undefined {
-	if (result === undefined) return undefined;
+	if (result === undefined) {
+		return undefined;
+	}
 	const success = getTranscriptResultCase(result, "success");
 	if (success !== undefined) {
 		return {
@@ -137,7 +174,9 @@ function normalizeWebToolResult(result: unknown): unknown | undefined {
 	}
 
 	const error = getTranscriptResultCase(result, "error");
-	if (error !== undefined) return { status: "error", error };
+	if (error !== undefined) {
+		return { status: "error", error };
+	}
 
 	return {
 		status: "success",
@@ -156,11 +195,15 @@ function transcriptWebSuccessText(success: unknown): string {
 	const chunks = references
 		?.map((reference) => getString(asRecord(reference), "chunk"))
 		.filter((chunk): chunk is string => Boolean(chunk?.trim()));
-	if (chunks && chunks.length > 0) return chunks.join("\n\n");
+	if (chunks && chunks.length > 0) {
+		return chunks.join("\n\n");
+	}
 	const content = getArray(successRecord, "content");
 	const text = content
 		?.map((entry) => getString(asRecord(entry), "text"))
 		.filter((entry): entry is string => Boolean(entry?.trim()));
-	if (text && text.length > 0) return text.join("\n");
+	if (text && text.length > 0) {
+		return text.join("\n");
+	}
 	return stringifyUnknown(success).trim() || "Cursor web activity completed.";
 }

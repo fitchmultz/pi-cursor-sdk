@@ -56,9 +56,13 @@ async function reapStrandedStaging(cwd) {
 	// between this probe and removal is inherent to pid-based reaping.
 	for (const entry of await readdir(cwd, { withFileTypes: true })) {
 		const match = /^dist\.staging\.(\d+)$/.exec(entry.name);
-		if (!match || !entry.isDirectory()) continue;
+		if (!match || !entry.isDirectory()) {
+			continue;
+		}
 		const ownerPid = Number(match[1]);
-		if (ownerPid === process.pid || !isOwnerGone(ownerPid)) continue;
+		if (ownerPid === process.pid || !isOwnerGone(ownerPid)) {
+			continue;
+		}
 		await discard(join(cwd, entry.name), "staging");
 	}
 }
@@ -70,11 +74,19 @@ async function compileToStaging(cwd, stagingDir) {
 			[tscPath, "-p", "tsconfig.build.json", "--outDir", stagingDir],
 			{ cwd, maxBuffer: 10 * 1024 * 1024 },
 		);
-		if (stdout) process.stdout.write(stdout);
-		if (stderr) process.stderr.write(stderr);
+		if (stdout) {
+			process.stdout.write(stdout);
+		}
+		if (stderr) {
+			process.stderr.write(stderr);
+		}
 	} catch (error) {
-		if (error?.stdout) process.stdout.write(error.stdout);
-		if (error?.stderr) process.stderr.write(error.stderr);
+		if (error?.stdout) {
+			process.stdout.write(error.stdout);
+		}
+		if (error?.stderr) {
+			process.stderr.write(error.stderr);
+		}
 		await discard(stagingDir, "staging");
 		throw error;
 	}
@@ -92,7 +104,9 @@ function lockPublication(lockPath) {
 			return lock;
 		} catch (error) {
 			// SQLITE_BUSY after the busy timeout means another build still holds the lock.
-			if ((error?.errcode & 0xff) === SQLITE_BUSY) continue;
+			if ((error?.errcode & 0xff) === SQLITE_BUSY) {
+				continue;
+			}
 			lock.close();
 			throw error;
 		}
@@ -123,7 +137,9 @@ async function restorePrevious(previousDir, distDir) {
 		await renameWithRetry(previousDir, distDir);
 		return true;
 	} catch (error) {
-		console.error(`could not restore dist/; the previous build is retained at ${previousDir}: ${error?.message ?? error}`);
+		console.error(
+			`could not restore dist/; the previous build is retained at ${previousDir}: ${error?.message ?? error}`,
+		);
 		return false;
 	}
 }
@@ -145,7 +161,9 @@ async function publishStaging(stagingDir, distDir) {
 			// Two renames, not an atomic swap: dist/ stays absent until this rename publishes.
 			await renameWithRetry(stagingDir, distDir);
 		} catch (error) {
-			if (previousDir) canDiscardPrevious = await restorePrevious(previousDir, distDir);
+			if (previousDir) {
+				canDiscardPrevious = await restorePrevious(previousDir, distDir);
+			}
 			throw error;
 		}
 	} finally {
@@ -153,13 +171,17 @@ async function publishStaging(stagingDir, distDir) {
 		// Safe after success too: rename moved stagingDir, so force makes this a no-op.
 		await discard(stagingDir, "staging");
 		// dist/ holds this build or the restored previous build; a failed restore keeps it.
-		if (previousDir && canDiscardPrevious) await discard(previousDir, "previous build");
+		if (previousDir && canDiscardPrevious) {
+			await discard(previousDir, "previous build");
+		}
 	}
 }
 
 async function main() {
 	const cwd = process.cwd();
-	if (!existsSync(tscPath)) throw new Error(`typescript is not installed at ${tscPath}; run npm install first.`);
+	if (!existsSync(tscPath)) {
+		throw new Error(`typescript is not installed at ${tscPath}; run npm install first.`);
+	}
 	await reapStrandedStaging(cwd);
 	// Pid-scoped staging isolates concurrent emits; only a complete tree publishes.
 	const stagingDir = join(cwd, `dist.staging.${process.pid}`);

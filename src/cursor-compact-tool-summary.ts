@@ -8,43 +8,72 @@ export interface CursorCompactToolSummaryOptions {
 
 const WINDOWS_VOLUME_PATH = /^(?:[A-Za-z]:\/|\/\/[^/]+\/[^/]+)/;
 
-export function formatCursorCompactToolPath(path: string | undefined, options: CursorCompactToolSummaryOptions): string | undefined {
+export function formatCursorCompactToolPath(
+	path: string | undefined,
+	options: CursorCompactToolSummaryOptions,
+): string | undefined {
 	const trimmed = path?.trim();
-	if (!trimmed) return undefined;
+	if (!trimmed) {
+		return undefined;
+	}
 	// Treat backslashes as separators only when checking rejected path forms.
 	const normalized = trimmed.replace(/\\/g, "/");
-	if (normalized === "~" || normalized.startsWith("~/") || /^~[^/]+(?:\/|$)/.test(normalized)) return undefined;
-	if (normalized.split("/").includes("..")) return undefined;
+	if (normalized === "~" || normalized.startsWith("~/") || /^~[^/]+(?:\/|$)/.test(normalized)) {
+		return undefined;
+	}
+	if (normalized.split("/").includes("..")) {
+		return undefined;
+	}
 	const absolute = isAbsolute(trimmed);
 	if (process.platform === "win32" && absolute) {
-		if (!WINDOWS_VOLUME_PATH.test(normalized) || !options.cwd || !WINDOWS_VOLUME_PATH.test(options.cwd.replaceAll("\\", "/"))) return undefined;
+		if (
+			!WINDOWS_VOLUME_PATH.test(normalized) ||
+			!options.cwd ||
+			!WINDOWS_VOLUME_PATH.test(options.cwd.replaceAll("\\", "/"))
+		) {
+			return undefined;
+		}
 	} else if (trimmed.startsWith("\\\\") || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(normalized)) {
 		return undefined;
 	}
 	if (absolute) {
 		const cwd = options.cwd;
-		if (!cwd) return undefined;
+		if (!cwd) {
+			return undefined;
+		}
 		const relativePath = relative(cwd, trimmed);
-		if (!relativePath || relativePath.startsWith("..") || isAbsolute(relativePath)) return undefined;
+		if (!relativePath || relativePath.startsWith("..") || isAbsolute(relativePath)) {
+			return undefined;
+		}
 		return relativePath.replaceAll(sep, "/");
 	}
 	return formatDisplayPath(trimmed, options.cwd);
 }
 
-function getNestedRecord(record: Record<string, unknown> | undefined, ...keys: string[]): Record<string, unknown> | undefined {
+function getNestedRecord(
+	record: Record<string, unknown> | undefined,
+	...keys: string[]
+): Record<string, unknown> | undefined {
 	let current = record;
 	for (const key of keys) {
 		current = getRecord(current, key);
-		if (!current) return undefined;
+		if (!current) {
+			return undefined;
+		}
 	}
 	return current;
 }
 
-function summarizeShellTool(args: Record<string, unknown> | undefined, resultValue: Record<string, unknown> | undefined): string {
+function summarizeShellTool(
+	args: Record<string, unknown> | undefined,
+	resultValue: Record<string, unknown> | undefined,
+): string {
 	const command = getString(args, "command");
 	const stdout = getString(resultValue, "stdout");
 	const stderr = getString(resultValue, "stderr");
-	return [command ? `$ ${command}` : "shell", stdout, stderr].filter((part): part is string => Boolean(part)).join("\n");
+	return [command ? `$ ${command}` : "shell", stdout, stderr]
+		.filter((part): part is string => Boolean(part))
+		.join("\n");
 }
 
 export function summarizeCursorCompactToolCall(
@@ -53,20 +82,33 @@ export function summarizeCursorCompactToolCall(
 	result: Record<string, unknown> | undefined,
 	options: CursorCompactToolSummaryOptions,
 ): string | undefined {
-	if (!toolName) return undefined;
+	if (!toolName) {
+		return undefined;
+	}
 	const compactName = toolName.replace(/\s+/g, " ").trim() || "unknown";
-	if (compactName === "shell") return summarizeShellTool(args, getNestedRecord(result, "value"));
+	if (compactName === "shell") {
+		return summarizeShellTool(args, getNestedRecord(result, "value"));
+	}
 
 	const path = formatCursorCompactToolPath(getString(args, "path"), options);
-	if (path) return `${compactName} ${path}`;
+	if (path) {
+		return `${compactName} ${path}`;
+	}
 	const query = getString(args, "query") ?? getString(args, "pattern");
-	if (query) return `${compactName} ${query}`;
+	if (query) {
+		return `${compactName} ${query}`;
+	}
 	return compactName;
 }
 
-export function summarizeCursorCompactConversationToolCall(step: unknown, options: CursorCompactToolSummaryOptions): string | undefined {
+export function summarizeCursorCompactConversationToolCall(
+	step: unknown,
+	options: CursorCompactToolSummaryOptions,
+): string | undefined {
 	const record = asRecord(step);
-	if (getString(record, "type") !== "toolCall") return undefined;
+	if (getString(record, "type") !== "toolCall") {
+		return undefined;
+	}
 	const message = getRecord(record, "message");
 	return summarizeCursorCompactToolCall(
 		getString(message, "type"),

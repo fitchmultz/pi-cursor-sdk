@@ -27,37 +27,56 @@ const displayStates = new Map<object, CursorNativeToolDisplayState>();
 const nativeToolResults = new Map<string, { owner: CursorNativeToolDisplayState; item: CursorNativeToolDisplayItem }>();
 
 export function getCursorNativeToolDisplayState(pi?: object): CursorNativeToolDisplayState {
-	if (!pi) return lastDisplayState;
+	if (!pi) {
+		return lastDisplayState;
+	}
 	const state = displayStates.get(pi);
-	if (!state) throw new Error("Cursor native display binding is no longer active.");
+	if (!state) {
+		throw new Error("Cursor native display binding is no longer active.");
+	}
 	return state;
 }
 
-export function registerCursorNativeToolDisplayState(pi: { on(event: "session_shutdown", handler: ExtensionHandler<SessionShutdownEvent>): void }): void {
+export function registerCursorNativeToolDisplayState(pi: {
+	on(event: "session_shutdown", handler: ExtensionHandler<SessionShutdownEvent>): void;
+}): void {
 	const state = createDisplayState();
 	displayStates.set(pi, state);
 	lastDisplayState = state;
 	pi.on("session_shutdown", () => {
 		displayStates.delete(pi);
 		for (const [id, result] of nativeToolResults) {
-			if (result.owner === state) nativeToolResults.delete(id);
+			if (result.owner === state) {
+				nativeToolResults.delete(id);
+			}
 		}
 	});
 }
 
-export function readBooleanEnv(name: string, env: Record<string, string | undefined> = process.env): boolean | undefined {
+export function readBooleanEnv(
+	name: string,
+	env: Record<string, string | undefined> = process.env,
+): boolean | undefined {
 	return parseOptionalEnvBoolean(env[name]);
 }
 
 export function isCursorNativeToolDisplayRequested(mode?: string): boolean {
 	const override = readBooleanEnv(NATIVE_CURSOR_TOOL_DISPLAY_ENV);
-	if (override !== undefined) return override;
-	if (mode) return mode === "tui" || mode === "json" || mode === "rpc";
+	if (override !== undefined) {
+		return override;
+	}
+	if (mode) {
+		return mode === "tui" || mode === "json" || mode === "rpc";
+	}
 	return process.stdout.isTTY === true;
 }
 
 export function isCursorNativeToolRegistrationRequested(mode?: string): boolean {
-	return mode !== "print" && readBooleanEnv(NATIVE_CURSOR_TOOL_REGISTRATION_ENV) !== false && isCursorNativeToolDisplayRequested(mode);
+	return (
+		mode !== "print" &&
+		readBooleanEnv(NATIVE_CURSOR_TOOL_REGISTRATION_ENV) !== false &&
+		isCursorNativeToolDisplayRequested(mode)
+	);
 }
 
 export function setCursorNativeToolDisplayRuntimeRequested(requested: boolean, pi?: object): void {
@@ -65,7 +84,11 @@ export function setCursorNativeToolDisplayRuntimeRequested(requested: boolean, p
 }
 
 export function isCursorNativeToolDisplayRuntimeEnabled(state = getCursorNativeToolDisplayState()): boolean {
-	return state.runtimeRequested && readBooleanEnv(NATIVE_CURSOR_TOOL_DISPLAY_ENV) !== false && state.registeredNativeToolSources.size > 0;
+	return (
+		state.runtimeRequested &&
+		readBooleanEnv(NATIVE_CURSOR_TOOL_DISPLAY_ENV) !== false &&
+		state.registeredNativeToolSources.size > 0
+	);
 }
 
 export function canRenderCursorToolNatively(toolName: string): boolean {
@@ -76,8 +99,13 @@ export function isRegisteredCursorNativeToolName(toolName: string, pi?: object):
 	return (pi ? displayStates.get(pi) : lastDisplayState)?.registeredNativeToolSources.has(toolName) === true;
 }
 
-export function recordCursorNativeToolDisplay(item: CursorNativeToolDisplayItem, state = getCursorNativeToolDisplayState()): boolean {
-	if (!state.registeredNativeToolSources.has(item.toolName)) return false;
+export function recordCursorNativeToolDisplay(
+	item: CursorNativeToolDisplayItem,
+	state = getCursorNativeToolDisplayState(),
+): boolean {
+	if (!state.registeredNativeToolSources.has(item.toolName)) {
+		return false;
+	}
 	nativeToolResults.set(item.id, { owner: state, item });
 	return true;
 }
@@ -86,9 +114,15 @@ export function deleteCursorNativeToolDisplay(id: string): void {
 	nativeToolResults.delete(id);
 }
 
-export function consumeCursorNativeToolDisplay(id: string, state: CursorNativeToolDisplayState, toolName: string): CursorNativeToolDisplayItem | undefined {
+export function consumeCursorNativeToolDisplay(
+	id: string,
+	state: CursorNativeToolDisplayState,
+	toolName: string,
+): CursorNativeToolDisplayItem | undefined {
 	const result = nativeToolResults.get(id);
-	if (!result) return undefined;
+	if (!result) {
+		return undefined;
+	}
 	if (result.owner !== state || normalizeCursorToolName(result.item.toolName) !== normalizeCursorToolName(toolName)) {
 		throw new Error(`No owned Cursor ${toolName} result was available. This replay-only call does not execute work.`);
 	}
@@ -105,7 +139,12 @@ export const __testUtils = {
 	registerNativeToolNameForTests(toolName: string, pi?: object): void {
 		const state = getCursorNativeToolDisplayState(pi);
 		state.runtimeRequested = true;
-		state.registeredNativeToolSources.set(toolName, { path: "test", source: "inline", scope: "temporary", origin: "top-level" });
+		state.registeredNativeToolSources.set(toolName, {
+			path: "test",
+			source: "inline",
+			scope: "temporary",
+			origin: "top-level",
+		});
 	},
 	reset(): void {
 		lastDisplayState = createDisplayState();

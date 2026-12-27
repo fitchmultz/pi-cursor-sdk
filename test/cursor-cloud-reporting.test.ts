@@ -1,58 +1,74 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { Run, RunResult, SDKAgent, TokenUsage } from "@cursor/sdk";
-import { collectCursorCloudRunReport, fetchCursorCloudRawUsage, formatCursorCloudRunReport } from "../src/cursor-cloud-reporting.js";
+import {
+	collectCursorCloudRunReport,
+	fetchCursorCloudRawUsage,
+	formatCursorCloudRunReport,
+} from "../src/cursor-cloud-reporting.js";
 
-const usageContractFixture = JSON.parse(readFileSync(
-	new URL("./fixtures/cursor-cloud-agent-usage-doc-2026-07-09.json", import.meta.url),
-	"utf8",
-)) as {
+const usageContractFixture = JSON.parse(
+	readFileSync(new URL("./fixtures/cursor-cloud-agent-usage-doc-2026-07-09.json", import.meta.url), "utf8"),
+) as {
 	source: { url: string; verified: string };
 	request: { method: string; path: string; optionalRunId: string };
 	response: { totalUsage: TokenUsage; runs: Array<{ id: string; usage: TokenUsage }> };
 };
 
 describe("cursor cloud reporting", () => {
-	it.each([true, false])("matches the captured official raw usage route and response contract (runId: %s)", async (includeRunId) => {
-		const previousBackendUrl = process.env.CURSOR_BACKEND_URL;
-		process.env.CURSOR_BACKEND_URL = "https://evil.example";
-		const fetchImpl = vi.fn().mockResolvedValue(new Response(JSON.stringify(usageContractFixture.response), { status: 200 }));
-		try {
-			const agentId = usageContractFixture.request.path.split("/")[3];
-			const report = await fetchCursorCloudRawUsage({
-				agentId,
-				runId: includeRunId ? usageContractFixture.request.optionalRunId : undefined,
-				apiKey: "secret-key",
-				fetchImpl,
-			});
+	it.each([true, false])(
+		"matches the captured official raw usage route and response contract (runId: %s)",
+		async (includeRunId) => {
+			const previousBackendUrl = process.env.CURSOR_BACKEND_URL;
+			process.env.CURSOR_BACKEND_URL = "https://evil.example";
+			const fetchImpl = vi
+				.fn()
+				.mockResolvedValue(new Response(JSON.stringify(usageContractFixture.response), { status: 200 }));
+			try {
+				const agentId = usageContractFixture.request.path.split("/")[3];
+				if (!agentId) {
+					throw new Error("Missing agent ID in usage fixture");
+				}
+				const report = await fetchCursorCloudRawUsage({
+					agentId,
+					...(includeRunId && { runId: usageContractFixture.request.optionalRunId }),
+					apiKey: "secret-key",
+					fetchImpl,
+				});
 
-			expect(usageContractFixture.source).toEqual({
-				url: "https://cursor.com/docs/cloud-agent/api/endpoints",
-				verified: "2026-07-09",
-			});
-			expect(usageContractFixture.request.method).toBe("GET");
-			expect(fetchImpl.mock.calls[0]?.[1].headers).not.toHaveProperty("x-cursor-team-id");
-			expect(fetchImpl.mock.calls[0]?.[0].toString()).toBe(
-				`https://api.cursor.com${usageContractFixture.request.path}${includeRunId ? `?runId=${usageContractFixture.request.optionalRunId}` : ""}`,
-			);
-			expect(report).toEqual({
-				totalUsage: usageContractFixture.response.totalUsage,
-				...(includeRunId ? { runUsage: usageContractFixture.response.runs[0]?.usage } : {}),
-			});
-		} finally {
-			if (previousBackendUrl === undefined) delete process.env.CURSOR_BACKEND_URL;
-			else process.env.CURSOR_BACKEND_URL = previousBackendUrl;
-		}
-	});
+				expect(usageContractFixture.source).toEqual({
+					url: "https://cursor.com/docs/cloud-agent/api/endpoints",
+					verified: "2026-07-09",
+				});
+				expect(usageContractFixture.request.method).toBe("GET");
+				expect(fetchImpl.mock.calls[0]?.[1].headers).not.toHaveProperty("x-cursor-team-id");
+				expect(fetchImpl.mock.calls[0]?.[0].toString()).toBe(
+					`https://api.cursor.com${usageContractFixture.request.path}${includeRunId ? `?runId=${usageContractFixture.request.optionalRunId}` : ""}`,
+				);
+				expect(report).toEqual({
+					totalUsage: usageContractFixture.response.totalUsage,
+					...(includeRunId ? { runUsage: usageContractFixture.response.runs[0]?.usage } : {}),
+				});
+			} finally {
+				if (previousBackendUrl === undefined) {
+					delete process.env.CURSOR_BACKEND_URL;
+				} else {
+					process.env.CURSOR_BACKEND_URL = previousBackendUrl;
+				}
+			}
+		},
+	);
 
 	it.each(["fetch", "body"])("aborts raw usage %s when the timeout fires", async (stage) => {
 		let signal: AbortSignal | undefined;
-		const fetchImpl = vi.fn((_url: URL | RequestInfo, init?: RequestInit) => {
+		const fetchImpl = vi.fn((_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
 			signal = init?.signal ?? undefined;
-			return stage === "fetch" ? new Promise<Response>(() => {}) : Promise.resolve({
-				ok: true,
-				json: () => new Promise(() => {}),
-			} as Response);
+			return stage === "fetch"
+				? new Promise<Response>(() => {})
+				: Promise.resolve({
+						ok: true,
+						json: () => new Promise(() => {}),
+					} as Response);
 		}) as typeof fetch;
 
 		const report = await fetchCursorCloudRawUsage({
@@ -68,10 +84,26 @@ describe("cursor cloud reporting", () => {
 	});
 
 	it("omits malformed optional branches, artifacts, and usage", async () => {
-		const fetchImpl = vi.fn().mockResolvedValue(new Response(JSON.stringify({
-			totalUsage: { inputTokens: -1, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 4, totalTokens: 8 },
-			runs: [{ id: "run-1", usage: { inputTokens: 1, outputTokens: Number.POSITIVE_INFINITY, cacheReadTokens: 3, cacheWriteTokens: 4, totalTokens: 8 } }],
-		}), { status: 200 }));
+		const fetchImpl = vi.fn().mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					totalUsage: { inputTokens: -1, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 4, totalTokens: 8 },
+					runs: [
+						{
+							id: "run-1",
+							usage: {
+								inputTokens: 1,
+								outputTokens: Number.POSITIVE_INFINITY,
+								cacheReadTokens: 3,
+								cacheWriteTokens: 4,
+								totalTokens: 8,
+							},
+						},
+					],
+				}),
+				{ status: 200 },
+			),
+		);
 		const originalFetch = globalThis.fetch;
 		globalThis.fetch = fetchImpl;
 		try {
@@ -89,7 +121,14 @@ describe("cursor cloud reporting", () => {
 				waitResult: {
 					id: "run-1",
 					status: "finished",
-					git: { branches: [null, { repoUrl: 7, branch: "bad" }, { repoUrl: "repo", branch: 9 }, { repoUrl: "repo", branch: "valid" }] },
+					git: {
+						branches: [
+							null,
+							{ repoUrl: 7, branch: "bad" },
+							{ repoUrl: "repo", branch: 9 },
+							{ repoUrl: "repo", branch: "valid" },
+						],
+					},
 				} as unknown as RunResult,
 				apiKey: "key",
 			});
@@ -97,20 +136,22 @@ describe("cursor cloud reporting", () => {
 			expect(report.branches).toEqual([{ repoUrl: "repo", branch: "valid" }]);
 			expect(report.artifacts).toEqual([{ path: "valid.txt", sizeBytes: 1, updatedAt: "now" }]);
 			expect(report.usage).toBeUndefined();
-			expect(formatCursorCloudRunReport({
-				agentId: "bc-agent",
-				runId: "run-1",
-				branches: [],
-				usage: {
-					runUsage: {
-						inputTokens: 1,
-						outputTokens: Number.POSITIVE_INFINITY,
-						cacheReadTokens: 3,
-						cacheWriteTokens: 4,
-						totalTokens: 8,
+			expect(
+				formatCursorCloudRunReport({
+					agentId: "bc-agent",
+					runId: "run-1",
+					branches: [],
+					usage: {
+						runUsage: {
+							inputTokens: 1,
+							outputTokens: Number.POSITIVE_INFINITY,
+							cacheReadTokens: 3,
+							cacheWriteTokens: 4,
+							totalTokens: 8,
+						},
 					},
-				},
-			})).not.toContain("raw usage");
+				}),
+			).not.toContain("raw usage");
 		} finally {
 			globalThis.fetch = originalFetch;
 		}
@@ -126,10 +167,12 @@ describe("cursor cloud reporting", () => {
 					listArtifacts: vi.fn().mockResolvedValue([]),
 					getUsage: vi.fn().mockResolvedValue({
 						usage: { inputTokens: 9, outputTokens: 2, cacheReadTokens: 1, cacheWriteTokens: 0, totalTokens: 12 },
-						runs: [{
-							runId: "run-1",
-							usage: { inputTokens: 8, outputTokens: 2, cacheReadTokens: 1, cacheWriteTokens: 0, totalTokens: 11 },
-						}],
+						runs: [
+							{
+								runId: "run-1",
+								usage: { inputTokens: 8, outputTokens: 2, cacheReadTokens: 1, cacheWriteTokens: 0, totalTokens: 11 },
+							},
+						],
 					}),
 				} as unknown as SDKAgent,
 				run: { id: "run-1", agentId: "bc-agent" } as Run,
@@ -169,17 +212,22 @@ describe("cursor cloud reporting", () => {
 
 	it("bounds, sanitizes, and scrubs all remote display strings", () => {
 		const hostile = `prefix\u0085\u2028'secret-key-${"x".repeat(500)}`;
-		const report = formatCursorCloudRunReport({
-			agentId: `bc-${hostile}`,
-			runId: hostile,
-			branches: [{ repoUrl: hostile, branch: hostile, prUrl: hostile }],
-			artifacts: [{ path: hostile, sizeBytes: 1, updatedAt: hostile }],
-		}, { apiKey: "secret-key" });
+		const report = formatCursorCloudRunReport(
+			{
+				agentId: `bc-${hostile}`,
+				runId: hostile,
+				branches: [{ repoUrl: hostile, branch: hostile, prUrl: hostile }],
+				artifacts: [{ path: hostile, sizeBytes: 1, updatedAt: hostile }],
+			},
+			{ apiKey: "secret-key" },
+		);
 
 		expect(report).not.toContain("secret-key");
 		expect(report.split("\n").every((line) => !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(line))).toBe(true);
 		expect(report).toContain("[redacted]");
 		expect(report).toContain("prefix '[redacted]");
-		for (const line of report.trimEnd().split("\n")) expect(line.length).toBeLessThan(600);
+		for (const line of report.trimEnd().split("\n")) {
+			expect(line.length).toBeLessThan(600);
+		}
 	});
 });

@@ -19,10 +19,10 @@ export function isCursorLocalAgentId(value: unknown): value is string {
 
 export interface CursorSessionAgentResumeScope {
 	scopeKey: string;
-	sessionFile?: string;
+	sessionFile?: string | undefined;
 	sessionId?: string;
 	cwd: string;
-	repoRoot?: string;
+	repoRoot?: string | undefined;
 }
 
 export interface CursorSessionAgentCleanupCandidate {
@@ -69,21 +69,21 @@ export interface CursorSessionAgentResumeOrigin {
 }
 
 interface CursorSessionResumeState {
-	appendEntry?: ExtensionAPI["appendEntry"];
+	appendEntry?: ExtensionAPI["appendEntry"] | undefined;
 	runtimeScopeKey?: string;
 	scopeKey: string;
-	sessionFile?: string;
+	sessionFile?: string | undefined;
 	sessionId?: string;
 	cwd: string;
-	repoRoot?: string;
+	repoRoot?: string | undefined;
 	branchPathHash: string;
 	compactionGeneration: number;
-	activeHandle?: CursorSessionAgentResumeEntryData;
-	lastBranchHandle?: CursorSessionAgentResumeEntryData;
+	activeHandle?: CursorSessionAgentResumeEntryData | undefined;
+	lastBranchHandle?: CursorSessionAgentResumeEntryData | undefined;
 	/** Advances at start, tree navigation, compaction and shutdown; a send captured in an earlier generation never publishes. */
 	publicationGeneration: number;
 	/** The successful send this turn delivered; it may replace activeHandle, and turn_end appends it once. */
-	pendingPublication?: PendingCursorSessionAgentResumeHandle;
+	pendingPublication?: PendingCursorSessionAgentResumeHandle | undefined;
 	unownedUserEntryIds: Set<string>;
 }
 
@@ -92,8 +92,12 @@ const statesByScope = new Map<string, CursorSessionResumeState>();
 
 function createResumeState(scopeKey: string): CursorSessionResumeState {
 	return {
-		scopeKey, cwd: process.cwd(), branchPathHash: EMPTY_BRANCH_HASH,
-		compactionGeneration: 0, publicationGeneration: 0, unownedUserEntryIds: new Set(),
+		scopeKey,
+		cwd: process.cwd(),
+		branchPathHash: EMPTY_BRANCH_HASH,
+		compactionGeneration: 0,
+		publicationGeneration: 0,
+		unownedUserEntryIds: new Set(),
 	};
 }
 
@@ -124,11 +128,13 @@ function hashBranchStep(previous: string, entry: SessionEntry): string {
 
 export function resolveCursorSessionRepoRoot(cwd: string): string | undefined {
 	try {
-		return execFileSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], {
-			encoding: "utf8",
-			stdio: ["ignore", "pipe", "ignore"],
-			timeout: 2_000,
-		}).trim() || undefined;
+		return (
+			execFileSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], {
+				encoding: "utf8",
+				stdio: ["ignore", "pipe", "ignore"],
+				timeout: 2_000,
+			}).trim() || undefined
+		);
 	} catch {
 		return undefined;
 	}
@@ -141,24 +147,40 @@ function parseSendState(value: unknown): SessionCursorAgentSendState | undefined
 		typeof record?.bootstrapped !== "boolean" ||
 		typeof record.contextFingerprint !== "string" ||
 		typeof record.incrementalSendCount !== "number"
-	) return undefined;
-	if (!record.bootstrapped) return { bootstrapped: false };
-	return { bootstrapped: true, contextFingerprint: record.contextFingerprint, incrementalSendCount: record.incrementalSendCount };
+	) {
+		return undefined;
+	}
+	if (!record.bootstrapped) {
+		return { bootstrapped: false };
+	}
+	return {
+		bootstrapped: true,
+		contextFingerprint: record.contextFingerprint,
+		incrementalSendCount: record.incrementalSendCount,
+	};
 }
 
 function parseStoreIdentity(value: unknown): CursorSessionStoreIdentity | undefined {
 	const record = asRecord(value);
-	if (record?.version !== 1 || typeof record.stateRoot !== "string" || !record.stateRoot) return undefined;
+	if (record?.version !== 1 || typeof record.stateRoot !== "string" || !record.stateRoot) {
+		return undefined;
+	}
 	return { version: 1, stateRoot: record.stateRoot };
 }
 
 function parseCleanupCandidates(value: unknown): CursorSessionAgentCleanupCandidate[] | undefined {
-	if (!Array.isArray(value)) return undefined;
+	if (!Array.isArray(value)) {
+		return undefined;
+	}
 	const candidates = value.flatMap((item): CursorSessionAgentCleanupCandidate[] => {
 		const record = asRecord(item);
-		if (!isCursorLocalAgentId(record?.agentId)) return [];
+		if (!isCursorLocalAgentId(record?.agentId)) {
+			return [];
+		}
 		const storeIdentity = record.storeIdentity === undefined ? undefined : parseStoreIdentity(record.storeIdentity);
-		if (record.storeIdentity !== undefined && !storeIdentity) return [];
+		if (record.storeIdentity !== undefined && !storeIdentity) {
+			return [];
+		}
 		return [{ agentId: record.agentId, ...(storeIdentity ? { storeIdentity } : {}) }];
 	});
 	return candidates.length ? candidates : undefined;
@@ -166,8 +188,12 @@ function parseCleanupCandidates(value: unknown): CursorSessionAgentCleanupCandid
 
 export function parseCursorSessionAgentResumeEntryData(value: unknown): CursorSessionAgentResumeEntryData | undefined {
 	const record = asRecord(value);
-	if (!record) return undefined;
-	if (record.version !== RESUME_ENTRY_VERSION || record.runtime !== "local") return undefined;
+	if (!record) {
+		return undefined;
+	}
+	if (record.version !== RESUME_ENTRY_VERSION || record.runtime !== "local") {
+		return undefined;
+	}
 	if (
 		!isCursorLocalAgentId(record.agentId) ||
 		typeof record.scopeKey !== "string" ||
@@ -176,14 +202,26 @@ export function parseCursorSessionAgentResumeEntryData(value: unknown): CursorSe
 		typeof record.branchPathHash !== "string" ||
 		typeof record.compactionGeneration !== "number" ||
 		typeof record.createdAt !== "string"
-	) return undefined;
+	) {
+		return undefined;
+	}
 	const sendState = parseSendState(record.sendState);
-	if (!sendState) return undefined;
-	if (record.sessionFile !== undefined && typeof record.sessionFile !== "string") return undefined;
-	if (record.sessionId !== undefined && typeof record.sessionId !== "string") return undefined;
-	if (record.repoRoot !== undefined && typeof record.repoRoot !== "string") return undefined;
+	if (!sendState) {
+		return undefined;
+	}
+	if (record.sessionFile !== undefined && typeof record.sessionFile !== "string") {
+		return undefined;
+	}
+	if (record.sessionId !== undefined && typeof record.sessionId !== "string") {
+		return undefined;
+	}
+	if (record.repoRoot !== undefined && typeof record.repoRoot !== "string") {
+		return undefined;
+	}
 	const storeIdentity = parseStoreIdentity(record.storeIdentity);
-	if (!storeIdentity) return undefined;
+	if (!storeIdentity) {
+		return undefined;
+	}
 	const cleanupCandidates = parseCleanupCandidates(record.cleanupCandidates);
 	return {
 		version: record.version,
@@ -204,16 +242,23 @@ export function parseCursorSessionAgentResumeEntryData(value: unknown): CursorSe
 	};
 }
 
-export function matchesResumeScope(data: CursorSessionAgentResumeEntryData, scope: CursorSessionAgentResumeScope): boolean {
-	return data.scopeKey === scope.scopeKey &&
+export function matchesResumeScope(
+	data: CursorSessionAgentResumeEntryData,
+	scope: CursorSessionAgentResumeScope,
+): boolean {
+	return (
+		data.scopeKey === scope.scopeKey &&
 		data.sessionFile === scope.sessionFile &&
 		data.sessionId === scope.sessionId &&
 		data.cwd === scope.cwd &&
-		data.repoRoot === scope.repoRoot;
+		data.repoRoot === scope.repoRoot
+	);
 }
 
 function canResumeHandleSpanEntry(entry: SessionEntry, unownedUserEntryIds?: ReadonlySet<string>): boolean {
-	if (entry.type === "custom" || entry.type === "label" || entry.type === "session_info" || entry.type === "usage") return true;
+	if (entry.type === "custom" || entry.type === "label" || entry.type === "session_info" || entry.type === "usage") {
+		return true;
+	}
 	return entry.type === "message" && entry.message.role === "user" && !unownedUserEntryIds?.has(entry.id);
 }
 
@@ -237,12 +282,21 @@ function indexLatestResumeEntries(entries: readonly SessionEntry[]): {
 	const latestEntryIdByLineage = new Map<string, string>();
 	for (let index = entries.length - 1; index >= 0; index -= 1) {
 		const entry = entries[index];
+		if (!entry) {
+			continue;
+		}
 		entryIds.add(entry.id);
-		if (entry.type !== "custom" || entry.customType !== CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE) continue;
+		if (entry.type !== "custom" || entry.customType !== CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE) {
+			continue;
+		}
 		const data = parseCursorSessionAgentResumeEntryData(entry.data);
-		if (!data) continue;
+		if (!data) {
+			continue;
+		}
 		const lineage = resumeAgentLineageKey(data);
-		if (!latestEntryIdByLineage.has(lineage)) latestEntryIdByLineage.set(lineage, entry.id);
+		if (!latestEntryIdByLineage.has(lineage)) {
+			latestEntryIdByLineage.set(lineage, entry.id);
+		}
 	}
 	return { entryIds, latestEntryIdByLineage };
 }
@@ -250,7 +304,7 @@ function indexLatestResumeEntries(entries: readonly SessionEntry[]): {
 interface ResumeBranchFoldState {
 	branchPathHash: string;
 	compactionGeneration: number;
-	activeHandle?: CursorSessionAgentResumeEntryData;
+	activeHandle?: CursorSessionAgentResumeEntryData | undefined;
 }
 
 /** One fold step shared by the tree-wide and single-branch resume-handle walks: advances
@@ -266,16 +320,25 @@ function advanceResumeBranchState(
 		const data = parseCursorSessionAgentResumeEntryData(entry.data);
 		const latestEntryId = data ? resumeIndex.latestEntryIdByLineage.get(resumeAgentLineageKey(data)) : undefined;
 		const superseded = resumeIndex.entryIds.has(entry.id) && latestEntryId !== entry.id;
-		if (data && !superseded && matchesResumeScope(data, scope) &&
-			data.branchPathHash === previous.branchPathHash && data.compactionGeneration === previous.compactionGeneration) {
+		if (
+			data &&
+			!superseded &&
+			matchesResumeScope(data, scope) &&
+			data.branchPathHash === previous.branchPathHash &&
+			data.compactionGeneration === previous.compactionGeneration
+		) {
 			return { ...previous, activeHandle: data };
 		}
 		return previous;
 	}
 	return {
 		branchPathHash: hashBranchStep(previous.branchPathHash, entry),
-		compactionGeneration: entry.type === "compaction" ? previous.compactionGeneration + 1 : previous.compactionGeneration,
-		activeHandle: previous.activeHandle && !canResumeHandleSpanEntry(entry, unownedUserEntryIds) ? undefined : previous.activeHandle,
+		compactionGeneration:
+			entry.type === "compaction" ? previous.compactionGeneration + 1 : previous.compactionGeneration,
+		activeHandle:
+			previous.activeHandle && !canResumeHandleSpanEntry(entry, unownedUserEntryIds)
+				? undefined
+				: previous.activeHandle,
 	};
 }
 
@@ -289,12 +352,18 @@ export function readResumableCursorSessionAgentIds(
 	let rootCount = 0;
 	let completeTree = true;
 	for (const entry of entries) {
-		if (states.has(entry.id)) completeTree = false;
-		if (entry.parentId === null) rootCount += 1;
+		if (states.has(entry.id)) {
+			completeTree = false;
+		}
+		if (entry.parentId === null) {
+			rootCount += 1;
+		}
 		const parent = entry.parentId ? states.get(entry.parentId) : undefined;
 		if (entry.parentId) {
 			parentIds.add(entry.parentId);
-			if (!parent) completeTree = false;
+			if (!parent) {
+				completeTree = false;
+			}
 		}
 		const previous: ResumeBranchFoldState = {
 			branchPathHash: parent?.branchPathHash ?? EMPTY_BRANCH_HASH,
@@ -303,28 +372,44 @@ export function readResumableCursorSessionAgentIds(
 		};
 		states.set(entry.id, advanceResumeBranchState(entry, previous, resumeIndex, scope));
 	}
-	if (entries.length > 0 && rootCount !== 1) completeTree = false;
+	if (entries.length > 0 && rootCount !== 1) {
+		completeTree = false;
+	}
 	if (!completeTree) {
-		return [...new Set(entries.flatMap((entry) => {
-			if (entry.type !== "custom" || entry.customType !== CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE) return [];
-			const data = parseCursorSessionAgentResumeEntryData(entry.data);
-			return data && matchesResumeScope(data, scope) ? [data.agentId] : [];
-		}))].sort((a, b) => a.localeCompare(b));
+		return [
+			...new Set(
+				entries.flatMap((entry) => {
+					if (entry.type !== "custom" || entry.customType !== CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE) {
+						return [];
+					}
+					const data = parseCursorSessionAgentResumeEntryData(entry.data);
+					return data && matchesResumeScope(data, scope) ? [data.agentId] : [];
+				}),
+			),
+		].sort((a, b) => a.localeCompare(b));
 	}
 	const agentIds = new Set<string>();
 	for (const [entryId, branchState] of states) {
-		if (!parentIds.has(entryId) && branchState.activeHandle) agentIds.add(branchState.activeHandle.agentId);
+		if (!parentIds.has(entryId) && branchState.activeHandle) {
+			agentIds.add(branchState.activeHandle.agentId);
+		}
 	}
 	return [...agentIds].sort((a, b) => a.localeCompare(b));
 }
 
-function restoreFromBranch(branch: readonly SessionEntry[], allEntries: readonly SessionEntry[], state: CursorSessionResumeState): void {
+function restoreFromBranch(
+	branch: readonly SessionEntry[],
+	allEntries: readonly SessionEntry[],
+	state: CursorSessionResumeState,
+): void {
 	const resumeIndex = indexLatestResumeEntries(allEntries);
 	let fold: ResumeBranchFoldState = { branchPathHash: EMPTY_BRANCH_HASH, compactionGeneration: 0 };
 	let lastBranchHandle: CursorSessionAgentResumeEntryData | undefined;
 	for (const entry of branch) {
 		const next = advanceResumeBranchState(entry, fold, resumeIndex, state, state.unownedUserEntryIds);
-		if (next.activeHandle && next.activeHandle !== fold.activeHandle) lastBranchHandle = next.activeHandle;
+		if (next.activeHandle && next.activeHandle !== fold.activeHandle) {
+			lastBranchHandle = next.activeHandle;
+		}
 		fold = next;
 	}
 	state.branchPathHash = fold.branchPathHash;
@@ -333,13 +418,24 @@ function restoreFromBranch(branch: readonly SessionEntry[], allEntries: readonly
 	state.lastBranchHandle = lastBranchHandle;
 }
 
-export function getMatchingCursorSessionAgentResumeHandle(poolKey: string, scopeKey: string): CursorSessionAgentResumeEntryData | undefined {
+export function getMatchingCursorSessionAgentResumeHandle(
+	poolKey: string,
+	scopeKey: string,
+): CursorSessionAgentResumeEntryData | undefined {
 	const state = statesByScope.get(scopeKey);
 	const handle = state?.activeHandle;
-	if (!state || !handle || !isCursorLocalAgentId(handle.agentId)) return undefined;
-	if (handle.poolKey !== poolKey) return undefined;
-	if (!matchesResumeScope(handle, state)) return undefined;
-	if (handle.compactionGeneration !== state.compactionGeneration) return undefined;
+	if (!state || !handle || !isCursorLocalAgentId(handle.agentId)) {
+		return undefined;
+	}
+	if (handle.poolKey !== poolKey) {
+		return undefined;
+	}
+	if (!matchesResumeScope(handle, state)) {
+		return undefined;
+	}
+	if (handle.compactionGeneration !== state.compactionGeneration) {
+		return undefined;
+	}
 	return {
 		...handle,
 		sendState: { ...handle.sendState },
@@ -352,7 +448,9 @@ export function getMatchingCursorSessionAgentResumeHandle(poolKey: string, scope
  */
 export function captureCursorSessionAgentResumeOrigin(scopeKey: string): CursorSessionAgentResumeOrigin | undefined {
 	const state = statesByScope.get(scopeKey);
-	if (!state) return undefined;
+	if (!state) {
+		return undefined;
+	}
 	const generation = state.publicationGeneration;
 	return {
 		capture: (input) => {
@@ -374,18 +472,26 @@ export function captureCursorSessionAgentResumeOrigin(scopeKey: string): CursorS
 	};
 }
 
-function flushPendingCursorSessionAgentResumeHandle(branch: readonly SessionEntry[], state: CursorSessionResumeState): void {
+function flushPendingCursorSessionAgentResumeHandle(
+	branch: readonly SessionEntry[],
+	state: CursorSessionResumeState,
+): void {
 	restoreFromBranch(branch, branch, state);
 	const pending = state.pendingPublication;
 	state.pendingPublication = undefined;
-	if (!pending || !state.appendEntry) return;
+	if (!pending || !state.appendEntry) {
+		return;
+	}
 	const previousHandle = state.activeHandle ?? state.lastBranchHandle;
-	const cleanupCandidates = state.sessionFile && previousHandle && previousHandle.agentId !== pending.agentId
-		? [{
-				agentId: previousHandle.agentId,
-				storeIdentity: { ...previousHandle.storeIdentity },
-			}]
-		: undefined;
+	const cleanupCandidates =
+		state.sessionFile && previousHandle && previousHandle.agentId !== pending.agentId
+			? [
+					{
+						agentId: previousHandle.agentId,
+						storeIdentity: { ...previousHandle.storeIdentity },
+					},
+				]
+			: undefined;
 	const data: CursorSessionAgentResumeEntryData = {
 		version: RESUME_ENTRY_VERSION,
 		runtime: pending.runtime,
@@ -420,7 +526,10 @@ export function registerCursorSessionAgentResume(pi: CursorSessionAgentResumeExt
 	const scope = getCursorSessionScopeSnapshot(pi);
 	const state = createResumeState(scope.persistentScopeKey ?? scope.scopeKey);
 	state.appendEntry = pi.appendEntry;
-	const restoreFromSessionManager = (sessionManager: { getBranch(): SessionEntry[]; getEntries(): SessionEntry[] }): void => {
+	const restoreFromSessionManager = (sessionManager: {
+		getBranch(): SessionEntry[];
+		getEntries(): SessionEntry[];
+	}): void => {
 		const branch = sessionManager.getBranch();
 		const entries = sessionManager.getEntries();
 		restoreFromBranch(branch, entries.length > 0 ? entries : branch, state);
@@ -428,7 +537,9 @@ export function registerCursorSessionAgentResume(pi: CursorSessionAgentResumeExt
 	pi.on("session_start", (_event, ctx) => {
 		cancelResumePublication(state);
 		const key = state.runtimeScopeKey ?? state.scopeKey;
-		if (statesByScope.get(key) === state) statesByScope.delete(key);
+		if (statesByScope.get(key) === state) {
+			statesByScope.delete(key);
+		}
 		const scope = getCursorSessionScopeSnapshot(pi);
 		state.runtimeScopeKey = scope.scopeKey;
 		state.scopeKey = scope.persistentScopeKey ?? scope.scopeKey;
@@ -437,8 +548,11 @@ export function registerCursorSessionAgentResume(pi: CursorSessionAgentResumeExt
 		state.sessionId = ctx.sessionManager.getSessionId();
 		state.cwd = ctx.cwd;
 		state.repoRoot = resolveCursorSessionRepoRoot(ctx.cwd);
-		state.unownedUserEntryIds = new Set(ctx.sessionManager.getBranch().flatMap((entry) =>
-			entry.type === "message" && entry.message.role === "user" ? [entry.id] : []));
+		state.unownedUserEntryIds = new Set(
+			ctx.sessionManager
+				.getBranch()
+				.flatMap((entry) => (entry.type === "message" && entry.message.role === "user" ? [entry.id] : [])),
+		);
 		restoreFromSessionManager(ctx.sessionManager);
 	});
 	pi.on("before_agent_start", (_event, ctx) => {
@@ -450,7 +564,9 @@ export function registerCursorSessionAgentResume(pi: CursorSessionAgentResumeExt
 	pi.on("session_tree", (_event, ctx) => {
 		cancelResumePublication(state);
 		for (const entry of ctx.sessionManager.getBranch()) {
-			if (entry.type === "message" && entry.message.role === "user") state.unownedUserEntryIds.add(entry.id);
+			if (entry.type === "message" && entry.message.role === "user") {
+				state.unownedUserEntryIds.add(entry.id);
+			}
 		}
 		restoreFromSessionManager(ctx.sessionManager);
 	});
@@ -474,14 +590,18 @@ export function registerCursorSessionAgentResume(pi: CursorSessionAgentResumeExt
 	});
 	pi.on("session_shutdown", () => {
 		const key = state.runtimeScopeKey ?? state.scopeKey;
-		if (statesByScope.get(key) === state) statesByScope.delete(key);
+		if (statesByScope.get(key) === state) {
+			statesByScope.delete(key);
+		}
 		state.appendEntry = undefined;
 		cancelResumePublication(state);
 	});
 }
 
 /** Binds state for a scope key without an extension registration, as session_start would. */
-function setStateForTests(next: Partial<CursorSessionResumeState> & Pick<CursorSessionResumeState, "scopeKey">): CursorSessionResumeState {
+function setStateForTests(
+	next: Partial<CursorSessionResumeState> & Pick<CursorSessionResumeState, "scopeKey">,
+): CursorSessionResumeState {
 	const key = next.runtimeScopeKey ?? next.scopeKey;
 	const state = statesByScope.get(key) ?? createResumeState(next.scopeKey);
 	Object.assign(state, next);

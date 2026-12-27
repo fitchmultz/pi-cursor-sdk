@@ -1,5 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, toNamespacedPath } from "node:path";
 import ts from "@typescript/typescript6";
@@ -109,14 +118,20 @@ try {
 function sourceFiles(dir: string): string[] {
 	return readdirSync(dir).flatMap((entry) => {
 		const path = join(dir, entry);
-		if (statSync(path).isDirectory()) return sourceFiles(path);
+		if (statSync(path).isDirectory()) {
+			return sourceFiles(path);
+		}
 		return /\.(?:[mc]?ts|tsx)$/.test(path) && !/\.d\.(?:[mc]?ts|tsx)$/.test(path) ? [path] : [];
 	});
 }
 
 function scriptKind(path: string): ts.ScriptKind {
-	if (path.endsWith(".tsx")) return ts.ScriptKind.TSX;
-	if (/\.[mc]?ts$/.test(path)) return ts.ScriptKind.TS;
+	if (path.endsWith(".tsx")) {
+		return ts.ScriptKind.TSX;
+	}
+	if (/\.[mc]?ts$/.test(path)) {
+		return ts.ScriptKind.TS;
+	}
 	return ts.ScriptKind.JS;
 }
 
@@ -135,32 +150,19 @@ function moduleText(node: ts.ImportDeclaration | ts.ExportDeclaration): string |
 	return node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) ? node.moduleSpecifier.text : undefined;
 }
 
-function isTypeOnlyExport(node: ts.ExportDeclaration, isJavaScript: boolean): boolean {
-	if (node.isTypeOnly) return true;
-	if (!node.exportClause || !ts.isNamedExports(node.exportClause)) return false;
-	return node.exportClause.elements.length === 0
-		? !isJavaScript
-		: node.exportClause.elements.every((element) => element.isTypeOnly);
-}
-
 const PI_HOST_PEER_PREFIXES = ["@earendil-works/pi-"] as const;
 const PI_HOST_PEER_ROOTS = ["@sinclair/typebox", "typebox"] as const;
 
 function isPiHostPeer(specifier: string): boolean {
 	return (
-		PI_HOST_PEER_PREFIXES.some((prefix) => specifier.startsWith(prefix))
-		|| PI_HOST_PEER_ROOTS.some((root) => specifier === root || specifier.startsWith(`${root}/`))
+		PI_HOST_PEER_PREFIXES.some((prefix) => specifier.startsWith(prefix)) ||
+		PI_HOST_PEER_ROOTS.some((root) => specifier === root || specifier.startsWith(`${root}/`))
 	);
 }
 
-function importHasRuntimeBindings(node: ts.ImportDeclaration, isJavaScript: boolean): boolean {
-	const clause = node.importClause;
-	if (!clause) return true;
-	if (clause.isTypeOnly) return false;
-	if (clause.name || !clause.namedBindings || ts.isNamespaceImport(clause.namedBindings)) return true;
-	return clause.namedBindings.elements.length === 0
-		? isJavaScript
-		: clause.namedBindings.elements.some((element) => !element.isTypeOnly);
+// With verbatimModuleSyntax, inline type specifiers still emit an empty import or export.
+function isRuntimeImport(node: ts.ImportDeclaration): boolean {
+	return node.importClause?.isTypeOnly !== true;
 }
 
 function isCursorSdkSpecifier(specifier: string): boolean {
@@ -186,11 +188,9 @@ function isMcpRuntimeSpecifier(specifier: string): boolean {
 
 function isAllowedMcpRuntimeImport(relativePath: string, specifier: string): boolean {
 	return (
-		relativePath.endsWith("src/cursor-pi-tool-bridge-run.ts")
-		&& specifier === "@modelcontextprotocol/server"
-	) || (
-		relativePath.endsWith("src/cursor-pi-tool-bridge-server.ts")
-		&& (specifier === "@modelcontextprotocol/hono" || specifier === "@hono/node-server")
+		(relativePath.endsWith("src/cursor-pi-tool-bridge-run.ts") && specifier === "@modelcontextprotocol/server") ||
+		(relativePath.endsWith("src/cursor-pi-tool-bridge-server.ts") &&
+			(specifier === "@modelcontextprotocol/hono" || specifier === "@hono/node-server"))
 	);
 }
 
@@ -200,25 +200,35 @@ function collectRuntimeSdkEdges(paths: string[] = sourceFiles(join(process.cwd()
 		const relativePath = relative(process.cwd(), path).replace(/\\/g, "/");
 		const source = sourceFile(path);
 		const visit = (node: ts.Node): void => {
-			if (ts.isImportDeclaration(node) && importHasRuntimeBindings(node, false)) {
+			if (ts.isImportDeclaration(node) && isRuntimeImport(node)) {
 				const specifier = moduleText(node);
 				if (specifier && isCursorSdkSpecifier(specifier) && !isAllowedCursorSdkStaticImport(relativePath, specifier)) {
-					offenders.push(`${relativePath}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: runtime import ${specifier}`);
+					offenders.push(
+						`${relativePath}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: runtime import ${specifier}`,
+					);
 				}
 				if (specifier && isMcpRuntimeSpecifier(specifier) && !isAllowedMcpRuntimeImport(relativePath, specifier)) {
-					offenders.push(`${relativePath}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: runtime import ${specifier}`);
+					offenders.push(
+						`${relativePath}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: runtime import ${specifier}`,
+					);
 				}
 				if (specifier === "./cursor-pi-tool-bridge-run.js" && !isAllowedBridgeRunStaticImport(relativePath)) {
-					offenders.push(`${relativePath}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: runtime import bridge run implementation`);
+					offenders.push(
+						`${relativePath}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: runtime import bridge run implementation`,
+					);
 				}
 			}
-			if (ts.isExportDeclaration(node) && !isTypeOnlyExport(node, false)) {
+			if (ts.isExportDeclaration(node) && !node.isTypeOnly) {
 				const specifier = moduleText(node);
 				if (specifier && isCursorSdkSpecifier(specifier)) {
-					offenders.push(`${relativePath}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: runtime export ${specifier}`);
+					offenders.push(
+						`${relativePath}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: runtime export ${specifier}`,
+					);
 				}
 				if (specifier && isMcpRuntimeSpecifier(specifier)) {
-					offenders.push(`${relativePath}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: runtime export ${specifier}`);
+					offenders.push(
+						`${relativePath}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: runtime export ${specifier}`,
+					);
 				}
 			}
 			if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
@@ -226,10 +236,14 @@ function collectRuntimeSdkEdges(paths: string[] = sourceFiles(join(process.cwd()
 				if (argument && ts.isStringLiteralLike(argument)) {
 					const specifier = argument.text;
 					if (isCursorSdkSpecifier(specifier) && !isAllowedCursorSdkDynamicImport(relativePath, specifier)) {
-						offenders.push(`${relativePath}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: dynamic import ${specifier} outside runtime loader`);
+						offenders.push(
+							`${relativePath}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: dynamic import ${specifier} outside runtime loader`,
+						);
 					}
 					if (isMcpRuntimeSpecifier(specifier) && !isAllowedMcpRuntimeImport(relativePath, specifier)) {
-						offenders.push(`${relativePath}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: dynamic import ${specifier} outside bridge runtime`);
+						offenders.push(
+							`${relativePath}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: dynamic import ${specifier} outside bridge runtime`,
+						);
 					}
 				}
 			}
@@ -245,17 +259,19 @@ type RuntimeModuleInfo = {
 	relativePath: string;
 	runtimeHostPeers: string[];
 	staticRelativeSpecifiers: string[];
-	dynamicImports: Array<{ line: number; specifier?: string }>;
+	dynamicImports: Array<{ line: number; specifier: string | undefined }>;
 	nativeHostPeerSpecifiers: Array<{ line: number; specifier: string }>;
 	nativeLoaderOffenses: Array<{ line: number; message: string }>;
 	runtimeImportEquals: Array<{ line: number; specifier: string }>;
-	unsupportedRuntimeReason?: string;
+	unsupportedRuntimeReason: string | undefined;
 };
 
 function sharedRuntimeFiles(dir: string): string[] {
 	return readdirSync(dir).flatMap((entry) => {
 		const path = join(dir, entry);
-		if (statSync(path).isDirectory()) return sharedRuntimeFiles(path);
+		if (statSync(path).isDirectory()) {
+			return sharedRuntimeFiles(path);
+		}
 		return /\.[cm]?js$/.test(path) ? [path] : [];
 	});
 }
@@ -267,8 +283,14 @@ function runtimeModuleFiles(
 	return [...sourceFiles(srcDir), ...sharedRuntimeFiles(sharedDir)];
 }
 
-function resolveSourceSpecifier(importerPath: string, specifier: string, sourcePaths: ReadonlySet<string>): string | undefined {
-	if (!specifier.startsWith(".")) return undefined;
+function resolveSourceSpecifier(
+	importerPath: string,
+	specifier: string,
+	sourcePaths: ReadonlySet<string>,
+): string | undefined {
+	if (!specifier.startsWith(".")) {
+		return undefined;
+	}
 	const resolved = resolve(dirname(importerPath), specifier);
 	const emittedSource = resolved.endsWith(".mjs")
 		? [resolved.replace(/\.mjs$/, ".mts")]
@@ -280,19 +302,19 @@ function resolveSourceSpecifier(importerPath: string, specifier: string, sourceP
 	const candidates = [
 		...emittedSource,
 		resolved,
-		...([".ts", ".tsx", ".mts", ".cts"].map((extension) => `${resolved}${extension}`)),
-		...(["index.ts", "index.tsx", "index.mts", "index.cts"].map((entry) => join(resolved, entry))),
+		...[".ts", ".tsx", ".mts", ".cts"].map((extension) => `${resolved}${extension}`),
+		...["index.ts", "index.tsx", "index.mts", "index.cts"].map((entry) => join(resolved, entry)),
 	];
 	return candidates.find((candidate) => sourcePaths.has(candidate));
 }
 
-function isErasedStringLiteral(node: ts.StringLiteralLike, isJavaScript: boolean): boolean {
+function isErasedStringLiteral(node: ts.StringLiteralLike): boolean {
 	const parent = node.parent;
 	return (
-		(ts.isImportDeclaration(parent) && parent.moduleSpecifier === node && !importHasRuntimeBindings(parent, isJavaScript))
-		|| (ts.isExportDeclaration(parent) && parent.moduleSpecifier === node && isTypeOnlyExport(parent, isJavaScript))
-		|| ts.isLiteralTypeNode(parent)
-		|| (ts.isExternalModuleReference(parent) && ts.isImportEqualsDeclaration(parent.parent) && parent.parent.isTypeOnly)
+		(ts.isImportDeclaration(parent) && parent.moduleSpecifier === node && !isRuntimeImport(parent)) ||
+		(ts.isExportDeclaration(parent) && parent.moduleSpecifier === node && parent.isTypeOnly) ||
+		ts.isLiteralTypeNode(parent) ||
+		(ts.isExternalModuleReference(parent) && ts.isImportEqualsDeclaration(parent.parent) && parent.parent.isTypeOnly)
 	);
 }
 
@@ -303,37 +325,40 @@ function isInTypeQuery(node: ts.Node): boolean {
 function isAmbientModuleName(node: ts.StringLiteralLike): boolean {
 	const parent = node.parent;
 	return (
-		ts.isModuleDeclaration(parent)
-		&& parent.name === node
-		&& Boolean(parent.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.DeclareKeyword))
+		ts.isModuleDeclaration(parent) &&
+		parent.name === node &&
+		Boolean(parent.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.DeclareKeyword))
 	);
 }
 
-function isStaticOrErasedModuleSpecifier(node: ts.StringLiteralLike, isJavaScript: boolean): boolean {
+function isStaticOrErasedModuleSpecifier(node: ts.StringLiteralLike): boolean {
 	const parent = node.parent;
 	return (
-		isErasedStringLiteral(node, isJavaScript)
-		|| (ts.isImportDeclaration(parent) && parent.moduleSpecifier === node)
-		|| (ts.isExportDeclaration(parent) && parent.moduleSpecifier === node)
+		isErasedStringLiteral(node) ||
+		(ts.isImportDeclaration(parent) && parent.moduleSpecifier === node) ||
+		(ts.isExportDeclaration(parent) && parent.moduleSpecifier === node)
 	);
 }
 
 function isCanonicalCreateRequireImport(node: ts.StringLiteralLike): boolean {
 	const parent = node.parent;
-	if (!ts.isImportDeclaration(parent) || parent.moduleSpecifier !== node || node.text !== "node:module") return false;
+	if (!ts.isImportDeclaration(parent) || parent.moduleSpecifier !== node || node.text !== "node:module") {
+		return false;
+	}
 	const clause = parent.importClause;
 	const bindings = clause?.namedBindings;
 	return Boolean(
-		clause
-		&& !clause.isTypeOnly
-		&& !clause.name
-		&& !parent.attributes
-		&& bindings
-		&& ts.isNamedImports(bindings)
-		&& bindings.elements.length === 1
-		&& !bindings.elements[0].isTypeOnly
-		&& !bindings.elements[0].propertyName
-		&& bindings.elements[0].name.text === "createRequire",
+		clause &&
+		!clause.isTypeOnly &&
+		!clause.name &&
+		!parent.attributes &&
+		bindings &&
+		ts.isNamedImports(bindings) &&
+		bindings.elements.length === 1 &&
+		bindings.elements[0] &&
+		!bindings.elements[0].isTypeOnly &&
+		!bindings.elements[0].propertyName &&
+		bindings.elements[0].name.text === "createRequire",
 	);
 }
 
@@ -347,18 +372,17 @@ function collectUnsafeHostPeerLoads(
 
 	for (const path of paths) {
 		const isCanonicalNativeModule = resolve(path) === canonicalNativeModulePath;
-		const isJavaScriptSource = /\.[cm]?js$/.test(path);
 		const source = sourceFile(path);
 		const nativeRequireNames = new Set<string>();
 		if (isCanonicalNativeModule) {
 			const collectNativeRequireNames = (node: ts.Node): void => {
 				if (
-					ts.isVariableDeclaration(node)
-					&& ts.isIdentifier(node.name)
-					&& node.initializer
-					&& ts.isCallExpression(node.initializer)
-					&& ts.isIdentifier(node.initializer.expression)
-					&& node.initializer.expression.text === "createRequire"
+					ts.isVariableDeclaration(node) &&
+					ts.isIdentifier(node.name) &&
+					node.initializer &&
+					ts.isCallExpression(node.initializer) &&
+					ts.isIdentifier(node.initializer.expression) &&
+					node.initializer.expression.text === "createRequire"
 				) {
 					nativeRequireNames.add(node.name.text);
 				}
@@ -382,15 +406,23 @@ function collectUnsafeHostPeerLoads(
 					: undefined,
 		};
 		const visit = (node: ts.Node): void => {
-			if (ts.isImportDeclaration(node) && importHasRuntimeBindings(node, isJavaScriptSource)) {
+			if (ts.isImportDeclaration(node) && isRuntimeImport(node)) {
 				const specifier = moduleText(node);
-				if (specifier && isPiHostPeer(specifier)) info.runtimeHostPeers.push(specifier);
-				if (specifier?.startsWith(".")) info.staticRelativeSpecifiers.push(specifier);
+				if (specifier && isPiHostPeer(specifier)) {
+					info.runtimeHostPeers.push(specifier);
+				}
+				if (specifier?.startsWith(".")) {
+					info.staticRelativeSpecifiers.push(specifier);
+				}
 			}
-			if (ts.isExportDeclaration(node) && !isTypeOnlyExport(node, isJavaScriptSource)) {
+			if (ts.isExportDeclaration(node) && !node.isTypeOnly) {
 				const specifier = moduleText(node);
-				if (specifier && isPiHostPeer(specifier)) info.runtimeHostPeers.push(specifier);
-				if (specifier?.startsWith(".")) info.staticRelativeSpecifiers.push(specifier);
+				if (specifier && isPiHostPeer(specifier)) {
+					info.runtimeHostPeers.push(specifier);
+				}
+				if (specifier?.startsWith(".")) {
+					info.staticRelativeSpecifiers.push(specifier);
+				}
 			}
 			if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
 				const argument = node.arguments[0];
@@ -399,7 +431,11 @@ function collectUnsafeHostPeerLoads(
 					specifier: argument && ts.isStringLiteralLike(argument) ? argument.text : undefined,
 				});
 			}
-			if (ts.isImportEqualsDeclaration(node) && !node.isTypeOnly && ts.isExternalModuleReference(node.moduleReference)) {
+			if (
+				ts.isImportEqualsDeclaration(node) &&
+				!node.isTypeOnly &&
+				ts.isExternalModuleReference(node.moduleReference)
+			) {
 				const expression = node.moduleReference.expression;
 				info.runtimeImportEquals.push({
 					line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
@@ -407,10 +443,10 @@ function collectUnsafeHostPeerLoads(
 				});
 			}
 			if (
-				ts.isStringLiteralLike(node)
-				&& isPiHostPeer(node.text)
-				&& !isStaticOrErasedModuleSpecifier(node, isJavaScriptSource)
-				&& !isAmbientModuleName(node)
+				ts.isStringLiteralLike(node) &&
+				isPiHostPeer(node.text) &&
+				!isStaticOrErasedModuleSpecifier(node) &&
+				!isAmbientModuleName(node)
 			) {
 				info.nativeHostPeerSpecifiers.push({
 					line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
@@ -418,10 +454,10 @@ function collectUnsafeHostPeerLoads(
 				});
 			}
 			if (
-				ts.isStringLiteralLike(node)
-				&& (node.text === "node:module" || node.text === "module")
-				&& !isErasedStringLiteral(node, isJavaScriptSource)
-				&& !isAmbientModuleName(node)
+				ts.isStringLiteralLike(node) &&
+				(node.text === "node:module" || node.text === "module") &&
+				!isErasedStringLiteral(node) &&
+				!isAmbientModuleName(node)
 			) {
 				const message = !isCanonicalNativeModule
 					? `native module loader ${node.text} outside src/cursor-ripgrep-path.ts`
@@ -435,13 +471,16 @@ function collectUnsafeHostPeerLoads(
 					});
 				}
 			}
-			if (isCanonicalNativeModule && ts.isIdentifier(node) && nativeRequireNames.has(node.text) && !isInTypeQuery(node)) {
+			if (
+				isCanonicalNativeModule &&
+				ts.isIdentifier(node) &&
+				nativeRequireNames.has(node.text) &&
+				!isInTypeQuery(node)
+			) {
 				const parent = node.parent;
 				const isDeclaration = ts.isVariableDeclaration(parent) && parent.name === node;
 				const isResolveReceiver =
-					ts.isPropertyAccessExpression(parent)
-					&& parent.expression === node
-					&& parent.name.text === "resolve";
+					ts.isPropertyAccessExpression(parent) && parent.expression === node && parent.name.text === "resolve";
 				if (!isDeclaration && !isResolveReceiver) {
 					info.nativeLoaderOffenses.push({
 						line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
@@ -455,10 +494,10 @@ function collectUnsafeHostPeerLoads(
 				const declaration = call?.parent;
 				const isImportBinding = ts.isImportSpecifier(parent);
 				const initializesNamedLoader =
-					declaration
-					&& ts.isVariableDeclaration(declaration)
-					&& declaration.initializer === call
-					&& ts.isIdentifier(declaration.name);
+					declaration &&
+					ts.isVariableDeclaration(declaration) &&
+					declaration.initializer === call &&
+					ts.isIdentifier(declaration.name);
 				if (!isImportBinding && !initializesNamedLoader) {
 					info.nativeLoaderOffenses.push({
 						line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
@@ -477,14 +516,22 @@ function collectUnsafeHostPeerLoads(
 		const visited = new Set<string>();
 		while (pending.length > 0) {
 			const path = pending.pop()!;
-			if (visited.has(path)) continue;
+			if (visited.has(path)) {
+				continue;
+			}
 			visited.add(path);
 			const info = modules.get(path);
-			if (!info) continue;
-			if (info.runtimeHostPeers.length > 0) return `${info.relativePath} -> ${info.runtimeHostPeers[0]}`;
+			if (!info) {
+				continue;
+			}
+			if (info.runtimeHostPeers.length > 0) {
+				return `${info.relativePath} -> ${info.runtimeHostPeers[0]}`;
+			}
 			for (const specifier of info.staticRelativeSpecifiers) {
 				const target = resolveSourceSpecifier(path, specifier, sourcePaths);
-				if (!target) return `${info.relativePath} -> unresolved static import ${specifier}`;
+				if (!target) {
+					return `${info.relativePath} -> unresolved static import ${specifier}`;
+				}
 				pending.push(target);
 			}
 		}
@@ -493,7 +540,9 @@ function collectUnsafeHostPeerLoads(
 
 	const offenders: string[] = [];
 	for (const info of modules.values()) {
-		if (info.unsupportedRuntimeReason) offenders.push(`${info.relativePath}:1: ${info.unsupportedRuntimeReason}`);
+		if (info.unsupportedRuntimeReason) {
+			offenders.push(`${info.relativePath}:1: ${info.unsupportedRuntimeReason}`);
+		}
 		for (const load of info.nativeHostPeerSpecifiers) {
 			offenders.push(`${info.relativePath}:${load.line}: native host-peer specifier ${load.specifier}`);
 		}
@@ -511,7 +560,9 @@ function collectUnsafeHostPeerLoads(
 			const target = resolveSourceSpecifier(info.path, dynamicImport.specifier, sourcePaths);
 			if (!target) {
 				if (dynamicImport.specifier.startsWith(".")) {
-					offenders.push(`${info.relativePath}:${dynamicImport.line}: unresolved relative dynamic import ${dynamicImport.specifier}`);
+					offenders.push(
+						`${info.relativePath}:${dynamicImport.line}: unresolved relative dynamic import ${dynamicImport.specifier}`,
+					);
 				}
 				continue;
 			}
@@ -528,7 +579,9 @@ describe("Cursor SDK lazy runtime imports", () => {
 	let tmpAgentDir: string | undefined;
 
 	afterEach(() => {
-		if (tmpAgentDir) rmSync(tmpAgentDir, { recursive: true, force: true });
+		if (tmpAgentDir) {
+			rmSync(tmpAgentDir, { recursive: true, force: true });
+		}
 		tmpAgentDir = undefined;
 	});
 
@@ -542,13 +595,19 @@ describe("Cursor SDK lazy runtime imports", () => {
 			["src/cursor-pi-tool-bridge-server.ts", "./cursor-pi-tool-bridge-run.js"],
 		] as const) {
 			const source = sourceFile(join(process.cwd(), file));
-			expect(source.statements.filter(ts.isImportDeclaration).some(node =>
-				moduleText(node) === specifier && importHasRuntimeBindings(node, false)), file).toBe(true);
+			expect(
+				source.statements
+					.filter(ts.isImportDeclaration)
+					.some((node) => moduleText(node) === specifier && isRuntimeImport(node)),
+				file,
+			).toBe(true);
 			const dynamicImports: string[] = [];
 			function visit(node: ts.Node): void {
 				if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
 					const argument = node.arguments[0];
-					if (argument && ts.isStringLiteralLike(argument)) dynamicImports.push(argument.text);
+					if (argument && ts.isStringLiteralLike(argument)) {
+						dynamicImports.push(argument.text);
+					}
 				}
 				ts.forEachChild(node, visit);
 			}
@@ -560,25 +619,39 @@ describe("Cursor SDK lazy runtime imports", () => {
 	it("rejects static SDK subpaths and template SDK imports outside the runtime loaders", () => {
 		tmpAgentDir = mkdtempSync(join(tmpdir(), "pi-cursor-sdk-sdk-edge-"));
 		const fixturePath = join(tmpAgentDir, "sdk-edge.ts");
-		writeFileSync(fixturePath, [
-			'import { open } from "@cursor/sdk/sqlite";',
-			"void import(`@cursor/sdk/experimental`);",
-		].join("\n"));
+		writeFileSync(
+			fixturePath,
+			[
+				'import { open } from "@cursor/sdk/sqlite";',
+				'import { type Run } from "@cursor/sdk/inline-import";',
+				'export { type Run } from "@cursor/sdk/inline-export";',
+				'import type { Run } from "@cursor/sdk/erased-import";',
+				'export type { Run } from "@cursor/sdk/erased-export";',
+				"void import(`@cursor/sdk/experimental`);",
+			].join("\n"),
+		);
 
 		const findings = collectRuntimeSdkEdges([fixturePath]).join("\n");
 		expect(findings).toContain("runtime import @cursor/sdk/sqlite");
+		expect(findings).toContain("runtime import @cursor/sdk/inline-import");
+		expect(findings).toContain("runtime export @cursor/sdk/inline-export");
+		expect(findings).not.toContain("@cursor/sdk/erased-");
 		expect(findings).toContain("dynamic import @cursor/sdk/experimental outside runtime loader");
 	});
 
-	it("pins TypeScript import elision used by the graph", () => {
-		const config = ts.getParsedCommandLineOfConfigFile(join(process.cwd(), "tsconfig.build.json"), {}, {
-			...ts.sys,
-			onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
-				throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
+	it("pins verbatim module syntax for the runtime import graph", () => {
+		const config = ts.getParsedCommandLineOfConfigFile(
+			join(process.cwd(), "tsconfig.build.json"),
+			{},
+			{
+				...ts.sys,
+				onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+					throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
+				},
 			},
-		});
+		);
 		expect(config).toBeDefined();
-		expect(config?.options.verbatimModuleSyntax).not.toBe(true);
+		expect(config?.options.verbatimModuleSyntax).toBe(true);
 	});
 
 	it("scans ESM and TSX sources and rejects CommonJS TypeScript", () => {
@@ -617,62 +690,91 @@ describe("Cursor SDK lazy runtime imports", () => {
 		expect(collectUnsafeHostPeerLoads()).toEqual([]);
 	});
 
-	it.each([false, true])("exercises real installed SDK first-send linking offline (deny lazy module: %s)", (denyLazyImport) => {
-		tmpAgentDir = realpathSync(mkdtempSync(join(tmpdir(), "pi-cursor-sdk-first-send-")));
-		const sdkRoot = resolveInstalledPackageRoot("@cursor/sdk");
-		const sdkPlatformPackage = resolveCursorSdkPlatformPackageDirectory();
-		expect(sdkPlatformPackage).toBeDefined();
-		const sdkNativeVendorRoot = join(sdkPlatformPackage!, "vendor");
-		const env: NodeJS.ProcessEnv = {
-			HOME: tmpAgentDir,
-			XDG_CONFIG_HOME: tmpAgentDir, XDG_DATA_HOME: tmpAgentDir, XDG_CACHE_HOME: tmpAgentDir,
-			TMPDIR: tmpAgentDir, TMP: tmpAgentDir, TEMP: tmpAgentDir, PATH: "",
-		};
-		const child = spawnSync(process.execPath, [
-			"--input-type=module", "--eval", firstSendProbe,
-			import.meta.resolve("@cursor/sdk"), sdkRoot, String(denyLazyImport), sdkNativeVendorRoot,
-		], {
-			cwd: tmpAgentDir, env, encoding: "utf8", timeout: 15_000, killSignal: "SIGKILL",
-			maxBuffer: 256 * 1024,
-		});
-		expect(child.error, child.stderr).toBeUndefined();
-		expect(child.status, child.stderr).toBe(0);
-		const receipt = child.stdout.split(/\r?\n/).find((line) => line.startsWith("SDK_FIRST_SEND_CONTRACT="));
-		expect(receipt, child.stdout).toBeDefined();
-		const evidence = JSON.parse(receipt!.slice("SDK_FIRST_SEND_CONTRACT=".length));
-		expect(evidence).toMatchObject({ created: true, disposed: true, denied: denyLazyImport });
-		expect(evidence.cleanupError).toBeUndefined();
-		if (denyLazyImport) {
-			// A request-time graph failure cannot pass by reaching an unrelated blocked catalog call.
-			expect(evidence.sent).toBe(false);
-			expect(evidence.blocked).toEqual([]);
-			expect(evidence.nativeAddons).toEqual([]);
-			expect(evidence.failure.message).toContain("SDK_CONTRACT_LAZY_MODULE_MISSING");
-		} else {
-			expect(evidence.failure).toBeUndefined();
-			expect(evidence.sent).toBe(true);
-			expect(evidence.nativeAddons).toEqual(["tree-sitter/binding.node", "tree-sitter-bash/binding.node"]);
-			expect(evidence.outcome).toMatchObject({
-				status: "error",
-				error: { message: expect.stringContaining("SDK_CONTRACT_NETWORK_BLOCKED") },
-			});
-			// The installed SDK reaches this exchange before authenticated inference.
-			expect(evidence.blocked).toEqual([{
-				api: "fetch", afterCreate: true, url: "https://api2.cursor.sh/auth/exchange_user_api_key",
-			}]);
-		}
-	}, 20_000);
+	it.each([false, true])(
+		"exercises real installed SDK first-send linking offline (deny lazy module: %s)",
+		(denyLazyImport) => {
+			tmpAgentDir = realpathSync(mkdtempSync(join(tmpdir(), "pi-cursor-sdk-first-send-")));
+			const sdkRoot = resolveInstalledPackageRoot("@cursor/sdk");
+			const sdkPlatformPackage = resolveCursorSdkPlatformPackageDirectory();
+			expect(sdkPlatformPackage).toBeDefined();
+			const sdkNativeVendorRoot = join(sdkPlatformPackage!, "vendor");
+			const env: NodeJS.ProcessEnv = {
+				HOME: tmpAgentDir,
+				XDG_CONFIG_HOME: tmpAgentDir,
+				XDG_DATA_HOME: tmpAgentDir,
+				XDG_CACHE_HOME: tmpAgentDir,
+				TMPDIR: tmpAgentDir,
+				TMP: tmpAgentDir,
+				TEMP: tmpAgentDir,
+				PATH: "",
+			};
+			const child = spawnSync(
+				process.execPath,
+				[
+					"--input-type=module",
+					"--eval",
+					firstSendProbe,
+					import.meta.resolve("@cursor/sdk"),
+					sdkRoot,
+					String(denyLazyImport),
+					sdkNativeVendorRoot,
+				],
+				{
+					cwd: tmpAgentDir,
+					env,
+					encoding: "utf8",
+					timeout: 15_000,
+					killSignal: "SIGKILL",
+					maxBuffer: 256 * 1024,
+				},
+			);
+			expect(child.error, child.stderr).toBeUndefined();
+			expect(child.status, child.stderr).toBe(0);
+			const receipt = child.stdout.split(/\r?\n/).find((line) => line.startsWith("SDK_FIRST_SEND_CONTRACT="));
+			expect(receipt, child.stdout).toBeDefined();
+			const evidence = JSON.parse(receipt!.slice("SDK_FIRST_SEND_CONTRACT=".length));
+			expect(evidence).toMatchObject({ created: true, disposed: true, denied: denyLazyImport });
+			expect(evidence.cleanupError).toBeUndefined();
+			if (denyLazyImport) {
+				// A request-time graph failure cannot pass by reaching an unrelated blocked catalog call.
+				expect(evidence.sent).toBe(false);
+				expect(evidence.blocked).toEqual([]);
+				expect(evidence.nativeAddons).toEqual([]);
+				expect(evidence.failure.message).toContain("SDK_CONTRACT_LAZY_MODULE_MISSING");
+			} else {
+				expect(evidence.failure).toBeUndefined();
+				expect(evidence.sent).toBe(true);
+				expect(evidence.nativeAddons).toEqual(["tree-sitter/binding.node", "tree-sitter-bash/binding.node"]);
+				expect(evidence.outcome).toMatchObject({
+					status: "error",
+					error: { message: expect.stringContaining("SDK_CONTRACT_NETWORK_BLOCKED") },
+				});
+				// The installed SDK reaches this exchange before authenticated inference.
+				expect(evidence.blocked).toEqual([
+					{
+						api: "fetch",
+						afterCreate: true,
+						url: "https://api2.cursor.sh/auth/exchange_user_api_key",
+					},
+				]);
+			}
+		},
+		20_000,
+	);
 
 	it("allows type-only import-equals for both Node module spellings", () => {
 		tmpAgentDir = mkdtempSync(join(tmpdir(), "pi-cursor-sdk-type-import-equals-"));
 		const fixturePath = join(tmpAgentDir, "type-import-equals.ts");
-		writeFileSync(fixturePath, [
-			'import type NodeModule = require("node:module");',
-			'import type LegacyModule = require("module");',
-			'import type LegacyPi = require("@earendil-works/pi-ai");',
-			'type LoaderLiteral = "module";',
-			'type PeerLiteral = "@earendil-works/pi-ai";',
-		].join("\n"));
+		writeFileSync(
+			fixturePath,
+			[
+				'import type NodeModule = require("node:module");',
+				'import type LegacyModule = require("module");',
+				'import type LegacyPi = require("@earendil-works/pi-ai");',
+				'type LoaderLiteral = "module";',
+				'type PeerLiteral = "@earendil-works/pi-ai";',
+			].join("\n"),
+		);
 
 		expect(collectUnsafeHostPeerLoads([fixturePath])).toEqual([]);
 	});
@@ -691,7 +793,7 @@ describe("Cursor SDK lazy runtime imports", () => {
 		},
 		{
 			label: "aliases",
-			uses: ['const alias = require;', 'alias("../shared/helper.mjs");'],
+			uses: ["const alias = require;", 'alias("../shared/helper.mjs");'],
 			messages: ["require created by createRequire may only be used via require.resolve"],
 		},
 	])("rejects $label in the canonical resolve-only loader", ({ uses, messages }) => {
@@ -701,27 +803,36 @@ describe("Cursor SDK lazy runtime imports", () => {
 		mkdirSync(srcDir);
 		mkdirSync(sharedDir);
 		const entryPath = join(srcDir, "cursor-ripgrep-path.ts");
-		writeFileSync(entryPath, [
-			'import { createRequire } from "node:module";',
-			'const require = createRequire(import.meta.url);',
-			...uses,
-		].join("\n"));
-		writeFileSync(join(sharedDir, "helper.mjs"), 'import {} from "@earendil-works/pi-tui";\nexport default class Helper {}\n');
+		writeFileSync(
+			entryPath,
+			['import { createRequire } from "node:module";', "const require = createRequire(import.meta.url);", ...uses].join(
+				"\n",
+			),
+		);
+		writeFileSync(
+			join(sharedDir, "helper.mjs"),
+			'import {} from "@earendil-works/pi-tui";\nexport default class Helper {}\n',
+		);
 
 		const findings = collectUnsafeHostPeerLoads(runtimeModuleFiles(srcDir, sharedDir), entryPath).join("\n");
-		for (const message of messages) expect(findings).toContain(message);
+		for (const message of messages) {
+			expect(findings).toContain(message);
+		}
 	});
 
 	it("allows canonical loader names in erased type queries", () => {
 		tmpAgentDir = mkdtempSync(join(tmpdir(), "pi-cursor-sdk-native-loader-types-"));
 		const entryPath = join(tmpAgentDir, "cursor-ripgrep-path.ts");
-		writeFileSync(entryPath, [
-			'import { createRequire } from "node:module";',
-			'const require = createRequire(import.meta.url);',
-			'type Factory = typeof createRequire;',
-			'type NativeRequire = typeof require;',
-			'require.resolve("@cursor/sdk");',
-		].join("\n"));
+		writeFileSync(
+			entryPath,
+			[
+				'import { createRequire } from "node:module";',
+				"const require = createRequire(import.meta.url);",
+				"type Factory = typeof createRequire;",
+				"type NativeRequire = typeof require;",
+				'require.resolve("@cursor/sdk");',
+			].join("\n"),
+		);
 
 		expect(collectUnsafeHostPeerLoads([entryPath], entryPath)).toEqual([]);
 	});
@@ -729,21 +840,27 @@ describe("Cursor SDK lazy runtime imports", () => {
 	it("rejects noncanonical imports in the canonical native loader", () => {
 		tmpAgentDir = mkdtempSync(join(tmpdir(), "pi-cursor-sdk-native-import-attributes-"));
 		const entryPath = join(tmpAgentDir, "cursor-ripgrep-path.ts");
-		writeFileSync(entryPath, [
-			'import { createRequire } from "node:module" with {};',
-			'const require = createRequire(import.meta.url);',
-			'require.resolve("@cursor/sdk");',
-		].join("\n"));
+		writeFileSync(
+			entryPath,
+			[
+				'import { createRequire } from "node:module" with {};',
+				"const require = createRequire(import.meta.url);",
+				'require.resolve("@cursor/sdk");',
+			].join("\n"),
+		);
 
 		const findings = collectUnsafeHostPeerLoads([entryPath], entryPath).join("\n");
 		expect(findings).toContain('must use import { createRequire } from "node:module"');
 
 		const aliasPath = join(tmpAgentDir, "cursor-ripgrep-alias.ts");
-		writeFileSync(aliasPath, [
-			'import { createRequire as makeRequire } from "node:module";',
-			'const require = makeRequire(import.meta.url);',
-			'require.resolve("@cursor/sdk");',
-		].join("\n"));
+		writeFileSync(
+			aliasPath,
+			[
+				'import { createRequire as makeRequire } from "node:module";',
+				"const require = makeRequire(import.meta.url);",
+				'require.resolve("@cursor/sdk");',
+			].join("\n"),
+		);
 		const aliasFindings = collectUnsafeHostPeerLoads([aliasPath], aliasPath).join("\n");
 		expect(aliasFindings).toContain('must use import { createRequire } from "node:module"');
 	});
@@ -753,10 +870,10 @@ describe("Cursor SDK lazy runtime imports", () => {
 		const srcDir = join(tmpAgentDir, "src");
 		mkdirSync(srcDir);
 		const ambientPath = join(srcDir, "ambient.ts");
-		writeFileSync(ambientPath, [
-			'declare module "module" {}',
-			'declare module "@earendil-works/pi-ambient" {}',
-		].join("\n"));
+		writeFileSync(
+			ambientPath,
+			['declare module "module" {}', 'declare module "@earendil-works/pi-ambient" {}'].join("\n"),
+		);
 		writeFileSync(join(srcDir, "types.d.ts"), 'import Runtime = require("node:module");\n');
 		writeFileSync(join(srcDir, "types.d.mts"), 'import Runtime from "@earendil-works/pi-ai";\n');
 		writeFileSync(join(srcDir, "types.d.cts"), 'import Runtime = require("module");\n');
@@ -773,35 +890,44 @@ describe("Cursor SDK lazy runtime imports", () => {
 		mkdirSync(srcDir);
 		mkdirSync(nestedSharedDir, { recursive: true });
 		const entryPath = join(srcDir, "entry.ts");
-		writeFileSync(entryPath, [
-			'import Module from "node:module";',
-			'import LegacyModule from "module";',
-			'import ImportEqualsHelper = require("../shared/import-equals-helper.mjs");',
-			'const runtimeRequire = Module.createRequire(import.meta.url);',
-			'runtimeRequire.resolve("@earendil-works/pi-default-create-require");',
-			'const indirectPeer = "@earendil-works/pi-indirect-require";',
-			'runtimeRequire(indirectPeer);',
-			'void import("@earendil-works/pi-ai/compat");',
-			'void import("@earendil-works/pi-tui/components");',
-			'void import("@earendil-works/pi-future/runtime");',
-			'void import("typebox");',
-			'void import("@sinclair/typebox/value");',
-			"void import(`../shared/peer.mjs`);",
-			'void import("../shared/broken.mjs");',
-			'void import("../shared/empty-import.mjs");',
-			'void import("../shared/empty-export.mjs");',
-			'void import("./empty-import.js");',
-			'void import("./empty-export.js");',
-			'const computed = "./safe.js";',
-			"void import(computed);",
-			'void import("./missing.js");',
-		].join("\n"));
+		writeFileSync(
+			entryPath,
+			[
+				'import Module from "node:module";',
+				'import LegacyModule from "module";',
+				'import ImportEqualsHelper = require("../shared/import-equals-helper.mjs");',
+				"const runtimeRequire = Module.createRequire(import.meta.url);",
+				'runtimeRequire.resolve("@earendil-works/pi-default-create-require");',
+				'const indirectPeer = "@earendil-works/pi-indirect-require";',
+				"runtimeRequire(indirectPeer);",
+				'void import("@earendil-works/pi-ai/compat");',
+				'void import("@earendil-works/pi-tui/components");',
+				'void import("@earendil-works/pi-future/runtime");',
+				'void import("typebox");',
+				'void import("@sinclair/typebox/value");',
+				"void import(`../shared/peer.mjs`);",
+				'void import("../shared/broken.mjs");',
+				'void import("../shared/empty-import.mjs");',
+				'void import("../shared/empty-export.mjs");',
+				'void import("./empty-import.js");',
+				'void import("./empty-export.js");',
+				'const computed = "./safe.js";',
+				"void import(computed);",
+				'void import("./missing.js");',
+			].join("\n"),
+		);
 		writeFileSync(join(sharedDir, "peer.mjs"), 'export { Text } from "./nested/host.mjs";\n');
-		writeFileSync(join(nestedSharedDir, "host.mjs"), 'import { Text } from "@earendil-works/pi-tui/components";\nexport { Text };\n');
+		writeFileSync(
+			join(nestedSharedDir, "host.mjs"),
+			'import { Text } from "@earendil-works/pi-tui/components";\nexport { Text };\n',
+		);
 		writeFileSync(join(sharedDir, "broken.mjs"), 'export { missing } from "./missing.mjs";\n');
 		writeFileSync(join(sharedDir, "empty-import.mjs"), 'import {} from "@earendil-works/pi-empty-import";\n');
 		writeFileSync(join(sharedDir, "empty-export.mjs"), 'export {} from "@earendil-works/pi-empty-export";\n');
-		writeFileSync(join(sharedDir, "import-equals-helper.mjs"), 'import {} from "@earendil-works/pi-import-equals-helper";\n');
+		writeFileSync(
+			join(sharedDir, "import-equals-helper.mjs"),
+			'import {} from "@earendil-works/pi-import-equals-helper";\n',
+		);
 		writeFileSync(join(srcDir, "empty-import.ts"), 'import {} from "@earendil-works/pi-empty-ts-import";\n');
 		writeFileSync(join(srcDir, "empty-export.ts"), 'export {} from "@earendil-works/pi-empty-ts-export";\n');
 
@@ -824,8 +950,8 @@ describe("Cursor SDK lazy runtime imports", () => {
 		expect(findings).toContain("@earendil-works/pi-empty-import");
 		expect(findings).toContain("../shared/empty-export.mjs reaches");
 		expect(findings).toContain("@earendil-works/pi-empty-export");
-		expect(findings).not.toContain("@earendil-works/pi-empty-ts-import");
-		expect(findings).not.toContain("@earendil-works/pi-empty-ts-export");
+		expect(findings).toContain("@earendil-works/pi-empty-ts-import");
+		expect(findings).toContain("@earendil-works/pi-empty-ts-export");
 		expect(findings).toContain("non-literal dynamic import");
 		expect(findings).toContain("unresolved relative dynamic import ./missing.js");
 	});
@@ -839,7 +965,11 @@ describe("Cursor SDK lazy runtime imports", () => {
 		const localStore = await SqliteLocalAgentStore.open({ workspaceRef: tmpAgentDir, stateRoot });
 
 		try {
-			const platform = await createAgentPlatform({ workspaceRef: tmpAgentDir, scopedWorkspaceRef: tmpAgentDir, localStore });
+			const platform = await createAgentPlatform({
+				workspaceRef: tmpAgentDir,
+				scopedWorkspaceRef: tmpAgentDir,
+				localStore,
+			});
 			const checkpoint = await platform.checkpointStore.loadLatest("pi-cursor-sdk-checkpoint-contract-test");
 			expect(checkpoint).toBeNull();
 			expect(statSync(join(stateRoot, "index.db")).isFile()).toBe(true);

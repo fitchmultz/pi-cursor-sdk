@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	asMockCursorRun,
 	collectEvents,
@@ -37,15 +37,35 @@ describe("streamCursor cloud reporting", () => {
 		process.env.PI_CURSOR_RUNTIME = "cloud";
 		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
 		process.env.PI_CURSOR_CLOUD_ACK = "1";
-		const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
-			totalUsage: { inputTokens: 1000, outputTokens: 200, cacheReadTokens: 300, cacheWriteTokens: 40, totalTokens: 1540 },
-			runs: [
-				{ id: "run-1", usage: { inputTokens: 1000, outputTokens: 200, cacheReadTokens: 300, cacheWriteTokens: 40, totalTokens: 1540 } },
-			],
-		}), { status: 200 }));
-		const listArtifacts = vi.fn().mockResolvedValue([
-			{ path: "artifacts/report.txt", sizeBytes: 12, updatedAt: "2026-07-07T00:00:00Z" },
-		]);
+		const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					totalUsage: {
+						inputTokens: 1000,
+						outputTokens: 200,
+						cacheReadTokens: 300,
+						cacheWriteTokens: 40,
+						totalTokens: 1540,
+					},
+					runs: [
+						{
+							id: "run-1",
+							usage: {
+								inputTokens: 1000,
+								outputTokens: 200,
+								cacheReadTokens: 300,
+								cacheWriteTokens: 40,
+								totalTokens: 1540,
+							},
+						},
+					],
+				}),
+				{ status: 200 },
+			),
+		);
+		const listArtifacts = vi
+			.fn()
+			.mockResolvedValue([{ path: "artifacts/report.txt", sizeBytes: 12, updatedAt: "2026-07-07T00:00:00Z" }]);
 		const pi = createPiHarness();
 		registerCursorCloudLifecycleLedger(pi);
 		mockCreatedAgent({
@@ -71,7 +91,15 @@ describe("streamCursor cloud reporting", () => {
 						id: "run-1",
 						status: "finished",
 						result: "cloud done",
-						git: { branches: [{ repoUrl: "github.com/acme/repo", branch: "cursor/work", prUrl: "https://github.com/acme/repo/pull/7" }] },
+						git: {
+							branches: [
+								{
+									repoUrl: "github.com/acme/repo",
+									branch: "cursor/work",
+									prUrl: "https://github.com/acme/repo/pull/7",
+								},
+							],
+						},
 					}),
 					cancel: vi.fn(),
 					supports: () => true,
@@ -91,12 +119,16 @@ describe("streamCursor cloud reporting", () => {
 			expect(thinking).not.toContain("git fetch");
 			expect(thinking).toContain("- PR: https://github.com/acme/repo/pull/7");
 			expect(thinking).toContain("artifacts/report.txt (12 bytes");
-			expect(thinking).toContain("raw usage (display only): input 1,000, output 200, cache read 300, cache write 40, total 1,540");
+			expect(thinking).toContain(
+				"raw usage (display only): input 1,000, output 200, cache read 300, cache write 40, total 1,540",
+			);
 			expect(listArtifacts).toHaveBeenCalledTimes(1);
 			expect(fetchSpy.mock.calls[0]?.[0].toString()).toContain(`/v1/agents/${CLOUD_AGENT_ID}/usage?runId=run-1`);
 			expect(mockedCreate).toHaveBeenCalledWith(expect.objectContaining({ teamId: 42 }));
 			expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get("x-cursor-team-id")).toBe("42");
-			for (const [, entry] of pi.appendEntry.mock.calls) expect(entry).toHaveProperty("teamId", 42);
+			for (const [, entry] of pi.appendEntry.mock.calls) {
+				expect(entry).toHaveProperty("teamId", 42);
+			}
 
 			const done = getDoneEvent(events);
 			expect(done.message.usage.input).toBeGreaterThan(0);
@@ -116,17 +148,24 @@ describe("streamCursor cloud reporting", () => {
 			expect(doneContent).not.toContain("raw usage");
 			expect(pi.appendEntry).toHaveBeenCalledTimes(3);
 			expect(pi.appendEntry.mock.calls[0]?.[1]).not.toHaveProperty("runId");
-			expect(pi.appendEntry).toHaveBeenNthCalledWith(2, CLOUD_LIFECYCLE_ENTRY_TYPE, expect.objectContaining({
-				agentId: CLOUD_AGENT_ID,
-				runId: "run-1",
-			}));
-			expect(pi.appendEntry).toHaveBeenCalledWith(CLOUD_LIFECYCLE_ENTRY_TYPE, expect.objectContaining({
-				action: "record",
-				runtime: "cloud",
-				agentId: CLOUD_AGENT_ID,
-				runId: "run-1",
-				branches: [expect.objectContaining({ branch: "cursor/work", prUrl: "https://github.com/acme/repo/pull/7" })],
-			}));
+			expect(pi.appendEntry).toHaveBeenNthCalledWith(
+				2,
+				CLOUD_LIFECYCLE_ENTRY_TYPE,
+				expect.objectContaining({
+					agentId: CLOUD_AGENT_ID,
+					runId: "run-1",
+				}),
+			);
+			expect(pi.appendEntry).toHaveBeenCalledWith(
+				CLOUD_LIFECYCLE_ENTRY_TYPE,
+				expect.objectContaining({
+					action: "record",
+					runtime: "cloud",
+					agentId: CLOUD_AGENT_ID,
+					runId: "run-1",
+					branches: [expect.objectContaining({ branch: "cursor/work", prUrl: "https://github.com/acme/repo/pull/7" })],
+				}),
+			);
 			expect(pi.appendEntry.mock.calls[0]?.[1]).not.toHaveProperty("artifacts");
 		} finally {
 			fetchSpy.mockRestore();
@@ -146,53 +185,63 @@ describe("streamCursor cloud reporting", () => {
 
 		expect(getErrorEvent(events).error.errorMessage).toContain("send failed");
 		expect(pi.appendEntry).toHaveBeenCalledTimes(1);
-		expect(pi.appendEntry).toHaveBeenCalledWith(CLOUD_LIFECYCLE_ENTRY_TYPE, expect.objectContaining({
-			action: "record",
-			agentId: CLOUD_AGENT_ID,
-		}));
-		expect(pi.appendEntry.mock.calls[0]?.[1]).not.toHaveProperty("runId");
-		expect(pi.appendEntry.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[0]);
-	});
-
-	it.each(["cancelled result", "wait rejection"])("records returned cloud run IDs and awaits post-send abort: %s", async outcome => {
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
-		const pi = createPiHarness();
-		registerCursorCloudLifecycleLedger(pi);
-		const abortController = new AbortController();
-		const cancel = vi.fn().mockResolvedValue(undefined);
-		const wait = outcome === "wait rejection"
-			? vi.fn().mockRejectedValue(new Error("transport rejected after cancellation"))
-			: vi.fn().mockResolvedValue({ id: "run-aborted", status: "cancelled" });
-		const send = vi.fn(async () => {
-			abortController.abort();
-			return asMockCursorRun({
-				id: "run-aborted",
+		expect(pi.appendEntry).toHaveBeenCalledWith(
+			CLOUD_LIFECYCLE_ENTRY_TYPE,
+			expect.objectContaining({
+				action: "record",
 				agentId: CLOUD_AGENT_ID,
-				status: "running",
-				wait,
-				cancel,
-			});
-		});
-		mockCreatedAgent({ agentId: CLOUD_AGENT_ID, send });
-
-		const events = await collectEvents(streamCursor(
-			makeModel("gpt-5.5@1m"),
-			makeContext(),
-			{ apiKey: "test-key", signal: abortController.signal },
-		));
-
-		expect(getErrorEvent(events).reason).toBe("aborted");
-		expect(pi.appendEntry).toHaveBeenCalledTimes(2);
-		expect(pi.appendEntry).toHaveBeenNthCalledWith(2, CLOUD_LIFECYCLE_ENTRY_TYPE, expect.objectContaining({
-			agentId: CLOUD_AGENT_ID,
-			runId: "run-aborted",
-		}));
-		expect(pi.appendEntry.mock.invocationCallOrder[1]).toBeLessThan(cancel.mock.invocationCallOrder[0]);
-		expect(cancel).toHaveBeenCalledTimes(1);
-		expect(wait).toHaveBeenCalledOnce();
+			}),
+		);
+		expect(pi.appendEntry.mock.calls[0]?.[1]).not.toHaveProperty("runId");
+		expect(pi.appendEntry).toHaveBeenCalledBefore(send);
 	});
+
+	it.each(["cancelled result", "wait rejection"])(
+		"records returned cloud run IDs and awaits post-send abort: %s",
+		async (outcome) => {
+			process.env.PI_CURSOR_RUNTIME = "cloud";
+			process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
+			process.env.PI_CURSOR_CLOUD_ACK = "1";
+			const pi = createPiHarness();
+			registerCursorCloudLifecycleLedger(pi);
+			const abortController = new AbortController();
+			const cancel = vi.fn().mockResolvedValue(undefined);
+			const wait =
+				outcome === "wait rejection"
+					? vi.fn().mockRejectedValue(new Error("transport rejected after cancellation"))
+					: vi.fn().mockResolvedValue({ id: "run-aborted", status: "cancelled" });
+			const send = vi.fn(async () => {
+				abortController.abort();
+				return asMockCursorRun({
+					id: "run-aborted",
+					agentId: CLOUD_AGENT_ID,
+					status: "running",
+					wait,
+					cancel,
+				});
+			});
+			mockCreatedAgent({ agentId: CLOUD_AGENT_ID, send });
+
+			const events = await collectEvents(
+				streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key", signal: abortController.signal }),
+			);
+
+			expect(getErrorEvent(events).reason).toBe("aborted");
+			expect(pi.appendEntry).toHaveBeenCalledTimes(2);
+			expect(pi.appendEntry).toHaveBeenNthCalledWith(
+				2,
+				CLOUD_LIFECYCLE_ENTRY_TYPE,
+				expect.objectContaining({
+					agentId: CLOUD_AGENT_ID,
+					runId: "run-aborted",
+				}),
+			);
+			assert.isDefined(cancel.mock.invocationCallOrder[0]);
+			expect(pi.appendEntry.mock.invocationCallOrder[1]).toBeLessThan(cancel.mock.invocationCallOrder[0]);
+			expect(cancel).toHaveBeenCalledTimes(1);
+			expect(wait).toHaveBeenCalledOnce();
+		},
+	);
 
 	it("fails before cloud send when its durable agent intent cannot be recorded", async () => {
 		process.env.PI_CURSOR_RUNTIME = "cloud";
@@ -228,13 +277,15 @@ describe("streamCursor cloud reporting", () => {
 		const wait = vi.fn();
 		mockCreatedAgent({
 			agentId: CLOUD_AGENT_ID,
-			send: vi.fn().mockResolvedValue(asMockCursorRun({
-				id: "run-unrecorded",
-				agentId: CLOUD_AGENT_ID,
-				status: "running",
-				wait,
-				cancel,
-			})),
+			send: vi.fn().mockResolvedValue(
+				asMockCursorRun({
+					id: "run-unrecorded",
+					agentId: CLOUD_AGENT_ID,
+					status: "running",
+					wait,
+					cancel,
+				}),
+			),
 		});
 
 		const events = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
@@ -254,7 +305,9 @@ describe("streamCursor cloud reporting", () => {
 		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
 		process.env.PI_CURSOR_CLOUD_ACK = "1";
 		const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
-		const listArtifacts = vi.fn().mockResolvedValue([{ path: "artifacts/report.txt", sizeBytes: 12, updatedAt: "now" }]);
+		const listArtifacts = vi
+			.fn()
+			.mockResolvedValue([{ path: "artifacts/report.txt", sizeBytes: 12, updatedAt: "now" }]);
 		mockCreatedAgent({
 			agentId: CLOUD_AGENT_ID,
 			listArtifacts,
@@ -285,17 +338,21 @@ describe("streamCursor cloud reporting", () => {
 		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
 		process.env.PI_CURSOR_CLOUD_ACK = "1";
 		const hostile = `remote\u0085\u2028${"x".repeat(500)}`;
-		const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
-			totalUsage: { inputTokens: -1, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 4, totalTokens: 8 },
-		}), { status: 200 }));
+		const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					totalUsage: { inputTokens: -1, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 4, totalTokens: 8 },
+				}),
+				{ status: 200 },
+			),
+		);
 		const pi = createPiHarness();
 		registerCursorCloudLifecycleLedger(pi);
 		mockCreatedAgent({
 			agentId: CLOUD_AGENT_ID,
-			listArtifacts: vi.fn().mockResolvedValue([
-				{ path: "artifacts/bad.txt" },
-				{ path: hostile, sizeBytes: 1, updatedAt: hostile },
-			]),
+			listArtifacts: vi
+				.fn()
+				.mockResolvedValue([{ path: "artifacts/bad.txt" }, { path: hostile, sizeBytes: 1, updatedAt: hostile }]),
 			send: vi.fn().mockResolvedValue({
 				id: hostile,
 				agentId: CLOUD_AGENT_ID,
@@ -321,10 +378,13 @@ describe("streamCursor cloud reporting", () => {
 			expect(display.split("\n").every((line) => !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(line))).toBe(true);
 			expect(display.length).toBeLessThan(2500);
 			expect(display).not.toContain("raw usage");
-			expect(pi.appendEntry).toHaveBeenCalledWith(CLOUD_LIFECYCLE_ENTRY_TYPE, expect.objectContaining({
-				agentId: CLOUD_AGENT_ID,
-				runId: expect.stringMatching(/…$/),
-			}));
+			expect(pi.appendEntry).toHaveBeenCalledWith(
+				CLOUD_LIFECYCLE_ENTRY_TYPE,
+				expect.objectContaining({
+					agentId: CLOUD_AGENT_ID,
+					runId: expect.stringMatching(/…$/),
+				}),
+			);
 			const ledger = JSON.stringify(pi.appendEntry.mock.calls[0]?.[1]);
 			expect(ledger).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u);
 			expect(pi.appendEntry.mock.calls[0]?.[1]).not.toHaveProperty("artifacts");
@@ -335,7 +395,9 @@ describe("streamCursor cloud reporting", () => {
 
 	it("keeps local runs out of cloud completion telemetry", async () => {
 		const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
-		const listArtifacts = vi.fn().mockResolvedValue([{ path: "artifacts/report.txt", sizeBytes: 12, updatedAt: "now" }]);
+		const listArtifacts = vi
+			.fn()
+			.mockResolvedValue([{ path: "artifacts/report.txt", sizeBytes: 12, updatedAt: "now" }]);
 		mockCreatedAgent({
 			listArtifacts,
 			send: vi.fn().mockResolvedValue({

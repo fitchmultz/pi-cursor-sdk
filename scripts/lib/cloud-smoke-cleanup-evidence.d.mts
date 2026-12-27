@@ -187,9 +187,9 @@ export function coordinateCloudSmokeReleaseGate(callbacks: {
 	run: (state: CloudSmokeReleaseGateState) => void | Promise<void>;
 	harvestAgentIds: (state: CloudSmokeReleaseGateState) => Iterable<string> | Promise<Iterable<string>>;
 	cleanupAgent: (agentId: string) => CloudSmokeCleanupEvidence | Promise<CloudSmokeCleanupEvidence>;
-	cleanupRepository?: (repository: CloudSmokeOwnedRepository) =>
-		| { deleted: true; httpStatus: 404 }
-		| Promise<{ deleted: true; httpStatus: 404 }>;
+	cleanupRepository?: (
+		repository: CloudSmokeOwnedRepository,
+	) => { deleted: true; httpStatus: 404 } | Promise<{ deleted: true; httpStatus: 404 }>;
 	writeEvidence: (input: {
 		lanes: unknown[];
 		cleanup: CloudSmokeCleanupEvidence[];

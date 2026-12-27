@@ -17,10 +17,14 @@ import {
 } from "./cursor-native-tool-display-state.js";
 import { registerNativeCursorTool } from "./cursor-native-tool-display-tools.js";
 
-type CursorNativeToolRegistryApi = Pick<ExtensionAPI, "getActiveTools" | "getAllTools" | "getSettings" | "registerTool" | "setActiveTools">;
+type CursorNativeToolRegistryApi = Pick<
+	ExtensionAPI,
+	"getActiveTools" | "getAllTools" | "getSettings" | "registerTool" | "setActiveTools"
+>;
 
-export type CursorNativeToolDisplayExtensionApi = CursorNativeToolRegistryApi
-	& CursorModelLifecycleExtensionApi & Parameters<typeof registerCursorNativeToolDisplayState>[0];
+export type CursorNativeToolDisplayExtensionApi = CursorNativeToolRegistryApi &
+	CursorModelLifecycleExtensionApi &
+	Parameters<typeof registerCursorNativeToolDisplayState>[0];
 
 // Pi filters getAllTools even after registration; new/reloaded extensions receive a new API.
 const filteredRegistrations = new WeakMap<CursorNativeToolRegistryApi, Set<NativeCursorToolName>>();
@@ -49,7 +53,9 @@ function registerNativeCursorToolsFromSet(
 	const newlySkippedToolNames: NativeCursorToolName[] = [];
 	const activeToolNames = new Set(pi.getActiveTools());
 	for (const toolName of toolNames) {
-		if (registeredNativeToolSources.has(toolName) || filteredToolNames.has(toolName)) continue;
+		if (registeredNativeToolSources.has(toolName) || filteredToolNames.has(toolName)) {
+			continue;
+		}
 		if (hasNonBuiltinTool(pi, toolName)) {
 			if (!skippedNativeToolNames.has(toolName)) {
 				skippedNativeToolNames.add(toolName);
@@ -59,24 +65,38 @@ function registerNativeCursorToolsFromSet(
 		}
 		registerNativeCursorTool(pi, toolName, getCwd, state);
 		const registeredTool = pi.getAllTools().find((tool) => tool.name === toolName);
-		if (registeredTool) registeredNativeToolSources.set(toolName, registeredTool.sourceInfo);
-		else filteredToolNames.add(toolName);
+		if (registeredTool) {
+			registeredNativeToolSources.set(toolName, registeredTool.sourceInfo);
+		} else {
+			filteredToolNames.add(toolName);
+		}
 	}
 	// Older hosts and Pi's allowlist refresh can activate definitions on registration.
 	// Preserve the existing loadout even if the host overrides defaultActive.
-	if (pi.getActiveTools().some((toolName) => !activeToolNames.has(toolName))) pi.setActiveTools([...activeToolNames]);
+	if (pi.getActiveTools().some((toolName) => !activeToolNames.has(toolName))) {
+		pi.setActiveTools([...activeToolNames]);
+	}
 	return newlySkippedToolNames;
 }
 
-function notifySkippedNativeCursorToolsIfNeeded(ctx: NativeRegistrationContext, skippedToolNames: readonly NativeCursorToolName[]): void {
-	if (skippedToolNames.length === 0 || readBooleanEnv(NATIVE_CURSOR_TOOL_DISPLAY_ENV) !== true || ctx.mode !== "tui") return;
+function notifySkippedNativeCursorToolsIfNeeded(
+	ctx: NativeRegistrationContext,
+	skippedToolNames: readonly NativeCursorToolName[],
+): void {
+	if (skippedToolNames.length === 0 || readBooleanEnv(NATIVE_CURSOR_TOOL_DISPLAY_ENV) !== true || ctx.mode !== "tui") {
+		return;
+	}
 	ctx.ui.notify(
 		`Cursor native tool replay skipped for ${skippedToolNames.join(", ")} because another extension already provides ${skippedToolNames.length === 1 ? "that tool" : "those tools"}. Cursor will use scrubbed activity transcripts for skipped tools.`,
 		"warning",
 	);
 }
 
-function ensureNativeCursorToolsForModel(pi: CursorNativeToolRegistryApi, ctx: NativeRegistrationContext, getCwd: () => string): void {
+function ensureNativeCursorToolsForModel(
+	pi: CursorNativeToolRegistryApi,
+	ctx: NativeRegistrationContext,
+	getCwd: () => string,
+): void {
 	const { registeredNativeToolSources } = getCursorNativeToolDisplayState(pi);
 	const currentTools = pi.getAllTools();
 	for (const [toolName, sourceInfo] of registeredNativeToolSources) {

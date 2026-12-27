@@ -10,7 +10,9 @@ import { getShellConfig } from "@earendil-works/pi-coding-agent";
  * and leave any other Pi choice alone.
  */
 export function cursorShellEnvValue(piShellExecutable: string): string | undefined {
-	if (piShellExecutable.includes("bash")) return piShellExecutable;
+	if (piShellExecutable.includes("bash")) {
+		return piShellExecutable;
+	}
 	return undefined;
 }
 
@@ -30,9 +32,8 @@ function resolvePiShell(shellPath: string | undefined): string | undefined {
 			return undefined;
 		}
 	}
-	const expanded = shellPath === "~"
-		? homedir()
-		: shellPath.startsWith("~/") ? join(homedir(), shellPath.slice(2)) : shellPath;
+	const expanded =
+		shellPath === "~" ? homedir() : shellPath.startsWith("~/") ? join(homedir(), shellPath.slice(2)) : shellPath;
 	try {
 		return getShellConfig(expanded).shell;
 	} catch {
@@ -40,13 +41,14 @@ function resolvePiShell(shellPath: string | undefined): string | undefined {
 	}
 }
 
-export function applyPiShellToCursorProcess(
-	shellPath: string | undefined,
-	env: NodeJS.ProcessEnv = process.env,
-): void {
+export function applyPiShellToCursorProcess(shellPath: string | undefined, env: NodeJS.ProcessEnv = process.env): void {
 	// On Windows, SHELL can select Bash without telling Cursor where to find it.
 	// Pi can find Git Bash outside PATH; leave Cursor's own shell selection intact.
-	if (process.platform === "win32") return;
+	if (process.platform === "win32") {
+		return;
+	}
 	const next = cursorShellEnvValue(resolvePiShell(shellPath) ?? "");
-	if (next) env.SHELL = next;
+	if (next) {
+		env.SHELL = next;
+	}
 }

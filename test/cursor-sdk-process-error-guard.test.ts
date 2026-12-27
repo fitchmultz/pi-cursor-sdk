@@ -3,7 +3,10 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { readInstalledPackageDistText } from "./helpers/installed-package.js";
-import { makeCursorSdkStallCutConnectError, makeWindowsCursorSdkStallCutConnectError } from "./helpers/cursor-sdk-stall-error.js";
+import {
+	makeCursorSdkStallCutConnectError,
+	makeWindowsCursorSdkStallCutConnectError,
+} from "./helpers/cursor-sdk-stall-error.js";
 import {
 	installCursorSdkProcessErrorGuard,
 	installCursorSdkSessionProcessErrorGuard,
@@ -97,7 +100,11 @@ function makeCursorSdkUnauthenticatedConnectError(): Error & { rawMessage: strin
 	return error;
 }
 
-function makeCursorBackendUnauthenticatedConnectError(): Error & { rawMessage: string; code: number; details: Array<{ type: string }> } {
+function makeCursorBackendUnauthenticatedConnectError(): Error & {
+	rawMessage: string;
+	code: number;
+	details: Array<{ type: string }>;
+} {
 	const error = makeCursorSdkUnauthenticatedConnectError() as Error & {
 		rawMessage: string;
 		code: number;
@@ -118,7 +125,11 @@ function makeNonCursorUnauthenticatedConnectError(): Error & { rawMessage: strin
 	return error;
 }
 
-function makeCursorSdkNetworkConnectError(): Error & { rawMessage: string; code: number; cause: NodeJS.ErrnoException } {
+function makeCursorSdkNetworkConnectError(): Error & {
+	rawMessage: string;
+	code: number;
+	cause: NodeJS.ErrnoException;
+} {
 	const error = new Error("[aborted] read ECONNRESET") as Error & {
 		rawMessage: string;
 		code: number;
@@ -201,7 +212,11 @@ function makeCursorBackendUnavailableConnectError(): Error & {
 	return error;
 }
 
-function makeProvenanceFreeNetworkConnectError(): Error & { rawMessage: string; code: number; cause: NodeJS.ErrnoException } {
+function makeProvenanceFreeNetworkConnectError(): Error & {
+	rawMessage: string;
+	code: number;
+	cause: NodeJS.ErrnoException;
+} {
 	const error = makeCursorSdkNetworkConnectError();
 	error.stack =
 		"ConnectError: [aborted] read ECONNRESET\n" +
@@ -260,7 +275,9 @@ describe("Cursor SDK process error guard", () => {
 			process.setUncaughtExceptionCaptureCallback(null);
 			expect(process.hasUncaughtExceptionCaptureCallback()).toBe(false);
 		} finally {
-			if (process.hasUncaughtExceptionCaptureCallback()) process.setUncaughtExceptionCaptureCallback(null);
+			if (process.hasUncaughtExceptionCaptureCallback()) {
+				process.setUncaughtExceptionCaptureCallback(null);
+			}
 			guard.dispose();
 		}
 	});
@@ -271,7 +288,7 @@ describe("Cursor SDK process error guard", () => {
 		const turnGuard = installCursorSdkProcessErrorGuard();
 		const cursorEmit = process.emit;
 		let laterPatchCalls = 0;
-		const laterPatch = function(this: NodeJS.Process, event: string | symbol, ...args: unknown[]): boolean {
+		const laterPatch = function (this: NodeJS.Process, event: string | symbol, ...args: unknown[]): boolean {
 			laterPatchCalls += 1;
 			return (cursorEmit as (event: string | symbol, ...args: unknown[]) => boolean).call(this, event, ...args);
 		};
@@ -448,21 +465,45 @@ setTimeout(() => console.log("survived"), 20);
 	});
 
 	it.each([
-		{ label: "unauthenticated SDK stack", event: "uncaughtException", makeError: makeCursorSdkUnauthenticatedConnectError },
-		{ label: "unauthenticated backend details", event: "uncaughtException", makeError: makeCursorBackendUnauthenticatedConnectError },
+		{
+			label: "unauthenticated SDK stack",
+			event: "uncaughtException",
+			makeError: makeCursorSdkUnauthenticatedConnectError,
+		},
+		{
+			label: "unauthenticated backend details",
+			event: "uncaughtException",
+			makeError: makeCursorBackendUnauthenticatedConnectError,
+		},
 		{ label: "network SDK stack", event: "uncaughtException", makeError: makeCursorSdkNetworkConnectError },
 		{ label: "network backend details", event: "uncaughtException", makeError: makeCursorBackendNetworkConnectError },
-		{ label: "backend unavailable details", event: "uncaughtException", makeError: makeCursorBackendUnavailableConnectError },
-		{ label: "HTTP/2 stream reset", event: "uncaughtException", makeError: makeCursorSdkHttp2EnhanceYourCalmConnectError },
+		{
+			label: "backend unavailable details",
+			event: "uncaughtException",
+			makeError: makeCursorBackendUnavailableConnectError,
+		},
+		{
+			label: "HTTP/2 stream reset",
+			event: "uncaughtException",
+			makeError: makeCursorSdkHttp2EnhanceYourCalmConnectError,
+		},
 		{ label: "stall detector cut", event: "uncaughtException", makeError: makeCursorSdkStallCutConnectError },
-		{ label: "stall detector cut on Windows", event: "uncaughtException", makeError: makeWindowsCursorSdkStallCutConnectError },
+		{
+			label: "stall detector cut on Windows",
+			event: "uncaughtException",
+			makeError: makeWindowsCursorSdkStallCutConnectError,
+		},
 		{ label: "network SDK stack", event: "unhandledRejection", makeError: makeCursorSdkNetworkConnectError },
 	] as const)("suppresses $label on $event while a provider turn is active", ({ event, makeError }) => {
 		const suppression = installCursorSdkProcessErrorGuard();
 		const listener = vi.fn();
 		process.once(event, listener);
 		try {
-			const emitted = emitProcessEvent(event, makeError(), event === "unhandledRejection" ? Promise.resolve() : "uncaughtException");
+			const emitted = emitProcessEvent(
+				event,
+				makeError(),
+				event === "unhandledRejection" ? Promise.resolve() : "uncaughtException",
+			);
 			expect(emitted).toBe(true);
 			expect(listener).not.toHaveBeenCalled();
 		} finally {

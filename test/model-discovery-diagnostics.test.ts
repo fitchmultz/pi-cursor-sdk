@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { discoverModels, type CursorModelFallbackIssue } from "../src/model-discovery.js";
 
 vi.mock("@cursor/sdk", () => ({ Cursor: { models: { list: vi.fn() } } }));
@@ -24,7 +24,14 @@ describe("model discovery fallback diagnostics", () => {
 	it("falls back and reports discovery failure when Cursor.models.list throws", async () => {
 		const issues: CursorModelFallbackIssue[] = [];
 		mockedList.mockRejectedValueOnce(new Error("network error"));
-		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY, onCatalog: ({ issue }) => { if (issue) issues.push(issue); } });
+		const models = await discoverModels({
+			apiKey: process.env.CURSOR_API_KEY,
+			onCatalog: ({ issue }) => {
+				if (issue) {
+					issues.push(issue);
+				}
+			},
+		});
 		expect(models.some((model) => model.id === "composer-2.5")).toBe(true);
 		expect(issues).toEqual([
 			expect.objectContaining({
@@ -32,6 +39,7 @@ describe("model discovery fallback diagnostics", () => {
 				message: expect.stringContaining("Cursor model discovery failed"),
 			}),
 		]);
+		assert.isDefined(issues[0]);
 		expect(issues[0].message).toContain("network error");
 		expect(issues[0].errorMessage).toBe("network error");
 		expect(issues[0].message).not.toContain("/login");
@@ -40,8 +48,20 @@ describe("model discovery fallback diagnostics", () => {
 
 	it("preserves structured loader errors in startup fallback diagnostics", async () => {
 		const issues: CursorModelFallbackIssue[] = [];
-		mockedList.mockRejectedValueOnce({ name: "ResolveMessage", code: "ERR_MODULE_NOT_FOUND", message: "Cannot find module '@cursor/sdk' Bearer test-key-123" });
-		await discoverModels({ apiKey: process.env.CURSOR_API_KEY, onCatalog: ({ issue }) => { if (issue) issues.push(issue); } });
+		mockedList.mockRejectedValueOnce({
+			name: "ResolveMessage",
+			code: "ERR_MODULE_NOT_FOUND",
+			message: "Cannot find module '@cursor/sdk' Bearer test-key-123",
+		});
+		await discoverModels({
+			apiKey: process.env.CURSOR_API_KEY,
+			onCatalog: ({ issue }) => {
+				if (issue) {
+					issues.push(issue);
+				}
+			},
+		});
+		assert.isDefined(issues[0]);
 		expect(issues[0].errorMessage).toContain("ERR_MODULE_NOT_FOUND");
 		expect(issues[0].message).toContain("Cannot find module '@cursor/sdk'");
 		expect(issues[0].message).not.toMatch(/test-key-123|API key|\/login/);
@@ -55,8 +75,16 @@ describe("model discovery fallback diagnostics", () => {
 			),
 		);
 
-		await discoverModels({ apiKey: process.env.CURSOR_API_KEY, onCatalog: ({ issue }) => { if (issue) issues.push(issue); } });
+		await discoverModels({
+			apiKey: process.env.CURSOR_API_KEY,
+			onCatalog: ({ issue }) => {
+				if (issue) {
+					issues.push(issue);
+				}
+			},
+		});
 
+		assert.isDefined(issues[0]);
 		expect(issues[0].reason).toBe("discovery-failed");
 		expect(issues[0].message).toContain("Bearer [redacted]");
 		expect(issues[0].message).toContain('"apiKey":"[redacted]"');
@@ -77,7 +105,14 @@ describe("model discovery fallback diagnostics", () => {
 	it("falls back and reports empty model list when Cursor.models.list returns empty", async () => {
 		const issues: CursorModelFallbackIssue[] = [];
 		mockedList.mockResolvedValueOnce([]);
-		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY, onCatalog: ({ issue }) => { if (issue) issues.push(issue); } });
+		const models = await discoverModels({
+			apiKey: process.env.CURSOR_API_KEY,
+			onCatalog: ({ issue }) => {
+				if (issue) {
+					issues.push(issue);
+				}
+			},
+		});
 		expect(models.some((model) => model.id === "claude-opus-4-8@1m")).toBe(true);
 		expect(issues).toEqual([
 			expect.objectContaining({
@@ -85,6 +120,7 @@ describe("model discovery fallback diagnostics", () => {
 				message: expect.stringContaining("Cursor model discovery returned no models"),
 			}),
 		]);
+		assert.isDefined(issues[0]);
 		expect(issues[0].message).toContain("/login");
 		expect(issues[0].message).toContain("/cursor-refresh-models");
 	});

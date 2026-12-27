@@ -95,7 +95,8 @@ export const LOCAL_RESUME_SUITES = [
 		script: "smoke:local-resume:cleanup",
 		marker: "local-resume-cleanup-smoke-ok",
 		stderrPattern: /cleanup deleted recorded old .* preserved current/i,
-		description: "Prove recorded-ID-only local SDK cleanup deletes an old recorded agent and preserves the current one.",
+		description:
+			"Prove recorded-ID-only local SDK cleanup deletes an old recorded agent and preserves the current one.",
 		cursorCalls: 4,
 	},
 ];

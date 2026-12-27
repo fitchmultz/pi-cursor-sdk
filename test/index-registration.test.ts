@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAssistantMessageEventStream, normalizeContext, type AssistantMessageEvent } from "@earendil-works/pi-ai";
 import {
 	createExtensionCommandContext,
@@ -31,7 +31,7 @@ vi.mock("../src/cursor-provider.js", () => ({
 import extensionFactory from "../src/index.js";
 import { discoverModels } from "../src/model-discovery.js";
 import { acquireSessionCursorAgent, __testUtils as sessionAgentTestUtils } from "../src/cursor-session-agent.js";
-import { getCursorSessionScopeSnapshot, __testUtils as cursorSessionScopeTestUtils } from "../src/cursor-session-scope.js";
+import { getCursorSessionScopeSnapshot } from "../src/cursor-session-scope.js";
 import { streamCursor } from "../src/cursor-provider.js";
 import { buildCursorPiToolBridgeSnapshot } from "../src/cursor-pi-tool-bridge.js";
 import {
@@ -55,7 +55,9 @@ async function startQuestionTool() {
 	await extensionFactory(pi);
 	await pi.runSessionStart();
 	const tool = pi._tools.find((candidate) => candidate.name === CURSOR_ASK_QUESTION_TOOL_NAME);
-	if (!tool) throw new Error(`${CURSOR_ASK_QUESTION_TOOL_NAME} was not registered`);
+	if (!tool) {
+		throw new Error(`${CURSOR_ASK_QUESTION_TOOL_NAME} was not registered`);
+	}
 	return { pi, tool };
 }
 
@@ -191,7 +193,9 @@ describe("extension registration and discovery", () => {
 		);
 		expect(pi.registerCommand).toHaveBeenCalledWith(
 			"cursor-tools",
-			expect.objectContaining({ description: expect.stringContaining("Show current-registry Cursor tool exposure eligibility") }),
+			expect.objectContaining({
+				description: expect.stringContaining("Show current-registry Cursor tool exposure eligibility"),
+			}),
 		);
 		expect(pi.registerCommand).toHaveBeenCalledWith(
 			"cursor-http",
@@ -230,7 +234,9 @@ describe("extension registration and discovery", () => {
 			"ls",
 			"cursor",
 		]);
-		expect(pi._tools.find((tool) => tool.name === CURSOR_ASK_QUESTION_TOOL_NAME)?.promptSnippet).toContain("Do not prompt");
+		expect(pi._tools.find((tool) => tool.name === CURSOR_ASK_QUESTION_TOOL_NAME)?.promptSnippet).toContain(
+			"Do not prompt",
+		);
 		const skillTool = pi._tools.find((tool) => tool.name === CURSOR_ACTIVATE_SKILL_TOOL_NAME);
 		expect(skillTool?.description).toContain("Agent Skill");
 		expect(skillTool?.promptSnippet).toBeUndefined();
@@ -238,13 +244,7 @@ describe("extension registration and discovery", () => {
 		const replayTool = pi._tools.find((tool) => tool.name === "cursor");
 		expect(replayTool?.promptSnippet).toBeUndefined();
 		expect(replayTool?.promptGuidelines).toBeUndefined();
-		expect(pi.setActiveTools).toHaveBeenCalledWith([
-			"read",
-			"bash",
-			"edit",
-			"write",
-			CURSOR_ASK_QUESTION_TOOL_NAME,
-		]);
+		expect(pi.setActiveTools).toHaveBeenCalledWith(["read", "bash", "edit", "write", CURSOR_ASK_QUESTION_TOOL_NAME]);
 		expect(pi.on).toHaveBeenCalledWith("session_start", expect.any(Function));
 		expect(pi.on).toHaveBeenCalledWith("before_agent_start", expect.any(Function));
 		expect(pi.on).toHaveBeenCalledWith("turn_start", expect.any(Function));
@@ -253,6 +253,7 @@ describe("extension registration and discovery", () => {
 		expect(pi.registerProvider).toHaveBeenCalledOnce();
 
 		const [call] = pi._registered;
+		assert.isDefined(call);
 		expect(call.name).toBe("cursor");
 		expect(call.config.name).toBe("Cursor");
 		expect(call.config.apiKey).toBeUndefined();
@@ -274,7 +275,12 @@ describe("extension registration and discovery", () => {
 		await pi.runSessionStart();
 		const headers = {};
 		await pi.invokeEvent("before_provider_headers", { type: "before_provider_headers", headers });
-		const stream = pi._registered[0].config.streamSimple!(makeModel("composer-2"), normalizeContext(makeContext()), { apiKey: "test-key", headers });
+		const streamSimple = pi._registered[0]?.config.streamSimple;
+		assert.isDefined(streamSimple);
+		const stream = streamSimple(makeModel("composer-2"), normalizeContext(makeContext()), {
+			apiKey: "test-key",
+			headers,
+		});
 		const resultPromise = stream.result();
 		await Promise.resolve();
 		const message = makeAssistantMessage("done");
@@ -295,10 +301,14 @@ describe("extension registration and discovery", () => {
 		await pi.runSessionStart();
 		const headers = {};
 		await pi.invokeEvent("before_provider_headers", { type: "before_provider_headers", headers });
-		const stream = pi._registered[0].config.streamSimple!(makeModel("composer-2"), normalizeContext(makeContext()), { apiKey, headers });
+		const streamSimple = pi._registered[0]?.config.streamSimple;
+		assert.isDefined(streamSimple);
+		const stream = streamSimple(makeModel("composer-2"), normalizeContext(makeContext()), { apiKey, headers });
 		const events: AssistantMessageEvent[] = [];
 		const consumeEvents = (async () => {
-			for await (const event of stream) events.push(event);
+			for await (const event of stream) {
+				events.push(event);
+			}
 		})();
 
 		const result = await stream.result();
@@ -307,7 +317,9 @@ describe("extension registration and discovery", () => {
 		expect(events).toHaveLength(1);
 		const [errorEvent] = events;
 		expect(errorEvent).toMatchObject({ type: "error", reason: "error" });
-		if (errorEvent?.type !== "error") throw new Error("Expected a provider error event");
+		if (errorEvent?.type !== "error") {
+			throw new Error("Expected a provider error event");
+		}
 		expect(errorEvent.error).toBe(result);
 		expect(result.stopReason).toBe("error");
 		expect(result.errorMessage).toMatch(/^Cursor provider runtime failed: /);
@@ -344,7 +356,10 @@ describe("extension registration and discovery", () => {
 		await extensionFactory(pi);
 		await pi.runSessionStart({ model: undefined });
 
-		expect(pi._tools.map((tool) => tool.name)).toEqual([CURSOR_ASK_QUESTION_TOOL_NAME, CURSOR_ACTIVATE_SKILL_TOOL_NAME]);
+		expect(pi._tools.map((tool) => tool.name)).toEqual([
+			CURSOR_ASK_QUESTION_TOOL_NAME,
+			CURSOR_ACTIVATE_SKILL_TOOL_NAME,
+		]);
 		expect(pi._activeToolNames()).not.toContain("cursor");
 		expect(pi._activeToolNames()).not.toContain("grep");
 		expect(pi._activeToolNames()).not.toContain(CURSOR_ASK_QUESTION_TOOL_NAME);
@@ -356,7 +371,9 @@ describe("extension registration and discovery", () => {
 		expect(pi._activeToolNames()).not.toContain("cursor");
 		expect(pi._activeToolNames()).not.toContain("grep");
 		expect(pi._activeToolNames()).toContain(CURSOR_ASK_QUESTION_TOOL_NAME);
-		expect(buildCursorPiToolBridgeSnapshot(pi).piToolNameToMcpToolName.get(CURSOR_ASK_QUESTION_TOOL_NAME)).toBe("pi__cursor_ask_question");
+		expect(buildCursorPiToolBridgeSnapshot(pi).piToolNameToMcpToolName.get(CURSOR_ASK_QUESTION_TOOL_NAME)).toBe(
+			"pi__cursor_ask_question",
+		);
 
 		pi.setActiveTools(["read", "bash", "edit", "write"]);
 		expect(pi._activeToolNames()).not.toContain("cursor");
@@ -384,21 +401,24 @@ describe("extension registration and discovery", () => {
 		expect(buildCursorPiToolBridgeSnapshot(pi).tools).toEqual([]);
 	});
 
-	it.each(["json", "rpc"] as const)("registers native replay tools in %s mode for structured host-tool events", async (mode) => {
-		mockedDiscover.mockResolvedValueOnce([]);
-		const pi = createExtensionPi();
-		await extensionFactory(pi);
+	it.each(["json", "rpc"] as const)(
+		"registers native replay tools in %s mode for structured host-tool events",
+		async (mode) => {
+			mockedDiscover.mockResolvedValueOnce([]);
+			const pi = createExtensionPi();
+			await extensionFactory(pi);
 
-		await pi.runSessionStart({ mode, hasUI: false });
-		await pi.runBeforeAgentStart({ mode, hasUI: false, model: makeModel("composer-2.5") });
-		await pi.runTurnStart({ mode, hasUI: false, model: makeModel("composer-2.5") });
+			await pi.runSessionStart({ mode, hasUI: false });
+			await pi.runBeforeAgentStart({ mode, hasUI: false, model: makeModel("composer-2.5") });
+			await pi.runTurnStart({ mode, hasUI: false, model: makeModel("composer-2.5") });
 
-		expect(pi._tools.map((tool) => tool.name)).toContain("cursor");
-		expect(pi._tools.map((tool) => tool.name)).toContain("grep");
-		expect(pi._activeToolNames()).toContain(CURSOR_ASK_QUESTION_TOOL_NAME);
-		expect(pi._activeToolNames()).not.toContain("cursor");
-		expect(pi._activeToolNames()).not.toContain("grep");
-	});
+			expect(pi._tools.map((tool) => tool.name)).toContain("cursor");
+			expect(pi._tools.map((tool) => tool.name)).toContain("grep");
+			expect(pi._activeToolNames()).toContain(CURSOR_ASK_QUESTION_TOOL_NAME);
+			expect(pi._activeToolNames()).not.toContain("cursor");
+			expect(pi._activeToolNames()).not.toContain("grep");
+		},
+	);
 
 	it("keeps print mode native replay registration off by default", async () => {
 		mockedDiscover.mockResolvedValueOnce([]);
@@ -409,7 +429,10 @@ describe("extension registration and discovery", () => {
 		await pi.runBeforeAgentStart({ mode: "print", hasUI: false, model: makeModel("composer-2.5") });
 		await pi.runTurnStart({ mode: "print", hasUI: false, model: makeModel("composer-2.5") });
 
-		expect(pi._tools.map((tool) => tool.name)).toEqual([CURSOR_ASK_QUESTION_TOOL_NAME, CURSOR_ACTIVATE_SKILL_TOOL_NAME]);
+		expect(pi._tools.map((tool) => tool.name)).toEqual([
+			CURSOR_ASK_QUESTION_TOOL_NAME,
+			CURSOR_ACTIVATE_SKILL_TOOL_NAME,
+		]);
 		expect(pi._activeToolNames()).toContain(CURSOR_ASK_QUESTION_TOOL_NAME);
 		expect(pi._activeToolNames()).not.toContain("cursor");
 		expect(pi._activeToolNames()).not.toContain("grep");
@@ -436,44 +459,62 @@ describe("extension registration and discovery", () => {
 	});
 
 	it.each([
-		{ options: [{ label: "Web app", value: "web" }, { label: "CLI", value: "cli" }], expectedValue: "web" },
+		{
+			options: [
+				{ label: "Web app", value: "web" },
+				{ label: "CLI", value: "cli" },
+			],
+			expectedValue: "web",
+		},
 		{ options: ["Web app", "CLI"], expectedValue: "Web app" },
-	])("asks Cursor questions through pi UI selection with $expectedValue option values", async ({ options, expectedValue }) => {
-		const { pi, tool } = await startQuestionTool();
-		const select = vi.fn().mockResolvedValue("Web app");
-		const input = vi.fn();
-		const { signal } = new AbortController();
-		const listenerPayloads: unknown[] = [];
-		const unsubscribe = pi.events.on(CURSOR_ASK_QUESTION_BLOCKED_EVENT, (payload) => {
-			listenerPayloads.push(payload);
-		});
-		const result = await tool.execute(
-			"question-1",
-			{
-				question: "What kind of calculator should Cursor plan?",
-				options,
-				allowCustom: false,
-			},
-			signal,
-			undefined,
-			createExtensionTestContext({ ui: { notify: vi.fn(), setStatus: vi.fn(), select, input } }),
-		);
+	])(
+		"asks Cursor questions through pi UI selection with $expectedValue option values",
+		async ({ options, expectedValue }) => {
+			const { pi, tool } = await startQuestionTool();
+			const select = vi.fn().mockResolvedValue("Web app");
+			const input = vi.fn();
+			const { signal } = new AbortController();
+			const listenerPayloads: unknown[] = [];
+			const unsubscribe = pi.events.on(CURSOR_ASK_QUESTION_BLOCKED_EVENT, (payload) => {
+				listenerPayloads.push(payload);
+			});
+			const result = await tool.execute(
+				"question-1",
+				{
+					question: "What kind of calculator should Cursor plan?",
+					options,
+					allowCustom: false,
+				},
+				signal,
+				undefined,
+				createExtensionTestContext({ ui: { notify: vi.fn(), setStatus: vi.fn(), select, input } }),
+			);
 
-		unsubscribe();
-		expect(listenerPayloads).toEqual([{ active: true }, { active: false }]);
-		expect(select).toHaveBeenCalledWith("What kind of calculator should Cursor plan?", ["Web app", "CLI"], { signal });
-		expect(input).not.toHaveBeenCalled();
-		expect(result.content).toEqual([{ type: "text", text: "User answered: Web app" }]);
-		expect(result.details).toMatchObject({ uiAvailable: true, cancelled: false });
-		expect(result.details).toHaveProperty("answers", [{
-			id: "question_1", question: "What kind of calculator should Cursor plan?", answer: "Web app", value: expectedValue, wasCustom: false, cancelled: false,
-		}]);
-		expect(pi._eventsEmitted.filter((entry) => entry.channel === CURSOR_ASK_QUESTION_BLOCKED_EVENT)).toEqual([
-			{ channel: CURSOR_ASK_QUESTION_BLOCKED_EVENT, data: { active: true } },
-			{ channel: CURSOR_ASK_QUESTION_BLOCKED_EVENT, data: { active: false } },
-		]);
-		expect(tool.executionMode).toBe("sequential");
-	});
+			unsubscribe();
+			expect(listenerPayloads).toEqual([{ active: true }, { active: false }]);
+			expect(select).toHaveBeenCalledWith("What kind of calculator should Cursor plan?", ["Web app", "CLI"], {
+				signal,
+			});
+			expect(input).not.toHaveBeenCalled();
+			expect(result.content).toEqual([{ type: "text", text: "User answered: Web app" }]);
+			expect(result.details).toMatchObject({ uiAvailable: true, cancelled: false });
+			expect(result.details).toHaveProperty("answers", [
+				{
+					id: "question_1",
+					question: "What kind of calculator should Cursor plan?",
+					answer: "Web app",
+					value: expectedValue,
+					wasCustom: false,
+					cancelled: false,
+				},
+			]);
+			expect(pi._eventsEmitted.filter((entry) => entry.channel === CURSOR_ASK_QUESTION_BLOCKED_EVENT)).toEqual([
+				{ channel: CURSOR_ASK_QUESTION_BLOCKED_EVENT, data: { active: true } },
+				{ channel: CURSOR_ASK_QUESTION_BLOCKED_EVENT, data: { active: false } },
+			]);
+			expect(tool.executionMode).toBe("sequential");
+		},
+	);
 
 	const customLabel = "Type a custom answer";
 	it.each([
@@ -498,7 +539,10 @@ describe("extension registration and discovery", () => {
 			params: { question: "Label?", options: [customLabel, "Other"] },
 			pick: (choices: string[]) => choices.at(-1),
 			typed: "  Mobile  ",
-			dialogs: [["select", "Label?", [customLabel, "Other", `${customLabel} (2)`]], ["input", "Label?", "Type your answer"]],
+			dialogs: [
+				["select", "Label?", [customLabel, "Other", `${customLabel} (2)`]],
+				["input", "Label?", "Type your answer"],
+			],
 			answer: { answer: "Mobile", value: "Mobile", wasCustom: true, cancelled: false },
 		},
 		{
@@ -549,7 +593,9 @@ describe("extension registration and discovery", () => {
 		);
 
 		expect(result.details).toMatchObject({ cancelled: true });
-		expect(result.details).toHaveProperty("answers", [{ id: "question_1", question: "Proceed?", answer: null, wasCustom: false, cancelled: true }]);
+		expect(result.details).toHaveProperty("answers", [
+			{ id: "question_1", question: "Proceed?", answer: null, wasCustom: false, cancelled: true },
+		]);
 		expect(pi._eventsEmitted.filter((entry) => entry.channel === CURSOR_ASK_QUESTION_BLOCKED_EVENT)).toEqual([
 			{ channel: CURSOR_ASK_QUESTION_BLOCKED_EVENT, data: { active: true } },
 			{ channel: CURSOR_ASK_QUESTION_BLOCKED_EVENT, data: { active: false } },
@@ -593,7 +639,9 @@ describe("extension registration and discovery", () => {
 
 		const snapshot = buildCursorPiToolBridgeSnapshot(pi);
 		expect(snapshot.piToolNameToMcpToolName.get(CURSOR_ASK_QUESTION_TOOL_NAME)).toBe("pi__cursor_ask_question");
-		expect(snapshot.tools.find((tool) => tool.piToolName === CURSOR_ASK_QUESTION_TOOL_NAME)?.description).toContain("Ask the user");
+		expect(snapshot.tools.find((tool) => tool.piToolName === CURSOR_ASK_QUESTION_TOOL_NAME)?.description).toContain(
+			"Ask the user",
+		);
 	});
 
 	it("leaves the Cursor question tool off unless PI_CURSOR_ASK_QUESTION is enabled", async () => {
@@ -633,7 +681,10 @@ describe("extension registration and discovery", () => {
 
 	it.each([
 		{ result: { aborted: true, errors: new Map() }, message: "Cursor model catalog refresh was cancelled." },
-		{ result: { aborted: false, errors: new Map([["cursor", new Error("synthetic failure")]]) }, message: "Cursor model catalog refresh failed; the previous catalog was retained." },
+		{
+			result: { aborted: false, errors: new Map([["cursor", new Error("synthetic failure")]]) },
+			message: "Cursor model catalog refresh failed; the previous catalog was retained.",
+		},
 	])("reports native refresh outcome truthfully: $message", async ({ result, message }) => {
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi();
@@ -641,12 +692,16 @@ describe("extension registration and discovery", () => {
 		const notify = vi.fn();
 		const refresh = vi.fn().mockResolvedValue(result);
 		const signal = new AbortController().signal;
-		await pi.runCommand("cursor-refresh-models", "", createExtensionCommandContext({
-			hasUI: true,
-			modelRegistry: { refresh } as never,
-			signal,
-			ui: { notify },
-		}));
+		await pi.runCommand(
+			"cursor-refresh-models",
+			"",
+			createExtensionCommandContext({
+				hasUI: true,
+				modelRegistry: { refresh } as never,
+				signal,
+				ui: { notify },
+			}),
+		);
 		expect(refresh).toHaveBeenCalledWith({ providers: ["cursor"], allowNetwork: true, force: true, signal });
 		expect(pi.registerProvider).toHaveBeenCalledOnce();
 		expect(mockedDiscover).toHaveBeenCalledOnce();
@@ -657,7 +712,10 @@ describe("extension registration and discovery", () => {
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi();
 		await extensionFactory(pi);
-		await pi.runSessionStart({ cwd: "/tmp/project", sessionManager: { getSessionFile: vi.fn(() => "/tmp/sessions/refresh-config.jsonl") } });
+		await pi.runSessionStart({
+			cwd: "/tmp/project",
+			sessionManager: { getSessionFile: vi.fn(() => "/tmp/sessions/refresh-config.jsonl") },
+		});
 		const reload = vi.fn().mockResolvedValue(undefined);
 		await acquireSessionCursorAgent({
 			scope: getCursorSessionScopeSnapshot(pi),
@@ -673,7 +731,11 @@ describe("extension registration and discovery", () => {
 		});
 		const notify = vi.fn();
 
-		await pi.runCommand("cursor-refresh-config", "", createExtensionCommandContext({ model: makeModel("composer-2.5"), ui: { notify } }));
+		await pi.runCommand(
+			"cursor-refresh-config",
+			"",
+			createExtensionCommandContext({ model: makeModel("composer-2.5"), ui: { notify } }),
+		);
 
 		expect(reload).toHaveBeenCalledTimes(1);
 		expect(notify).toHaveBeenCalledWith("Cursor SDK agent config refreshed.", "info");
@@ -686,9 +748,16 @@ describe("extension registration and discovery", () => {
 		await extensionFactory(pi);
 		const notify = vi.fn();
 
-		await pi.runCommand("cursor-refresh-config", "", createExtensionCommandContext({ model: makeModel("composer-2.5"), ui: { notify } }));
+		await pi.runCommand(
+			"cursor-refresh-config",
+			"",
+			createExtensionCommandContext({ model: makeModel("composer-2.5"), ui: { notify } }),
+		);
 
-		expect(notify).toHaveBeenCalledWith("No Cursor SDK agent exists yet; config will load on the next Cursor run.", "warning");
+		expect(notify).toHaveBeenCalledWith(
+			"No Cursor SDK agent exists yet; config will load on the next Cursor run.",
+			"warning",
+		);
 	});
 
 	it("handles cursor-refresh-config on non-Cursor models", async () => {
@@ -708,10 +777,13 @@ describe("extension registration and discovery", () => {
 
 	it("notifies fallback discovery issues after delayed Cursor model selection", async () => {
 		mockedDiscover.mockImplementationOnce(async (options: DiscoverOptions) => {
-			options?.onCatalog?.({ source: "bundled", issue: {
-				reason: "missing-api-key",
-				message: "missing key; using fallback models",
-			} });
+			options?.onCatalog?.({
+				source: "bundled",
+				issue: {
+					reason: "missing-api-key",
+					message: "missing key; using fallback models",
+				},
+			});
 			return [makeProviderModelConfig("composer-2", { name: "Cursor Composer 2" })];
 		});
 
@@ -737,10 +809,13 @@ describe("extension registration and discovery", () => {
 
 	it("notifies fallback discovery issues once per Cursor session scope", async () => {
 		mockedDiscover.mockImplementationOnce(async (options: DiscoverOptions) => {
-			options?.onCatalog?.({ source: "bundled", issue: {
-				reason: "missing-api-key",
-				message: "missing key; using fallback models",
-			} });
+			options?.onCatalog?.({
+				source: "bundled",
+				issue: {
+					reason: "missing-api-key",
+					message: "missing key; using fallback models",
+				},
+			});
 			return [makeProviderModelConfig("composer-2", { name: "Cursor Composer 2" })];
 		});
 
@@ -775,10 +850,13 @@ describe("extension registration and discovery", () => {
 
 	it("does not notify fallback discovery issues without UI", async () => {
 		mockedDiscover.mockImplementationOnce(async (options: DiscoverOptions) => {
-			options?.onCatalog?.({ source: "bundled", issue: {
-				reason: "empty-model-list",
-				message: "Cursor model discovery returned no models; using fallback Cursor model list.",
-			} });
+			options?.onCatalog?.({
+				source: "bundled",
+				issue: {
+					reason: "empty-model-list",
+					message: "Cursor model discovery returned no models; using fallback Cursor model list.",
+				},
+			});
 			return [];
 		});
 

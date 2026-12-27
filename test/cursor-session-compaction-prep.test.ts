@@ -17,7 +17,9 @@ describe("prepareCursorSessionForCompaction", () => {
 
 	it("releases scoped live runs before disposing the pooled agent", async () => {
 		const cleanupOrder: string[] = [];
-		const mockDispose = vi.fn(async () => { cleanupOrder.push("dispose"); });
+		const mockDispose = vi.fn(async () => {
+			cleanupOrder.push("dispose");
+		});
 		const agent = {
 			agentId: "agent-1",
 			send: vi.fn(),
@@ -28,9 +30,12 @@ describe("prepareCursorSessionForCompaction", () => {
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
 		const scopeKey = "/tmp/sessions/test.jsonl";
 		const requests: import("../src/cursor-pi-tool-bridge.js").CursorPiBridgeToolRequest[] = [];
-		const bridge = registerCursorPiToolBridge(createBridgePiHarness({
-			active: ["slow_tool"], tools: [createTestToolInfo("slow_tool", Type.Object({}), "Slow tool")],
-		}));
+		const bridge = registerCursorPiToolBridge(
+			createBridgePiHarness({
+				active: ["slow_tool"],
+				tools: [createTestToolInfo("slow_tool", Type.Object({}), "Slow tool")],
+			}),
+		);
 		const acquireParams = {
 			apiKey: "test-key",
 			agentMode: "agent" as const,
@@ -38,7 +43,8 @@ describe("prepareCursorSessionForCompaction", () => {
 			modelSelection: { id: "composer-2.5" },
 			createAgent,
 			bridge,
-			onBridgeToolRequest: (request: import("../src/cursor-pi-tool-bridge.js").CursorPiBridgeToolRequest) => requests.push(request),
+			onBridgeToolRequest: (request: import("../src/cursor-pi-tool-bridge.js").CursorPiBridgeToolRequest) =>
+				requests.push(request),
 		};
 		const lease = await acquireSessionCursorAgent(acquireParams);
 		const bridgeRun = lease.bridgeRun!;
@@ -50,13 +56,15 @@ describe("prepareCursorSessionForCompaction", () => {
 			sessionAgentScopeKey: scopeKey,
 			promptInputTokens: 0,
 		});
-		const sdkCancel = vi.fn(async () => { cleanupOrder.push("cancel"); });
+		const sdkCancel = vi.fn(async () => {
+			cleanupOrder.push("cancel");
+		});
 		cursorLiveRuns.attachSdkRun(liveRun, { cancel: sdkCancel });
 		const client = new Client({ name: "compaction-pending-bridge", version: "1" });
 		const transport = new StreamableHTTPClientTransport(new URL(getCursorPiBridgeMcpUrl(bridgeRun)));
 		try {
 			await client.connect(transport);
-			const call = client.callTool({ name: "pi__slow_tool", arguments: {} }).catch(error => error);
+			const call = client.callTool({ name: "pi__slow_tool", arguments: {} }).catch((error) => error);
 			await vi.waitFor(() => expect(requests).toHaveLength(1), { interval: 1 });
 			cursorLiveRuns.requestIdleDispose(liveRun);
 			expect(bridgeRun.hasPendingToolCalls()).toBe(true);
@@ -82,5 +90,4 @@ describe("prepareCursorSessionForCompaction", () => {
 			await prepareCursorSessionForCompaction(scopeKey);
 		}
 	});
-
 });

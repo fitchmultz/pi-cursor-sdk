@@ -4,8 +4,8 @@ import { getToolArgs, getToolName } from "./cursor-transcript-utils.js";
 export type CursorToolDisplaySource = "started" | "fallback" | "transcript";
 
 export interface ToolCompletionDedupeInput {
-	identity?: string;
-	source?: CursorToolDisplaySource;
+	identity?: string | undefined;
+	source?: CursorToolDisplaySource | undefined;
 	fingerprint: string;
 }
 
@@ -38,7 +38,9 @@ export class CursorToolCompletionLedger {
 
 	registerStartedToolCall(callId: string, toolCall: unknown, modelCallId?: string): void {
 		this.startedToolCalls.set(callId, toolCall);
-		if (modelCallId) this.startedToolModelCallIds.set(callId, modelCallId);
+		if (modelCallId) {
+			this.startedToolModelCallIds.set(callId, modelCallId);
+		}
 	}
 
 	hasPendingStartedToolForModelCall(modelCallId: string): boolean {
@@ -56,7 +58,9 @@ export class CursorToolCompletionLedger {
 			return;
 		}
 		for (const [callId, startedModelCallId] of this.startedToolModelCallIds) {
-			if (startedModelCallId === modelCallId) this.startedToolModelCallIds.delete(callId);
+			if (startedModelCallId === modelCallId) {
+				this.startedToolModelCallIds.delete(callId);
+			}
 		}
 	}
 
@@ -65,7 +69,9 @@ export class CursorToolCompletionLedger {
 	}
 
 	takeBridgeStartedCallId(callId: string): string | undefined {
-		if (!this.bridgeStartedToolCallIds.has(callId)) return undefined;
+		if (!this.bridgeStartedToolCallIds.has(callId)) {
+			return undefined;
+		}
 		this.bridgeStartedToolCallIds.delete(callId);
 		return callId;
 	}
@@ -82,11 +88,17 @@ export class CursorToolCompletionLedger {
 			return stepId;
 		}
 		const fingerprint = getStartedToolCallFingerprint(toolCall);
-		const matches = [...this.startedToolCalls].filter(([, started]) => getStartedToolCallFingerprint(started) === fingerprint);
+		const matches = [...this.startedToolCalls].filter(
+			([, started]) => getStartedToolCallFingerprint(started) === fingerprint,
+		);
 		// Identical concurrent shells cannot be joined safely without a matching ID.
-		if (normalizeCursorToolName(getToolName(toolCall)) === "shell" && matches.length !== 1) return undefined;
+		if (normalizeCursorToolName(getToolName(toolCall)) === "shell" && matches.length !== 1) {
+			return undefined;
+		}
 		const callId = matches[0]?.[0];
-		if (callId !== undefined) this.clearStartedToolCall(callId);
+		if (callId !== undefined) {
+			this.clearStartedToolCall(callId);
+		}
 		return callId;
 	}
 
@@ -98,7 +110,9 @@ export class CursorToolCompletionLedger {
 		return this.completedToolIdentities.has(identity);
 	}
 
-	duplicateFingerprintReason(input: Omit<ToolCompletionDedupeInput, "identity">): ToolCompletionFingerprintReason | undefined {
+	duplicateFingerprintReason(
+		input: Omit<ToolCompletionDedupeInput, "identity">,
+	): ToolCompletionFingerprintReason | undefined {
 		if (input.source === "started") {
 			if (this.completedFallbackToolFingerprints.has(input.fingerprint)) {
 				return "fallback-fingerprint-already-completed";
@@ -115,7 +129,9 @@ export class CursorToolCompletionLedger {
 	}
 
 	recordCompletedTool(input: ToolCompletionDedupeInput): void {
-		if (input.identity) this.completedToolIdentities.add(input.identity);
+		if (input.identity) {
+			this.completedToolIdentities.add(input.identity);
+		}
 		if (input.source === "started") {
 			this.completedStartedToolFingerprints.add(input.fingerprint);
 		} else {

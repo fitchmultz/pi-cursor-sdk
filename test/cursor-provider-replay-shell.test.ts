@@ -15,9 +15,9 @@ import {
 	mockCreatedAgent,
 	asMockCursorRun,
 	createExtensionTestContext,
+	toolResultMessage,
 } from "./helpers/cursor-provider-harness.js";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
-
 
 describe("streamCursor native replay shell output", () => {
 	beforeEach(resetCursorProviderTestState);
@@ -37,8 +37,16 @@ describe("streamCursor native replay shell output", () => {
 				}),
 		);
 		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({ update: { type: "tool-call-started", toolCall: { toolName: "run_terminal_cmd", args: { command } }, callId: "shell-1" } });
-			opts.onDelta({ update: { type: "shell-output-delta", event: { case: "stdout", value: { data: "background job done\n" } } } });
+			opts.onDelta({
+				update: {
+					type: "tool-call-started",
+					toolCall: { toolName: "run_terminal_cmd", args: { command } },
+					callId: "shell-1",
+				},
+			});
+			opts.onDelta({
+				update: { type: "shell-output-delta", event: { case: "stdout", value: { data: "background job done\n" } } },
+			});
 			opts.onDelta({
 				update: {
 					type: "tool-call-completed",
@@ -75,7 +83,13 @@ describe("streamCursor native replay shell output", () => {
 		expect(toolCall!.arguments).toEqual({ command });
 
 		const bashTool = registeredTools.find((tool) => tool.name === "bash");
-		const toolResult = await bashTool!.execute(toolCall!.id, toolCall!.arguments, undefined, undefined, createExtensionTestContext());
+		const toolResult = await bashTool!.execute(
+			toolCall!.id,
+			toolCall!.arguments,
+			undefined,
+			undefined,
+			createExtensionTestContext(),
+		);
 		expect(toolResult).toMatchObject({
 			content: [{ type: "text", text: "background job done" }],
 			terminate: false,
@@ -86,15 +100,7 @@ describe("streamCursor native replay shell output", () => {
 		replayContext.messages = [
 			...replayContext.messages,
 			firstDone.message,
-			{
-				role: "toolResult",
-				toolCallId: toolCall!.id,
-				toolName: "bash",
-				content: toolResult.content,
-				details: toolResult.details,
-				isError: false,
-				timestamp: 2,
-			},
+			toolResultMessage(toolCall!, toolResult, 2),
 		];
 
 		const replayEvents = await collectEvents(streamCursor(makeModel(), replayContext, { apiKey: "test-key" }));
@@ -104,24 +110,43 @@ describe("streamCursor native replay shell output", () => {
 
 	it("drops shell-output-delta fallback data when overlapping shell calls make attribution ambiguous", async () => {
 		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			const completeShell = (callId: string, command: string) => opts.onDelta({
-				update: {
-					type: "tool-call-completed",
-					toolCall: {
-						name: "shell",
-						args: { command },
-						result: { status: "success", value: { stdout: "", stderr: "", exitCode: 0, executionTime: 1 } },
+			const completeShell = (callId: string, command: string) =>
+				opts.onDelta({
+					update: {
+						type: "tool-call-completed",
+						toolCall: {
+							name: "shell",
+							args: { command },
+							result: { status: "success", value: { stdout: "", stderr: "", exitCode: 0, executionTime: 1 } },
+						},
+						callId,
 					},
-					callId,
+				});
+			opts.onDelta({
+				update: {
+					type: "tool-call-started",
+					toolCall: { name: "shell", args: { command: "sleep 1" } },
+					callId: "shell-1",
 				},
 			});
-			opts.onDelta({ update: { type: "tool-call-started", toolCall: { name: "shell", args: { command: "sleep 1" } }, callId: "shell-1" } });
-			opts.onDelta({ update: { type: "shell-output-delta", event: { case: "stdout", value: { data: "partial first output\n" } } } });
-			opts.onDelta({ update: { type: "tool-call-started", toolCall: { name: "shell", args: { command: "sleep 2" } }, callId: "shell-2" } });
-			opts.onDelta({ update: { type: "shell-output-delta", event: { case: "stdout", value: { data: "ambiguous output\n" } } } });
+			opts.onDelta({
+				update: { type: "shell-output-delta", event: { case: "stdout", value: { data: "partial first output\n" } } },
+			});
+			opts.onDelta({
+				update: {
+					type: "tool-call-started",
+					toolCall: { name: "shell", args: { command: "sleep 2" } },
+					callId: "shell-2",
+				},
+			});
+			opts.onDelta({
+				update: { type: "shell-output-delta", event: { case: "stdout", value: { data: "ambiguous output\n" } } },
+			});
 			completeShell("shell-1", "sleep 1");
 			// Deltas carry no call ID, so shell-2 stays ambiguous after shell-1 completes.
-			opts.onDelta({ update: { type: "shell-output-delta", event: { case: "stdout", value: { data: "late output\n" } } } });
+			opts.onDelta({
+				update: { type: "shell-output-delta", event: { case: "stdout", value: { data: "late output\n" } } },
+			});
 			completeShell("shell-2", "sleep 2");
 			return asMockCursorRun({
 				id: "run-1",
@@ -152,14 +177,25 @@ describe("streamCursor native replay shell output", () => {
 
 	it("prefers completed shell stdout over Cursor shell-output-delta fallback data", async () => {
 		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({ update: { type: "tool-call-started", toolCall: { name: "shell", args: { command: "printf done" } }, callId: "shell-1" } });
-			opts.onDelta({ update: { type: "shell-output-delta", event: { case: "stdout", value: { data: "\ndelta output\n" } } } });
+			opts.onDelta({
+				update: {
+					type: "tool-call-started",
+					toolCall: { name: "shell", args: { command: "printf done" } },
+					callId: "shell-1",
+				},
+			});
+			opts.onDelta({
+				update: { type: "shell-output-delta", event: { case: "stdout", value: { data: "\ndelta output\n" } } },
+			});
 			opts.onDelta({
 				update: {
 					type: "tool-call-completed",
 					toolCall: {
 						name: "shell",
-						result: { status: "success", value: { stdout: "completed output\n", stderr: "", exitCode: 0, executionTime: 1 } },
+						result: {
+							status: "success",
+							value: { stdout: "completed output\n", stderr: "", exitCode: 0, executionTime: 1 },
+						},
 					},
 					callId: "shell-1",
 				},

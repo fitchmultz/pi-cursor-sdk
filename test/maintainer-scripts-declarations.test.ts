@@ -2,7 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import type {
 	CursorDebugCaptureCounts,
 	CursorDebugCaptureSummary,
@@ -76,7 +76,6 @@ import {
 import { CURSOR_SDK_EVENT_DEBUG_ENV_NAMES } from "../shared/cursor-sdk-event-debug-env.mjs";
 
 describe("maintainer script declaration contracts", () => {
-
 	it("checks every declaration-backed shared and maintainer script surface", async () => {
 		const declarations = listMaintainerDeclarations();
 		expect(declarations.length).toBeGreaterThan(0);
@@ -92,7 +91,9 @@ function listMaintainerDeclarations(): string[] {
 	const declarations = new Set<string>();
 	for (const entry of ["shared", "scripts"]) {
 		if (existsSync(entry) && statSync(entry).isDirectory()) {
-			for (const file of listDeclarationsInDirectory(entry)) declarations.add(file);
+			for (const file of listDeclarationsInDirectory(entry)) {
+				declarations.add(file);
+			}
 		}
 	}
 	return [...declarations].sort();
@@ -101,8 +102,12 @@ function listMaintainerDeclarations(): string[] {
 function listDeclarationsInDirectory(directory: string): string[] {
 	return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
 		const path = join(directory, entry.name);
-		if (entry.isDirectory()) return listDeclarationsInDirectory(path);
-		if (!entry.isFile() || !path.endsWith(".d.mts")) return [];
+		if (entry.isDirectory()) {
+			return listDeclarationsInDirectory(path);
+		}
+		if (!entry.isFile() || !path.endsWith(".d.mts")) {
+			return [];
+		}
 		const runtimePath = path.replace(/\.d\.mts$/, ".mjs");
 		expect(existsSync(runtimePath), `${path} must have a runtime .mjs sibling`).toBe(true);
 		return [path.split(sep).join("/")];
@@ -113,12 +118,16 @@ function readDeclarationValueExports(path: string): string[] {
 	const source = readFileSync(path, "utf8");
 	const names = new Set<string>();
 	for (const match of source.matchAll(/export\s+(?:declare\s+)?(?:function|const)\s+([A-Za-z0-9_]+)/g)) {
+		assert.isDefined(match[1]);
 		names.add(match[1]);
 	}
 	for (const match of source.matchAll(/export\s*\{([^}]+)\}\s*from/g)) {
+		assert.isDefined(match[1]);
 		for (const rawName of match[1].split(",")) {
 			const name = rawName.trim().split(/\s+as\s+/)[1] ?? rawName.trim().split(/\s+as\s+/)[0];
-			if (name) names.add(name);
+			if (name) {
+				names.add(name);
+			}
 		}
 	}
 	return [...names].sort();
@@ -133,17 +142,26 @@ async function readRuntimeExports(declarationPath: string): Promise<string[]> {
 }
 
 type AssertEqual<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : never;
-type _providerSnapshotShape = AssertEqual<CursorPiSessionSnapshotState["copied"], boolean>;
-type _providerCaptureCountsShape = AssertEqual<CursorDebugCaptureCounts, Record<string, number | Record<string, number>>>;
-type _sdkTimingSnapshotShape = AssertEqual<CursorSdkEventTimingSnapshot["eventCount"], number>;
+const _providerSnapshotShape: AssertEqual<CursorPiSessionSnapshotState["copied"], boolean> = true;
+const _providerCaptureCountsShape: AssertEqual<
+	CursorDebugCaptureCounts,
+	Record<string, number | Record<string, number>>
+> = true;
+const _sdkTimingSnapshotShape: AssertEqual<CursorSdkEventTimingSnapshot["eventCount"], number> = true;
 
 const _settingSourcesReturn: AssertEqual<ReturnType<typeof defaultSettingSourcesFromEnv>, string[] | undefined> = true;
 const _waitForChildCloseReturn: AssertEqual<Awaited<ReturnType<typeof waitForChildClose>>, number> = true;
-const _piRpcResponseSuccess: AssertEqual<Awaited<ReturnType<ReturnType<typeof createPiRpcChannel>["send"]>>["success"], boolean> = true;
+const _piRpcResponseSuccess: AssertEqual<
+	Awaited<ReturnType<ReturnType<typeof createPiRpcChannel>["send"]>>["success"],
+	boolean
+> = true;
 const _startupNoisePatterns: AssertEqual<typeof CURSOR_SDK_STARTUP_NOISE_PATTERNS, readonly string[]> = true;
-const _parseDebugSdkEventsArgs: (argv: string[], env?: NodeJS.ProcessEnv) => CursorDebugSdkEventsArgs = parseDebugSdkEventsArgs;
-const _parseDebugProviderEventsArgs: (argv: string[], env?: NodeJS.ProcessEnv) => CursorDebugProviderEventsArgs = parseDebugProviderEventsArgs;
-const _runDebugProviderEvents: (args: CursorDebugProviderEventsArgs) => Promise<CursorDebugProviderEventsRunSummary> = runDebugProviderEvents;
+const _parseDebugSdkEventsArgs: (argv: string[], env?: NodeJS.ProcessEnv) => CursorDebugSdkEventsArgs =
+	parseDebugSdkEventsArgs;
+const _parseDebugProviderEventsArgs: (argv: string[], env?: NodeJS.ProcessEnv) => CursorDebugProviderEventsArgs =
+	parseDebugProviderEventsArgs;
+const _runDebugProviderEvents: (args: CursorDebugProviderEventsArgs) => Promise<CursorDebugProviderEventsRunSummary> =
+	runDebugProviderEvents;
 const _backfillPiSessionSnapshot: (
 	captureSummary: CursorDebugCaptureSummary | undefined,
 	artifactDir: string,
@@ -155,14 +173,17 @@ const _childShutdownGraceMs: number = DEFAULT_CHILD_SHUTDOWN_GRACE_MS;
 const _childProcessTreeSpawnOptions: Readonly<{ detached: boolean }> = CHILD_PROCESS_TREE_SPAWN_OPTIONS;
 const _startupNoisePatternValue: readonly string[] = CURSOR_SDK_STARTUP_NOISE_PATTERNS;
 const _timingSnapshot = createTimingTracker().snapshot();
-const _eventJsonlSinkFactory: (artifactDir: string, startedAt: number) => CursorSdkEventJsonlSink = createEventJsonlSink;
+const _eventJsonlSinkFactory: (artifactDir: string, startedAt: number) => CursorSdkEventJsonlSink =
+	createEventJsonlSink;
 const _sdkOutputFilterRestoreFactory: () => () => void = installCursorSdkOutputFilter;
 const _suppressedValue: number = suppressCursorSdkOutput(() => 1);
 const _isOutputSuppressed: boolean = isCursorSdkOutputSuppressed();
 const _isStartupNoise: boolean = isCursorSdkStartupNoise("managed_skills.loaded");
 const _parsedJsonLines: unknown[] = parseJsonLines('{"ok":true}\n');
 const _failFactory: (prefix: string) => (message: string, secrets?: string | string[]) => never = createScriptFail;
-const _sharedProcessState: { ok: boolean } = processState("pi-cursor-sdk.test.declaration-check.v1", () => ({ ok: true }));
+const _sharedProcessState: { ok: boolean } = processState("pi-cursor-sdk.test.declaration-check.v1", () => ({
+	ok: true,
+}));
 const _scrubbedFromShared: string = scrubSensitiveText("token", "token");
 const _settingSourcesEnv: "PI_CURSOR_SETTING_SOURCES" = CURSOR_SETTING_SOURCES_ENV;
 const _sdkEventDebugEnvNames: readonly string[] = CURSOR_SDK_EVENT_DEBUG_ENV_NAMES;
@@ -179,21 +200,38 @@ const _commonFlags: Record<string, unknown> = commonProbeFlags;
 const _readArgvValue: string = readArgvValue(["--model", "cursor"], 1, "--model", createScriptFail("test"));
 const _parsedArgv: Record<string, unknown> = parseArgv([], { defaults: {}, flags: {}, fail: createScriptFail("test") });
 const _sealedNodePath: string = sealedNodePath("/usr/local/bin/node", "/tmp/bin");
-const _smokeEnv: Record<string, string | undefined> = buildCursorSmokeEnv({ settingSources: "none", nativeToolDisplay: true });
+const _smokeEnv: Record<string, string | undefined> = buildCursorSmokeEnv({
+	settingSources: "none",
+	nativeToolDisplay: true,
+});
 const _cloudSmokeEnvReturn: AssertEqual<ReturnType<typeof cloudSmokeEnvDeclaration>, NodeJS.ProcessEnv> = true;
-const _cloudSmokeEnvContextArg: AssertEqual<Parameters<typeof cloudSmokeEnvDeclaration>[1], {
-	contextHandoff?: "fresh" | "bootstrap" | "never";
-	repoUrl?: string;
-	startingRef?: string;
-	directPush?: boolean;
-} | undefined> = true;
+const _cloudSmokeEnvContextArg: AssertEqual<
+	Parameters<typeof cloudSmokeEnvDeclaration>[1],
+	| {
+			contextHandoff?: "fresh" | "bootstrap" | "never";
+			repoUrl?: string;
+			startingRef?: string;
+			directPush?: boolean;
+	  }
+	| undefined
+> = true;
 const _smokeEnvPlan: { envEntries: Array<[string, string]> } = buildCursorSmokeEnvPlan({ settingSources: "none" });
 const _terminalHtml: string = buildTerminalHtml({
 	ansi: "ok",
 	plain: "ok",
-	options: { label: "test", model: "cursor/composer-2.5", mode: "plan", cwd: "/tmp", sessionId: "s", width: 80, height: 24, historyLines: 100 },
+	options: {
+		label: "test",
+		model: "cursor/composer-2.5",
+		mode: "plan",
+		cwd: "/tmp",
+		sessionId: "s",
+		width: 80,
+		height: 24,
+		historyLines: 100,
+	},
 });
-const _writeTerminalScreenshot: (htmlPath: string, pngPath: string, width: number, height: number) => Promise<void> = writeTerminalScreenshot;
+const _writeTerminalScreenshot: (htmlPath: string, pngPath: string, width: number, height: number) => Promise<void> =
+	writeTerminalScreenshot;
 const _requiredApiKey: string = requireApiKey({ apiKey: "key" }, {}, createScriptFail("test"));
 const _signalChild: (child: ChildProcess, signal: NodeJS.Signals) => void = signalChild;
 const _terminateChild: (child: ChildProcess, options?: { graceMs?: number }) => Promise<void> = terminateChild;
@@ -277,6 +315,9 @@ const _invalidRunSummary = {
 } satisfies CursorDebugProviderEventsRunSummary;
 
 void [
+	_providerSnapshotShape,
+	_providerCaptureCountsShape,
+	_sdkTimingSnapshotShape,
 	_settingSourcesReturn,
 	_waitForChildCloseReturn,
 	_piRpcResponseSuccess,
@@ -300,6 +341,9 @@ void [
 	_cloudSmokeEnvReturn,
 	_cloudSmokeEnvContextArg,
 	_failFactory,
+	_sharedProcessState,
+	_sdkEventDebugEnvNames,
+	_scriptSdkEventDebugEnvNames,
 	_scrubbedFromShared,
 	_settingSourcesEnv,
 	_resolvedSharedSources,
@@ -308,9 +352,17 @@ void [
 	_timestampedDir,
 	_commonPathFlag,
 	_commonStringFlag,
+	_commonBooleanFlag,
+	_commonRepeatStringFlag,
 	_commonFlags,
 	_readArgvValue,
 	_parsedArgv,
+	_sealedNodePath,
+	_smokeEnv,
+	_smokeEnvPlan,
+	_terminalHtml,
+	_writeTerminalScreenshot,
+	_cloudSmokeShutdown,
 	_requiredApiKey,
 	_signalChild,
 	_terminateChild,

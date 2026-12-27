@@ -24,6 +24,7 @@ describe("smoke CLI and package contracts", () => {
 		const entrypointSource = readFileSync("scripts/cloud-runtime-smoke.mjs", "utf8");
 		const runnerSource = readFileSync("scripts/lib/cloud-smoke-pi-runner.mjs", "utf8");
 		const source = `${entrypointSource}\n${runnerSource}`;
+		const normalizedSource = source.replace(/\s+/g, " ");
 		expect(source).toContain('"--session-dir"');
 		expect(source).toContain('"--session-id"');
 		expect(source).not.toContain('"--no-session"');
@@ -35,18 +36,31 @@ describe("smoke CLI and package contracts", () => {
 			"installCloudSmokeChildErrorHandlers(",
 			"throwIfFailed: terminalState.throwIfFailed",
 			"process.exitCode = 1",
-		]) expect(source, shutdownAnchor).toContain(shutdownAnchor);
-		expect(source).toContain("installCloudSmokeSignalHandlers(cloudSmokeShutdown, process, () => { process.exitCode = 1; })");
+		]) {
+			expect(normalizedSource, shutdownAnchor).toContain(shutdownAnchor);
+		}
+		expect(normalizedSource).toContain(
+			"installCloudSmokeSignalHandlers(cloudSmokeShutdown, process, () => { process.exitCode = 1; })",
+		);
 		expect(source).not.toContain("removeSignalHandlers");
 		expect(source.match(/await checkpointCloudSmokeShutdown\(cloudSmokeShutdown\)/g)).toHaveLength(3);
-		const stageIndex = source.indexOf("const temporary = stageEvidenceSummary(summary)");
-		const preCommitCheckpointIndex = source.indexOf("await checkpointCloudSmokeShutdown(cloudSmokeShutdown)", stageIndex);
-		const commitIndex = source.indexOf("commitEvidenceSummary(temporary)", preCommitCheckpointIndex);
-		const postCoordinatorCheckpointIndex = source.indexOf("await checkpointCloudSmokeShutdown(cloudSmokeShutdown)", commitIndex);
-		const artifactRemovalIndex = source.indexOf("rmSync(artifactRoot", postCoordinatorCheckpointIndex);
-		const finalCheckpointIndex = source.indexOf("await checkpointCloudSmokeShutdown(cloudSmokeShutdown)", artifactRemovalIndex);
-		const failureIndex = source.indexOf("if (failure) throw failure", finalCheckpointIndex);
-		const successMarkerIndex = source.indexOf("console.log(contextMatrix ?", failureIndex);
+		const stageIndex = normalizedSource.indexOf("const temporary = stageEvidenceSummary(summary)");
+		const preCommitCheckpointIndex = normalizedSource.indexOf(
+			"await checkpointCloudSmokeShutdown(cloudSmokeShutdown)",
+			stageIndex,
+		);
+		const commitIndex = normalizedSource.indexOf("commitEvidenceSummary(temporary)", preCommitCheckpointIndex);
+		const postCoordinatorCheckpointIndex = normalizedSource.indexOf(
+			"await checkpointCloudSmokeShutdown(cloudSmokeShutdown)",
+			commitIndex,
+		);
+		const artifactRemovalIndex = normalizedSource.indexOf("rmSync(artifactRoot", postCoordinatorCheckpointIndex);
+		const finalCheckpointIndex = normalizedSource.indexOf(
+			"await checkpointCloudSmokeShutdown(cloudSmokeShutdown)",
+			artifactRemovalIndex,
+		);
+		const failureIndex = normalizedSource.indexOf("if (failure) { throw failure; }", finalCheckpointIndex);
+		const successMarkerIndex = normalizedSource.indexOf("console.log(contextMatrix ?", failureIndex);
 		expect(stageIndex).toBeGreaterThan(0);
 		expect(preCommitCheckpointIndex).toBeGreaterThan(stageIndex);
 		expect(commitIndex).toBeGreaterThan(preCommitCheckpointIndex);
@@ -115,7 +129,10 @@ describe("smoke CLI and package contracts", () => {
 		const loader = join(cwd, "load-observer.mjs");
 		mkdirSync(staleRun, { recursive: true });
 		writeFileSync(sentinel, "keep");
-		writeFileSync(loader, `import { appendFileSync } from "node:fs";\nexport async function load(url, context, nextLoad) {\n  if (url.endsWith("/scripts/platform-smoke/targets.mjs")) appendFileSync(${JSON.stringify(loadedMarker)}, url + "\\n");\n  return nextLoad(url, context);\n}\n`);
+		writeFileSync(
+			loader,
+			`import { appendFileSync } from "node:fs";\nexport async function load(url, context, nextLoad) {\n  if (url.endsWith("/scripts/platform-smoke/targets.mjs")) appendFileSync(${JSON.stringify(loadedMarker)}, url + "\\n");\n  return nextLoad(url, context);\n}\n`,
+		);
 		const script = join(process.cwd(), "scripts", "platform-smoke.mjs");
 		const cases = [
 			["run", "extra"],
@@ -136,10 +153,15 @@ describe("smoke CLI and package contracts", () => {
 		];
 		try {
 			for (const args of cases) {
-				const result = run(process.execPath, ["--experimental-loader", pathToFileURL(loader).href, script, ...args], {
-					...process.env,
-					PLATFORM_SMOKE_CRABBOX: process.execPath,
-				}, cwd);
+				const result = run(
+					process.execPath,
+					["--experimental-loader", pathToFileURL(loader).href, script, ...args],
+					{
+						...process.env,
+						PLATFORM_SMOKE_CRABBOX: process.execPath,
+					},
+					cwd,
+				);
 				expect(result.status, args.join(" ")).toBe(2);
 				expect(result.stderr).toContain("usage error:");
 				if (args.includes("plan9")) {
@@ -175,5 +197,4 @@ if (!posix.includes("npm run smoke:local-resume:safety")) process.exit(1);
 		expect(result.status).toBe(0);
 		expect(result.stdout).toContain('"posix":"node scripts/platform-smoke/live-suite-runner.mjs --prepare-only');
 	});
-
 });

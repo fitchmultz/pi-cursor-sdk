@@ -21,10 +21,12 @@ The comprehensive entrypoint runs configured targets sequentially to avoid share
 ## Prerequisites and commands
 
 Required environment for live suites (`npm run smoke:platform:doctor` checks readiness without spending tokens):
+
 - `CURSOR_API_KEY` (or `~/.pi/agent/auth.json` cursor entry)
 - `crabbox` `>= 0.26.0` on `PATH` (or `PLATFORM_SMOKE_CRABBOX`), Docker/container runtime for `ubuntu`, and Playwright Chromium (`npx playwright install chromium`) on the macOS host for xterm PNG capture.
 
 Key commands (`package.json#scripts`):
+
 - `npm run check:platform-smoke` — syntax-check all smoke scripts (`node --check`).
 - `npm run smoke:platform:doctor` — read-only host/target/auth readiness check.
 - `node scripts/platform-smoke.mjs run --target <macos|ubuntu> --suite <suite-id>` — run one focused suite (`platform-build`, `cursor-native-visual-matrix`, `cursor-http1-live`, `cursor-bridge-visual-matrix`, `cursor-abort-cleanup`, or `cursor-local-resume-*`).

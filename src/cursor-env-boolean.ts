@@ -8,15 +8,18 @@ function normalizeEnvBoolean(raw: string | undefined): string | undefined {
 
 export function parseOptionalEnvBoolean(raw: string | undefined): boolean | undefined {
 	const normalized = normalizeEnvBoolean(raw);
-	if (!normalized) return undefined;
-	if (DISABLED_ENV_VALUES.has(normalized)) return false;
-	if (ENABLED_ENV_VALUES.has(normalized)) return true;
+	if (!normalized) {
+		return undefined;
+	}
+	if (DISABLED_ENV_VALUES.has(normalized)) {
+		return false;
+	}
+	if (ENABLED_ENV_VALUES.has(normalized)) {
+		return true;
+	}
 	return undefined;
 }
 
-export function parseEnvBoolean(
-	raw: string | undefined,
-	defaultValue: boolean,
-): boolean {
+export function parseEnvBoolean(raw: string | undefined, defaultValue: boolean): boolean {
 	return parseOptionalEnvBoolean(raw) ?? defaultValue;
 }

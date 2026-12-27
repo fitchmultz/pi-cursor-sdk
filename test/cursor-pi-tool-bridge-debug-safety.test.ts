@@ -2,16 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { Type } from "typebox";
 import type { CursorSdkEventDebugRecorder } from "../src/cursor-sdk-event-debug.js";
-import {
-	__testUtils,
-	type CursorPiToolBridgeRun,
-} from "../src/cursor-pi-tool-bridge.js";
+import { __testUtils, type CursorPiToolBridgeRun } from "../src/cursor-pi-tool-bridge.js";
 import { createBridgePiHarness, createTestToolInfo, getCursorPiBridgeMcpUrl } from "./helpers/pi-harness.js";
 
 async function waitForQueuedRequest(run: CursorPiToolBridgeRun) {
 	for (let attempt = 0; attempt < 100; attempt += 1) {
 		const [request] = run.takeQueuedToolRequests();
-		if (request) return request;
+		if (request) {
+			return request;
+		}
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	}
 	throw new Error("Timed out waiting for queued bridge request");
@@ -23,10 +22,14 @@ describe("cursor pi tool bridge debug safety", () => {
 			createBridgePiHarness({ active: ["read"], tools: [createTestToolInfo("read", Type.Object({}))] }),
 			{ PI_CURSOR_EXPOSE_BUILTIN_TOOLS: "1" },
 		);
-		const recordBridgeRaw = vi.fn(() => { throw new Error("debug failed"); });
+		const recordBridgeRaw = vi.fn(() => {
+			throw new Error("debug failed");
+		});
 		const debugRecorder: CursorSdkEventDebugRecorder = {
 			recordLiveRunEvent: vi.fn(),
-			recordBridgeDiagnostic: vi.fn(() => { throw new Error("diagnostic failed"); }),
+			recordBridgeDiagnostic: vi.fn(() => {
+				throw new Error("diagnostic failed");
+			}),
 			recordBridgeRaw,
 			recordDisplayDecision: vi.fn(),
 			recordCoordinatorEvent: vi.fn(),
@@ -47,14 +50,16 @@ describe("cursor pi tool bridge debug safety", () => {
 			const request = await waitForQueuedRequest(run);
 			await run.resolveToolResultsFromContext({
 				systemPrompt: "",
-				messages: [{
-					role: "toolResult",
-					toolCallId: request.piToolCallId,
-					toolName: "read",
-					content: [{ type: "text", text: "current result" }],
-					isError: false,
-					timestamp: 1,
-				}],
+				messages: [
+					{
+						role: "toolResult",
+						toolCallId: request.piToolCallId,
+						toolName: "read",
+						content: [{ type: "text", text: "current result" }],
+						isError: false,
+						timestamp: 1,
+					},
+				],
 			});
 
 			await expect(callPromise).resolves.toMatchObject({ content: [{ type: "text", text: "current result" }] });

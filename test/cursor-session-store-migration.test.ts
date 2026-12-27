@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	readdirSync,
+	realpathSync,
+	renameSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import http2 from "node:http2";
@@ -14,9 +25,19 @@ import { Agent, getDefaultSdkStateRoot } from "@cursor/sdk";
 import { SqliteLocalAgentStore } from "@cursor/sdk/sqlite";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildCursorSessionStateRoot, openCursorSessionStoreForScope, __testUtils as storeTests } from "../src/cursor-session-store.js";
-import { runCursorSessionAgentCleanupCommand, __testUtils as cleanupTests } from "../src/cursor-session-agent-cleanup.js";
-import { CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE, __testUtils as resumeTests } from "../src/cursor-session-agent-resume.js";
+import {
+	buildCursorSessionStateRoot,
+	openCursorSessionStoreForScope,
+	__testUtils as storeTests,
+} from "../src/cursor-session-store.js";
+import {
+	runCursorSessionAgentCleanupCommand,
+	__testUtils as cleanupTests,
+} from "../src/cursor-session-agent-cleanup.js";
+import {
+	CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE,
+	__testUtils as resumeTests,
+} from "../src/cursor-session-agent-resume.js";
 import { cursorSessionScopeKeyForManager } from "../src/cursor-session-scope.js";
 import { acquireSessionCursorAgent, disposeSessionCursorAgent } from "../src/cursor-session-agent.js";
 import { installedCursorModules } from "./helpers/cursor-sdk-installed-modules.js";
@@ -29,30 +50,51 @@ const agentId = "agent-before-upgrade";
 
 // Legacy fixture identity is the verified 1.0.32 public getter's MD5(cwd),
 // under the prefix obtained from the current public getter, not a guessed HOME layout.
-function identity(root: string) { return { version: 1 as const, stateRoot: root }; }
+function identity(root: string) {
+	return { version: 1 as const, stateRoot: root };
+}
 async function seed(root: string, id = agentId, workspace = cwd) {
 	const opened = await SqliteLocalAgentStore.open({ workspaceRef: cwd, stateRoot: toNamespacedPath(root) });
 	try {
 		// Inspected installed public create path: omitting model skips catalog
 		// validation. Seed SDK-owned metadata, not an invented agent record.
-		const agent = await Agent.create({ agentId: id, local: { cwd: workspace, store: opened, settingSources: [] }, tools: [] });
+		const agent = await Agent.create({
+			agentId: id,
+			local: { cwd: workspace, store: opened, settingSources: [] },
+			tools: [],
+		});
 		await agent[Symbol.asyncDispose]();
 		// create() reserves a queued first run. Complete the offline fixture via
 		// the public datastore; deletion must not bypass the SDK's active-run guard.
 		for (const run of (await opened.runs.list({ filter: { agentIds: [id] } })).items) {
 			await opened.runs.update({ run: { ...run, status: "finished" } });
 		}
-		await opened.runs.create({ run: {
-			agentId: id, runId: `run-${id}`, turnNumber: 2, status: "finished",
-			result: "retained answer", createdAt: 1, updatedAt: 2,
-		} });
+		await opened.runs.create({
+			run: {
+				agentId: id,
+				runId: `run-${id}`,
+				turnNumber: 2,
+				status: "finished",
+				result: "retained answer",
+				createdAt: 1,
+				updatedAt: 2,
+			},
+		});
 		await opened.runEvents.append({ runId: `run-${id}`, eventType: "proof", payload: { retained: true } });
-		await opened.checkpoints.create({ agentId: id, blobId: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", data: new Uint8Array([1, 2, 3]) });
-	} finally { await opened.dispose(); }
+		await opened.checkpoints.create({
+			agentId: id,
+			blobId: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			data: new Uint8Array([1, 2, 3]),
+		});
+	} finally {
+		await opened.dispose();
+	}
 }
 async function select(root: string, scopeKey = "session-a", id = agentId) {
 	return openCursorSessionStoreForScope({
-		cwd, scopeKey, persistent: true,
+		cwd,
+		scopeKey,
+		persistent: true,
 		resume: { identity: identity(root), agentId: id },
 	});
 }
@@ -61,25 +103,42 @@ async function assertHistory(root: string, id = agentId) {
 	try {
 		expect(await opened.runs.get({ agentId: id, runId: `run-${id}` })).toMatchObject({ result: "retained answer" });
 		expect((await opened.runEvents.list({ runId: `run-${id}` })).items).toHaveLength(1);
-		expect(await opened.checkpoints.get({ agentId: id, blobId: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" })).toEqual(new Uint8Array([1, 2, 3]));
+		expect(
+			await opened.checkpoints.get({
+				agentId: id,
+				blobId: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			}),
+		).toEqual(new Uint8Array([1, 2, 3]));
 		// No model/API key: inspected public resume path skips remote catalog validation.
 		const resumed = await Agent.resume(id, { local: { cwd, store: opened, settingSources: [] } });
 		expect(resumed.agentId).toBe(id);
 		await resumed[Symbol.asyncDispose]();
-	} finally { await opened.dispose(); }
+	} finally {
+		await opened.dispose();
+	}
 }
 
 function recordCleanupCandidate(manager: SessionManager, root: string, withIdentity = true) {
 	const scopeKey = cursorSessionScopeKeyForManager(manager);
 	const branchHash = resumeTests.hashBranchStep(resumeTests.EMPTY_BRANCH_HASH, manager.getBranch()[0]!);
 	manager.appendCustomEntry(CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE, {
-		version: 2, runtime: "local", agentId: "agent-active",
-		scopeKey, sessionFile: manager.getSessionFile()!, sessionId: manager.getSessionId(), cwd,
-		poolKey: "unchanged-pool", branchPathHash: branchHash, compactionGeneration: 0,
+		version: 2,
+		runtime: "local",
+		agentId: "agent-active",
+		scopeKey,
+		sessionFile: manager.getSessionFile()!,
+		sessionId: manager.getSessionId(),
+		cwd,
+		poolKey: "unchanged-pool",
+		branchPathHash: branchHash,
+		compactionGeneration: 0,
 		sendState: { bootstrapped: true, contextFingerprint: "saved", incrementalSendCount: 2 },
 		createdAt: new Date().toISOString(),
 		storeIdentity: identity(root),
-		cleanupCandidates: [agentId, "agent-active"].map(id => ({ agentId: id, storeIdentity: withIdentity ? identity(root) : undefined })),
+		cleanupCandidates: [agentId, "agent-active"].map((id) => ({
+			agentId: id,
+			storeIdentity: withIdentity ? identity(root) : undefined,
+		})),
 	});
 }
 
@@ -88,8 +147,11 @@ function fileHashes(root: string): Record<string, string> {
 	function visit(path: string) {
 		for (const entry of readdirSync(path, { withFileTypes: true })) {
 			const file = join(path, entry.name);
-			if (entry.isDirectory()) visit(file);
-			else hashes[file.slice(root.length)] = createHash("sha256").update(readFileSync(file)).digest("hex");
+			if (entry.isDirectory()) {
+				visit(file);
+			} else {
+				hashes[file.slice(root.length)] = createHash("sha256").update(readFileSync(file)).digest("hex");
+			}
 		}
 	}
 	visit(root);
@@ -97,8 +159,9 @@ function fileHashes(root: string): Record<string, string> {
 }
 
 function malformedIdentity(root: string, kind: "double-slash" | "alternate-separators") {
-	return kind === "double-slash" ? root.replace(dirname(legacyRoot), `${dirname(legacyRoot)}${sep}`) :
-		root.replaceAll("/", "\\");
+	return kind === "double-slash"
+		? root.replace(dirname(legacyRoot), `${dirname(legacyRoot)}${sep}`)
+		: root.replaceAll("/", "\\");
 }
 
 // A sync path-walk regression must fail in a bounded child, not hang Vitest's
@@ -141,14 +204,22 @@ function runIdentityChild(body: string) {
 		console.log(JSON.stringify({ completed: true, inspectedOnlyOwnedPaths: true }));
 	`;
 	const child = spawnSync(process.execPath, ["--import", hook, "--input-type=module", "-e", source], {
-		cwd: process.cwd(), encoding: "utf8", timeout: 10_000, killSignal: "SIGKILL",
+		cwd: process.cwd(),
+		encoding: "utf8",
+		timeout: 10_000,
+		killSignal: "SIGKILL",
 		env: {
-			HOME: home, CURSOR_CONFIG_DIR: join(home, "config"), PATH: dirname(process.execPath),
+			HOME: home,
+			CURSOR_CONFIG_DIR: join(home, "config"),
+			PATH: dirname(process.execPath),
 		},
 	});
 	expect(child.error?.message).toBeUndefined();
 	expect(child.status, child.stderr).toBe(0);
-	expect(JSON.parse(child.stdout.trim().split("\n").at(-1)!)).toEqual({ completed: true, inspectedOnlyOwnedPaths: true });
+	expect(JSON.parse(child.stdout.trim().split("\n").at(-1)!)).toEqual({
+		completed: true,
+		inspectedOnlyOwnedPaths: true,
+	});
 }
 
 beforeEach(() => {
@@ -159,12 +230,22 @@ beforeEach(() => {
 	vi.stubEnv("CURSOR_API_KEY", "");
 	vi.stubEnv("CURSOR_CONFIG_DIR", join(home, "config"));
 	// Offline proof must fail rather than silently reaching any network transport.
-	const deny = () => { throw new Error("Network forbidden in store migration contract"); };
+	const deny = () => {
+		throw new Error("Network forbidden in store migration contract");
+	};
 	vi.stubGlobal("fetch", vi.fn(deny));
 	for (const [module, key] of [
-		[http, "request"], [http, "get"], [https, "request"], [https, "get"],
-		[http2, "connect"], [net, "connect"], [net, "createConnection"], [tls, "connect"],
-	] as const) (vi.spyOn as any)(module, key).mockImplementation(deny);
+		[http, "request"],
+		[http, "get"],
+		[https, "request"],
+		[https, "get"],
+		[http2, "connect"],
+		[net, "connect"],
+		[net, "createConnection"],
+		[tls, "connect"],
+	] as const) {
+		(vi.spyOn as any)(module, key).mockImplementation(deny);
+	}
 	syncBuiltinESMExports();
 	currentRoot = getDefaultSdkStateRoot(cwd);
 	legacyRoot = join(dirname(currentRoot), createHash("md5").update(cwd).digest("hex"));
@@ -183,13 +264,18 @@ afterEach(() => {
 
 describe("custom storage admission and durable cleanup with installed SQLite", () => {
 	async function customSelection(storeRoot: string, scopeKey: string, recordedRoot?: string) {
-		return openCursorSessionStoreForScope({ cwd, scopeKey, persistent: true, storeRoot,
+		return openCursorSessionStoreForScope({
+			cwd,
+			scopeKey,
+			persistent: true,
+			storeRoot,
 			...(recordedRoot ? { resume: { identity: identity(recordedRoot), agentId } } : {}),
 		});
 	}
 
 	it.each(["other-root", "default", "md5", "workspace", "wrong-scope", "malformed"] as const)(
-		"rejects %s resume addresses before opening them, preserving colliding histories", async (kind) => {
+		"rejects %s resume addresses before opening them, preserving colliding histories",
+		async (kind) => {
 			const rootA = join(home, "custom-A");
 			const rootB = join(home, "custom-B");
 			const a = await customSelection(rootA, "session-a");
@@ -198,17 +284,34 @@ describe("custom storage admission and durable cleanup with installed SQLite", (
 			const b = await customSelection(rootB, "session-a");
 			const current = b.sessionStore.identity.stateRoot;
 			await b.sessionStore.dispose();
-			const recorded = kind === "default" ? currentRoot : kind === "md5" ? legacyRoot :
-				kind === "workspace" ? dirname(dirname(current)) : kind === "wrong-scope" ? buildCursorSessionStateRoot(dirname(dirname(current)), "other") :
-				kind === "malformed" ? current.replace("pi-sessions", "pi-sessions//") : old;
+			const recorded =
+				kind === "default"
+					? currentRoot
+					: kind === "md5"
+						? legacyRoot
+						: kind === "workspace"
+							? dirname(dirname(current))
+							: kind === "wrong-scope"
+								? buildCursorSessionStateRoot(dirname(dirname(current)), "other")
+								: kind === "malformed"
+									? current.replace("pi-sessions", "pi-sessions//")
+									: old;
 			await seed(old);
 			await seed(current);
-			if (kind === "default" || kind === "md5") await seed(recorded);
+			if (kind === "default" || kind === "md5") {
+				await seed(recorded);
+			}
 			const oldHashes = fileHashes(old);
 			const getter = vi.fn(getDefaultSdkStateRoot);
-			const opened = vi.fn((options: { workspaceRef: string; stateRoot: string }) => SqliteLocalAgentStore.open(options));
+			const opened = vi.fn((options: { workspaceRef: string; stateRoot: string }) =>
+				SqliteLocalAgentStore.open(options),
+			);
 			storeTests.setSdkOperations({ getDefaultStateRoot: getter, openSqliteStore: opened });
-			const selected = await openCursorSessionStoreForScope({ cwd, scopeKey: "session-a", persistent: true, storeRoot: rootB,
+			const selected = await openCursorSessionStoreForScope({
+				cwd,
+				scopeKey: "session-a",
+				persistent: true,
+				storeRoot: rootB,
 				resume: { identity: identity(recorded), agentId },
 			});
 			try {
@@ -217,11 +320,15 @@ describe("custom storage admission and durable cleanup with installed SQLite", (
 				expect(selected.sessionStore.identity.stateRoot).toBe(current);
 				expect(opened.mock.calls.map(([options]) => options.stateRoot)).toEqual([toNamespacedPath(current)]);
 				expect(getter).not.toHaveBeenCalled();
-			} finally { await selected.sessionStore.dispose(); }
+			} finally {
+				await selected.sessionStore.dispose();
+			}
 			expect(fileHashes(old)).toEqual(oldHashes);
 			await assertHistory(old);
 			await assertHistory(current);
-			if (kind === "default" || kind === "md5") await assertHistory(recorded);
+			if (kind === "default" || kind === "md5") {
+				await assertHistory(recorded);
+			}
 			const restarted = await customSelection(rootB, "session-a", current);
 			expect(restarted.resumeAttemptAllowed).toBe(true);
 			await restarted.sessionStore.dispose();
@@ -229,7 +336,8 @@ describe("custom storage admission and durable cleanup with installed SQLite", (
 	);
 
 	it.each(["current", "concurrent-current", "other-root", "identityless", "repair-current-link"] as const)(
-		"durably cleans only the current session identity (%s) while protecting both native branches", async (kind) => {
+		"durably cleans only the current session identity (%s) while protecting both native branches",
+		async (kind) => {
 			const manager = SessionManager.create(cwd, join(home, "pi-sessions"));
 			manager.appendMessage({ role: "user", content: "saved branch", timestamp: 1 });
 			const branchPoint = manager.getLeafId()!;
@@ -243,7 +351,9 @@ describe("custom storage admission and durable cleanup with installed SQLite", (
 			const current = b.sessionStore.identity.stateRoot;
 			await b.sessionStore.dispose();
 			await seed(old);
-			for (const id of [agentId, "agent-active", "agent-sibling"]) await seed(current, id);
+			for (const id of [agentId, "agent-active", "agent-sibling"]) {
+				await seed(current, id);
+			}
 			recordCleanupCandidate(manager, kind === "other-root" ? old : current, kind !== "identityless");
 			const active = manager.getEntries().at(-1)!;
 			assert(active.type === "custom");
@@ -251,9 +361,11 @@ describe("custom storage admission and durable cleanup with installed SQLite", (
 			manager.branch(branchPoint);
 			manager.appendCustomEntry(CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE, { ...data, agentId: "agent-sibling" });
 			manager.branch(active.id);
-			manager.appendCustomEntry(CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE, { ...data,
-				cleanupCandidates: [agentId, "agent-active", "agent-sibling"].map(id => ({
-					agentId: id, storeIdentity: kind === "identityless" ? undefined : identity(kind === "other-root" ? old : current),
+			manager.appendCustomEntry(CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE, {
+				...data,
+				cleanupCandidates: [agentId, "agent-active", "agent-sibling"].map((id) => ({
+					agentId: id,
+					storeIdentity: kind === "identityless" ? undefined : identity(kind === "other-root" ? old : current),
 				})),
 			});
 			const retainedA = kind === "concurrent-current" ? await customSelection(rootA, scopeKey, old) : undefined;
@@ -266,19 +378,32 @@ describe("custom storage admission and durable cleanup with installed SQLite", (
 				}
 				const getter = vi.fn(getDefaultSdkStateRoot);
 				const remove = vi.spyOn(Agent, "delete");
-				storeTests.setSdkOperations({ getDefaultStateRoot: getter, openSqliteStore: options => SqliteLocalAgentStore.open(options) });
+				storeTests.setSdkOperations({
+					getDefaultStateRoot: getter,
+					openSqliteStore: (options) => SqliteLocalAgentStore.open(options),
+				});
 				const cleanup = async (args = "--yes", storeRoot = rootB) => {
 					const reopened = SessionManager.open(manager.getSessionFile()!);
-					await runCursorSessionAgentCleanupCommand({ appendEntry: (type, entry) => reopened.appendCustomEntry(type, entry) }, args,
-						{ cwd, sessionManager: reopened, ui: { notify: vi.fn() } }, storeRoot);
+					await runCursorSessionAgentCleanupCommand(
+						{ appendEntry: (type, entry) => reopened.appendCustomEntry(type, entry) },
+						args,
+						{ cwd, sessionManager: reopened, ui: { notify: vi.fn() } },
+						storeRoot,
+					);
 					return SessionManager.open(manager.getSessionFile()!);
 				};
 				let reopened = await cleanup();
 				const result = reopened.getEntries().at(-1)!;
-				expect(result).toMatchObject({ data: { phase: "result", protectedAgentIds: ["agent-active", "agent-sibling"] } });
-				expect(reopened.getEntries().slice(-2)[0]).toMatchObject({ data: { phase: "intent", candidateAgentIds: [agentId] } });
+				expect(result).toMatchObject({
+					data: { phase: "result", protectedAgentIds: ["agent-active", "agent-sibling"] },
+				});
+				expect(reopened.getEntries().slice(-2)[0]).toMatchObject({
+					data: { phase: "intent", candidateAgentIds: [agentId] },
+				});
 				if (kind === "other-root" || kind === "identityless") {
-					expect(result).toMatchObject({ data: { deletedAgentIds: [], failedAgentIds: [{ agentId, retryable: false }] } });
+					expect(result).toMatchObject({
+						data: { deletedAgentIds: [], failedAgentIds: [{ agentId, retryable: false }] },
+					});
 					expect(remove).not.toHaveBeenCalled();
 					reopened = await cleanup("--dry-run", rootA);
 					expect(reopened.getEntries().at(-1)).toMatchObject({ data: { candidateAgentIds: [] } });
@@ -287,7 +412,9 @@ describe("custom storage admission and durable cleanup with installed SQLite", (
 					if (kind === "repair-current-link") {
 						expect(result).toMatchObject({ data: { deletedAgentIds: [], failedAgentIds: [{ agentId }] } });
 						assert(result.type === "custom");
-						expect(cleanupTests.parseCleanupEntryData(result.data)?.failedAgentIds?.[0]).not.toHaveProperty("retryable");
+						expect(cleanupTests.parseCleanupEntryData(result.data)?.failedAgentIds?.[0]).not.toHaveProperty(
+							"retryable",
+						);
 						expect(remove).not.toHaveBeenCalled();
 						rmSync(current);
 						renameSync(held, current);
@@ -299,16 +426,25 @@ describe("custom storage admission and durable cleanup with installed SQLite", (
 					const selected = await customSelection(rootB, scopeKey);
 					try {
 						expect(await selected.sessionStore.store.agents.get({ agentId })).toBeNull();
-						expect(await selected.sessionStore.store.checkpoints.get({ agentId, blobId: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" })).toBeNull();
+						expect(
+							await selected.sessionStore.store.checkpoints.get({
+								agentId,
+								blobId: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+							}),
+						).toBeNull();
 						expect((await selected.sessionStore.store.runEvents.list({ runId: `run-${agentId}` })).items).toEqual([]);
-					} finally { await selected.sessionStore.dispose(); }
+					} finally {
+						await selected.sessionStore.dispose();
+					}
 				}
 				expect(getter).not.toHaveBeenCalled();
 				expect(fileHashes(old)).toEqual(oldHashes);
 				await assertHistory(old);
 				await assertHistory(current, "agent-active");
 				await assertHistory(current, "agent-sibling");
-			} finally { await retainedA?.sessionStore.dispose(); }
+			} finally {
+				await retainedA?.sessionStore.dispose();
+			}
 		},
 	);
 });
@@ -365,84 +501,116 @@ describe("installed SDK root migration with real SQLite", () => {
 		}
 	});
 	it.each(["C:\\Work +π\\Repo", "//SERVER/Foo...__-- bar/", "/"])(
-		"contract-verifies preflight against the installed layout factory/public getter for %s", async (workspace) => {
-		const modules = await installedCursorModules();
-		const root = getDefaultSdkStateRoot(workspace);
-		const prefix = dirname(root);
-		const candidates = Object.values(modules("../utils/dist/workspace-paths.js"))
-			.filter((value) => typeof value === "function")
-			.map((value) => (value as (home: string, cwd: string) => string)(home, workspace))
-			.filter((value) => join(value, "sdk-agent-store") === prefix);
-		expect(candidates).toHaveLength(1);
-		const outside = join(home, "outside");
-		const oldHash = createHash("md5").update(workspace).digest("hex");
-		mkdirSync(join(outside, oldHash), { recursive: true });
-		writeFileSync(join(outside, oldHash, "keep"), "unchanged");
-		const before = fileHashes(outside);
-		mkdirSync(dirname(prefix), { recursive: true });
-		symlinkSync(outside, prefix);
-		await expect(openCursorSessionStoreForScope({
-			cwd: workspace, scopeKey: "layout-contract", persistent: true,
-		})).rejects.toThrow("link or non-directory");
-		expect(fileHashes(outside)).toEqual(before);
-	});
-	it.each(["acquisition", "cleanup"] as const)("rejects an owned prefix BEFORE %s can rename matching external SQLite history", async (operation) => {
-		const manager = SessionManager.create(cwd, join(home, "pi-sessions"));
-		manager.appendMessage({ role: "user", content: "saved branch", timestamp: 1 });
-		const scopeKey = cursorSessionScopeKeyForManager(manager);
-		const outside = join(home, "outside");
-		const externalLegacy = join(outside, createHash("md5").update(cwd).digest("hex"));
-		const history = buildCursorSessionStateRoot(externalLegacy, scopeKey);
-		await seed(history);
-		const before = fileHashes(outside);
-		const old = buildCursorSessionStateRoot(legacyRoot, scopeKey);
-		recordCleanupCandidate(manager, old);
-		const prefix = dirname(currentRoot);
-		mkdirSync(dirname(prefix), { recursive: true });
-		symlinkSync(outside, prefix);
-		const rename = vi.spyOn(fs, "renameSync");
-		const getter = vi.fn(getDefaultSdkStateRoot);
-		const open = vi.spyOn(SqliteLocalAgentStore, "open");
-		const remove = vi.spyOn(Agent, "delete");
-		storeTests.setSdkOperations({
-			getDefaultStateRoot: getter,
-			openSqliteStore: (options) => SqliteLocalAgentStore.open(options),
-		});
-		syncBuiltinESMExports();
-		if (operation === "acquisition") {
-			await expect(select(old, scopeKey)).rejects.toThrow(`link or non-directory: ${prefix}`);
-		} else {
-			const reopened = SessionManager.open(manager.getSessionFile()!);
-			await runCursorSessionAgentCleanupCommand({
-				appendEntry: (type, data) => { reopened.appendCustomEntry(type, data); },
-			}, "--yes", { cwd, sessionManager: reopened, ui: { notify: vi.fn() } });
-			expect(reopened.getEntries().at(-1)).toMatchObject({ data: { deletedAgentIds: [], failedAgentIds: [{ agentId }] } });
-		}
-		expect(fileHashes(outside)).toEqual(before);
-		expect(readdirSync(outside)).toEqual([createHash("md5").update(cwd).digest("hex")]);
-		expect(rename).not.toHaveBeenCalled();
-		expect(getter).not.toHaveBeenCalled();
-		expect(open).not.toHaveBeenCalled();
-		expect(remove).not.toHaveBeenCalled();
-		open.mockRestore();
-		rmSync(prefix);
-		const fresh = await openCursorSessionStoreForScope({ cwd, scopeKey: "after-layout-repair", persistent: true });
-		await fresh.sessionStore.dispose();
-		expect(getter).toHaveBeenCalledOnce();
-		expect(fileHashes(outside)).toEqual(before);
-		await assertHistory(history);
-	});
+		"contract-verifies preflight against the installed layout factory/public getter for %s",
+		async (workspace) => {
+			const modules = await installedCursorModules();
+			const root = getDefaultSdkStateRoot(workspace);
+			const prefix = dirname(root);
+			const candidates = Object.values(modules("../utils/dist/workspace-paths.js"))
+				.filter((value) => typeof value === "function")
+				.map((value) => (value as (home: string, cwd: string) => string)(home, workspace))
+				.filter((value) => join(value, "sdk-agent-store") === prefix);
+			expect(candidates).toHaveLength(1);
+			const outside = join(home, "outside");
+			const oldHash = createHash("md5").update(workspace).digest("hex");
+			mkdirSync(join(outside, oldHash), { recursive: true });
+			writeFileSync(join(outside, oldHash, "keep"), "unchanged");
+			const before = fileHashes(outside);
+			mkdirSync(dirname(prefix), { recursive: true });
+			symlinkSync(outside, prefix);
+			await expect(
+				openCursorSessionStoreForScope({
+					cwd: workspace,
+					scopeKey: "layout-contract",
+					persistent: true,
+				}),
+			).rejects.toThrow("link or non-directory");
+			expect(fileHashes(outside)).toEqual(before);
+		},
+	);
+	it.each(["acquisition", "cleanup"] as const)(
+		"rejects an owned prefix BEFORE %s can rename matching external SQLite history",
+		async (operation) => {
+			const manager = SessionManager.create(cwd, join(home, "pi-sessions"));
+			manager.appendMessage({ role: "user", content: "saved branch", timestamp: 1 });
+			const scopeKey = cursorSessionScopeKeyForManager(manager);
+			const outside = join(home, "outside");
+			const externalLegacy = join(outside, createHash("md5").update(cwd).digest("hex"));
+			const history = buildCursorSessionStateRoot(externalLegacy, scopeKey);
+			await seed(history);
+			const before = fileHashes(outside);
+			const old = buildCursorSessionStateRoot(legacyRoot, scopeKey);
+			recordCleanupCandidate(manager, old);
+			const prefix = dirname(currentRoot);
+			mkdirSync(dirname(prefix), { recursive: true });
+			symlinkSync(outside, prefix);
+			const rename = vi.spyOn(fs, "renameSync");
+			const getter = vi.fn(getDefaultSdkStateRoot);
+			const open = vi.spyOn(SqliteLocalAgentStore, "open");
+			const remove = vi.spyOn(Agent, "delete");
+			storeTests.setSdkOperations({
+				getDefaultStateRoot: getter,
+				openSqliteStore: (options) => SqliteLocalAgentStore.open(options),
+			});
+			syncBuiltinESMExports();
+			if (operation === "acquisition") {
+				await expect(select(old, scopeKey)).rejects.toThrow(`link or non-directory: ${prefix}`);
+			} else {
+				const reopened = SessionManager.open(manager.getSessionFile()!);
+				await runCursorSessionAgentCleanupCommand(
+					{
+						appendEntry: (type, data) => {
+							reopened.appendCustomEntry(type, data);
+						},
+					},
+					"--yes",
+					{ cwd, sessionManager: reopened, ui: { notify: vi.fn() } },
+				);
+				expect(reopened.getEntries().at(-1)).toMatchObject({
+					data: { deletedAgentIds: [], failedAgentIds: [{ agentId }] },
+				});
+			}
+			expect(fileHashes(outside)).toEqual(before);
+			expect(readdirSync(outside)).toEqual([createHash("md5").update(cwd).digest("hex")]);
+			expect(rename).not.toHaveBeenCalled();
+			expect(getter).not.toHaveBeenCalled();
+			expect(open).not.toHaveBeenCalled();
+			expect(remove).not.toHaveBeenCalled();
+			open.mockRestore();
+			rmSync(prefix);
+			const fresh = await openCursorSessionStoreForScope({ cwd, scopeKey: "after-layout-repair", persistent: true });
+			await fresh.sessionStore.dispose();
+			expect(getter).toHaveBeenCalledOnce();
+			expect(fileHashes(outside)).toEqual(before);
+			await assertHistory(history);
+		},
+	);
 
-	it.each(["legacy-link", "legacy-link-with-current", "current-link", "legacy-file", "current-file", "prefix-file"] as const)(
-		"rejects the %s workspace component before invoking the public migration getter", async (kind) => {
+	it.each([
+		"legacy-link",
+		"legacy-link-with-current",
+		"current-link",
+		"legacy-file",
+		"current-file",
+		"prefix-file",
+	] as const)("rejects the %s workspace component before invoking the public migration getter", async (kind) => {
 		const outside = join(home, "outside");
 		await seed(outside);
 		const before = fileHashes(outside);
-		const blocked = kind.startsWith("legacy") ? legacyRoot : kind.startsWith("current") ? currentRoot : dirname(currentRoot);
-		if (kind === "legacy-link-with-current") mkdirSync(currentRoot, { recursive: true });
+		const blocked = kind.startsWith("legacy")
+			? legacyRoot
+			: kind.startsWith("current")
+				? currentRoot
+				: dirname(currentRoot);
+		if (kind === "legacy-link-with-current") {
+			mkdirSync(currentRoot, { recursive: true });
+		}
 		mkdirSync(dirname(blocked), { recursive: true });
-		if (kind.includes("link")) symlinkSync(outside, blocked);
-		else writeFileSync(blocked, "not a directory");
+		if (kind.includes("link")) {
+			symlinkSync(outside, blocked);
+		} else {
+			writeFileSync(blocked, "not a directory");
+		}
 		const getter = vi.fn(getDefaultSdkStateRoot);
 		const open = vi.fn((options: { workspaceRef: string; stateRoot: string }) => SqliteLocalAgentStore.open(options));
 		storeTests.setSdkOperations({ getDefaultStateRoot: getter, openSqliteStore: open });
@@ -450,26 +618,33 @@ describe("installed SDK root migration with real SQLite", () => {
 		expect(getter).not.toHaveBeenCalled();
 		expect(open).not.toHaveBeenCalled();
 		expect(existsSync(blocked)).toBe(true);
-		if (kind.endsWith("file")) expect(readFileSync(blocked, "utf8")).toBe("not a directory");
+		if (kind.endsWith("file")) {
+			expect(readFileSync(blocked, "utf8")).toBe("not a directory");
+		}
 		expect(fileHashes(outside)).toEqual(before);
 		await assertHistory(outside);
 	});
-	it.each(["workspace", "session"] as const)("resumes %s history after the actual SDK rename and again after restart", async (kind) => {
-		const old = kind === "workspace" ? legacyRoot : buildCursorSessionStateRoot(legacyRoot, "session-a");
-		const migrated = kind === "workspace" ? currentRoot : buildCursorSessionStateRoot(currentRoot, "session-a");
-		await seed(old);
-		expect(existsSync(currentRoot)).toBe(false);
-		for (let restart = 0; restart < 2; restart++) {
-			const selection = await select(old);
-			try {
-				expect(selection.resumeAttemptAllowed).toBe(true);
-				expect(selection.resumeFallback).toBe(false);
-				expect(selection.sessionStore.identity.stateRoot).toBe(migrated);
-			} finally { await selection.sessionStore.dispose(); }
-			await assertHistory(migrated);
-		}
-		expect(existsSync(legacyRoot)).toBe(false);
-	});
+	it.each(["workspace", "session"] as const)(
+		"resumes %s history after the actual SDK rename and again after restart",
+		async (kind) => {
+			const old = kind === "workspace" ? legacyRoot : buildCursorSessionStateRoot(legacyRoot, "session-a");
+			const migrated = kind === "workspace" ? currentRoot : buildCursorSessionStateRoot(currentRoot, "session-a");
+			await seed(old);
+			expect(existsSync(currentRoot)).toBe(false);
+			for (let restart = 0; restart < 2; restart++) {
+				const selection = await select(old);
+				try {
+					expect(selection.resumeAttemptAllowed).toBe(true);
+					expect(selection.resumeFallback).toBe(false);
+					expect(selection.sessionStore.identity.stateRoot).toBe(migrated);
+				} finally {
+					await selection.sessionStore.dispose();
+				}
+				await assertHistory(migrated);
+			}
+			expect(existsSync(legacyRoot)).toBe(false);
+		},
+	);
 
 	it("retains the recorded legacy owner when both roots and colliding agent IDs exist", async () => {
 		const old = buildCursorSessionStateRoot(legacyRoot, "session-a");
@@ -482,7 +657,9 @@ describe("installed SDK root migration with real SQLite", () => {
 			expect(selection.sessionStore.identity.stateRoot).toBe(old);
 			await Agent.delete(agentId, { cwd, store: selection.sessionStore.store });
 			expect(await selection.sessionStore.store.agents.get({ agentId })).toBeNull();
-		} finally { await selection.sessionStore.dispose(); }
+		} finally {
+			await selection.sessionStore.dispose();
+		}
 		await assertHistory(fresh);
 		expect(existsSync(legacyRoot)).toBe(true);
 	});
@@ -491,9 +668,12 @@ describe("installed SDK root migration with real SQLite", () => {
 		const old = buildCursorSessionStateRoot(legacyRoot, "session-a");
 		await seed(old);
 		const realRename = fs.renameSync;
-		const rename = vi.spyOn(fs, "renameSync").mockImplementationOnce(() => {
-			throw Object.assign(new Error("rename temporarily denied"), { code: "EACCES" });
-		}).mockImplementation(realRename);
+		const rename = vi
+			.spyOn(fs, "renameSync")
+			.mockImplementationOnce(() => {
+				throw Object.assign(new Error("rename temporarily denied"), { code: "EACCES" });
+			})
+			.mockImplementation(realRename);
 		syncBuiltinESMExports();
 		const selections = await Promise.all([
 			select(old),
@@ -501,38 +681,49 @@ describe("installed SDK root migration with real SQLite", () => {
 		]);
 		try {
 			expect(rename).toHaveBeenCalledTimes(1);
-			expect(selections.map((selection) => {
-				assert(selection.persistent);
-				assert(selection.identities.domain === "default");
-				return selection.identities.defaultStore.stateRoot;
-			})).toEqual([legacyRoot, legacyRoot]);
+			expect(
+				selections.map((selection) => {
+					assert(selection.persistent);
+					assert(selection.identities.domain === "default");
+					return selection.identities.defaultStore.stateRoot;
+				}),
+			).toEqual([legacyRoot, legacyRoot]);
 			expect(selections[0]!.resumeAttemptAllowed).toBe(true);
 			expect(await selections[0]!.sessionStore.store.agents.get({ agentId })).toMatchObject({ agentId, cwd });
 			await assertHistory(old);
 			expect(existsSync(currentRoot)).toBe(false);
-		} finally { await Promise.all(selections.map((selection) => selection.sessionStore.dispose())); }
+		} finally {
+			await Promise.all(selections.map((selection) => selection.sessionStore.dispose()));
+		}
 		const restarted = await select(old);
 		try {
 			expect(restarted.sessionStore.identity.stateRoot).toBe(buildCursorSessionStateRoot(currentRoot, "session-a"));
 			await assertHistory(restarted.sessionStore.identity.stateRoot);
-		} finally { await restarted.sessionStore.dispose(); }
+		} finally {
+			await restarted.sessionStore.dispose();
+		}
 		expect(existsSync(legacyRoot)).toBe(false);
 	});
 
-	it.each([".cursor", "projects"] as const)("resumes real SQLite through a user-managed %s link above the SDK layout", async (kind) => {
-		const linked = kind === ".cursor" ? join(home, ".cursor") : join(home, ".cursor", "projects");
-		const outside = join(home, "user-managed");
-		mkdirSync(outside);
-		mkdirSync(dirname(linked), { recursive: true });
-		symlinkSync(outside, linked);
-		const old = buildCursorSessionStateRoot(legacyRoot, "session-a");
-		await seed(old);
-		const selection = await select(old);
-		try {
-			expect(selection.resumeAttemptAllowed).toBe(true);
-			await assertHistory(selection.sessionStore.identity.stateRoot);
-		} finally { await selection.sessionStore.dispose(); }
-	});
+	it.each([".cursor", "projects"] as const)(
+		"resumes real SQLite through a user-managed %s link above the SDK layout",
+		async (kind) => {
+			const linked = kind === ".cursor" ? join(home, ".cursor") : join(home, ".cursor", "projects");
+			const outside = join(home, "user-managed");
+			mkdirSync(outside);
+			mkdirSync(dirname(linked), { recursive: true });
+			symlinkSync(outside, linked);
+			const old = buildCursorSessionStateRoot(legacyRoot, "session-a");
+			await seed(old);
+			const selection = await select(old);
+			try {
+				expect(selection.resumeAttemptAllowed).toBe(true);
+				await assertHistory(selection.sessionStore.identity.stateRoot);
+			} finally {
+				await selection.sessionStore.dispose();
+			}
+		},
+	);
 
 	it("falls back from an unreadable migrated default store without modifying its data", async () => {
 		await seed(legacyRoot);
@@ -544,19 +735,25 @@ describe("installed SDK root migration with real SQLite", () => {
 			expect(selection.resumeFallback).toBe(true);
 			expect(selection.sessionStore.identity.stateRoot).toBe(buildCursorSessionStateRoot(currentRoot, "session-a"));
 			expect(readFileSync(join(currentRoot, "index.db"), "utf8")).toBe("unreadable retained SQLite data");
-		} finally { await selection.sessionStore.dispose(); }
+		} finally {
+			await selection.sessionStore.dispose();
+		}
 	});
 
 	it("defers SDK rename retries until every owned SQLite store in the workspace is disposed", async () => {
 		const old = buildCursorSessionStateRoot(legacyRoot, "session-a");
 		await seed(old);
-		const rename = vi.spyOn(fs, "renameSync").mockImplementation(() => { throw new Error("rename temporarily denied"); });
+		const rename = vi.spyOn(fs, "renameSync").mockImplementation(() => {
+			throw new Error("rename temporarily denied");
+		});
 		syncBuiltinESMExports();
 		const first = await select(old);
 		rename.mockRestore();
 		syncBuiltinESMExports();
 		const sibling = await openCursorSessionStoreForScope({
-			cwd, scopeKey: "session-b", persistent: true,
+			cwd,
+			scopeKey: "session-b",
+			persistent: true,
 		});
 		let firstDisposed = false;
 		try {
@@ -570,37 +767,55 @@ describe("installed SDK root migration with real SQLite", () => {
 			try {
 				expect(third.sessionStore.identity.stateRoot).toBe(old);
 				expect(existsSync(currentRoot)).toBe(false);
-			} finally { await third.sessionStore.dispose(); }
+			} finally {
+				await third.sessionStore.dispose();
+			}
 		} finally {
-			if (!firstDisposed) await first.sessionStore.dispose();
+			if (!firstDisposed) {
+				await first.sessionStore.dispose();
+			}
 			await sibling.sessionStore.dispose();
 		}
 		const restarted = await select(old);
 		try {
 			expect(restarted.resumeAttemptAllowed).toBe(true);
 			expect(restarted.sessionStore.identity.stateRoot).toBe(buildCursorSessionStateRoot(currentRoot, "session-a"));
-		} finally { await restarted.sessionStore.dispose(); }
+		} finally {
+			await restarted.sessionStore.dispose();
+		}
 	});
 
-	it.each(["wrong-scope", "outside", "missing-agent", "wrong-cwd"] as const)("rejects %s instead of treating a missing old path as migration proof", async (kind) => {
-		const current = buildCursorSessionStateRoot(currentRoot, "session-a");
-		await seed(current, agentId, kind === "wrong-cwd" ? join(home, "other") : cwd);
-		const recorded = kind === "outside" ? join(home, "unrelated") :
-			buildCursorSessionStateRoot(legacyRoot, kind === "wrong-scope" ? "other-scope" : "session-a");
+	it.each(["wrong-scope", "outside", "missing-agent", "wrong-cwd"] as const)(
+		"rejects %s instead of treating a missing old path as migration proof",
+		async (kind) => {
+			const current = buildCursorSessionStateRoot(currentRoot, "session-a");
+			await seed(current, agentId, kind === "wrong-cwd" ? join(home, "other") : cwd);
+			const recorded =
+				kind === "outside"
+					? join(home, "unrelated")
+					: buildCursorSessionStateRoot(legacyRoot, kind === "wrong-scope" ? "other-scope" : "session-a");
 
-		const selection = await select(recorded, "session-a", kind === "missing-agent" ? "agent-not-there" : agentId);
-		try {
-			expect(selection.resumeAttemptAllowed).toBe(false);
-			expect(selection.resumeFallback).toBe(true);
-		} finally { await selection.sessionStore.dispose(); }
-	});
+			const selection = await select(recorded, "session-a", kind === "missing-agent" ? "agent-not-there" : agentId);
+			try {
+				expect(selection.resumeAttemptAllowed).toBe(false);
+				expect(selection.resumeFallback).toBe(true);
+			} finally {
+				await selection.sessionStore.dispose();
+			}
+		},
+	);
 
 	it("falls back from malformed resume identities without walking above the prefix or changing history", async () => {
 		const current = buildCursorSessionStateRoot(currentRoot, "session-a");
 		await seed(current);
-		const requests = (["double-slash", "alternate-separators"] as const).map(kind => ({
-			cwd, scopeKey: "session-a", persistent: true,
-			resume: { identity: identity(malformedIdentity(buildCursorSessionStateRoot(legacyRoot, "session-a"), kind)), agentId },
+		const requests = (["double-slash", "alternate-separators"] as const).map((kind) => ({
+			cwd,
+			scopeKey: "session-a",
+			persistent: true,
+			resume: {
+				identity: identity(malformedIdentity(buildCursorSessionStateRoot(legacyRoot, "session-a"), kind)),
+				agentId,
+			},
 		}));
 		runIdentityChild(`
 			const { openCursorSessionStoreForScope } = await import(${JSON.stringify(new URL("../src/cursor-session-store.ts", import.meta.url).href)});
@@ -629,7 +844,7 @@ describe("installed SDK root migration with real SQLite", () => {
 		runIdentityChild(`
 			const { SessionManager } = await import("@earendil-works/pi-coding-agent");
 			const { runCursorSessionAgentCleanupCommand } = await import(${JSON.stringify(new URL("../src/cursor-session-agent-cleanup.ts", import.meta.url).href)});
-			for (const file of ${JSON.stringify(managers.map(manager => manager.getSessionFile()))}) {
+			for (const file of ${JSON.stringify(managers.map((manager) => manager.getSessionFile()))}) {
 				const before = checks.length;
 				const manager = SessionManager.open(file);
 				await runCursorSessionAgentCleanupCommand({
@@ -644,18 +859,25 @@ describe("installed SDK root migration with real SQLite", () => {
 		`);
 		for (const manager of managers) {
 			const persisted = SessionManager.open(manager.getSessionFile()!);
-			expect(persisted.getEntries().at(-1)).toMatchObject({ data: {
-				deletedAgentIds: [], failedAgentIds: [{ agentId, retryable: false }],
-			} });
+			expect(persisted.getEntries().at(-1)).toMatchObject({
+				data: {
+					deletedAgentIds: [],
+					failedAgentIds: [{ agentId, retryable: false }],
+				},
+			});
 			await assertHistory(buildCursorSessionStateRoot(currentRoot, cursorSessionScopeKeyForManager(manager)));
 		}
 	});
 
 	it.each([
-		["session", "resume"], ["parent", "resume"],
-		["session", "cleanup"], ["parent", "cleanup"],
-		["session", "migrated-cleanup"], ["parent", "migrated-cleanup"],
-		["session", "dangling-migrated-cleanup"], ["parent", "dangling-migrated-cleanup"],
+		["session", "resume"],
+		["parent", "resume"],
+		["session", "cleanup"],
+		["parent", "cleanup"],
+		["session", "migrated-cleanup"],
+		["parent", "migrated-cleanup"],
+		["session", "dangling-migrated-cleanup"],
+		["parent", "dangling-migrated-cleanup"],
 	] as const)("guards a symlinked %s during %s without changing outside history", async (kind, operation) => {
 		const manager = SessionManager.create(cwd, join(home, "pi-sessions"));
 		manager.appendMessage({ role: "user", content: "saved branch", timestamp: 1 });
@@ -676,9 +898,16 @@ describe("installed SDK root migration with real SQLite", () => {
 		const getter = vi.fn(getDefaultSdkStateRoot);
 		const open = vi.spyOn(SqliteLocalAgentStore, "open");
 		const remove = vi.spyOn(Agent, "delete");
-		storeTests.setSdkOperations({ getDefaultStateRoot: getter, openSqliteStore: (options) => SqliteLocalAgentStore.open(options) });
+		storeTests.setSdkOperations({
+			getDefaultStateRoot: getter,
+			openSqliteStore: (options) => SqliteLocalAgentStore.open(options),
+		});
 		const reopened = SessionManager.open(manager.getSessionFile()!);
-		const pi = { appendEntry: (type: string, data: unknown) => { reopened.appendCustomEntry(type, data); } };
+		const pi = {
+			appendEntry: (type: string, data: unknown) => {
+				reopened.appendCustomEntry(type, data);
+			},
+		};
 		const ctx = { cwd, sessionManager: reopened, ui: { notify: vi.fn() } };
 		if (operation === "resume") {
 			await expect(select(sessionRoot, scopeKey)).rejects.toThrow(`link or non-directory: ${linked}`);
@@ -687,7 +916,9 @@ describe("installed SDK root migration with real SQLite", () => {
 			const failed = SessionManager.open(manager.getSessionFile()!).getEntries().at(-1);
 			const result = failed?.type === "custom" ? cleanupTests.parseCleanupEntryData(failed.data) : undefined;
 			expect(failed).toMatchObject({ data: { action: "delete", phase: "result", deletedAgentIds: [] } });
-			expect(result?.failedAgentIds).toEqual([{ agentId, error: `Cursor local store path contains a link or non-directory: ${linked}` }]);
+			expect(result?.failedAgentIds).toEqual([
+				{ agentId, error: `Cursor local store path contains a link or non-directory: ${linked}` },
+			]);
 		}
 		// This is a post-getter boundary, unlike the prefix preflight table.
 		expect(getter).toHaveBeenCalledOnce();
@@ -699,126 +930,200 @@ describe("installed SDK root migration with real SQLite", () => {
 		if (operation !== "resume") {
 			// Reopen the actual durable ledger; the SAME candidate must remain eligible.
 			const repaired = SessionManager.open(manager.getSessionFile()!);
-			const retryPi = { appendEntry: (type: string, data: unknown) => { repaired.appendCustomEntry(type, data); } };
+			const retryPi = {
+				appendEntry: (type: string, data: unknown) => {
+					repaired.appendCustomEntry(type, data);
+				},
+			};
 			const retryCtx = { cwd, sessionManager: repaired, ui: { notify: vi.fn() } };
 			await runCursorSessionAgentCleanupCommand(retryPi, "--dry-run", retryCtx);
-			expect(repaired.getEntries().at(-1)).toMatchObject({ data: { candidateAgentIds: [agentId], protectedAgentIds: ["agent-active"] } });
+			expect(repaired.getEntries().at(-1)).toMatchObject({
+				data: { candidateAgentIds: [agentId], protectedAgentIds: ["agent-active"] },
+			});
 			await runCursorSessionAgentCleanupCommand(retryPi, "--yes", retryCtx);
 			expect(remove).toHaveBeenCalledOnce();
 			expect(remove).toHaveBeenCalledWith(agentId, expect.objectContaining({ cwd }));
-			expect(SessionManager.open(manager.getSessionFile()!).getEntries().at(-1)).toMatchObject({ data: {
-				phase: "result", deletedAgentIds: [agentId], protectedAgentIds: ["agent-active"],
-			} });
+			expect(SessionManager.open(manager.getSessionFile()!).getEntries().at(-1)).toMatchObject({
+				data: {
+					phase: "result",
+					deletedAgentIds: [agentId],
+					protectedAgentIds: ["agent-active"],
+				},
+			});
 			open.mockRestore();
 			const owned = await SqliteLocalAgentStore.open({ workspaceRef: cwd, stateRoot: toNamespacedPath(sessionRoot) });
 			try {
 				expect(await owned.agents.get({ agentId })).toBeNull();
 				expect(await owned.agents.get({ agentId: "agent-active" })).toMatchObject({ cwd });
-			} finally { await owned.dispose(); }
+			} finally {
+				await owned.dispose();
+			}
 			await assertHistory(sessionRoot, "agent-active");
 		}
 		expect(fileHashes(outside)).toEqual(before);
 		await assertHistory(outsideHistory);
 	});
 
-	it.each(["complete", "reject"] as const)("a reopened cleanup ledger requires successful runtime disposal before deleting its handle (%s)", async disposal => {
-		const manager = SessionManager.create(cwd, join(home, "pi-sessions"));
-		manager.appendMessage({ role: "user", content: "saved branch", timestamp: 1 });
-		const scopeKey = cursorSessionScopeKeyForManager(manager);
-		const sessionRoot = buildCursorSessionStateRoot(currentRoot, scopeKey);
-		await seed(sessionRoot);
-		await seed(sessionRoot, "agent-active");
-		recordCleanupCandidate(manager, sessionRoot);
-		const lease = await acquireSessionCursorAgent({
-			apiKey: "offline-fixture-only", agentMode: "agent", cwd, modelSelection: { id: "fixture" },
-			scope: { cwd, scopeKey, persistentScopeKey: scopeKey, sessionFile: manager.getSessionFile(), sessionId: manager.getSessionId(),
-				sessionName: undefined, projectTrusted: false, generation: 0 },
-			// The installed SDK's public resume without model/API key is offline.
-			createAgent: options => Agent.resume(agentId, { local: options?.local, tools: [] }),
-		});
-		const reopened = SessionManager.open(manager.getSessionFile()!);
-		const pi = { appendEntry: (type: string, data: unknown) => { reopened.appendCustomEntry(type, data); } };
-		const ctx = { cwd, sessionManager: reopened, ui: { notify: vi.fn() } };
-		const remove = vi.fn((id: string, options?: { cwd?: string; store?: import("@cursor/sdk").LocalAgentStore }) => Agent.delete(id, options));
-		cleanupTests.setSdkOperations({ delete: remove });
-		const failedDisposal = disposal === "reject" ? vi.spyOn(lease.agent, Symbol.asyncDispose).mockRejectedValueOnce(new Error("disposal failed")) : undefined;
-		try {
+	it.each(["complete", "reject"] as const)(
+		"a reopened cleanup ledger requires successful runtime disposal before deleting its handle (%s)",
+		async (disposal) => {
+			const manager = SessionManager.create(cwd, join(home, "pi-sessions"));
+			manager.appendMessage({ role: "user", content: "saved branch", timestamp: 1 });
+			const scopeKey = cursorSessionScopeKeyForManager(manager);
+			const sessionRoot = buildCursorSessionStateRoot(currentRoot, scopeKey);
+			await seed(sessionRoot);
+			await seed(sessionRoot, "agent-active");
+			recordCleanupCandidate(manager, sessionRoot);
+			const lease = await acquireSessionCursorAgent({
+				apiKey: "offline-fixture-only",
+				agentMode: "agent",
+				cwd,
+				modelSelection: { id: "fixture" },
+				scope: {
+					cwd,
+					scopeKey,
+					persistentScopeKey: scopeKey,
+					sessionFile: manager.getSessionFile(),
+					sessionId: manager.getSessionId(),
+					sessionName: undefined,
+					projectTrusted: false,
+					generation: 0,
+				},
+				// The installed SDK's public resume without model/API key is offline.
+				createAgent: (options) => Agent.resume(agentId, { ...(options?.local && { local: options.local }), tools: [] }),
+			});
+			const reopened = SessionManager.open(manager.getSessionFile()!);
+			const pi = {
+				appendEntry: (type: string, data: unknown) => {
+					reopened.appendCustomEntry(type, data);
+				},
+			};
+			const ctx = { cwd, sessionManager: reopened, ui: { notify: vi.fn() } };
+			const remove = vi.fn((id: string, options?: { cwd?: string; store?: import("@cursor/sdk").LocalAgentStore }) =>
+				Agent.delete(id, options),
+			);
+			cleanupTests.setSdkOperations({ delete: remove });
+			const failedDisposal =
+				disposal === "reject"
+					? vi.spyOn(lease.agent, Symbol.asyncDispose).mockRejectedValueOnce(new Error("disposal failed"))
+					: undefined;
+			try {
+				await runCursorSessionAgentCleanupCommand(pi, "--yes", ctx);
+				expect(remove).not.toHaveBeenCalled();
+				expect(reopened.getEntries().at(-1)).toMatchObject({
+					data: {
+						deletedAgentIds: [],
+						failedAgentIds: [{ agentId, error: "Cursor local agent is still owned by an active runtime" }],
+					},
+				});
+				expect(await lease.store.agents.get({ agentId })).toMatchObject({ agentId, cwd });
+				expect(await lease.store.runs.get({ agentId, runId: `run-${agentId}` })).toMatchObject({
+					result: "retained answer",
+				});
+			} finally {
+				await disposeSessionCursorAgent(lease.scopeKey);
+			}
 			await runCursorSessionAgentCleanupCommand(pi, "--yes", ctx);
-			expect(remove).not.toHaveBeenCalled();
-			expect(reopened.getEntries().at(-1)).toMatchObject({ data: {
-				deletedAgentIds: [], failedAgentIds: [{ agentId, error: "Cursor local agent is still owned by an active runtime" }],
-			} });
-			expect(await lease.store.agents.get({ agentId })).toMatchObject({ agentId, cwd });
-			expect(await lease.store.runs.get({ agentId, runId: `run-${agentId}` })).toMatchObject({ result: "retained answer" });
-		} finally { await disposeSessionCursorAgent(lease.scopeKey); }
-		await runCursorSessionAgentCleanupCommand(pi, "--yes", ctx);
-		if (failedDisposal) {
-			expect(remove).not.toHaveBeenCalled();
-			failedDisposal.mockRestore();
-			await lease.agent[Symbol.asyncDispose]();
-		} else {
-			expect(remove).toHaveBeenCalledOnce();
-			expect(SessionManager.open(manager.getSessionFile()!).getEntries().at(-1)).toMatchObject({ data: { deletedAgentIds: [agentId] } });
-		}
-		await assertHistory(sessionRoot, "agent-active");
-	});
+			if (failedDisposal) {
+				expect(remove).not.toHaveBeenCalled();
+				failedDisposal.mockRestore();
+				await lease.agent[Symbol.asyncDispose]();
+			} else {
+				expect(remove).toHaveBeenCalledOnce();
+				expect(SessionManager.open(manager.getSessionFile()!).getEntries().at(-1)).toMatchObject({
+					data: { deletedAgentIds: [agentId] },
+				});
+			}
+			await assertHistory(sessionRoot, "agent-active");
+		},
+	);
 
 	it.each(["ordinary", "concurrent-first", "delete-failure"] as const)(
-		"retains exact persisted cleanup ownership and releases it after %s", async (kind) => {
-		const manager = SessionManager.create(cwd, join(home, "pi-sessions"));
-		manager.appendMessage({ role: "user", content: "saved branch", timestamp: 1 });
-		const scopeKey = cursorSessionScopeKeyForManager(manager);
-		const old = buildCursorSessionStateRoot(legacyRoot, scopeKey);
-		await seed(old);
-		await seed(old, "agent-active");
-		recordCleanupCandidate(manager, old);
-		// Reopen the real native ledger; the retained old identity must not strand cleanup.
-		const reopened = SessionManager.open(manager.getSessionFile()!);
-		if (kind !== "ordinary") {
-			const realRename = fs.renameSync;
-			vi.spyOn(fs, "renameSync").mockImplementationOnce(() => {
-				throw Object.assign(new Error("rename temporarily denied"), { code: "EACCES" });
-			}).mockImplementation(realRename);
-			syncBuiltinESMExports();
-		}
-		if (kind === "delete-failure") cleanupTests.setSdkOperations({
-			delete: async () => { throw new Error("delete temporarily denied"); },
-		});
-		const cleanup = runCursorSessionAgentCleanupCommand({
-			appendEntry: (type, data) => { reopened.appendCustomEntry(type, data); },
-		}, "--yes", { cwd, sessionManager: reopened, ui: { notify: vi.fn() } });
-		if (kind === "concurrent-first") {
-			const selection = await select(old, scopeKey, "agent-active");
-			try {
-				await cleanup;
-				assert(selection.persistent);
-				assert(selection.identities.domain === "default");
-				expect(selection.identities.defaultStore.stateRoot).toBe(legacyRoot);
-				expect(selection.resumeAttemptAllowed).toBe(true);
-				expect(await selection.sessionStore.store.agents.get({ agentId: "agent-active" })).toMatchObject({ cwd });
-				expect(existsSync(currentRoot)).toBe(false);
-			} finally { await selection.sessionStore.dispose(); }
-		} else { await cleanup; }
-		// Both cleanup success and failure must release derivation/store ownership:
-		// this acquisition retries the real rename and can publicly resume history.
-		const selection = await select(old, scopeKey, "agent-active");
-		await selection.sessionStore.dispose();
-		const migrated = buildCursorSessionStateRoot(currentRoot, scopeKey);
-		const opened = await SqliteLocalAgentStore.open({ workspaceRef: cwd, stateRoot: toNamespacedPath(migrated) });
-		try {
-			if (kind === "delete-failure") {
-				expect(await opened.agents.get({ agentId })).toMatchObject({ agentId });
-				expect(reopened.getEntries().at(-1)).toMatchObject({ data: {
-					deletedAgentIds: [], failedAgentIds: [{ agentId, error: "delete temporarily denied" }],
-				} });
-			} else {
-				expect(await opened.agents.get({ agentId })).toBeNull();
-				expect(await opened.checkpoints.get({ agentId, blobId: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" })).toBeNull();
-				expect((await opened.runEvents.list({ runId: `run-${agentId}` })).items).toEqual([]);
-				expect(reopened.getEntries().at(-1)).toMatchObject({ data: { deletedAgentIds: [agentId], protectedAgentIds: ["agent-active"] } });
+		"retains exact persisted cleanup ownership and releases it after %s",
+		async (kind) => {
+			const manager = SessionManager.create(cwd, join(home, "pi-sessions"));
+			manager.appendMessage({ role: "user", content: "saved branch", timestamp: 1 });
+			const scopeKey = cursorSessionScopeKeyForManager(manager);
+			const old = buildCursorSessionStateRoot(legacyRoot, scopeKey);
+			await seed(old);
+			await seed(old, "agent-active");
+			recordCleanupCandidate(manager, old);
+			// Reopen the real native ledger; the retained old identity must not strand cleanup.
+			const reopened = SessionManager.open(manager.getSessionFile()!);
+			if (kind !== "ordinary") {
+				const realRename = fs.renameSync;
+				vi.spyOn(fs, "renameSync")
+					.mockImplementationOnce(() => {
+						throw Object.assign(new Error("rename temporarily denied"), { code: "EACCES" });
+					})
+					.mockImplementation(realRename);
+				syncBuiltinESMExports();
 			}
-			expect(await opened.agents.get({ agentId: "agent-active" })).toMatchObject({ agentId: "agent-active" });
-		} finally { await opened.dispose(); }
-		await assertHistory(migrated, "agent-active");
-	});
+			if (kind === "delete-failure") {
+				cleanupTests.setSdkOperations({
+					delete: async () => {
+						throw new Error("delete temporarily denied");
+					},
+				});
+			}
+			const cleanup = runCursorSessionAgentCleanupCommand(
+				{
+					appendEntry: (type, data) => {
+						reopened.appendCustomEntry(type, data);
+					},
+				},
+				"--yes",
+				{ cwd, sessionManager: reopened, ui: { notify: vi.fn() } },
+			);
+			if (kind === "concurrent-first") {
+				const selection = await select(old, scopeKey, "agent-active");
+				try {
+					await cleanup;
+					assert(selection.persistent);
+					assert(selection.identities.domain === "default");
+					expect(selection.identities.defaultStore.stateRoot).toBe(legacyRoot);
+					expect(selection.resumeAttemptAllowed).toBe(true);
+					expect(await selection.sessionStore.store.agents.get({ agentId: "agent-active" })).toMatchObject({ cwd });
+					expect(existsSync(currentRoot)).toBe(false);
+				} finally {
+					await selection.sessionStore.dispose();
+				}
+			} else {
+				await cleanup;
+			}
+			// Both cleanup success and failure must release derivation/store ownership:
+			// this acquisition retries the real rename and can publicly resume history.
+			const selection = await select(old, scopeKey, "agent-active");
+			await selection.sessionStore.dispose();
+			const migrated = buildCursorSessionStateRoot(currentRoot, scopeKey);
+			const opened = await SqliteLocalAgentStore.open({ workspaceRef: cwd, stateRoot: toNamespacedPath(migrated) });
+			try {
+				if (kind === "delete-failure") {
+					expect(await opened.agents.get({ agentId })).toMatchObject({ agentId });
+					expect(reopened.getEntries().at(-1)).toMatchObject({
+						data: {
+							deletedAgentIds: [],
+							failedAgentIds: [{ agentId, error: "delete temporarily denied" }],
+						},
+					});
+				} else {
+					expect(await opened.agents.get({ agentId })).toBeNull();
+					expect(
+						await opened.checkpoints.get({
+							agentId,
+							blobId: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+						}),
+					).toBeNull();
+					expect((await opened.runEvents.list({ runId: `run-${agentId}` })).items).toEqual([]);
+					expect(reopened.getEntries().at(-1)).toMatchObject({
+						data: { deletedAgentIds: [agentId], protectedAgentIds: ["agent-active"] },
+					});
+				}
+				expect(await opened.agents.get({ agentId: "agent-active" })).toMatchObject({ agentId: "agent-active" });
+			} finally {
+				await opened.dispose();
+			}
+			await assertHistory(migrated, "agent-active");
+		},
+	);
 });

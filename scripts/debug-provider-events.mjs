@@ -16,11 +16,7 @@ import {
 	parseArgv,
 	requireApiKey,
 } from "./lib/cursor-cli-args.mjs";
-import {
-	CHILD_PROCESS_TREE_SPAWN_OPTIONS,
-	parseJsonLines,
-	terminateChild,
-} from "./lib/cursor-child-process.mjs";
+import { CHILD_PROCESS_TREE_SPAWN_OPTIONS, parseJsonLines, terminateChild } from "./lib/cursor-child-process.mjs";
 import { scrubSensitiveText } from "../shared/cursor-sensitive-text.mjs";
 import { createScriptFail } from "./lib/cursor-script-fail.mjs";
 import { ensureBuilt } from "./lib/ensure-built.mjs";
@@ -131,7 +127,9 @@ function readCaptureSummary(artifactDir, stderr) {
 	} catch {
 		for (const line of stderr.split("\n").reverse()) {
 			const markerIndex = line.indexOf(SDK_EVENT_DEBUG_LOG_PREFIX);
-			if (markerIndex === -1) continue;
+			if (markerIndex === -1) {
+				continue;
+			}
 			const payload = line.slice(markerIndex + SDK_EVENT_DEBUG_LOG_PREFIX.length).trim();
 			try {
 				return JSON.parse(payload);
@@ -188,13 +186,17 @@ export function backfillPiSessionSnapshot(captureSummary, artifactDir, sessionDi
 }
 
 export async function waitForDebugPiExit(child, timeoutMs) {
-	if (child.exitCode !== null || child.signalCode !== null) return;
+	if (child.exitCode !== null || child.signalCode !== null) {
+		return;
+	}
 	// Node converts delays above 2^31 - 1 ms to 1 ms.
 	const signal = AbortSignal.timeout(Math.min(Math.max(1, Math.trunc(timeoutMs)), 2 ** 31 - 1));
 	try {
 		await once(child, "exit", { signal });
 	} catch (error) {
-		if (!signal.aborted) throw error;
+		if (!signal.aborted) {
+			throw error;
+		}
 	}
 }
 
@@ -202,10 +204,14 @@ export async function runDebugProviderEvents(args, envInput = process.env) {
 	if (args.promptFile) {
 		args.prompt = readFileSync(args.promptFile, "utf8");
 	}
-	if (!args.prompt?.trim()) fail("--prompt or --prompt-file is required");
+	if (!args.prompt?.trim()) {
+		fail("--prompt or --prompt-file is required");
+	}
 	args.apiKey = requireApiKey(args, envInput, fail);
 	const timeoutMs = Number(envInput.PI_PROVIDER_EVENT_DEBUG_TIMEOUT_MS ?? 600_000);
-	if (!Number.isFinite(timeoutMs)) fail("PI_PROVIDER_EVENT_DEBUG_TIMEOUT_MS must be a finite number of milliseconds");
+	if (!Number.isFinite(timeoutMs)) {
+		fail("PI_PROVIDER_EVENT_DEBUG_TIMEOUT_MS must be a finite number of milliseconds");
+	}
 
 	const artifactDir = args.out ?? defaultOutDir(args.cwd);
 	const sessionDir = args.sessionDir ?? join(artifactDir, "session");
@@ -251,7 +257,9 @@ export async function runDebugProviderEvents(args, envInput = process.env) {
 	});
 
 	const send = (obj) => {
-		if (!child.stdin.writable) fail("pi stdin closed before prompt could be sent");
+		if (!child.stdin.writable) {
+			fail("pi stdin closed before prompt could be sent");
+		}
 		child.stdin.write(`${JSON.stringify(obj)}\n`);
 	};
 
@@ -304,12 +312,16 @@ export async function runDebugProviderEvents(args, envInput = process.env) {
 			waitResultRecorded: captureSummary.waitResultRecorded,
 		};
 	} finally {
-		if (!closed) await terminateChild(child);
+		if (!closed) {
+			await terminateChild(child);
+		}
 	}
 }
 
 function envFlag(raw, defaultValue) {
-	if (raw === undefined || raw === "") return defaultValue;
+	if (raw === undefined || raw === "") {
+		return defaultValue;
+	}
 	return raw;
 }
 

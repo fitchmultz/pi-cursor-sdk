@@ -25,10 +25,7 @@ import {
 	cursorLiveRuns,
 	getActiveCursorLiveRunForCurrentScope,
 } from "./cursor-provider-live-run-drain.js";
-import {
-	getCursorProviderAgentModeOrThrow,
-	getEffectiveFastForModelId,
-} from "./cursor-state.js";
+import { getCursorProviderAgentModeOrThrow, getEffectiveFastForModelId } from "./cursor-state.js";
 import { resolveEffectiveCursorConfig } from "./cursor-runtime-state.js";
 import type { CursorResolvedSdkConfig } from "./cursor-config.js";
 import { buildCursorCustomSubagentDefinitions } from "./cursor-custom-subagent-definitions.js";
@@ -42,10 +39,7 @@ import {
 import { inspectCursorCloudLocalState } from "./cursor-cloud-local-state.js";
 import { getCursorSessionProjectTrusted } from "./cursor-session-scope.js";
 import { resolveCursorPiToolBridgeEnabled } from "./cursor-pi-tool-bridge-env.js";
-import {
-	buildCursorToolManifestText,
-	resolveCursorToolManifestEnabled,
-} from "./cursor-tool-manifest.js";
+import { buildCursorToolManifestText, resolveCursorToolManifestEnabled } from "./cursor-tool-manifest.js";
 import { isCursorNativeToolDisplayRuntimeEnabled } from "./cursor-native-tool-display-state.js";
 import { createCursorCloudLifecyclePersistenceError } from "./cursor-cloud-lifecycle.js";
 import { fingerprintApiKey } from "./model-list-cache.js";
@@ -65,10 +59,10 @@ import { prepareCursorSummaryProviderTurn } from "./cursor-provider-turn-summary
 
 export interface PrepareCursorProviderTurnParams {
 	params: CursorProviderTurnRunnerParams;
-	backgroundFollowUp?: CursorBackgroundFollowUp;
+	backgroundFollowUp?: CursorBackgroundFollowUp | undefined;
 	cwd: string;
 	resolvedApiKey: string;
-	teamId?: number;
+	teamId?: number | undefined;
 	sdkEventDebug: CursorSdkEventDebugSink | undefined;
 	throwIfAborted: () => void;
 	/** Snapshot resolved once by the runner before draining; reused unchanged through prepare. */
@@ -86,8 +80,14 @@ interface PrepareCursorProviderTurnContext extends PrepareCursorProviderTurnPara
 	customSubagentNames: string[] | undefined;
 }
 
-function buildCursorCloudPromptContext(context: Context, handoff: "fresh" | "bootstrap" | "never", nativeSourceRoles?: readonly string[]): Context {
-	if (handoff === "bootstrap") return context;
+function buildCursorCloudPromptContext(
+	context: Context,
+	handoff: "fresh" | "bootstrap" | "never",
+	nativeSourceRoles?: readonly string[],
+): Context {
+	if (handoff === "bootstrap") {
+		return context;
+	}
 	// Fresh cloud runs omit history, not the current Pi instructions. Replay before
 	// selecting the user message, otherwise transcript-only inputs lose the prompt.
 	const current = resolveCursorPiContext(context);
@@ -96,16 +96,17 @@ function buildCursorCloudPromptContext(context: Context, handoff: "fresh" | "boo
 		const { start } = getCursorPendingInput(messages, nativeSourceRoles);
 		return { ...current, messages: messages.slice(start) };
 	}
-	for (let index = messages.length - 1; index >= 0; index -= 1) {
-		const message = messages[index];
-		if (message.role === "user") return { ...current, messages: [message] };
-	}
-	return { ...current, messages: messages.slice(-1) };
+	const user = messages.findLast((message) => message.role === "user");
+	return { ...current, messages: user ? [user] : messages.slice(-1) };
 }
 
 const CLOUD_SEND_PLAN: CursorSessionSendPlan = { mode: "bootstrap", resetAgent: false, reason: "initial" };
 
-export function resolveCursorProviderTurnConfig(cwd: string, projectTrusted = getCursorSessionProjectTrusted(), scopeKey?: string) {
+export function resolveCursorProviderTurnConfig(
+	cwd: string,
+	projectTrusted = getCursorSessionProjectTrusted(),
+	scopeKey?: string,
+) {
 	return resolveEffectiveCursorConfig({ cwd, projectTrusted, scopeKey });
 }
 
@@ -135,7 +136,19 @@ function buildLocalCursorProviderTurnLifecycle(
 async function prepareCursorCloudProviderTurn(
 	prepareParams: PrepareCursorProviderTurnContext,
 ): Promise<CloudCursorProviderTurnPrepareResult> {
-	const { params, cwd, resolvedApiKey, sdkEventDebug, throwIfAborted, resolvedConfig, agentMode, selection, fastEnabled, agents, customSubagentNames } = prepareParams;
+	const {
+		params,
+		cwd,
+		resolvedApiKey,
+		sdkEventDebug,
+		throwIfAborted,
+		resolvedConfig,
+		agentMode,
+		selection,
+		fastEnabled,
+		agents,
+		customSubagentNames,
+	} = prepareParams;
 	const { model, context, options } = params;
 
 	let restoreCursorSdkOutputFilter: (() => void) | undefined;
@@ -144,30 +157,40 @@ async function prepareCursorCloudProviderTurn(
 
 	try {
 		const localState = resolvedConfig.cloud.allowLocalState.value
-			? { insideGitRepo: false } as const
+			? ({ insideGitRepo: false } as const)
 			: await inspectCursorCloudLocalState(cwd, {
-				repo: resolvedConfig.cloud.repo.value,
-				branch: resolvedConfig.cloud.branch.value,
-				signal: options?.signal,
-			});
+					repo: resolvedConfig.cloud.repo.value,
+					branch: resolvedConfig.cloud.branch.value,
+					signal: options?.signal,
+				});
 		throwIfAborted();
 		const preflight = preflightCursorCloudRuntime({
 			resolvedConfig,
 			localState,
 			hasPriorContext: getCursorConversationMessages(context).length > 1,
 		});
-		if (!preflight.ok) throw new Error(formatCursorCloudPreflightError(preflight));
+		if (!preflight.ok) {
+			throw new Error(formatCursorCloudPreflightError(preflight));
+		}
 		if (getActiveCursorLiveRunForCurrentScope(params.scope.scopeKey)) {
-			throw new Error("Cursor cloud runtime cannot start while a local Cursor live run is pending; finish or abort the local run, then retry.");
+			throw new Error(
+				"Cursor cloud runtime cannot start while a local Cursor live run is pending; finish or abort the local run, then retry.",
+			);
 		}
 
 		const { Agent } = await loadCursorSdk();
 		restoreCursorSdkOutputFilter = installCursorSdkOutputFilter();
-		const promptContext = buildCursorCloudPromptContext(context, resolvedConfig.cloud.contextHandoff.value, params.request.nativeSourceRoles);
+		const promptContext = buildCursorCloudPromptContext(
+			context,
+			resolvedConfig.cloud.contextHandoff.value,
+			params.request.nativeSourceRoles,
+		);
 		const nativeSourceRoles = params.request.nativeSourceRoles;
 		const promptOptions = {
 			...getCursorPromptOptions(model),
-			nativeSourceRoles: nativeSourceRoles?.slice(nativeSourceRoles.length - getCursorConversationMessages(promptContext).length),
+			nativeSourceRoles: nativeSourceRoles?.slice(
+				nativeSourceRoles.length - getCursorConversationMessages(promptContext).length,
+			),
 			agentMode,
 			includePiBridgeGuidance: false,
 			includePiAskQuestionGuidance: false,
@@ -175,15 +198,17 @@ async function prepareCursorCloudProviderTurn(
 		const prompt = buildCursorPrompt(promptContext, promptOptions);
 		const promptInputTokens = estimateCursorPromptTokens(prompt, promptOptions);
 		const agent = await suppressCursorSdkOutput(() =>
-			Agent.create(buildCursorCloudAgentOptions({
-				apiKey: resolvedApiKey,
-				teamId: prepareParams.teamId,
-				modelSelection: selection,
-				agentMode,
-				resolvedConfig,
-				name: params.scope.sessionName,
-				agents,
-			})),
+			Agent.create(
+				buildCursorCloudAgentOptions({
+					apiKey: resolvedApiKey,
+					teamId: prepareParams.teamId,
+					modelSelection: selection,
+					agentMode,
+					resolvedConfig,
+					name: params.scope.sessionName,
+					agents,
+				}),
+			),
 		);
 		cloudAgentForCleanup = agent;
 		if (!params.recordCloudLifecycle({ agentId: agent.agentId }, resolvedApiKey, prepareParams.teamId)) {
@@ -234,7 +259,7 @@ async function prepareCursorCloudProviderTurn(
 			cwd,
 			payload: {
 				text: prompt.text,
-				images: prompt.images.length > 0 ? prompt.images : undefined,
+				...(prompt.images.length > 0 ? { images: prompt.images } : {}),
 			},
 			meta: {
 				sendPlan: CLOUD_SEND_PLAN,
@@ -264,7 +289,20 @@ async function prepareCursorCloudProviderTurn(
 async function prepareCursorLocalProviderTurn(
 	prepareParams: PrepareCursorProviderTurnContext,
 ): Promise<LocalCursorProviderTurnPrepareResult> {
-	const { params, cwd, resolvedApiKey, sdkEventDebug, throwIfAborted, resolvedConfig, agentMode, selection, fastEnabled, agents, customSubagentNames, nativeToolsEnabled } = prepareParams;
+	const {
+		params,
+		cwd,
+		resolvedApiKey,
+		sdkEventDebug,
+		throwIfAborted,
+		resolvedConfig,
+		agentMode,
+		selection,
+		fastEnabled,
+		agents,
+		customSubagentNames,
+		nativeToolsEnabled,
+	} = prepareParams;
 	const { model, context, options } = params;
 
 	let restoreCursorSdkOutputFilter: (() => void) | undefined;
@@ -280,10 +318,7 @@ async function prepareCursorLocalProviderTurn(
 		};
 		const sdk = await loadCursorSdk();
 		const { Agent } = sdk;
-		const useHttp1ForAgent = configureCursorSdkHttp1(
-			sdk,
-			resolvedConfig.local.useHttp1ForAgent,
-		);
+		const useHttp1ForAgent = configureCursorSdkHttp1(sdk, resolvedConfig.local.useHttp1ForAgent);
 
 		installCursorMcpToolTimeoutOverride();
 		restoreCursorSdkOutputFilter = installCursorSdkOutputFilter();
@@ -347,7 +382,12 @@ async function prepareCursorLocalProviderTurn(
 		};
 		const { backgroundFollowUp } = prepareParams;
 		const history = cursorHistoryContext(context, params.request);
-		let sendPlan = planCursorSessionSend(sessionAgentLease.sendState, history, params.request.nativeSourceRoles, backgroundFollowUp?.persistedIndexes);
+		let sendPlan = planCursorSessionSend(
+			sessionAgentLease.sendState,
+			history,
+			params.request.nativeSourceRoles,
+			backgroundFollowUp?.persistedIndexes,
+		);
 		if (sessionAgentLease.created && sessionAgentLease.resumed && sendPlan.mode === "incremental") {
 			sendPlan = { mode: "bootstrap", resetAgent: false, reason: "process_resume" };
 		}
@@ -361,12 +401,17 @@ async function prepareCursorLocalProviderTurn(
 		}
 		const promptOptions = buildPromptOptions(sendPlan);
 		const bootstrap = sendPlan.mode === "bootstrap";
-		const prompt = buildCursorSessionSendPrompt(backgroundFollowUp ? history : context, promptOptions, sendPlan, backgroundFollowUp);
+		const prompt = buildCursorSessionSendPrompt(
+			backgroundFollowUp ? history : context,
+			promptOptions,
+			sendPlan,
+			backgroundFollowUp,
+		);
 		const agent = sessionAgentLease.agent;
 		const bridgeRun = sessionAgentLease.bridgeRun;
 		const sendPayload = {
 			text: prompt.text,
-			images: prompt.images.length > 0 ? prompt.images : undefined,
+			...(prompt.images.length > 0 ? { images: prompt.images } : {}),
 		};
 		const sessionBridgeRun = bridgeRun;
 		const promptInputTokens = estimateCursorPromptTokens(prompt, promptOptions);
@@ -401,7 +446,7 @@ async function prepareCursorLocalProviderTurn(
 		const useLiveRun = useNativeToolReplay || bridgeRun !== undefined;
 		liveRun = useLiveRun
 			? cursorLiveRuns.start({
-					id: useNativeToolReplay ? nativeReplayId : bridgeRun?.id ?? nativeReplayId,
+					id: useNativeToolReplay ? nativeReplayId : (bridgeRun?.id ?? nativeReplayId),
 					agent,
 					seenBackground: backgroundFollowUp?.seen,
 					nativeToolsEnabled,
@@ -431,7 +476,9 @@ async function prepareCursorLocalProviderTurn(
 			liveRun,
 			useNativeToolReplay,
 			activeToolNames,
-			registeredToolNames: params.nativeDisplay ? new Set(params.nativeDisplay.registeredNativeToolSources.keys()) : undefined,
+			registeredToolNames: params.nativeDisplay
+				? new Set(params.nativeDisplay.registeredNativeToolSources.keys())
+				: undefined,
 			nativeReplayId,
 			textDeltas,
 			debugRecorder: sdkEventDebug,
@@ -465,9 +512,7 @@ async function prepareCursorLocalProviderTurn(
 			localForce: resolvedConfig.local.force,
 			restoreCursorSdkOutputFilter,
 			lifecycle: buildLocalCursorProviderTurnLifecycle(sessionAgentLease, sessionAgentScopeKey),
-			runtime: liveRun
-				? { kind: "live", liveRun, turnCoordinator }
-				: { kind: "direct", turnCoordinator },
+			runtime: liveRun ? { kind: "live", liveRun, turnCoordinator } : { kind: "direct", turnCoordinator },
 		};
 	} finally {
 		if (!completed) {
@@ -493,13 +538,18 @@ export async function prepareCursorProviderTurn(
 
 	const billingFingerprint = fingerprintApiKey(prepareParams.resolvedApiKey, prepareParams.teamId);
 	invalidateCursorModelMetadataForCredential(billingFingerprint, prepareParams.teamId);
-	const fastEnabled = resolvedConfig.runtime.value === "cloud" ? undefined : getEffectiveFastForModelId(model.id, params.scope.settingsScopeKey ?? params.scope.scopeKey);
+	const fastEnabled =
+		resolvedConfig.runtime.value === "cloud"
+			? undefined
+			: getEffectiveFastForModelId(model.id, params.scope.settingsScopeKey ?? params.scope.scopeKey);
 	const selection = buildCursorModelSelection(model.id, options?.reasoning ?? "off", fastEnabled);
 	// Only a receipt-less call has to be kept away from tools. A receipt-backed compaction
 	// or tree request is an ordinary owned turn, and cloud already served those on the
 	// conversation path, so the guard below must not touch them.
 	if (params.request.receiptless && resolvedConfig.runtime.value !== "local") {
-		throw new Error("Cursor receipt-less side calls are only served on the local runtime; Cursor Cloud has no tool-less turn. Select local runtime or route the call to another provider.");
+		throw new Error(
+			"Cursor receipt-less side calls are only served on the local runtime; Cursor Cloud has no tool-less turn. Select local runtime or route the call to another provider.",
+		);
 	}
 	// A receiptless side call has no tool surface and no pooled agent, so it takes the
 	// summary path even though its purpose is "normal".
@@ -509,7 +559,15 @@ export async function prepareCursorProviderTurn(
 	const agentMode = getCursorProviderAgentModeOrThrow(params.scope.scopeKey);
 	const agents = buildCursorCustomSubagentDefinitions(resolvedConfig.subagents.value);
 	const customSubagentNames = agents ? Object.keys(agents) : undefined;
-	const context: PrepareCursorProviderTurnContext = { ...prepareParams, billingFingerprint, agentMode, selection, fastEnabled, agents, customSubagentNames };
+	const context: PrepareCursorProviderTurnContext = {
+		...prepareParams,
+		billingFingerprint,
+		agentMode,
+		selection,
+		fastEnabled,
+		agents,
+		customSubagentNames,
+	};
 
 	return resolvedConfig.runtime.value === "cloud"
 		? prepareCursorCloudProviderTurn(context)

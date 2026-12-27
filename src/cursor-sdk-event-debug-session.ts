@@ -1,6 +1,8 @@
 import { hash as sha256 } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { Type, type Static } from "typebox";
+import { Value } from "typebox/value";
 import {
 	CURSOR_SDK_EVENT_DEBUG_RUN_DIR_ENV,
 	CURSOR_SDK_EVENT_DEBUG_SESSION_DIR_ENV,
@@ -17,20 +19,23 @@ interface CursorSdkEventDebugSessionState {
 	turnCounter: number;
 }
 
-interface CursorSdkEventDebugSessionManifest {
-	sessionKey: string;
-	sessionFile?: string;
-	sessionDir: string;
-	createdAt: string;
-	updatedAt: string;
-	turns: Array<{
-		turn: number;
-		artifactDir: string;
-		startedAt: string;
-		finalizedAt?: string;
-		summary?: Record<string, unknown>;
-	}>;
-}
+const SessionManifest = Type.Object({
+	sessionKey: Type.String(),
+	sessionFile: Type.Optional(Type.String()),
+	sessionDir: Type.String(),
+	createdAt: Type.String(),
+	updatedAt: Type.String(),
+	turns: Type.Array(
+		Type.Object({
+			turn: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
+			artifactDir: Type.String(),
+			startedAt: Type.String(),
+			finalizedAt: Type.Optional(Type.String()),
+			summary: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+		}),
+	),
+});
+type CursorSdkEventDebugSessionManifest = Static<typeof SessionManifest>;
 
 export interface CursorSdkEventDebugTurnAllocation {
 	artifactDir: string;
@@ -57,7 +62,9 @@ export function slugSessionKey(scopeKey: string): string {
 
 function resolvePinnedRunArtifactDir(runDirOverride: string | undefined): string | undefined {
 	const trimmed = runDirOverride?.trim();
-	if (!trimmed) return undefined;
+	if (!trimmed) {
+		return undefined;
+	}
 	const dir = resolve(trimmed);
 	mkdirSync(dir, { recursive: true });
 	return dir;
@@ -65,7 +72,8 @@ function resolvePinnedRunArtifactDir(runDirOverride: string | undefined): string
 
 function readSessionManifest(sessionDir: string): CursorSdkEventDebugSessionManifest | undefined {
 	try {
-		return JSON.parse(readFileSync(join(sessionDir, SESSION_MANIFEST), "utf8")) as CursorSdkEventDebugSessionManifest;
+		const manifest: unknown = JSON.parse(readFileSync(join(sessionDir, SESSION_MANIFEST), "utf8"));
+		return Value.Check(SessionManifest, manifest) ? manifest : undefined;
 	} catch {
 		return undefined;
 	}
@@ -76,17 +84,17 @@ function writeSessionManifest(sessionDir: string, manifest: CursorSdkEventDebugS
 }
 
 function maxTurnFromManifest(manifest: CursorSdkEventDebugSessionManifest | undefined): number {
-	if (!manifest || manifest.turns.length === 0) return 0;
+	if (!manifest || manifest.turns.length === 0) {
+		return 0;
+	}
 	return manifest.turns.reduce((max, entry) => Math.max(max, entry.turn), 0);
 }
 
-function resolveSessionDebugDir(
-	cwd: string,
-	env: Record<string, string | undefined>,
-	scopeKey: string,
-): string {
+function resolveSessionDebugDir(cwd: string, env: Record<string, string | undefined>, scopeKey: string): string {
 	const pinned = env[CURSOR_SDK_EVENT_DEBUG_SESSION_DIR_ENV]?.trim();
-	if (pinned) return resolve(pinned);
+	if (pinned) {
+		return resolve(pinned);
+	}
 	return join(resolveCursorSdkEventDebugBaseDir(cwd, env), "sessions", slugSessionKey(scopeKey));
 }
 
@@ -119,13 +127,16 @@ export function allocateCursorSdkEventDebugTurn(
 	const existing = readSessionManifest(sessionDir);
 	const manifest: CursorSdkEventDebugSessionManifest = existing ?? {
 		sessionKey: scopeKey,
-		sessionFile: scope.sessionFile,
 		sessionDir,
 		createdAt: new Date().toISOString(),
 		updatedAt: new Date().toISOString(),
 		turns: [],
 	};
-	manifest.sessionFile = scope.sessionFile;
+	if (scope.sessionFile === undefined) {
+		delete manifest.sessionFile;
+	} else {
+		manifest.sessionFile = scope.sessionFile;
+	}
 	manifest.updatedAt = new Date().toISOString();
 	manifest.turns.push({
 		turn: state.turnCounter,
@@ -149,9 +160,13 @@ export function updateCursorSdkEventDebugSessionManifest(
 	summary: Record<string, unknown>,
 ): void {
 	const manifest = readSessionManifest(sessionDir);
-	if (!manifest) return;
+	if (!manifest) {
+		return;
+	}
 	const turnEntry = manifest.turns.find((entry) => entry.artifactDir === artifactDir);
-	if (!turnEntry) return;
+	if (!turnEntry) {
+		return;
+	}
 	turnEntry.finalizedAt = new Date().toISOString();
 	turnEntry.summary = summary;
 	manifest.updatedAt = new Date().toISOString();

@@ -16,13 +16,13 @@ import {
 	asMockCursorRun,
 	textFromToolResultBlock,
 	createExtensionTestContext,
+	toolResultMessage,
 } from "./helpers/cursor-provider-harness.js";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 import { __testUtils as cursorProviderTestUtils } from "../src/cursor-provider.js";
 import { estimateCursorPromptMessageTokens } from "../src/context.js";
 import { __testUtils as nativeToolDisplayTestUtils } from "../src/cursor-native-tool-display-state.js";
 import type { AssistantMessageEvent } from "@earendil-works/pi-ai";
-
 
 describe("streamCursor native replay text and usage", () => {
 	beforeEach(resetCursorProviderTestState);
@@ -41,7 +41,9 @@ describe("streamCursor native replay text and usage", () => {
 				}),
 		);
 		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({ update: { type: "tool-call-started", toolCall: { name: "createPlan", args: {} }, callId: "plan-1" } });
+			opts.onDelta({
+				update: { type: "tool-call-started", toolCall: { name: "createPlan", args: {} }, callId: "plan-1" },
+			});
 			opts.onDelta({
 				update: {
 					type: "tool-call-completed",
@@ -75,7 +77,13 @@ describe("streamCursor native replay text and usage", () => {
 		expect(toolCall!.arguments).toMatchObject({ totalCount: 0 });
 
 		const cursorTool = registeredTools.find((tool) => tool.name === "cursor");
-		const toolResult = await cursorTool!.execute(toolCall!.id, toolCall!.arguments, undefined, undefined, createExtensionTestContext());
+		const toolResult = await cursorTool!.execute(
+			toolCall!.id,
+			toolCall!.arguments,
+			undefined,
+			undefined,
+			createExtensionTestContext(),
+		);
 		expect(textFromToolResultBlock(toolResult.content[0])).toContain("createPlan");
 		expect(toolResult.details).toMatchObject({ variant: "activity", sourceToolName: "createPlan" });
 
@@ -85,15 +93,7 @@ describe("streamCursor native replay text and usage", () => {
 		replayContext.messages = [
 			...replayContext.messages,
 			firstDone.message,
-			{
-				role: "toolResult",
-				toolCallId: toolCall!.id,
-				toolName: "cursor",
-				content: toolResult.content,
-				details: toolResult.details,
-				isError: false,
-				timestamp: 2,
-			},
+			toolResultMessage(toolCall!, toolResult, 2),
 		];
 
 		const replayEvents = await collectEvents(streamCursor(makeModel(), replayContext, { apiKey: "test-key" }));
@@ -120,7 +120,9 @@ describe("streamCursor native replay text and usage", () => {
 		);
 		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
 			opts.onDelta({ update: { type: "text-delta", text: "Compiling the tool inventory and execution status.\n" } });
-			opts.onDelta({ update: { type: "tool-call-started", toolCall: { name: "createPlan", args: {} }, callId: "plan-1" } });
+			opts.onDelta({
+				update: { type: "tool-call-started", toolCall: { name: "createPlan", args: {} }, callId: "plan-1" },
+			});
 			opts.onDelta({
 				update: {
 					type: "tool-call-completed",
@@ -155,22 +157,24 @@ describe("streamCursor native replay text and usage", () => {
 		expect(toolCall!.name).toBe("cursor");
 
 		const cursorTool = registeredTools.find((tool) => tool.name === "cursor");
-		const toolResult = await cursorTool!.execute(toolCall!.id, toolCall!.arguments, undefined, undefined, createExtensionTestContext());
-		resolveRun({ id: "run-1", status: "finished", result: "Final plan:\n1. Summarize available tools.\n2. Report execution status." });
+		const toolResult = await cursorTool!.execute(
+			toolCall!.id,
+			toolCall!.arguments,
+			undefined,
+			undefined,
+			createExtensionTestContext(),
+		);
+		resolveRun({
+			id: "run-1",
+			status: "finished",
+			result: "Final plan:\n1. Summarize available tools.\n2. Report execution status.",
+		});
 
 		const replayContext = makeContext();
 		replayContext.messages = [
 			...replayContext.messages,
 			firstDone.message,
-			{
-				role: "toolResult",
-				toolCallId: toolCall!.id,
-				toolName: "cursor",
-				content: toolResult.content,
-				details: toolResult.details,
-				isError: false,
-				timestamp: 2,
-			},
+			toolResultMessage(toolCall!, toolResult, 2),
 		];
 
 		const replayEvents = await collectEvents(streamCursor(makeModel(), replayContext, { apiKey: "test-key" }));
@@ -227,21 +231,19 @@ describe("streamCursor native replay text and usage", () => {
 		const firstDone = getDoneEvent(firstEvents);
 		const toolCall = firstDone.message.content.find(isToolCallBlock);
 		const cursorTool = registeredTools.find((tool) => tool.name === "cursor");
-		const toolResult = await cursorTool!.execute(toolCall!.id, toolCall!.arguments, undefined, undefined, createExtensionTestContext());
+		const toolResult = await cursorTool!.execute(
+			toolCall!.id,
+			toolCall!.arguments,
+			undefined,
+			undefined,
+			createExtensionTestContext(),
+		);
 
 		const replayContext = makeContext();
 		replayContext.messages = [
 			...replayContext.messages,
 			firstDone.message,
-			{
-				role: "toolResult",
-				toolCallId: toolCall!.id,
-				toolName: "cursor",
-				content: toolResult.content,
-				details: toolResult.details,
-				isError: false,
-				timestamp: 2,
-			},
+			toolResultMessage(toolCall!, toolResult, 2),
 		];
 
 		const replayEvents: AssistantMessageEvent[] = [];
@@ -252,7 +254,9 @@ describe("streamCursor native replay text and usage", () => {
 		const replayDonePromise = (async () => {
 			for await (const event of streamCursor(makeModel(), replayContext, { apiKey: "test-key" })) {
 				replayEvents.push(event);
-				if (event.type === "text_delta" && event.delta === "Compiling after replay.\n") sawPostReplayText();
+				if (event.type === "text_delta" && event.delta === "Compiling after replay.\n") {
+					sawPostReplayText();
+				}
 			}
 		})();
 
@@ -289,7 +293,9 @@ describe("streamCursor native replay text and usage", () => {
 				}),
 		);
 		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({ update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "README.md" } }, callId: "c1" } });
+			opts.onDelta({
+				update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "README.md" } }, callId: "c1" },
+			});
 			opts.onDelta({
 				update: {
 					type: "tool-call-completed",
@@ -300,7 +306,9 @@ describe("streamCursor native replay text and usage", () => {
 					callId: "c1",
 				},
 			});
-			opts.onDelta({ update: { type: "tool-call-started", toolCall: { name: "mcp", args: { toolName: "demo" } }, callId: "c2" } });
+			opts.onDelta({
+				update: { type: "tool-call-started", toolCall: { name: "mcp", args: { toolName: "demo" } }, callId: "c2" },
+			});
 			return asMockCursorRun({
 				id: "run-1",
 				agentId: "agent-1",
@@ -321,21 +329,19 @@ describe("streamCursor native replay text and usage", () => {
 		const firstDone = getDoneEvent(firstEvents);
 		const toolCall = firstDone.message.content.find(isToolCallBlock);
 		const readTool = registeredTools.find((tool) => tool.name === "read");
-		const toolResult = await readTool!.execute(toolCall!.id, toolCall!.arguments, undefined, undefined, createExtensionTestContext());
+		const toolResult = await readTool!.execute(
+			toolCall!.id,
+			toolCall!.arguments,
+			undefined,
+			undefined,
+			createExtensionTestContext(),
+		);
 
 		const replayContext = makeContext();
 		replayContext.messages = [
 			...replayContext.messages,
 			firstDone.message,
-			{
-				role: "toolResult",
-				toolCallId: toolCall!.id,
-				toolName: "read",
-				content: toolResult.content,
-				details: toolResult.details,
-				isError: false,
-				timestamp: 2,
-			},
+			toolResultMessage(toolCall!, toolResult, 2),
 		];
 
 		const replayEventsPromise = collectEvents(streamCursor(makeModel(), replayContext, { apiKey: "test-key" }));
@@ -358,15 +364,7 @@ describe("streamCursor native replay text and usage", () => {
 		incompleteReplayContext.messages = [
 			...incompleteReplayContext.messages,
 			firstDone.message,
-			{
-				role: "toolResult" as const,
-				toolCallId: toolCall!.id,
-				toolName: "read",
-				content: toolResult.content,
-				details: toolResult.details,
-				isError: false,
-				timestamp: 2,
-			},
+			toolResultMessage(toolCall!, toolResult, 2),
 			replayDone.message,
 			{
 				role: "toolResult" as const,
@@ -398,7 +396,9 @@ describe("streamCursor native replay text and usage", () => {
 		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
 			opts.onDelta({ update: { type: "thinking-delta", text: "Need to inspect the file." } });
 			opts.onDelta({ update: { type: "thinking-completed" } });
-			opts.onDelta({ update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "README.md" } }, callId: "c1" } });
+			opts.onDelta({
+				update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "README.md" } }, callId: "c1" },
+			});
 			opts.onDelta({
 				update: {
 					type: "tool-call-completed",
@@ -435,21 +435,15 @@ describe("streamCursor native replay text and usage", () => {
 
 		const toolCall = done.message.content.find(isToolCallBlock);
 		const readTool = registeredTools.find((tool) => tool.name === "read");
-		const toolResult = await readTool!.execute(toolCall!.id, toolCall!.arguments, undefined, undefined, createExtensionTestContext());
+		const toolResult = await readTool!.execute(
+			toolCall!.id,
+			toolCall!.arguments,
+			undefined,
+			undefined,
+			createExtensionTestContext(),
+		);
 		const replayContext = makeContext();
-		replayContext.messages = [
-			...replayContext.messages,
-			done.message,
-			{
-				role: "toolResult" as const,
-				toolCallId: toolCall!.id,
-				toolName: "read",
-				content: toolResult.content,
-				details: toolResult.details,
-				isError: false,
-				timestamp: 2,
-			},
-		];
+		replayContext.messages = [...replayContext.messages, done.message, toolResultMessage(toolCall!, toolResult, 2)];
 		resolveRun({ id: "run-1", status: "finished", result: "" });
 		await Promise.resolve();
 		await collectEvents(streamCursor(makeModel(), replayContext, { apiKey: "test-key" }));
@@ -469,7 +463,9 @@ describe("streamCursor native replay text and usage", () => {
 				}),
 		);
 		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({ update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "README.md" } }, callId: "c1" } });
+			opts.onDelta({
+				update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "README.md" } }, callId: "c1" },
+			});
 			opts.onDelta({
 				update: {
 					type: "tool-call-completed",
@@ -500,18 +496,16 @@ describe("streamCursor native replay text and usage", () => {
 		const firstDone = getDoneEvent(firstEvents);
 		const toolCall = firstDone.message.content.find(isToolCallBlock);
 		const readTool = registeredTools.find((tool) => tool.name === "read");
-		const toolResult = await readTool!.execute(toolCall!.id, toolCall!.arguments, undefined, undefined, createExtensionTestContext());
-		const toolResultMessage = {
-			role: "toolResult" as const,
-			toolCallId: toolCall!.id,
-			toolName: "read",
-			content: toolResult.content,
-			details: toolResult.details,
-			isError: false,
-			timestamp: 2,
-		};
+		const toolResult = await readTool!.execute(
+			toolCall!.id,
+			toolCall!.arguments,
+			undefined,
+			undefined,
+			createExtensionTestContext(),
+		);
+		const readResultMessage = toolResultMessage(toolCall!, toolResult, 2);
 		const replayContext = makeContext();
-		replayContext.messages = [...replayContext.messages, firstDone.message, toolResultMessage];
+		replayContext.messages = [...replayContext.messages, firstDone.message, readResultMessage];
 
 		expect(runWait).toHaveBeenCalledTimes(1);
 		resolveRun({ id: "run-1", status: "finished", result: "" });
@@ -522,7 +516,7 @@ describe("streamCursor native replay text and usage", () => {
 
 		expect(finalDone.reason).toBe("stop");
 		expect(finalDone.message.content).toEqual([]);
-		expect(finalDone.message.usage.input).toBeGreaterThanOrEqual(estimateCursorPromptMessageTokens(toolResultMessage));
+		expect(finalDone.message.usage.input).toBeGreaterThanOrEqual(estimateCursorPromptMessageTokens(readResultMessage));
 		expect(finalDone.message.usage.output).toBe(0);
 		expect(finalDone.message.usage.totalTokens).toBeGreaterThanOrEqual(finalDone.message.usage.input);
 	});

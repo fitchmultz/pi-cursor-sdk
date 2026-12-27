@@ -7,18 +7,38 @@ describe("installed Cursor SDK attribution wiring", () => {
 		// in the installed local executor without sending a prompt or making a commit.
 		const source = (await installedCursorModules()).factorySource("./src/agent/local-executor.ts");
 		const userSettings = /attributionConfigProvider:([\w$]+)\([\w$]+,"user"\)\?\{get\(\)\{/.exec(source);
-		if (!userSettings) throw new Error("Installed user settings gate changed");
-		expect(source).toMatch(new RegExp(String.raw`function ${userSettings[1]!.replaceAll("$", "\\$")}\(([\w$]+),([\w$]+)\)\{return \1\[\2\]\}`));
+		if (!userSettings) {
+			throw new Error("Installed user settings gate changed");
+		}
+		expect(source).toMatch(
+			new RegExp(
+				String.raw`function ${userSettings[1]!.replaceAll("$", "\\$")}\(([\w$]+),([\w$]+)\)\{return \1\[\2\]\}`,
+			),
+		);
 		const sourceExpansion = /const ([\w$]+)=\["project","user","team","mdm","plugins"\]/.exec(source);
-		if (!sourceExpansion) throw new Error("Installed setting sources changed");
-		expect(source.slice(sourceExpansion.index, sourceExpansion.index + 600)).toContain(`(${sourceExpansion[1]}),all:!0`);
-		const cliConfig = source.slice(userSettings.index, source.indexOf("isAttributionDisabledByAdmin:", userSettings.index));
+		if (!sourceExpansion) {
+			throw new Error("Installed setting sources changed");
+		}
+		expect(source.slice(sourceExpansion.index, sourceExpansion.index + 600)).toContain(
+			`(${sourceExpansion[1]}),all:!0`,
+		);
+		const cliConfig = source.slice(
+			userSettings.index,
+			source.indexOf("isAttributionDisabledByAdmin:", userSettings.index),
+		);
 		expect(cliConfig).toContain('"cli-config.json"');
 		expect(cliConfig).toContain(".pick({attribution:!0}).loose().parse(");
 
-		const fields = /([\w$]+)=this\.attributionConfigProvider\?\.get\(\),([\w$]+)=!([\w$]+)&&\(\1\?\.attribution\?\.attributeCommitsToAgent\?\?!0\),([\w$]+)=!\3&&\(\1\?\.attribution\?\.attributePRsToAgent\?\?!0\)/.exec(source);
-		if (!fields) throw new Error("Installed attribution fields changed");
-		expect(source).toContain(`commitAttributionMessage:${fields[2]}?"enabled":void 0,prAttributionMessage:${fields[4]}?"enabled":void 0`);
+		const fields =
+			/([\w$]+)=this\.attributionConfigProvider\?\.get\(\),([\w$]+)=!([\w$]+)&&\(\1\?\.attribution\?\.attributeCommitsToAgent\?\?!0\),([\w$]+)=!\3&&\(\1\?\.attribution\?\.attributePRsToAgent\?\?!0\)/.exec(
+				source,
+			);
+		if (!fields) {
+			throw new Error("Installed attribution fields changed");
+		}
+		expect(source).toContain(
+			`commitAttributionMessage:${fields[2]}?"enabled":void 0,prAttributionMessage:${fields[4]}?"enabled":void 0`,
+		);
 		expect(source).toMatch(/"attribution",this\.isAttributionDisabledByAdmin\?this\.isAttributionDisabledByAdmin\(\)/);
 	});
 });

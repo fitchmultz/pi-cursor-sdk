@@ -91,7 +91,11 @@ describe("cursor-session-agent-lineage", () => {
 
 	it("does not let donor session lineage suppress a clone session's own agents", async () => {
 		const donor = lineageEntry("lineage-donor", validData({ sessionId: "donor-session" }));
-		const own = lineageEntry("lineage-own", validData({ agentId: "agent-own", sessionId: "clone-session" }), "lineage-donor");
+		const own = lineageEntry(
+			"lineage-own",
+			validData({ agentId: "agent-own", sessionId: "clone-session" }),
+			"lineage-donor",
+		);
 		const pi = createPiHarness();
 		registerCursorSessionScope(pi);
 		registerCursorSessionAgentLineage(pi);
@@ -119,7 +123,7 @@ describe("cursor-session-agent-lineage", () => {
 		registerCursorSessionScope(pi);
 		registerCursorSessionAgentLineage(pi);
 		const entries: SessionEntry[] = [];
-		pi.appendEntry.mockImplementation((customType: string, data: unknown) => {
+		pi.appendEntry.mockImplementation((_customType: string, data: unknown) => {
 			entries.push(lineageEntry(`lineage-${entries.length + 1}`, data));
 		});
 		await pi.runSessionStart({

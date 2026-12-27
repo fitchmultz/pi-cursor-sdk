@@ -54,10 +54,16 @@ export function useTrackedGitRepoFixture() {
 	});
 
 	afterAll(() => {
-		if (previousHome === undefined) delete process.env.HOME;
-		else process.env.HOME = previousHome;
-		if (previousXdgConfigHome === undefined) delete process.env.XDG_CONFIG_HOME;
-		else process.env.XDG_CONFIG_HOME = previousXdgConfigHome;
+		if (previousHome === undefined) {
+			delete process.env.HOME;
+		} else {
+			process.env.HOME = previousHome;
+		}
+		if (previousXdgConfigHome === undefined) {
+			delete process.env.XDG_CONFIG_HOME;
+		} else {
+			process.env.XDG_CONFIG_HOME = previousXdgConfigHome;
+		}
 		rmSync(template, { recursive: true, force: true });
 		rmSync(cleanHome, { recursive: true, force: true });
 		rmSync(cleanXdgConfigHome, { recursive: true, force: true });
@@ -77,7 +83,9 @@ export function useTrackedGitRepoFixture() {
 		},
 		initTrackedRepo(cwd: string, remoteUrl = defaultRemote): void {
 			cpSync(template, cwd, { recursive: true });
-			if (remoteUrl !== defaultRemote) runGit(cwd, ["remote", "set-url", "origin", remoteUrl]);
+			if (remoteUrl !== defaultRemote) {
+				runGit(cwd, ["remote", "set-url", "origin", remoteUrl]);
+			}
 		},
 	};
 }

@@ -3,10 +3,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CursorConfigureOptions } from "@cursor/sdk";
 import type { CursorResolvedSetting } from "../src/cursor-config.js";
-import {
-	__testUtils,
-	configureCursorSdkHttp1,
-} from "../src/cursor-http1.js";
+import { __testUtils, configureCursorSdkHttp1 } from "../src/cursor-http1.js";
 
 function setting(
 	value: boolean,

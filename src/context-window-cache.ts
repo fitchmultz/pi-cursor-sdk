@@ -20,11 +20,17 @@ function isPositiveInteger(value: unknown): value is number {
 
 function parseContextWindowCacheFile(value: unknown): ContextWindowCacheFile | undefined {
 	const record = asRecord(value);
-	if (!record) return undefined;
+	if (!record) {
+		return undefined;
+	}
 	const { contextWindows } = record;
-	if (contextWindows === undefined) return {};
+	if (contextWindows === undefined) {
+		return {};
+	}
 	const contextWindowRecord = asRecord(contextWindows);
-	if (!contextWindowRecord) return undefined;
+	if (!contextWindowRecord) {
+		return undefined;
+	}
 	return {
 		contextWindows: Object.fromEntries(
 			Object.entries(contextWindowRecord).filter((entry): entry is [string, number] => isPositiveInteger(entry[1])),
@@ -35,7 +41,9 @@ function parseContextWindowCacheFile(value: unknown): ContextWindowCacheFile | u
 function loadUserContextWindowOverrides(): Map<string, number> {
 	const path = getCachePath();
 	const overrides = new Map<string, number>();
-	if (!existsSync(path)) return overrides;
+	if (!existsSync(path)) {
+		return overrides;
+	}
 	try {
 		const parsed = parseContextWindowCacheFile(JSON.parse(readFileSync(path, "utf-8")));
 		for (const [modelId, contextWindow] of Object.entries(parsed?.contextWindows ?? {})) {
@@ -62,15 +70,21 @@ export function getCheckpointContextWindow(checkpoint: unknown): number | undefi
 }
 
 export function saveCachedContextWindow(modelId: string, contextWindow: number): void {
-	if (!isPositiveInteger(contextWindow)) return;
+	if (!isPositiveInteger(contextWindow)) {
+		return;
+	}
 	const overrides = loadUserContextWindowOverrides();
 	const bundledContextWindow =
 		BUNDLED_CONTEXT_WINDOWS[modelId as keyof typeof BUNDLED_CONTEXT_WINDOWS] ?? BUNDLED_CONTEXT_WINDOWS.default;
 	if (bundledContextWindow === contextWindow) {
-		if (!overrides.has(modelId)) return;
+		if (!overrides.has(modelId)) {
+			return;
+		}
 		overrides.delete(modelId);
 	} else {
-		if (overrides.get(modelId) === contextWindow) return;
+		if (overrides.get(modelId) === contextWindow) {
+			return;
+		}
 		overrides.set(modelId, contextWindow);
 	}
 	const path = getCachePath();

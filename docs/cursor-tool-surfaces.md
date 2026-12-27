@@ -4,11 +4,11 @@ pi-cursor-sdk runs Cursor models through the local `@cursor/sdk` agent runtime b
 
 ## The three surfaces
 
-| Surface | Who owns it | Callable by Cursor? | What pi shows |
-| --- | --- | --- | --- |
-| **Cursor SDK host tools** | Cursor local agent | Yes by default; disabled with `PI_CURSOR_NATIVE_TOOLS=0` | Native replay cards (`read`, `bash`, …) or neutral Cursor activity. Representative ToolType list: [SDK ToolType replay matrix](./cursor-native-tool-replay.md#sdk-tooltype-replay-matrix). |
-| **Configured Cursor MCP** | Cursor settings / `~/.cursor/mcp.json` | Yes (when loaded) | Neutral **Cursor MCP** activity cards on replay |
-| **Pi bridge (`pi__*`)** | pi-cursor-sdk loopback MCP | Yes, when exposed | Real pi tool names (`cursor_ask_question`, `cursor_activate_skill`, extension tools, …) |
+| Surface                   | Who owns it                            | Callable by Cursor?                                      | What pi shows                                                                                                                                                                              |
+| ------------------------- | -------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Cursor SDK host tools** | Cursor local agent                     | Yes by default; disabled with `PI_CURSOR_NATIVE_TOOLS=0` | Native replay cards (`read`, `bash`, …) or neutral Cursor activity. Representative ToolType list: [SDK ToolType replay matrix](./cursor-native-tool-replay.md#sdk-tooltype-replay-matrix). |
+| **Configured Cursor MCP** | Cursor settings / `~/.cursor/mcp.json` | Yes (when loaded)                                        | Neutral **Cursor MCP** activity cards on replay                                                                                                                                            |
+| **Pi bridge (`pi__*`)**   | pi-cursor-sdk loopback MCP             | Yes, when exposed                                        | Real pi tool names (`cursor_ask_question`, `cursor_activate_skill`, extension tools, …)                                                                                                    |
 
 Pi CLI tool toggles apply at the pi tool-registry boundary. `--no-tools`, `--tools`, and `--exclude-tools` can remove pi bridge exposure, but they do **not** disable Cursor SDK host tools or configured Cursor MCP servers.
 
@@ -43,12 +43,12 @@ The policy is captured before drain/acquisition and forwarded identically to cre
 
 Enable `PI_CURSOR_PI_TOOL_BRIDGE_DEBUG=1` before the turn. The existing scrubbed stderr records correlate observations by safe run ID:
 
-| Record | What it establishes |
-| --- | --- |
-| `run_created` / `tools_exposed` | Run exposure and pi↔MCP name mapping, not connection |
-| `mcp_initialized` | Server receipt of validated `notifications/initialized` |
-| `mcp_tools_list` | Catalog-handler output after request validation, with `toolCount` |
-| `request_queued` / `request_resolved` / `request_rejected` | Actual bridge call handling |
+| Record                                                     | What it establishes                                               |
+| ---------------------------------------------------------- | ----------------------------------------------------------------- |
+| `run_created` / `tools_exposed`                            | Run exposure and pi↔MCP name mapping, not connection              |
+| `mcp_initialized`                                          | Server receipt of validated `notifications/initialized`           |
+| `mcp_tools_list`                                           | Catalog-handler output after request validation, with `toolCount` |
+| `request_queued` / `request_resolved` / `request_rejected` | Actual bridge call handling                                       |
 
 Initialization/catalog receipts are server observations, not Cursor-client identity, response delivery, model consumption or ongoing health. Absence does not explain why no request occurred. `/cursor-tools` reflects the registry now, not an earlier run's captured surface; exposure alone is not invocation proof. These diagnostics do not enumerate Cursor-configured MCP connections. Do not share logs where tool names are sensitive; endpoint credentials and raw args/results are excluded.
 
@@ -105,24 +105,24 @@ Current defaults:
 
 Disabling or removing an MCP server **only in pi** does not remove Cursor ambient MCP loaded from Cursor config.
 
-| Control | Effect |
-| --- | --- |
-| `pi --no-tools` | Disables pi built-in/extension/custom tools and therefore removes pi bridge exposure; Cursor SDK host tools still remain callable. |
-| `pi --tools ...` / `pi --exclude-tools ...` | Narrows pi's active tool registry and therefore the pi bridge snapshot; Cursor SDK host tools and configured Cursor MCP are unchanged. |
-| `PI_CURSOR_NATIVE_TOOLS=0` | Restricts ordinary LOCAL main-agent tools to MCP only, including disabling native task/subagents; Cloud fails closed. Default unchanged. |
-| `PI_CURSOR_SETTING_SOURCES=all` (default) | Loads user/project Cursor MCP, plugins, rules (`~/.cursor/mcp.json`, etc.) |
-| `PI_CURSOR_SETTING_SOURCES=none` | Disables ambient Cursor setting sources for local agents |
-| `PI_CURSOR_SETTING_SOURCES=project,plugins` | Narrows which layers load |
-| Empty or edited `~/.cursor/mcp.json` | Changes which user MCP servers Cursor connects to |
+| Control                                     | Effect                                                                                                                                   |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `pi --no-tools`                             | Disables pi built-in/extension/custom tools and therefore removes pi bridge exposure; Cursor SDK host tools still remain callable.       |
+| `pi --tools ...` / `pi --exclude-tools ...` | Narrows pi's active tool registry and therefore the pi bridge snapshot; Cursor SDK host tools and configured Cursor MCP are unchanged.   |
+| `PI_CURSOR_NATIVE_TOOLS=0`                  | Restricts ordinary LOCAL main-agent tools to MCP only, including disabling native task/subagents; Cloud fails closed. Default unchanged. |
+| `PI_CURSOR_SETTING_SOURCES=all` (default)   | Loads user/project Cursor MCP, plugins, rules (`~/.cursor/mcp.json`, etc.)                                                               |
+| `PI_CURSOR_SETTING_SOURCES=none`            | Disables ambient Cursor setting sources for local agents                                                                                 |
+| `PI_CURSOR_SETTING_SOURCES=project,plugins` | Narrows which layers load                                                                                                                |
+| Empty or edited `~/.cursor/mcp.json`        | Changes which user MCP servers Cursor connects to                                                                                        |
 
 To reproduce a **minimal** surface (pi-cursor-sdk + Cursor host only), use extension-only install, empty user MCP config, and `PI_CURSOR_SETTING_SOURCES=none` when you do not need Cursor rules/MCP from disk.
 
 ## JSONL ID patterns (debugging)
 
-| ID prefix | Meaning |
-| --- | --- |
-| `cursor-replay-*` | Display-only replay of Cursor SDK activity |
-| `cursor-pi-bridge-run-*` (run) / `cursor-pi-bridge-<32 hex>-t<counter>` (tool) | Live pi execution via bridge |
+| ID prefix                                                                      | Meaning                                    |
+| ------------------------------------------------------------------------------ | ------------------------------------------ |
+| `cursor-replay-*`                                                              | Display-only replay of Cursor SDK activity |
+| `cursor-pi-bridge-run-*` (run) / `cursor-pi-bridge-<32 hex>-t<counter>` (tool) | Live pi execution via bridge               |
 
 Example mistake: treating `cursor-replay-…` as a tool to invoke. Replay never re-runs work.
 

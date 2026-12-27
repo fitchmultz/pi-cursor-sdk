@@ -1,0 +1,25 @@
+{
+	"$schema": "./node_modules/oxfmt/configuration_schema.json",
+	"printWidth": 120,
+	"tabWidth": 2,
+	"useTabs": true,
+	"semi": true,
+	"singleQuote": false,
+	"trailingComma": "all",
+	"endOfLine": "lf",
+	"insertFinalNewline": true,
+	"sortImports": false,
+	"sortPackageJson": false,
+	"sortTailwindcss": false,
+	"jsdoc": false,
+	"ignorePatterns": [
+		"automation/**",
+		"docs/evidence/**",
+		"package-lock.json",
+		"src/cursor-fallback-models.generated.ts",
+		"src/bundled-context-windows.ts",
+		"test/fixtures/*.json",
+		"test/fixtures/*.jsonl"
+	],
+	"embeddedLanguageFormatting": "off"
+}

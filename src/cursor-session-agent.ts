@@ -1,5 +1,13 @@
 import { hash } from "node:crypto";
-import type { AgentModeOption, AgentOptions, LocalAgentOptions, LocalAgentStore, ModelSelection, SDKAgent, SettingSource } from "@cursor/sdk";
+import type {
+	AgentModeOption,
+	AgentOptions,
+	LocalAgentOptions,
+	LocalAgentStore,
+	ModelSelection,
+	SDKAgent,
+	SettingSource,
+} from "@cursor/sdk";
 import type { Context } from "@earendil-works/pi-ai";
 import { cursorTeamOptions } from "./cursor-config.js";
 import { fingerprintApiKey } from "./model-list-cache.js";
@@ -12,7 +20,12 @@ import {
 	type CursorPiToolRequestHandler,
 } from "./cursor-pi-tool-bridge.js";
 import { computeCursorContextFingerprint } from "./context.js";
-import { getCursorSessionScopeSnapshot, getCursorSessionScopeGeneration, getCursorSessionScopeKey, type CursorTurnScope } from "./cursor-session-scope.js";
+import {
+	getCursorSessionScopeSnapshot,
+	getCursorSessionScopeGeneration,
+	getCursorSessionScopeKey,
+	type CursorTurnScope,
+} from "./cursor-session-scope.js";
 import {
 	captureCursorSessionAgentResumeOrigin,
 	getMatchingCursorSessionAgentResumeHandle,
@@ -30,9 +43,7 @@ import {
 } from "./cursor-session-store.js";
 
 /** A fresh agent has no successful bootstrap send; only successful sends advance a bootstrapped agent. */
-export type SessionCursorAgentSendState =
-	| { readonly bootstrapped: false }
-	| SessionCursorAgentBootstrappedSendState;
+export type SessionCursorAgentSendState = { readonly bootstrapped: false } | SessionCursorAgentBootstrappedSendState;
 
 export interface SessionCursorAgentBootstrappedSendState {
 	readonly bootstrapped: true;
@@ -45,14 +56,14 @@ export interface SessionCursorAgentLease {
 	poolKey: string;
 	instanceId: number;
 	agent: SDKAgent;
-	bridgeRun?: CursorPiToolBridgeRun;
+	bridgeRun?: CursorPiToolBridgeRun | undefined;
 	store: LocalAgentStore;
 	storeIdentity: CursorSessionStoreIdentity;
 	/** Latest committed send state of the leased agent instance. */
 	readonly sendState: SessionCursorAgentSendState;
 	created: boolean;
 	resumed?: boolean;
-	resumeNotice?: string;
+	resumeNotice?: string | undefined;
 	/** Advances the send state; a resume-enabled send returns its handle for the turn that delivers its terminal output. */
 	commitSend(context: Context, bootstrapped: boolean): CursorSessionAgentResumePublication | undefined;
 	trackRunCompletion(completion: Promise<unknown>): void;
@@ -65,11 +76,11 @@ interface SessionCursorAgentInstance {
 	readonly storeRoot: string | undefined;
 	readonly instanceId: number;
 	readonly agent: SDKAgent;
-	readonly bridgeRun?: CursorPiToolBridgeRun;
+	readonly bridgeRun?: CursorPiToolBridgeRun | undefined;
 	readonly sessionStore: OpenCursorSessionStore;
 	readonly resumed: boolean;
 	readonly releaseAgentClaim: () => void;
-	resumeNotice?: string;
+	resumeNotice?: string | undefined;
 	sendState: SessionCursorAgentSendState;
 }
 
@@ -105,9 +116,9 @@ type SessionCursorAgentPoolState = { status: "empty" } | SessionCursorAgentPoolE
 interface SessionCursorAgentScope {
 	state: SessionCursorAgentPoolState;
 	/** Lifecycle invalidation retires the entry at the next acquire; a dead transport bounds its SDK disposal wait. */
-	invalidation?: "stale" | "deadTransport";
+	invalidation?: "stale" | "deadTransport" | undefined;
 	/** Terminal disposal closes admission until a newer session generation binds the scope key. */
-	closedAtSessionGeneration?: number;
+	closedAtSessionGeneration?: number | undefined;
 }
 
 class SessionCursorAgentCreationSupersededError extends Error {
@@ -126,7 +137,9 @@ export class SessionCursorAgentScopeClosedError extends Error {
 
 function assertScopeAcceptsAcquire(scopeKey: string): void {
 	const scope = sessionAgentScopes.get(scopeKey);
-	if (scope?.closedAtSessionGeneration === undefined) return;
+	if (scope?.closedAtSessionGeneration === undefined) {
+		return;
+	}
 	if (scope.closedAtSessionGeneration >= getCursorSessionScopeGeneration(scopeKey)) {
 		throw new SessionCursorAgentScopeClosedError();
 	}
@@ -134,13 +147,24 @@ function assertScopeAcceptsAcquire(scopeKey: string): void {
 	pruneIdleSessionCursorAgentScope(scopeKey);
 }
 
-function samePoolIdentity(entry: SessionCursorAgentPoolEntry, poolKey: string, capturedStoreRoot: string | undefined): boolean {
+function samePoolIdentity(
+	entry: SessionCursorAgentPoolEntry,
+	poolKey: string,
+	capturedStoreRoot: string | undefined,
+): boolean {
 	const identity = entry.status === "creating" ? entry : entry.instance;
 	return identity.poolKey === poolKey && identity.storeRoot === capturedStoreRoot;
 }
 
-function rethrowSupersededWhenReplacedByDifferentPoolIdentity(scopeKey: string, poolKey: string, storeRoot: string | undefined, error: unknown): void {
-	if (!(error instanceof SessionCursorAgentCreationSupersededError)) return;
+function rethrowSupersededWhenReplacedByDifferentPoolIdentity(
+	scopeKey: string,
+	poolKey: string,
+	storeRoot: string | undefined,
+	error: unknown,
+): void {
+	if (!(error instanceof SessionCursorAgentCreationSupersededError)) {
+		return;
+	}
 	const replacement = getSessionCursorAgentPoolState(scopeKey);
 	if (replacement.status !== "empty" && !samePoolIdentity(replacement, poolKey, storeRoot)) {
 		throw error;
@@ -149,22 +173,22 @@ function rethrowSupersededWhenReplacedByDifferentPoolIdentity(scopeKey: string, 
 
 interface SessionCursorAgentCreateParams {
 	scope?: CursorTurnScope;
-	bridge?: CursorPiToolBridge;
+	bridge?: CursorPiToolBridge | undefined;
 	apiKey: string;
-	teamId?: number;
+	teamId?: number | undefined;
 	agentMode: AgentModeOption;
 	cwd: string;
 	modelSelection: ModelSelection;
-	settingSources?: SettingSource[];
+	settingSources?: SettingSource[] | undefined;
 	localSafety?: CursorLocalSafetyOptions;
-	agents?: AgentOptions["agents"];
+	agents?: AgentOptions["agents"] | undefined;
 	/** Captured by the turn owner before asynchronous acquisition. */
 	nativeToolsEnabled?: boolean;
-	useHttp1ForAgent?: boolean;
+	useHttp1ForAgent?: boolean | undefined;
 	onBridgeToolRequest?: CursorPiToolRequestHandler;
-	debugRecorder?: CursorSdkEventDebugRecorder;
+	debugRecorder?: CursorSdkEventDebugRecorder | undefined;
 	localResume?: boolean;
-	storeRoot?: string;
+	storeRoot?: string | undefined;
 	forceCreate?: boolean;
 	createAgent?: CursorSdkModule["Agent"]["create"];
 	resumeAgent?: CursorSdkModule["Agent"]["resume"];
@@ -174,18 +198,19 @@ const sessionAgentScopes = new Map<string, SessionCursorAgentScope>();
 const DEAD_TRANSPORT_AGENT_DISPOSE_TIMEOUT_MS = 3000;
 const EMPTY_POOL_STATE: SessionCursorAgentPoolState = { status: "empty" };
 const FRESH_SEND_STATE: SessionCursorAgentSendState = { bootstrapped: false };
-const LOCAL_RESUME_FALLBACK_NOTICE = "Could not resume prior Cursor agent; continuing from current pi transcript in a new Cursor agent.";
+const LOCAL_RESUME_FALLBACK_NOTICE =
+	"Could not resume prior Cursor agent; continuing from current pi transcript in a new Cursor agent.";
 let nextSessionAgentInstanceId = 1;
 
 export interface CursorLocalSafetyOptions {
 	autoReview?: boolean;
-	sandboxEnabled?: boolean;
+	sandboxEnabled?: boolean | undefined;
 }
 
 export function buildCursorLocalAgentOptions(options: {
 	cwd: string;
-	settingSources?: SettingSource[];
-	localSafety?: CursorLocalSafetyOptions;
+	settingSources?: SettingSource[] | undefined;
+	localSafety?: CursorLocalSafetyOptions | undefined;
 	store?: LocalAgentStore;
 }): LocalAgentOptions {
 	return {
@@ -193,7 +218,9 @@ export function buildCursorLocalAgentOptions(options: {
 		...(options.store ? { store: options.store } : {}),
 		...(options.settingSources ? { settingSources: options.settingSources } : {}),
 		...(options.localSafety?.autoReview === true ? { autoReview: true } : {}),
-		...(options.localSafety?.sandboxEnabled === undefined ? {} : { sandboxOptions: { enabled: options.localSafety.sandboxEnabled } }),
+		...(options.localSafety?.sandboxEnabled === undefined
+			? {}
+			: { sandboxOptions: { enabled: options.localSafety.sandboxEnabled } }),
 	};
 }
 
@@ -245,21 +272,31 @@ function buildLocalSafetyPoolKey(localSafety?: CursorLocalSafetyOptions): string
 }
 
 function buildBridgePoolKeySuffix(registeredBridge: CursorPiToolBridge | undefined): string {
-	if (!registeredBridge) return "bridge:absent";
+	if (!registeredBridge) {
+		return "bridge:absent";
+	}
 	return registeredBridge.getToolSurfaceSignature();
 }
 
 function buildCustomSubagentPoolKeySuffix(agents: AgentOptions["agents"]): string[] {
-	const definitions = Object.entries(agents ?? {}).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
-	if (!definitions.length) return [];
+	const definitions = Object.entries(agents ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+	if (!definitions.length) {
+		return [];
+	}
 	const content = definitions.map(([name, entry]) => [
-		name, entry.description, entry.prompt,
-		entry.model === undefined ? null : entry.model === "inherit" ? "inherit" : {
-			id: entry.model.id,
-			params: [...(entry.model.params ?? [])].sort((a, b) =>
-				a.id < b.id ? -1 : a.id > b.id ? 1 : a.value < b.value ? -1 : a.value > b.value ? 1 : 0)
-				.map(({ id, value }) => ({ id, value })),
-		},
+		name,
+		entry.description,
+		entry.prompt,
+		entry.model === undefined
+			? null
+			: entry.model === "inherit"
+				? "inherit"
+				: {
+						id: entry.model.id,
+						params: [...(entry.model.params ?? [])]
+							.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : a.value < b.value ? -1 : a.value > b.value ? 1 : 0))
+							.map(({ id, value }) => ({ id, value })),
+					},
 	]);
 	return [`subagents:${hash("sha256", JSON.stringify(content), "hex")}`];
 }
@@ -271,11 +308,7 @@ function buildSessionAgentPoolKey(scopeKey: string, params: SessionCursorAgentCr
 		buildModelPoolKey(params.modelSelection),
 		buildSettingSourcesPoolKey(params.settingSources),
 		buildLocalSafetyPoolKey(params.localSafety),
-		params.useHttp1ForAgent === undefined
-			? "http1:default"
-			: params.useHttp1ForAgent
-				? "http1:on"
-				: "http1:off",
+		params.useHttp1ForAgent === undefined ? "http1:default" : params.useHttp1ForAgent ? "http1:on" : "http1:off",
 		fingerprintApiKey(params.apiKey, params.teamId),
 		buildBridgePoolKeySuffix("bridge" in params ? params.bridge : getRegisteredCursorPiToolBridge()),
 		...buildCustomSubagentPoolKeySuffix(params.agents),
@@ -284,7 +317,10 @@ function buildSessionAgentPoolKey(scopeKey: string, params: SessionCursorAgentCr
 	].join("\0");
 }
 
-async function disposeSessionAgentInstance(instance: SessionCursorAgentInstance, options?: { deadTransport?: boolean }): Promise<void> {
+async function disposeSessionAgentInstance(
+	instance: SessionCursorAgentInstance,
+	options?: { deadTransport?: boolean },
+): Promise<void> {
 	instance.bridgeRun?.cancel("Cursor session agent disposed");
 	try {
 		await instance.bridgeRun?.dispose();
@@ -319,7 +355,9 @@ async function disposePoolEntryForScope(scopeKey: string, options?: { terminal?:
 	scope.state = EMPTY_POOL_STATE;
 	scope.invalidation = undefined;
 	pruneIdleSessionCursorAgentScope(scopeKey);
-	if (state.status === "empty") return;
+	if (state.status === "empty") {
+		return;
+	}
 	if (state.status === "creating") {
 		state.creating.catch(() => {
 			// In-flight Agent.create was orphaned by scope disposal; active waiters surface errors elsewhere.
@@ -339,9 +377,15 @@ function advanceSessionCursorAgentSendState(
 	bootstrapped: boolean,
 ): SessionCursorAgentSendState {
 	if (bootstrapped) {
-		return { bootstrapped: true, contextFingerprint: computeCursorContextFingerprint(context), incrementalSendCount: 0 };
+		return {
+			bootstrapped: true,
+			contextFingerprint: computeCursorContextFingerprint(context),
+			incrementalSendCount: 0,
+		};
 	}
-	if (!sendState.bootstrapped) return sendState;
+	if (!sendState.bootstrapped) {
+		return sendState;
+	}
 	return {
 		bootstrapped: true,
 		contextFingerprint: computeCursorContextFingerprint(context),
@@ -355,10 +399,14 @@ function commitSessionAgentSend(
 	bootstrapped: boolean,
 	resumeOrigin: CursorSessionAgentResumeOrigin | undefined,
 ): CursorSessionAgentResumePublication | undefined {
-	if (!getCurrentActiveEntry(instance)) return undefined;
+	if (!getCurrentActiveEntry(instance)) {
+		return undefined;
+	}
 	const sendState = advanceSessionCursorAgentSendState(instance.sendState, context, bootstrapped);
 	instance.sendState = sendState;
-	if (!resumeOrigin || !sendState.bootstrapped) return undefined;
+	if (!resumeOrigin || !sendState.bootstrapped) {
+		return undefined;
+	}
 	return resumeOrigin.capture({
 		runtime: "local",
 		agentId: instance.agent.agentId,
@@ -387,15 +435,14 @@ function buildBusyPoolEntry(
 		status: "busy",
 		instance,
 		completionSettled,
-		pendingCompletion: Promise.race([
-			completionSettled.then(() => "completed" as const),
-			releaseSignal,
-		]).then((outcome) => {
-			const scope = sessionAgentScopes.get(instance.scopeKey);
-			if (outcome === "completed" && scope?.state === busyEntry) {
-				scope.state = { status: "ready", instance };
-			}
-		}),
+		pendingCompletion: Promise.race([completionSettled.then(() => "completed" as const), releaseSignal]).then(
+			(outcome) => {
+				const scope = sessionAgentScopes.get(instance.scopeKey);
+				if (outcome === "completed" && scope?.state === busyEntry) {
+					scope.state = { status: "ready", instance };
+				}
+			},
+		),
 		releaseBusyWait,
 	};
 	return busyEntry;
@@ -403,13 +450,15 @@ function buildBusyPoolEntry(
 
 function trackSessionAgentRunCompletion(instance: SessionCursorAgentInstance, completion: Promise<unknown>): void {
 	const entry = getCurrentActiveEntry(instance);
-	if (!entry) return;
+	if (!entry) {
+		return;
+	}
 
 	const completionToTrack = normalizeRunCompletion(completion);
-	const completionSettled = (entry.status === "busy"
-		? Promise.all([entry.completionSettled, completionToTrack]).then(() => undefined)
-		: completionToTrack
-	);
+	const completionSettled =
+		entry.status === "busy"
+			? Promise.all([entry.completionSettled, completionToTrack]).then(() => undefined)
+			: completionToTrack;
 	if (entry.status === "busy") {
 		entry.releaseBusyWait();
 	}
@@ -424,7 +473,8 @@ function leaseFromEntry(
 ): SessionCursorAgentLease {
 	const { instance } = entry;
 	// Each lease issues at most one send; its handle belongs to the session lineage current at issue.
-	const resumeOrigin = params.localResume === true ? captureCursorSessionAgentResumeOrigin(instance.scopeKey) : undefined;
+	const resumeOrigin =
+		params.localResume === true ? captureCursorSessionAgentResumeOrigin(instance.scopeKey) : undefined;
 	instance.bridgeRun?.setOnToolRequest(params.onBridgeToolRequest);
 	instance.bridgeRun?.setDebugRecorder(params.debugRecorder);
 	const resumeNotice = instance.resumeNotice;
@@ -461,7 +511,9 @@ async function tryLeaseCreatedEntry(
 		return undefined;
 	}
 	const state = getSessionCursorAgentPoolState(scopeKey);
-	if (state.status !== "ready" || !samePoolIdentity(state, poolKey, params.storeRoot)) return undefined;
+	if (state.status !== "ready" || !samePoolIdentity(state, poolKey, params.storeRoot)) {
+		return undefined;
+	}
 	return leaseFromEntry(state, params, true);
 }
 
@@ -496,7 +548,9 @@ async function createSessionAgentInstance(
 			createAgent ??= sdk.Agent.create;
 			resumeAgent ??= sdk.Agent.resume;
 		}
-		const resumeHandle = resumeEligible ? getMatchingCursorSessionAgentResumeHandle(resolvedPoolKey, scopeKey) : undefined;
+		const resumeHandle = resumeEligible
+			? getMatchingCursorSessionAgentResumeHandle(resolvedPoolKey, scopeKey)
+			: undefined;
 		const storeSelection = await openCursorSessionStoreForScope({
 			cwd: params.cwd,
 			scopeKey: params.scope?.persistentScopeKey ?? scopeKey,
@@ -507,7 +561,7 @@ async function createSessionAgentInstance(
 		sessionStore = storeSelection.sessionStore;
 		const resumeAttemptAllowed = storeSelection.resumeAttemptAllowed;
 		let resumeNotice = storeSelection.resumeFallback ? LOCAL_RESUME_FALLBACK_NOTICE : undefined;
-		const buildAgentOptions = () => ({
+		const buildAgentOptions = (selected: OpenCursorSessionStore) => ({
 			apiKey: params.apiKey,
 			...cursorTeamOptions(params.teamId),
 			model: params.modelSelection,
@@ -516,7 +570,7 @@ async function createSessionAgentInstance(
 				cwd: params.cwd,
 				settingSources: params.settingSources,
 				localSafety: params.localSafety,
-				store: sessionStore!.store,
+				store: selected.store,
 			}),
 			...(params.nativeToolsEnabled === false ? { tools: ["mcp"] } : {}),
 			...(bridgeRun?.mcpServers ? { mcpServers: bridgeRun.mcpServers } : {}),
@@ -530,26 +584,42 @@ async function createSessionAgentInstance(
 		}
 		if (resumeHandle && resumeAttemptAllowed && resumeAgent && releaseAgentClaim) {
 			try {
-				agent = await resumeAgent(resumeHandle.agentId, buildAgentOptions());
+				agent = await resumeAgent(resumeHandle.agentId, buildAgentOptions(sessionStore));
 				effectiveSendState = resumeHandle.sendState;
 				resumed = true;
 			} catch {
 				releaseAgentClaim();
 				releaseAgentClaim = undefined;
-				if (persistentStore) resumeNotice = LOCAL_RESUME_FALLBACK_NOTICE;
-				if (storeSelection.persistent && !cursorSessionStoreIdentitiesEqual(sessionStore.identity, storeSelection.identities.sessionStore)) {
+				if (persistentStore) {
+					resumeNotice = LOCAL_RESUME_FALLBACK_NOTICE;
+				}
+				if (
+					storeSelection.persistent &&
+					!cursorSessionStoreIdentitiesEqual(sessionStore.identity, storeSelection.identities.sessionStore)
+				) {
 					const { identities } = storeSelection;
-					const replacement = await openCursorSessionStore(params.cwd, identities.sessionStore, identities.workspaceRoot, identities.storeRoot);
+					const replacement = await openCursorSessionStore(
+						params.cwd,
+						identities.sessionStore,
+						identities.workspaceRoot,
+						identities.storeRoot,
+					);
 					await sessionStore.dispose().catch(() => undefined);
 					sessionStore = replacement;
 				}
 			}
 		}
-		agent ??= await createAgent(buildAgentOptions());
-		if (!agent) throw new Error("Cursor SDK agent creation returned no agent");
-		if (!sessionStore) throw new Error("Cursor SDK session store was not opened");
+		agent ??= await createAgent(buildAgentOptions(sessionStore));
+		if (!agent) {
+			throw new Error("Cursor SDK agent creation returned no agent");
+		}
+		if (!sessionStore) {
+			throw new Error("Cursor SDK session store was not opened");
+		}
 		releaseAgentClaim ??= claimCursorLocalAgent(sessionStore.identity, agent.agentId);
-		if (!releaseAgentClaim) throw new Error("Cursor SDK agent is already owned by another runtime");
+		if (!releaseAgentClaim) {
+			throw new Error("Cursor SDK agent is already owned by another runtime");
+		}
 
 		return {
 			poolKey: resolvedPoolKey,
@@ -580,19 +650,23 @@ export {
 	type CursorSessionSendPlan,
 } from "./cursor-session-send-policy.js";
 
-export function invalidateSessionAgent(
-	scopeKey: string,
-	options?: { deadTransport?: boolean },
-): void {
+export function invalidateSessionAgent(scopeKey: string, options?: { deadTransport?: boolean }): void {
 	const scope = getSessionCursorAgentScope(scopeKey);
-	scope.invalidation = (options?.deadTransport || scope.invalidation === "deadTransport") ? "deadTransport" : "stale";
+	scope.invalidation = options?.deadTransport || scope.invalidation === "deadTransport" ? "deadTransport" : "stale";
 }
 
-export async function acquireSessionCursorAgent(input: SessionCursorAgentCreateParams): Promise<SessionCursorAgentLease> {
-	const params = { ...input, scope: input.scope ?? getCursorSessionScopeSnapshot(), bridge: "bridge" in input ? input.bridge : getRegisteredCursorPiToolBridge() };
+export async function acquireSessionCursorAgent(
+	input: SessionCursorAgentCreateParams,
+): Promise<SessionCursorAgentLease> {
+	const params = {
+		...input,
+		scope: input.scope ?? getCursorSessionScopeSnapshot(),
+		bridge: "bridge" in input ? input.bridge : getRegisteredCursorPiToolBridge(),
+	};
 	const scopeKey = params.scope.scopeKey;
 	const persistentStore = params.scope.sessionFile !== undefined;
-	params.storeRoot = persistentStore && params.storeRoot !== undefined ? normalizeCursorCustomStoreRoot(params.storeRoot) : undefined;
+	params.storeRoot =
+		persistentStore && params.storeRoot !== undefined ? normalizeCursorCustomStoreRoot(params.storeRoot) : undefined;
 
 	while (true) {
 		assertScopeAcceptsAcquire(scopeKey);
@@ -638,16 +712,18 @@ export async function acquireSessionCursorAgent(input: SessionCursorAgentCreateP
 		assertScopeAcceptsAcquire(scopeKey);
 		const instanceId = allocateSessionAgentInstanceId();
 		let placeholder: SessionCursorAgentCreatingEntry;
-		const creating = createSessionAgentInstance(scopeKey, persistentStore, instanceId, params).then(async (instance) => {
-			// Every reset or terminal disposal replaces the placeholder, so identity alone proves this creation is current.
-			const scope = sessionAgentScopes.get(scopeKey);
-			if (scope?.state !== placeholder) {
-				await disposeSessionAgentInstance(instance);
-				throw new SessionCursorAgentCreationSupersededError();
-			}
-			scope.state = { status: "ready", instance };
-			return instance;
-		});
+		const creating = createSessionAgentInstance(scopeKey, persistentStore, instanceId, params).then(
+			async (instance) => {
+				// Every reset or terminal disposal replaces the placeholder, so identity alone proves this creation is current.
+				const scope = sessionAgentScopes.get(scopeKey);
+				if (scope?.state !== placeholder) {
+					await disposeSessionAgentInstance(instance);
+					throw new SessionCursorAgentCreationSupersededError();
+				}
+				scope.state = { status: "ready", instance };
+				return instance;
+			},
+		);
 		placeholder = {
 			status: "creating",
 			poolKey,
@@ -659,7 +735,9 @@ export async function acquireSessionCursorAgent(input: SessionCursorAgentCreateP
 		try {
 			await creating;
 			const lease = await tryLeaseCreatedEntry(scopeKey, params, poolKey);
-			if (lease) return lease;
+			if (lease) {
+				return lease;
+			}
 			continue;
 		} catch (error) {
 			const scope = sessionAgentScopes.get(scopeKey);
@@ -679,10 +757,16 @@ export async function acquireSessionCursorAgent(input: SessionCursorAgentCreateP
 
 export type RefreshSessionCursorAgentConfigResult = "reloaded" | "no-agent" | "busy";
 
-export async function refreshSessionCursorAgentConfig(scopeKey: string = getCursorSessionScopeKey()): Promise<RefreshSessionCursorAgentConfigResult> {
+export async function refreshSessionCursorAgentConfig(
+	scopeKey: string = getCursorSessionScopeKey(),
+): Promise<RefreshSessionCursorAgentConfigResult> {
 	const state = getSessionCursorAgentPoolState(scopeKey);
-	if (state.status === "empty" || state.status === "creating") return "no-agent";
-	if (state.status === "busy") return "busy";
+	if (state.status === "empty" || state.status === "creating") {
+		return "no-agent";
+	}
+	if (state.status === "busy") {
+		return "busy";
+	}
 	const { agent } = state.instance;
 	await agent.reload();
 	return "reloaded";

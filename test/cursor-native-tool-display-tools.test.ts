@@ -44,52 +44,72 @@ describe("wrapNativeCursorTool", () => {
 		const pi = createPiHarness();
 		const ctx = createExtensionTestContext({ cwd });
 		const expectedUnresized = await createReadToolDefinition(cwd, { autoResizeImages: false }).execute(
-			"direct-unresized", { path }, undefined, undefined, ctx,
+			"direct-unresized",
+			{ path },
+			undefined,
+			undefined,
+			ctx,
 		);
 		const expectedResized = await createReadToolDefinition(cwd, { autoResizeImages: true }).execute(
-			"direct-resized", { path }, undefined, undefined, ctx,
+			"direct-resized",
+			{ path },
+			undefined,
+			undefined,
+			ctx,
 		);
 		expect(expectedResized.content).not.toEqual(expectedUnresized.content);
 
 		pi.getSettings.mockReturnValue({ images: { autoResize: false } });
 		registerNativeCursorTool(pi, "read", () => cwd, getCursorNativeToolDisplayState());
 		const read = getHarnessRegisteredTool(pi._tools, "read");
-		const execute = () => read.execute(
-			buildCursorPiBridgeToolCallId(randomUUID(), 1),
-			{ path }, undefined, undefined, ctx,
-		);
+		const execute = () =>
+			read.execute(buildCursorPiBridgeToolCallId(randomUUID(), 1), { path }, undefined, undefined, ctx);
 		expect((await execute()).content).toEqual(expectedUnresized.content);
 		pi.getSettings.mockReturnValue({ images: { autoResize: true } });
 		expect((await execute()).content).toEqual(expectedResized.content);
 	});
 
-	it.skipIf(process.platform === "win32").each([false, true])("runs bridged bash with Pi's chosen shell and command prefix (tilde: %s)", async (tilde) => {
-		const cwd = await mkdtemp(join(tmpdir(), "cursor-bridge-shell-"));
-		onTestFinished(() => rm(cwd, { recursive: true, force: true }));
-		const shellPath = join(cwd, "configured-shell");
-		await writeFile(shellPath, '#!/bin/sh\nexport CURSOR_TEST_SHELL=chosen\nexec /bin/sh "$@"\n', { mode: 0o700 });
-		const pi = createPiHarness();
-		if (tilde) vi.stubEnv("HOME", cwd);
-		try {
-			pi.getSettings.mockReturnValue({ shellPath: tilde ? "~/configured-shell" : shellPath, shellCommandPrefix: "export CURSOR_TEST_PREFIX=applied;" });
-			registerNativeCursorTool(pi, "bash", () => cwd, getCursorNativeToolDisplayState());
+	it.skipIf(process.platform === "win32").each([false, true])(
+		"runs bridged bash with Pi's chosen shell and command prefix (tilde: %s)",
+		async (tilde) => {
+			const cwd = await mkdtemp(join(tmpdir(), "cursor-bridge-shell-"));
+			onTestFinished(() => rm(cwd, { recursive: true, force: true }));
+			const shellPath = join(cwd, "configured-shell");
+			await writeFile(shellPath, '#!/bin/sh\nexport CURSOR_TEST_SHELL=chosen\nexec /bin/sh "$@"\n', { mode: 0o700 });
+			const pi = createPiHarness();
+			if (tilde) {
+				vi.stubEnv("HOME", cwd);
+			}
+			try {
+				pi.getSettings.mockReturnValue({
+					shellPath: tilde ? "~/configured-shell" : shellPath,
+					shellCommandPrefix: "export CURSOR_TEST_PREFIX=applied;",
+				});
+				registerNativeCursorTool(pi, "bash", () => cwd, getCursorNativeToolDisplayState());
 
-			const tool = getHarnessRegisteredTool(pi._tools, "bash");
-			const result = await tool.execute(
-				buildCursorPiBridgeToolCallId(randomUUID(), 1),
-				{ command: 'printf "%s/%s" "$CURSOR_TEST_SHELL" "$CURSOR_TEST_PREFIX"' },
-				undefined, undefined, createExtensionTestContext({ cwd }),
-			);
-			expect(result.content).toEqual([{ type: "text", text: "chosen/applied" }]);
-		} finally {
-			if (tilde) vi.unstubAllEnvs();
-		}
-	});
+				const tool = getHarnessRegisteredTool(pi._tools, "bash");
+				const result = await tool.execute(
+					buildCursorPiBridgeToolCallId(randomUUID(), 1),
+					{ command: 'printf "%s/%s" "$CURSOR_TEST_SHELL" "$CURSOR_TEST_PREFIX"' },
+					undefined,
+					undefined,
+					createExtensionTestContext({ cwd }),
+				);
+				expect(result.content).toEqual([{ type: "text", text: "chosen/applied" }]);
+			} finally {
+				if (tilde) {
+					vi.unstubAllEnvs();
+				}
+			}
+		},
+	);
 
 	it("does not use Cursor replay rendering for ordinary pi edit toolCallIds", () => {
 		const parameters = Type.Object({});
 		type EditToolDefinition = ToolDefinition<typeof parameters, unknown, unknown>;
-		const delegateRenderResult = vi.fn<NonNullable<EditToolDefinition["renderResult"]>>(() => new Text("pi edit", 0, 0));
+		const delegateRenderResult = vi.fn<NonNullable<EditToolDefinition["renderResult"]>>(
+			() => new Text("pi edit", 0, 0),
+		);
 		const definition: EditToolDefinition = {
 			name: "edit",
 			label: "edit",

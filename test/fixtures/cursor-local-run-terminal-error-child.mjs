@@ -10,12 +10,21 @@ const { observeCursorLocalRunTerminalErrors, resolveCursorLocalRunTerminalError,
 
 const sqlite = await SqliteLocalAgentStore.open({ workspaceRef: root, stateRoot: join(root, "state") });
 const store = mode === "observed" ? observeCursorLocalRunTerminalErrors(sqlite) : sqlite;
-const agent = await Agent.create({ apiKey: "offline-not-a-key", model: { id: "offline-model" }, local: { cwd: root, settingSources: [], store } });
+const agent = await Agent.create({
+	apiKey: "offline-not-a-key",
+	model: { id: "offline-model" },
+	local: { cwd: root, settingSources: [], store },
+});
 const run = await agent.send("offline terminal failure");
-if (mode === "observed") watchCursorLocalRunTerminalError(store, run);
+if (mode === "observed") {
+	watchCursorLocalRunTerminalError(store, run);
+}
 const statusAtSend = run.status;
 const waitResult = await run.wait();
-const result = { statusAtSend, wait: { status: waitResult.status, ...(waitResult.error ? { error: waitResult.error } : {}) } };
+const result = {
+	statusAtSend,
+	wait: { status: waitResult.status, ...(waitResult.error ? { error: waitResult.error } : {}) },
+};
 if (mode === "observed") {
 	const resolved = resolveCursorLocalRunTerminalError(run, waitResult, false);
 	result.resolved = { status: resolved.status, error: resolved.error };

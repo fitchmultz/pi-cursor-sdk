@@ -22,6 +22,7 @@ import {
 	mockCreatedAgent,
 	asMockCursorRun,
 	createExtensionTestContext,
+	toolResultMessage,
 } from "./helpers/cursor-provider-harness.js";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 import { __testUtils as cursorProviderTestUtils } from "../src/cursor-provider.js";
@@ -29,35 +30,34 @@ import { CursorSdkEventDebugSink } from "../src/cursor-sdk-event-debug.js";
 import { CURSOR_TOOL_LIFECYCLE_DEFER_MS } from "../src/cursor-tool-lifecycle.js";
 import { installCursorProviderVirtualTime } from "./helpers/cursor-provider-virtual-time.js";
 
-const delayBeyondLifecycleDefer = () =>
-	vi.advanceTimersByTimeAsync(CURSOR_TOOL_LIFECYCLE_DEFER_MS + 80);
+const delayBeyondLifecycleDefer = () => vi.advanceTimersByTimeAsync(CURSOR_TOOL_LIFECYCLE_DEFER_MS + 80);
 
 const lifecycleShellProgressPattern = /Cursor shell: (shell|npm test)/;
 
 const slowCleanupMs = CURSOR_TOOL_LIFECYCLE_DEFER_MS + 120;
 
 const mockSlowDebugCapture = () =>
-	vi.spyOn(CursorSdkEventDebugSink.prototype, "captureRunArtifacts").mockImplementation(
-		async () => {
-			await vi.advanceTimersByTimeAsync(slowCleanupMs);
+	vi.spyOn(CursorSdkEventDebugSink.prototype, "captureRunArtifacts").mockImplementation(async () => {
+		await vi.advanceTimersByTimeAsync(slowCleanupMs);
+	});
+
+const mcpStarted = (callId: string, query: string) =>
+	({
+		type: "tool-call-started",
+		callId,
+		modelCallId: `${callId}-model`,
+		toolCall: { type: "mcp", args: { toolName: "external_search", args: { query } } },
+	}) satisfies ToolCallStartedUpdate;
+
+const mcpCompleted = (started: ReturnType<typeof mcpStarted>, resultText = `${started.callId} result`) =>
+	({
+		...started,
+		type: "tool-call-completed",
+		toolCall: {
+			...started.toolCall,
+			result: { status: "success", value: { content: [{ text: { text: resultText } }], isError: false } },
 		},
-	);
-
-const mcpStarted = (callId: string, query: string) => ({
-	type: "tool-call-started",
-	callId,
-	modelCallId: `${callId}-model`,
-	toolCall: { type: "mcp", args: { toolName: "external_search", args: { query } } },
-}) satisfies ToolCallStartedUpdate;
-
-const mcpCompleted = (started: ReturnType<typeof mcpStarted>, resultText = `${started.callId} result`) => ({
-	...started,
-	type: "tool-call-completed",
-	toolCall: {
-		...started.toolCall,
-		result: { status: "success", value: { content: [{ text: { text: resultText } }], isError: false } },
-	},
-}) satisfies ToolCallCompletedUpdate;
+	}) satisfies ToolCallCompletedUpdate;
 
 const mcpLabelsAndResults = (events: Parameters<typeof collectThinkingDeltas>[0]) =>
 	collectThinkingDeltas(events)
@@ -70,7 +70,9 @@ describe("streamCursor Cursor tool lifecycle", () => {
 	installCursorProviderVirtualTime();
 	afterEach(() => {
 		vi.restoreAllMocks();
-		if (artifactDir) rmSync(artifactDir, { recursive: true, force: true });
+		if (artifactDir) {
+			rmSync(artifactDir, { recursive: true, force: true });
+		}
 		artifactDir = undefined;
 	});
 
@@ -133,21 +135,19 @@ describe("streamCursor Cursor tool lifecycle", () => {
 
 		resolveRun({ id: "run-1", status: "finished", result: "Done." });
 		const cursorTool = registeredTools.find((tool) => tool.name === "cursor");
-		const toolResult = await cursorTool!.execute(toolCall!.id, toolCall!.arguments, undefined, undefined, createExtensionTestContext());
+		const toolResult = await cursorTool!.execute(
+			toolCall!.id,
+			toolCall!.arguments,
+			undefined,
+			undefined,
+			createExtensionTestContext(),
+		);
 
 		const replayContext = makeContext();
 		replayContext.messages = [
 			...replayContext.messages,
 			firstDone.message,
-			{
-				role: "toolResult",
-				toolCallId: toolCall!.id,
-				toolName: "cursor",
-				content: toolResult.content,
-				details: toolResult.details,
-				isError: false,
-				timestamp: 2,
-			},
+			toolResultMessage(toolCall!, toolResult, 2),
 		];
 		await collectEvents(streamCursor(makeModel(), replayContext, { apiKey: "test-key" }));
 	});

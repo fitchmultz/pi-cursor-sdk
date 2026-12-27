@@ -53,7 +53,10 @@ export declare function backfillPiSessionSnapshot(
 	sessionDir: string,
 ): CursorDebugCaptureSummary | undefined;
 
-export declare function waitForDebugPiExit(child: import("node:child_process").ChildProcess, timeoutMs: number): Promise<void>;
+export declare function waitForDebugPiExit(
+	child: import("node:child_process").ChildProcess,
+	timeoutMs: number,
+): Promise<void>;
 
 export declare function runDebugProviderEvents(
 	args: CursorDebugProviderEventsArgs,

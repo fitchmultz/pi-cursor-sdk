@@ -46,10 +46,16 @@ const CURSOR_THROTTLE_PATTERN = /too many requests|rate.?limit|throttl|retry.?af
  */
 function normalizeCursorOverflowErrorMessage(errorMessage: string | undefined): string | undefined {
 	const message = errorMessage?.trim();
-	if (!message) return undefined;
+	if (!message) {
+		return undefined;
+	}
 	// Idempotent: never double-prefix an already-normalized message.
-	if (message.includes(CURSOR_OVERFLOW_MARKER)) return undefined;
-	if (CURSOR_THROTTLE_PATTERN.test(message)) return undefined;
+	if (message.includes(CURSOR_OVERFLOW_MARKER)) {
+		return undefined;
+	}
+	if (CURSOR_THROTTLE_PATTERN.test(message)) {
+		return undefined;
+	}
 	if (CURSOR_OVERFLOW_PATTERNS.some((pattern) => pattern.test(message))) {
 		return `${CURSOR_OVERFLOW_MARKER}: ${message}`;
 	}
@@ -68,11 +74,17 @@ export type CursorOverflowExtensionApi = Pick<ExtensionAPI, "on">;
 export function registerCursorOverflowNormalization(pi: CursorOverflowExtensionApi): void {
 	pi.on("message_end", (event, ctx) => {
 		const message = event.message;
-		if (message.role !== "assistant") return undefined;
+		if (message.role !== "assistant") {
+			return undefined;
+		}
 		const isCursorProvider = message.provider === CURSOR_PROVIDER || ctx.model?.provider === CURSOR_PROVIDER;
-		if (!isCursorProvider || message.stopReason !== "error") return undefined;
+		if (!isCursorProvider || message.stopReason !== "error") {
+			return undefined;
+		}
 		const rewritten = normalizeCursorOverflowErrorMessage(message.errorMessage);
-		if (!rewritten) return undefined;
+		if (!rewritten) {
+			return undefined;
+		}
 		return { message: { ...message, errorMessage: rewritten } };
 	});
 }

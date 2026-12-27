@@ -1,7 +1,16 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionManager, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
 	CLOUD_LIFECYCLE_ENTRY_TYPE,
@@ -37,7 +46,9 @@ function recordEntry(agentId = cloudAgentId()): SessionEntry {
 		agentId,
 		runId: "run-1",
 		timestamp: "2026-07-07T00:00:00.000Z",
-		branches: [{ repoUrl: "github.com/acme/repo", branch: "cursor/work", prUrl: "https://github.com/acme/repo/pull/7" }],
+		branches: [
+			{ repoUrl: "github.com/acme/repo", branch: "cursor/work", prUrl: "https://github.com/acme/repo/pull/7" },
+		],
 	});
 }
 
@@ -83,20 +94,27 @@ describe("Cursor cloud lifecycle ledger", () => {
 		const pi = createPiHarness();
 		registerCloudLifecycle(pi);
 
-		expect(recordCursorCloudLifecycleRun({
-			agentId: cloudAgentId(),
-			runId: "run-1",
-			branches: [{ repoUrl: "github.com/acme/repo", branch: "cursor/work", prUrl: "https://github.com/acme/repo/pull/7" }],
-			artifacts: [{ path: "artifacts/report.txt", sizeBytes: 12, updatedAt: "2026-07-07T00:00:00Z" }],
-		})).toBe(true);
+		expect(
+			recordCursorCloudLifecycleRun({
+				agentId: cloudAgentId(),
+				runId: "run-1",
+				branches: [
+					{ repoUrl: "github.com/acme/repo", branch: "cursor/work", prUrl: "https://github.com/acme/repo/pull/7" },
+				],
+				artifacts: [{ path: "artifacts/report.txt", sizeBytes: 12, updatedAt: "2026-07-07T00:00:00Z" }],
+			}),
+		).toBe(true);
 
-		expect(pi.appendEntry).toHaveBeenCalledWith(CLOUD_LIFECYCLE_ENTRY_TYPE, expect.objectContaining({
-			action: "record",
-			runtime: "cloud",
-			agentId: cloudAgentId(),
-			runId: "run-1",
-			branches: [expect.objectContaining({ branch: "cursor/work", prUrl: "https://github.com/acme/repo/pull/7" })],
-		}));
+		expect(pi.appendEntry).toHaveBeenCalledWith(
+			CLOUD_LIFECYCLE_ENTRY_TYPE,
+			expect.objectContaining({
+				action: "record",
+				runtime: "cloud",
+				agentId: cloudAgentId(),
+				runId: "run-1",
+				branches: [expect.objectContaining({ branch: "cursor/work", prUrl: "https://github.com/acme/repo/pull/7" })],
+			}),
+		);
 		expect(pi.appendEntry.mock.calls[0]?.[1]).not.toHaveProperty("artifacts");
 		expect(pi.appendEntry.mock.calls[0]?.[1]).not.toHaveProperty("cwd");
 		expect(pi.appendEntry.mock.calls[0]?.[1]).not.toHaveProperty("sessionFile");
@@ -106,16 +124,27 @@ describe("Cursor cloud lifecycle ledger", () => {
 	it("fsyncs a Pi anchor before the durable journal and fails closed when fsync fails", () => {
 		const order: string[] = [];
 		const pi = createPiHarness();
-		pi.appendEntry.mockImplementation(() => { order.push("pi-entry"); });
-		cloudLifecycleTestUtils.setSessionFsync(() => { order.push("session-fsync"); return true; });
-		cloudLifecycleTestUtils.setDurableWriter(() => { order.push("journal-fsync"); return true; });
+		pi.appendEntry.mockImplementation(() => {
+			order.push("pi-entry");
+		});
+		cloudLifecycleTestUtils.setSessionFsync(() => {
+			order.push("session-fsync");
+			return true;
+		});
+		cloudLifecycleTestUtils.setDurableWriter(() => {
+			order.push("journal-fsync");
+			return true;
+		});
 		registerCloudLifecycle(pi);
 
 		expect(recordCursorCloudLifecycleRun({ agentId: cloudAgentId(), branches: [] })).toBe(true);
 		expect(order).toEqual(["pi-entry", "session-fsync", "journal-fsync"]);
 
 		order.length = 0;
-		cloudLifecycleTestUtils.setSessionFsync(() => { order.push("session-fsync"); return false; });
+		cloudLifecycleTestUtils.setSessionFsync(() => {
+			order.push("session-fsync");
+			return false;
+		});
 		expect(recordCursorCloudLifecycleRun({ agentId: cloudAgentId(2), branches: [] })).toBe(false);
 		expect(order).toEqual(["pi-entry", "session-fsync"]);
 	});
@@ -143,12 +172,19 @@ describe("Cursor cloud lifecycle ledger", () => {
 			const pi = createPiHarness();
 			pi.appendEntry.mockImplementation((type, data) => manager.appendCustomEntry(type, data));
 			registerCloudLifecycle(pi);
-			const sessionManager = { getBranch: () => manager.getBranch(), getSessionFile: () => manager.getSessionFile(), getSessionId: () => manager.getSessionId() };
+			const sessionManager = {
+				getBranch: () => manager.getBranch(),
+				getSessionFile: () => manager.getSessionFile(),
+				getSessionId: () => manager.getSessionId(),
+			};
 			await pi.runSessionStart({ sessionManager });
 			const agentId = cloudAgentId();
 			expect(recordCursorCloudLifecycleRun({ agentId, branches: [] }, { teamId })).toBe(true);
 			vi.stubEnv("PI_CURSOR_TEAM_ID", "88");
-			const operations = { archive: vi.fn().mockResolvedValue(undefined), delete: vi.fn().mockResolvedValue(undefined) };
+			const operations = {
+				archive: vi.fn().mockResolvedValue(undefined),
+				delete: vi.fn().mockResolvedValue(undefined),
+			};
 			cloudLifecycleTestUtils.setSdkOperations(operations);
 			await pi.runCommand("cursor-cloud", `archive ${agentId}`, { sessionManager });
 			await pi.runCommand("cursor-cloud", `delete ${agentId} --yes`, { sessionManager });
@@ -161,48 +197,84 @@ describe("Cursor cloud lifecycle ledger", () => {
 		}
 	});
 
-	it.each(["archive", "delete"] as const)("keeps %s intent and result in A's durable journal across auth/SDK awaits", async (action) => {
-		resetCloudLifecycleTestState();
-		const tempDir = mkdtempSync(join(tmpdir(), "cursor-cloud-command-owners-"));
-		try {
-			const makeOwner = (id: string) => {
-				const manager = SessionManager.create(tempDir, tempDir, { id });
-				manager.appendMessage({ role: "user", content: id, timestamp: 1 });
-				const pi = createPiHarness();
-				pi.appendEntry.mockImplementation((type, data) => { manager.appendCustomEntry(type, data); });
-				registerCloudLifecycle(pi);
-				return { pi, manager, sessionManager: { getBranch: () => manager.getBranch(), getSessionFile: () => manager.getSessionFile(), getSessionId: () => manager.getSessionId() } };
-			};
-			const a = makeOwner("command-A");
-			await a.pi.runSessionStart({ sessionManager: a.sessionManager });
-			expect(recordCursorCloudLifecycleRun({ agentId: cloudAgentId(), branches: [] })).toBe(true);
-			const authEntered = Promise.withResolvers<void>();
-			const auth = Promise.withResolvers<string>();
-			cloudLifecycleTestUtils.setRuntimeApiKeyResolver(() => { authEntered.resolve(); return auth.promise; });
-			const sdkEntered = Promise.withResolvers<void>();
-			const sdk = Promise.withResolvers<void>();
-			const operation = vi.fn(() => { sdkEntered.resolve(); return sdk.promise; });
-			cloudLifecycleTestUtils.setSdkOperations({ archive: operation, delete: operation });
-			const command = a.pi.runCommand("cursor-cloud", `${action} ${cloudAgentId()}${action === "delete" ? " --yes" : ""}`, { sessionManager: a.sessionManager });
-			await authEntered.promise;
-			const b = makeOwner("command-B");
-			await b.pi.runSessionStart({ sessionManager: b.sessionManager });
-			const beforeB = readFileSync(b.manager.getSessionFile()!, "utf8");
-			auth.resolve("test-key");
-			await sdkEntered.promise;
-			await b.pi.runSessionStart({ sessionManager: b.sessionManager });
-			sdk.resolve();
-			await command;
-			const journal = readFileSync(cloudLifecycleTestUtils.durableLedgerPath(a.manager.getSessionFile()!, a.manager.getSessionId()), "utf8")
-				.trim().split("\n").map((line) => JSON.parse(line) as { action: string; sessionId: string; sessionFile: string });
-			expect(journal.map((entry) => entry.action)).toEqual(["record", `${action}_intent`, action]);
-			expect(journal.every((entry) => entry.sessionId === a.manager.getSessionId() && entry.sessionFile === a.manager.getSessionFile())).toBe(true);
-			expect(readFileSync(b.manager.getSessionFile()!, "utf8")).toBe(beforeB);
-			expect(() => readFileSync(cloudLifecycleTestUtils.durableLedgerPath(b.manager.getSessionFile()!, b.manager.getSessionId()))).toThrow();
-		} finally {
-			rmSync(tempDir, { recursive: true, force: true });
-		}
-	});
+	it.each(["archive", "delete"] as const)(
+		"keeps %s intent and result in A's durable journal across auth/SDK awaits",
+		async (action) => {
+			resetCloudLifecycleTestState();
+			const tempDir = mkdtempSync(join(tmpdir(), "cursor-cloud-command-owners-"));
+			try {
+				const makeOwner = (id: string) => {
+					const manager = SessionManager.create(tempDir, tempDir, { id });
+					manager.appendMessage({ role: "user", content: id, timestamp: 1 });
+					const pi = createPiHarness();
+					pi.appendEntry.mockImplementation((type, data) => {
+						manager.appendCustomEntry(type, data);
+					});
+					registerCloudLifecycle(pi);
+					return {
+						pi,
+						manager,
+						sessionManager: {
+							getBranch: () => manager.getBranch(),
+							getSessionFile: () => manager.getSessionFile(),
+							getSessionId: () => manager.getSessionId(),
+						},
+					};
+				};
+				const a = makeOwner("command-A");
+				await a.pi.runSessionStart({ sessionManager: a.sessionManager });
+				expect(recordCursorCloudLifecycleRun({ agentId: cloudAgentId(), branches: [] })).toBe(true);
+				const authEntered = Promise.withResolvers<void>();
+				const auth = Promise.withResolvers<string>();
+				cloudLifecycleTestUtils.setRuntimeApiKeyResolver(() => {
+					authEntered.resolve();
+					return auth.promise;
+				});
+				const sdkEntered = Promise.withResolvers<void>();
+				const sdk = Promise.withResolvers<void>();
+				const operation = vi.fn(() => {
+					sdkEntered.resolve();
+					return sdk.promise;
+				});
+				cloudLifecycleTestUtils.setSdkOperations({ archive: operation, delete: operation });
+				const command = a.pi.runCommand(
+					"cursor-cloud",
+					`${action} ${cloudAgentId()}${action === "delete" ? " --yes" : ""}`,
+					{ sessionManager: a.sessionManager },
+				);
+				await authEntered.promise;
+				const b = makeOwner("command-B");
+				await b.pi.runSessionStart({ sessionManager: b.sessionManager });
+				const beforeB = readFileSync(b.manager.getSessionFile()!, "utf8");
+				auth.resolve("test-key");
+				await sdkEntered.promise;
+				await b.pi.runSessionStart({ sessionManager: b.sessionManager });
+				sdk.resolve();
+				await command;
+				const journal = readFileSync(
+					cloudLifecycleTestUtils.durableLedgerPath(a.manager.getSessionFile()!, a.manager.getSessionId()),
+					"utf8",
+				)
+					.trim()
+					.split("\n")
+					.map((line) => JSON.parse(line) as { action: string; sessionId: string; sessionFile: string });
+				expect(journal.map((entry) => entry.action)).toEqual(["record", `${action}_intent`, action]);
+				expect(
+					journal.every(
+						(entry) => entry.sessionId === a.manager.getSessionId() && entry.sessionFile === a.manager.getSessionFile(),
+					),
+				).toBe(true);
+				expect(readFileSync(b.manager.getSessionFile()!, "utf8")).toBe(beforeB);
+				expect(() =>
+					readFileSync(
+						cloudLifecycleTestUtils.durableLedgerPath(b.manager.getSessionFile()!, b.manager.getSessionId()),
+					),
+				).toThrow();
+			} finally {
+				rmSync(tempDir, { recursive: true, force: true });
+			}
+		},
+	);
 
 	it("rejects lifecycle recording without a durable session", () => {
 		resetCloudLifecycleTestState();
@@ -226,7 +298,9 @@ describe("Cursor cloud lifecycle ledger", () => {
 				getSessionId: () => manager.getSessionId(),
 			};
 			const pi = createPiHarness();
-			pi.appendEntry.mockImplementation((type, data) => { manager.appendCustomEntry(type, data); });
+			pi.appendEntry.mockImplementation((type, data) => {
+				manager.appendCustomEntry(type, data);
+			});
 			registerCloudLifecycle(pi);
 			await pi.runSessionStart({ sessionManager });
 			expect(recordCursorCloudLifecycleRun({ agentId: cloudAgentId(), branches: [] })).toBe(true);
@@ -268,8 +342,11 @@ describe("Cursor cloud lifecycle ledger", () => {
 			const recordedAgent = cloudAgentId(1);
 			const forgedAgent = cloudAgentId(2);
 			manager.appendCustomEntry(CLOUD_LIFECYCLE_ENTRY_TYPE, {
-				action: "record", runtime: "cloud", agentId: recordedAgent,
-				timestamp: "2026-07-07T00:00:00.000Z", branches: [],
+				action: "record",
+				runtime: "cloud",
+				agentId: recordedAgent,
+				timestamp: "2026-07-07T00:00:00.000Z",
+				branches: [],
 			});
 			const sessionManager = {
 				getBranch: () => manager.getBranch(),
@@ -278,8 +355,15 @@ describe("Cursor cloud lifecycle ledger", () => {
 			};
 			const target = join(outsideDir, "forged.journal");
 			const forged = `${JSON.stringify({
-				version: 1, sessionId: manager.getSessionId(), sessionFile: manager.getSessionFile(), anchorEntryId: manager.getLeafId(),
-				action: "record", runtime: "cloud", agentId: forgedAgent, timestamp: "2026-07-07T00:00:01.000Z", branches: [],
+				version: 1,
+				sessionId: manager.getSessionId(),
+				sessionFile: manager.getSessionFile(),
+				anchorEntryId: manager.getLeafId(),
+				action: "record",
+				runtime: "cloud",
+				agentId: forgedAgent,
+				timestamp: "2026-07-07T00:00:01.000Z",
+				branches: [],
 			})}\n`;
 			writeFileSync(target, forged);
 			chmodSync(target, 0o640);
@@ -361,10 +445,14 @@ describe("Cursor cloud lifecycle ledger", () => {
 			const archive = vi.fn().mockResolvedValue(undefined);
 			cloudLifecycleTestUtils.setSdkOperations({ archive, delete: vi.fn() });
 			const recoveryPi = createPiHarness();
-			recoveryPi.appendEntry.mockImplementation((customType, data) => recoveryManager.appendCustomEntry(customType, data));
+			recoveryPi.appendEntry.mockImplementation((customType, data) =>
+				recoveryManager.appendCustomEntry(customType, data),
+			);
 			registerCloudLifecycle(recoveryPi);
 			await recoveryPi.runSessionStart({ sessionManager: recoverySessionManager });
-			await recoveryPi.runCommand("cursor-cloud", `archive ${cloudAgentId()}`, { sessionManager: recoverySessionManager });
+			await recoveryPi.runCommand("cursor-cloud", `archive ${cloudAgentId()}`, {
+				sessionManager: recoverySessionManager,
+			});
 
 			expect(archive).toHaveBeenCalledTimes(1);
 			expect(archive.mock.calls[0]?.[0]).toBe(cloudAgentId());
@@ -419,7 +507,9 @@ describe("Cursor cloud lifecycle ledger", () => {
 			resumedPi.appendEntry.mockImplementation((customType, data) => resumed.appendCustomEntry(customType, data));
 			registerCloudLifecycle(resumedPi);
 			await resumedPi.runSessionStart({ sessionManager: resumedSessionManager });
-			await resumedPi.runCommand("cursor-cloud", `archive ${cloudAgentId()}`, { sessionManager: resumedSessionManager });
+			await resumedPi.runCommand("cursor-cloud", `archive ${cloudAgentId()}`, {
+				sessionManager: resumedSessionManager,
+			});
 
 			expect(archive).toHaveBeenCalledTimes(1);
 			expect(archive.mock.calls[0]?.[0]).toBe(cloudAgentId());
@@ -445,12 +535,18 @@ describe("Cursor cloud lifecycle ledger", () => {
 			registerCloudLifecycle(pi);
 			await pi.runSessionStart({ cwd: tempDir, sessionManager });
 			expect(recordCursorCloudLifecycleRun({ agentId: cloudAgentId(), branches: [] })).toBe(true);
-			expect(recordCursorCloudLifecycleRun({ agentId: cloudAgentId(), runId: "run-first-turn", branches: [] })).toBe(true);
-			expect(recordCursorCloudLifecycleRun({
-				agentId: cloudAgentId(),
-				runId: "run-first-turn",
-				branches: [{ repoUrl: "github.com/acme/repo", branch: "cursor/final", prUrl: "https://github.com/acme/repo/pull/1" }],
-			})).toBe(true);
+			expect(recordCursorCloudLifecycleRun({ agentId: cloudAgentId(), runId: "run-first-turn", branches: [] })).toBe(
+				true,
+			);
+			expect(
+				recordCursorCloudLifecycleRun({
+					agentId: cloudAgentId(),
+					runId: "run-first-turn",
+					branches: [
+						{ repoUrl: "github.com/acme/repo", branch: "cursor/final", prUrl: "https://github.com/acme/repo/pull/1" },
+					],
+				}),
+			).toBe(true);
 			const originalRecordId = manager.getLeafId()!;
 			manager.appendMessage(makeAssistantMessage("original branch"));
 
@@ -488,10 +584,25 @@ describe("Cursor cloud lifecycle ledger", () => {
 				timestamp: "2026-07-07T00:00:00.000Z",
 				branches: [],
 			};
-			writeFileSync(journalPath, [
-				JSON.stringify({ ...base, sessionId: "wrong-session", sessionFile: "/old/wrong.jsonl", anchorEntryId: null, agentId: cloudAgentId(1) }),
-				JSON.stringify({ ...base, sessionId, sessionFile: "/old/reused.jsonl", anchorEntryId: "old-entry", agentId: cloudAgentId(2) }),
-			].join("\n") + "\n");
+			writeFileSync(
+				journalPath,
+				[
+					JSON.stringify({
+						...base,
+						sessionId: "wrong-session",
+						sessionFile: "/old/wrong.jsonl",
+						anchorEntryId: null,
+						agentId: cloudAgentId(1),
+					}),
+					JSON.stringify({
+						...base,
+						sessionId,
+						sessionFile: "/old/reused.jsonl",
+						anchorEntryId: "old-entry",
+						agentId: cloudAgentId(2),
+					}),
+				].join("\n") + "\n",
+			);
 			const sessionManager = {
 				getBranch: () => manager.getBranch(),
 				getSessionFile: () => sessionFile,
@@ -576,7 +687,9 @@ describe("Cursor cloud lifecycle ledger", () => {
 			await pi.runCommand("cursor-cloud", `archive ${cloudAgentId(3)}`, { cwd: tempDir, sessionManager });
 			await pi.runCommand("cursor-cloud", `archive ${cloudAgentId(3)}`, { cwd: tempDir, sessionManager });
 
-			cloudLifecycleTestUtils.setDurableWriter((data) => data.action === "archive_intent" || data.action === "delete_intent");
+			cloudLifecycleTestUtils.setDurableWriter(
+				(data) => data.action === "archive_intent" || data.action === "delete_intent",
+			);
 			await pi.runCommand("cursor-cloud", `archive ${cloudAgentId(1)}`, { cwd: tempDir, sessionManager });
 			await pi.runCommand("cursor-cloud", `archive ${cloudAgentId(1)}`, { cwd: tempDir, sessionManager });
 			await pi.runCommand("cursor-cloud", `delete ${cloudAgentId(2)} --yes`, { cwd: tempDir, sessionManager });
@@ -612,7 +725,9 @@ describe("Cursor cloud lifecycle ledger", () => {
 			registerCloudLifecycle(pi);
 			await pi.runSessionStart({ cwd: tempDir, sessionManager });
 			expect(recordCursorCloudLifecycleRun({ agentId: cloudAgentId(), branches: [] })).toBe(true);
-			pi.appendEntry.mockImplementation(() => { throw new Error("Pi mirror unavailable"); });
+			pi.appendEntry.mockImplementation(() => {
+				throw new Error("Pi mirror unavailable");
+			});
 			const archive = vi.fn().mockResolvedValue(undefined);
 			cloudLifecycleTestUtils.setSdkOperations({ archive, delete: vi.fn() });
 
@@ -669,7 +784,8 @@ describe("Cursor cloud lifecycle ledger", () => {
 				pi.appendEntry.mockImplementation((customType, data) => owner.appendCustomEntry(customType, data));
 				registerCloudLifecycle(pi);
 				await pi.runSessionStart({ cwd: tempDir, sessionManager: owner });
-				const run = (args: string, notify = vi.fn()) => pi.runCommand("cursor-cloud", args, { cwd: tempDir, sessionManager: owner, ui: { notify } });
+				const run = (args: string, notify = vi.fn()) =>
+					pi.runCommand("cursor-cloud", args, { cwd: tempDir, sessionManager: owner, ui: { notify } });
 				const list = async () => {
 					const notify = vi.fn();
 					await run("list", notify);
@@ -685,26 +801,45 @@ describe("Cursor cloud lifecycle ledger", () => {
 			let staleIntentLeaf = "";
 			const archive = vi.fn(async (agentId: string) => {
 				vi.setSystemTime(Date.now() - 60_000);
-				if (agentId !== staleAgent) return;
+				if (agentId !== staleAgent) {
+					return;
+				}
 				staleIntentLeaf = manager.getLeafId() ?? "";
 				manager.branch(rootUserId);
 			});
-			const deleteAgent = vi.fn(async (_agentId: string) => { vi.setSystemTime(Date.now() - 60_000); });
+			const deleteAgent = vi.fn(async (_agentId: string) => {
+				vi.setSystemTime(Date.now() - 60_000);
+			});
 			const sdkOperations = { archive, delete: deleteAgent };
 			cloudLifecycleTestUtils.setSdkOperations(sdkOperations);
 			await original.run(`archive ${mirroredAgent}`);
 			await original.run(`archive ${staleAgent}`);
 			expect(archive).toHaveBeenCalledTimes(2);
 			manager.branch(staleIntentLeaf);
-			const journal = readFileSync(cloudLifecycleTestUtils.durableLedgerPath(sessionFile, manager.getSessionId()), "utf8")
-				.trim().split("\n").map((line) => JSON.parse(line) as { action: string; agentId: string; timestamp: string });
+			const journal = readFileSync(
+				cloudLifecycleTestUtils.durableLedgerPath(sessionFile, manager.getSessionId()),
+				"utf8",
+			)
+				.trim()
+				.split("\n")
+				.map((line) => JSON.parse(line) as { action: string; agentId: string; timestamp: string });
 			for (const agentId of [staleAgent, mirroredAgent]) {
-				const [intent, result] = ["archive_intent", "archive"].map((action) => journal.find((entry) => entry.agentId === agentId && entry.action === action)!);
+				const [intent, result] = ["archive_intent", "archive"].map((action) =>
+					journal.find((entry) => entry.agentId === agentId && entry.action === action),
+				);
+				assert.isDefined(intent);
+				assert.isDefined(result);
 				expect(Date.parse(result.timestamp)).toBeLessThan(Date.parse(intent.timestamp));
 			}
-			expect(manager.getBranch().flatMap((entry) => entry.type === "custom" && (entry.data as { agentId?: string }).agentId === staleAgent
-				? [(entry.data as { action: string }).action]
-				: [])).toEqual(["record", "archive_intent"]);
+			expect(
+				manager
+					.getBranch()
+					.flatMap((entry) =>
+						entry.type === "custom" && (entry.data as { agentId?: string }).agentId === staleAgent
+							? [(entry.data as { action: string }).action]
+							: [],
+					),
+			).toEqual(["record", "archive_intent"]);
 			const expectArchived = (report: string) => {
 				expect(report).toContain(`${staleAgent} (archived)`);
 				expect(report).toContain(`${mirroredAgent} (archived)`);
@@ -750,9 +885,12 @@ describe("Cursor cloud lifecycle ledger", () => {
 
 		recordCursorCloudLifecycleRun({ agentId: cloudAgentId(), runId: "run-1", branches, artifacts });
 
-		expect(pi.appendEntry).toHaveBeenCalledWith(CLOUD_LIFECYCLE_ENTRY_TYPE, expect.objectContaining({
-			branches: branches.slice(0, MAX_CLOUD_REPORT_BRANCHES).map((branch) => ({ branch: branch.branch })),
-		}));
+		expect(pi.appendEntry).toHaveBeenCalledWith(
+			CLOUD_LIFECYCLE_ENTRY_TYPE,
+			expect.objectContaining({
+				branches: branches.slice(0, MAX_CLOUD_REPORT_BRANCHES).map((branch) => ({ branch: branch.branch })),
+			}),
+		);
 		expect(pi.appendEntry.mock.calls[0]?.[1]).not.toHaveProperty("artifacts");
 	});
 
@@ -764,13 +902,19 @@ describe("Cursor cloud lifecycle ledger", () => {
 		const hugeBranch = `cursor\0\u0085/${apiKey}/${"b".repeat(1000)}`;
 		const hugePrUrl = `https://github.com/acme/repo/pull/${apiKey}/\u2029${"7".repeat(1000)}`;
 
-		recordCursorCloudLifecycleRun({
-			agentId: cloudAgentId(),
-			runId: hugeRun,
-			branches: [{ repoUrl: "github.com/acme/repo", branch: hugeBranch, prUrl: hugePrUrl }],
-		}, { apiKey });
+		recordCursorCloudLifecycleRun(
+			{
+				agentId: cloudAgentId(),
+				runId: hugeRun,
+				branches: [{ repoUrl: "github.com/acme/repo", branch: hugeBranch, prUrl: hugePrUrl }],
+			},
+			{ apiKey },
+		);
 
-		const data = pi.appendEntry.mock.calls[0]?.[1] as { runId?: string; branches?: Array<{ branch?: string; prUrl?: string }> };
+		const data = pi.appendEntry.mock.calls[0]?.[1] as {
+			runId?: string;
+			branches?: Array<{ branch?: string; prUrl?: string }>;
+		};
 		expect(JSON.stringify(data).length).toBeLessThan(900);
 		expect(JSON.stringify(data)).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u);
 		expect(data.runId).toContain("…");
@@ -781,7 +925,9 @@ describe("Cursor cloud lifecycle ledger", () => {
 		expect(data.branches?.[0]?.branch).toContain("…");
 		expect(data.branches?.[0]?.prUrl).toContain("…");
 
-		const report = formatCursorCloudLifecycleList([lifecycleEntry("oversized", data as unknown as Record<string, unknown>)]);
+		const report = formatCursorCloudLifecycleList([
+			lifecycleEntry("oversized", data as unknown as Record<string, unknown>),
+		]);
 		expect(report).not.toContain(hugeBranch);
 		expect(report).not.toContain(hugePrUrl);
 		expect(report.split("\n").every((line) => !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(line))).toBe(true);
@@ -829,7 +975,10 @@ describe("Cursor cloud lifecycle ledger", () => {
 			registerCloudLifecycle(pi);
 			await pi.runSessionStart({ cwd: tempDir, sessionManager: originalSessionManager });
 			expect(recordCursorCloudLifecycleRun({ agentId: cloudAgentId(), branches: [] })).toBe(true);
-			const journalPath = cloudLifecycleTestUtils.durableLedgerPath(original.getSessionFile()!, original.getSessionId());
+			const journalPath = cloudLifecycleTestUtils.durableLedgerPath(
+				original.getSessionFile()!,
+				original.getSessionId(),
+			);
 			const journalBefore = readFileSync(journalPath, "utf8");
 
 			const restarted = SessionManager.create(tempDir, tempDir, { id: original.getSessionId() });
@@ -921,8 +1070,11 @@ describe("Cursor cloud lifecycle ledger", () => {
 			expect(getApiKeyForProvider).toHaveBeenCalledWith("cursor");
 			expect(archive).toHaveBeenCalledWith(cloudAgentId(), { apiKey: "env-key" });
 		} finally {
-			if (originalKey === undefined) delete process.env.CURSOR_API_KEY;
-			else process.env.CURSOR_API_KEY = originalKey;
+			if (originalKey === undefined) {
+				delete process.env.CURSOR_API_KEY;
+			} else {
+				process.env.CURSOR_API_KEY = originalKey;
+			}
 		}
 	});
 
@@ -933,16 +1085,21 @@ describe("Cursor cloud lifecycle ledger", () => {
 		const pi = createPiHarness();
 		registerCloudLifecycle(pi);
 
-		await pi.runCommand("cursor-cloud", `archive ${cloudAgentId()}`, { sessionManager: { getBranch: vi.fn(() => [recordEntry()]) } });
+		await pi.runCommand("cursor-cloud", `archive ${cloudAgentId()}`, {
+			sessionManager: { getBranch: vi.fn(() => [recordEntry()]) },
+		});
 
 		expect(archive).toHaveBeenCalledTimes(1);
 		expect(archive.mock.calls[0]?.[0]).toBe(cloudAgentId());
 		expect(deleteAgent).not.toHaveBeenCalled();
-		expect(pi.appendEntry).toHaveBeenCalledWith(CLOUD_LIFECYCLE_ENTRY_TYPE, expect.objectContaining({
-			action: "archive",
-			runtime: "cloud",
-			agentId: cloudAgentId(),
-		}));
+		expect(pi.appendEntry).toHaveBeenCalledWith(
+			CLOUD_LIFECYCLE_ENTRY_TYPE,
+			expect.objectContaining({
+				action: "archive",
+				runtime: "cloud",
+				agentId: cloudAgentId(),
+			}),
+		);
 	});
 
 	it("deletes exactly one recorded bc- cloud agent only with --yes", async () => {
@@ -953,16 +1110,23 @@ describe("Cursor cloud lifecycle ledger", () => {
 		registerCloudLifecycle(pi);
 		const branch = [recordEntry()];
 
-		await pi.runCommand("cursor-cloud", `delete ${cloudAgentId()}`, { sessionManager: { getBranch: vi.fn(() => branch) } });
-		await pi.runCommand("cursor-cloud", `delete ${cloudAgentId()} --yes`, { sessionManager: { getBranch: vi.fn(() => branch) } });
+		await pi.runCommand("cursor-cloud", `delete ${cloudAgentId()}`, {
+			sessionManager: { getBranch: vi.fn(() => branch) },
+		});
+		await pi.runCommand("cursor-cloud", `delete ${cloudAgentId()} --yes`, {
+			sessionManager: { getBranch: vi.fn(() => branch) },
+		});
 
 		expect(deleteAgent).toHaveBeenCalledTimes(1);
 		expect(deleteAgent.mock.calls[0]?.[0]).toBe(cloudAgentId());
-		expect(pi.appendEntry).toHaveBeenCalledWith(CLOUD_LIFECYCLE_ENTRY_TYPE, expect.objectContaining({
-			action: "delete",
-			runtime: "cloud",
-			agentId: cloudAgentId(),
-		}));
+		expect(pi.appendEntry).toHaveBeenCalledWith(
+			CLOUD_LIFECYCLE_ENTRY_TYPE,
+			expect.objectContaining({
+				action: "delete",
+				runtime: "cloud",
+				agentId: cloudAgentId(),
+			}),
+		);
 	});
 
 	it("rejects empty, non-cloud, wildcard, unrecorded, and bulk IDs before SDK calls", async () => {

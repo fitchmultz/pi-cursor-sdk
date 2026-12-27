@@ -37,23 +37,19 @@ export type CursorRunOutcome =
 
 export interface ResolveCursorRunOutcomeParams {
 	waitResult: RunResult;
-	signalAborted?: boolean;
+	signalAborted?: boolean | undefined;
 	textDeltas: readonly string[];
 	emittedText: string;
-	planTextCandidate?: string;
-	selectFinalTextOptions?: { allowPartialPrefix?: boolean };
-	runResultFallback?: string;
-	runErrorFallback?: RunError;
-	resolvedApiKey?: string;
-	optionsApiKey?: string;
+	planTextCandidate?: string | undefined;
+	selectFinalTextOptions?: { allowPartialPrefix?: boolean } | undefined;
+	runResultFallback?: string | undefined;
+	runErrorFallback?: RunError | undefined;
+	resolvedApiKey?: string | undefined;
+	optionsApiKey?: string | undefined;
 	runtimeTarget: CursorRuntime;
 }
 
-function hasCursorAssistantText(
-	resultText: unknown,
-	textDeltas: readonly string[],
-	fallbackText?: string,
-): boolean {
+function hasCursorAssistantText(resultText: unknown, textDeltas: readonly string[], fallbackText?: string): boolean {
 	return (
 		hasUsableText(typeof resultText === "string" ? resultText : undefined) ||
 		hasUsableText(textDeltas.join("")) ||
@@ -115,11 +111,7 @@ export function resolveCursorRunOutcome(params: ResolveCursorRunOutcomeParams): 
 		};
 	}
 
-	const assistantTextProduced = hasCursorAssistantText(
-		waitResult.result,
-		params.textDeltas,
-		params.planTextCandidate,
-	);
+	const assistantTextProduced = hasCursorAssistantText(waitResult.result, params.textDeltas, params.planTextCandidate);
 	const incompleteTools = buildIncompleteCursorToolRunOutcome({
 		status: waitResult.status,
 		assistantTextProduced,

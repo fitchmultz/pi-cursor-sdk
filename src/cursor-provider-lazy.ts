@@ -31,7 +31,9 @@ function makeProviderRuntimeErrorMessage(model: Model<Api>, error: unknown, apiK
 	};
 }
 
-export function createCursorLazyStream(capture: (model: Model<Api>, context: Context, options?: SimpleStreamOptions) => CursorProviderOwnership) {
+export function createCursorLazyStream(
+	capture: (model: Model<Api>, context: Context, options?: SimpleStreamOptions) => CursorProviderOwnership,
+) {
 	return (model: Model<Api>, context: Context, options?: SimpleStreamOptions): AssistantMessageEventStream => {
 		const outer = createAssistantMessageEventStream();
 		const fail = (error: unknown) => {
@@ -48,7 +50,9 @@ export function createCursorLazyStream(capture: (model: Model<Api>, context: Con
 		}
 		queueMicrotask(async () => {
 			try {
-				for await (const event of streamCursor(model, context, options, ownership)) outer.push(event);
+				for await (const event of streamCursor(model, context, options, ownership)) {
+					outer.push(event);
+				}
 			} catch (error) {
 				fail(error);
 			}

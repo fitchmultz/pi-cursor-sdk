@@ -20,12 +20,14 @@ export function getCursorConversationMessages(context: Pick<Context, "messages">
 	return context.messages.filter((message) => !isCursorSystemMessage(message));
 }
 
-export function resolveCursorPiContext(context: Context): { systemPrompt: string; tools: Tool[] | undefined } {
+export function resolveCursorPiContext(context: Context): { systemPrompt: string; tools?: Tool[] } {
 	const messages = normalizeContext(context).messages;
-	const shorthandWithoutTools = ("systemPrompt" in context || "tools" in context)
-		&& context.tools === undefined && !context.messages.some(isCursorSystemMessage);
+	const shorthandWithoutTools =
+		("systemPrompt" in context || "tools" in context) &&
+		context.tools === undefined &&
+		!context.messages.some(isCursorSystemMessage);
 	return {
 		systemPrompt: getCurrentSystemPrompt(messages),
-		tools: shorthandWithoutTools ? undefined : getCurrentTools(messages),
+		...(shorthandWithoutTools ? {} : { tools: getCurrentTools(messages) }),
 	};
 }

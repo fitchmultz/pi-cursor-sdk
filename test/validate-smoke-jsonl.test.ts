@@ -27,7 +27,9 @@ function writeSessionJsonl(smokeDir: string, name: string, lines: unknown[]): vo
 
 describe("validate-smoke-jsonl", () => {
 	afterEach(() => {
-		for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+		for (const dir of tempDirs.splice(0)) {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 
 	it("accepts assistant messages with valid usage", () => {
@@ -53,7 +55,11 @@ describe("validate-smoke-jsonl", () => {
 
 	it.each([
 		{ name: "empty", content: "", expectedFragments: ['"lineCount":0', '"assistantCount":0'] },
-		{ name: "no-assistant", content: JSON.stringify({ type: "message", message: { role: "user", content: "hi" } }) + "\n", expectedFragments: ['"assistantCount":0'] },
+		{
+			name: "no-assistant",
+			content: JSON.stringify({ type: "message", message: { role: "user", content: "hi" } }) + "\n",
+			expectedFragments: ['"assistantCount":0'],
+		},
 	])("rejects $name JSONL files", ({ name, content, expectedFragments }) => {
 		const smokeDir = makeSmokeDir();
 		const sessionDir = join(smokeDir, name);
@@ -63,7 +69,9 @@ describe("validate-smoke-jsonl", () => {
 		const result = runValidator(smokeDir);
 
 		expect(result.status).toBe(1);
-		for (const fragment of expectedFragments) expect(result.stdout).toContain(fragment);
+		for (const fragment of expectedFragments) {
+			expect(result.stdout).toContain(fragment);
+		}
 	});
 
 	it("fails assistant messages with missing or negative usage", () => {
@@ -149,7 +157,12 @@ describe("validate-smoke-jsonl", () => {
 				message: {
 					role: "toolResult",
 					toolName: "read",
-					content: [{ type: "text", text: "The replay scan fails on records containing:\n\n- Tool grep not found\n- Tool cursor not found" }],
+					content: [
+						{
+							type: "text",
+							text: "The replay scan fails on records containing:\n\n- Tool grep not found\n- Tool cursor not found",
+						},
+					],
 					isError: false,
 				},
 			},
@@ -158,7 +171,10 @@ describe("validate-smoke-jsonl", () => {
 		const result = runValidator(smokeDir, ["--replay-errors-only"]);
 
 		expect(result.status).toBe(0);
-		const summaries = result.stdout.trim().split("\n").map((line) => JSON.parse(line));
+		const summaries = result.stdout
+			.trim()
+			.split("\n")
+			.map((line) => JSON.parse(line));
 		expect(summaries.map((summary) => summary.replayErrorCount)).toEqual([0, 0]);
 	});
 

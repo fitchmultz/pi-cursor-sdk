@@ -13,35 +13,46 @@ export interface CursorPrompt {
 
 /** Only history comparison sees these canonical hashes. Prompts use the actual transformed content. */
 export interface CursorHistoryContext extends Context {
-	readonly canonicalCustomHashes?: Readonly<Record<number, string>>;
+	readonly canonicalCustomHashes?: Readonly<Record<number, string>> | undefined;
 }
 
 export function buildCursorBackgroundPrompt(messages: readonly UserMessage[]): CursorPrompt {
 	const images: SDKImage[] = [];
-	const text = messages.map(({ content }) => {
-		if (typeof content === "string") return content;
-		return content.flatMap((block) => {
-			if (block.type === "text") return block.text;
-			if (!isImageBlock(block)) return [];
-			images.push({ data: block.data, mimeType: block.mimeType });
-			return "[attached image]";
-		}).join("\n");
-	}).filter(Boolean).join(SECTION_SEPARATOR);
+	const text = messages
+		.map(({ content }) => {
+			if (typeof content === "string") {
+				return content;
+			}
+			return content
+				.flatMap((block) => {
+					if (block.type === "text") {
+						return block.text;
+					}
+					if (!isImageBlock(block)) {
+						return [];
+					}
+					images.push({ data: block.data, mimeType: block.mimeType });
+					return "[attached image]";
+				})
+				.join("\n");
+		})
+		.filter(Boolean)
+		.join(SECTION_SEPARATOR);
 	return { text, images };
 }
 
 export interface CursorPromptOptions {
 	/** From the consumed native receipt; absent for requests that differ from the canonical projection. */
-	nativeSourceRoles?: readonly string[];
+	nativeSourceRoles?: readonly string[] | undefined;
 	maxInputTokens?: number;
 	charsPerToken?: number;
 	imageTokenEstimate?: number;
-	agentMode?: AgentModeOption;
+	agentMode?: AgentModeOption | undefined;
 	/** Compact callable-surface summary; included on bootstrap prompts when set. */
 	toolManifest?: string;
-	nativeToolsEnabled?: boolean;
-	includePiBridgeGuidance?: boolean;
-	includePiAskQuestionGuidance?: boolean;
+	nativeToolsEnabled?: boolean | undefined;
+	includePiBridgeGuidance?: boolean | undefined;
+	includePiAskQuestionGuidance?: boolean | undefined;
 }
 
 export const CURSOR_APPROX_CHARS_PER_TOKEN = 4;
@@ -50,9 +61,11 @@ const SECTION_SEPARATOR = "\n\n";
 
 export function getCursorPlanModeToolGuidanceText(
 	agentMode: AgentModeOption | undefined,
-	options: { includePiBridgeGuidance?: boolean; nativeToolsEnabled?: boolean } = {},
+	options: { includePiBridgeGuidance?: boolean | undefined; nativeToolsEnabled?: boolean | undefined } = {},
 ): string | undefined {
-	if (agentMode !== "plan") return undefined;
+	if (agentMode !== "plan") {
+		return undefined;
+	}
 	return [
 		"Cursor SDK mode is plan for this run. In pi-cursor-sdk, plan mode may still use available Cursor SDK/MCP tools for inspection when needed.",
 		options.nativeToolsEnabled === false
@@ -61,41 +74,63 @@ export function getCursorPlanModeToolGuidanceText(
 		options.includePiBridgeGuidance === false
 			? undefined
 			: "Exposed pi__* bridge tools are also callable in plan mode when the user asks for them or they are needed to answer.",
-	].filter((line): line is string => line !== undefined).join("\n");
+	]
+		.filter((line): line is string => line !== undefined)
+		.join("\n");
 }
 
 export function getCursorToolTailGuardText(
-	options: Pick<CursorPromptOptions, "agentMode" | "nativeToolsEnabled"> & { includePlanModeGuidance?: boolean; includePiBridgeGuidance?: boolean } = {},
+	options: Pick<CursorPromptOptions, "agentMode" | "nativeToolsEnabled"> & {
+		includePlanModeGuidance?: boolean;
+		includePiBridgeGuidance?: boolean | undefined;
+	} = {},
 ): string {
 	return [
-		options.nativeToolsEnabled === false ? undefined : "Shell: use explicit `cd` to repo path for project commands; session cwd may differ from tool args.",
+		options.nativeToolsEnabled === false
+			? undefined
+			: "Shell: use explicit `cd` to repo path for project commands; session cwd may differ from tool args.",
 		options.includePlanModeGuidance === false
 			? undefined
-			: getCursorPlanModeToolGuidanceText(options.agentMode, { includePiBridgeGuidance: options.includePiBridgeGuidance, nativeToolsEnabled: options.nativeToolsEnabled }),
+			: getCursorPlanModeToolGuidanceText(options.agentMode, {
+					includePiBridgeGuidance: options.includePiBridgeGuidance,
+					nativeToolsEnabled: options.nativeToolsEnabled,
+				}),
 		"Exact-output requests: output exactly the requested text; no preamble or checks unless asked.",
 		"Tools: call available Cursor SDK/MCP tools; never print tool cards as assistant text.",
 		"Do not comment on GitHub issues or PRs unless the user asked.",
-		options.includePiBridgeGuidance === false ? undefined : options.nativeToolsEnabled === false
-			? "Use only exposed pi__* MCP names for Pi work; native task/subagents are disabled."
-			: CURSOR_PI_BRIDGE_PREFERENCE_TEXT,
-	].filter((line): line is string => line !== undefined).join("\n");
+		options.includePiBridgeGuidance === false
+			? undefined
+			: options.nativeToolsEnabled === false
+				? "Use only exposed pi__* MCP names for Pi work; native task/subagents are disabled."
+				: CURSOR_PI_BRIDGE_PREFERENCE_TEXT,
+	]
+		.filter((line): line is string => line !== undefined)
+		.join("\n");
 }
 
 function getCursorToolBoundaryText(
-	options: Pick<CursorPromptOptions, "agentMode" | "includePiAskQuestionGuidance" | "nativeToolsEnabled"> & { hasToolManifest?: boolean; includePiBridgeGuidance?: boolean } = {},
+	options: Pick<CursorPromptOptions, "agentMode" | "includePiAskQuestionGuidance" | "nativeToolsEnabled"> & {
+		hasToolManifest?: boolean;
+		includePiBridgeGuidance?: boolean | undefined;
+	} = {},
 ): string {
 	const includePiBridgeGuidance = options.includePiBridgeGuidance !== false;
 	const includePiAskQuestionGuidance = includePiBridgeGuidance && options.includePiAskQuestionGuidance === true;
 	const lines = [
 		"Cursor SDK tool boundary:",
 		"Call only Cursor SDK/MCP tools exposed in this run; pi history names, replay labels, and transcript names are not callable.",
-		options.nativeToolsEnabled === false ? "Cursor native tools (including task/subagents): disabled. Only exposed MCP tools are callable." : undefined,
+		options.nativeToolsEnabled === false
+			? "Cursor native tools (including task/subagents): disabled. Only exposed MCP tools are callable."
+			: undefined,
 		includePiBridgeGuidance
 			? "For exposed pi bridge tools, call pi__* MCP names, not pi card/history names."
 			: undefined,
 		"Do not claim pi-side or WebSearch/WebFetch tools unless Cursor ran an equivalent tool.",
 		includePiAskQuestionGuidance ? "Use pi__cursor_ask_question only if the user asked to be prompted." : undefined,
-		getCursorPlanModeToolGuidanceText(options.agentMode, { includePiBridgeGuidance, nativeToolsEnabled: options.nativeToolsEnabled }),
+		getCursorPlanModeToolGuidanceText(options.agentMode, {
+			includePiBridgeGuidance,
+			nativeToolsEnabled: options.nativeToolsEnabled,
+		}),
 		"Images: only latest user images are sent; ask to reattach prior images.",
 	].filter((line): line is string => line !== undefined);
 	if (options.hasToolManifest) {
@@ -134,17 +169,28 @@ function isToolCallBlock(block: { type: string }): block is ToolCall {
 
 function extractLatestImages(messages: Message[], latestUserIndex = getLatestUserMessageIndex(messages)): SDKImage[] {
 	const message = messages[latestUserIndex];
-	if (!message || message.role !== "user" || typeof message.content === "string") return [];
+	if (!message || message.role !== "user" || typeof message.content === "string") {
+		return [];
+	}
 	return message.content.flatMap((block) =>
-		isImageBlock(block) && block.data && block.mimeType ? [{ data: block.data, mimeType: block.mimeType }] : []);
+		isImageBlock(block) && block.data && block.mimeType ? [{ data: block.data, mimeType: block.mimeType }] : [],
+	);
 }
 
-function formatContentBlocks(content: string | { type: string; text?: string; data?: string; mimeType?: string }[]): string {
-	if (typeof content === "string") return content;
+function formatContentBlocks(
+	content: string | { type: string; text?: string; data?: string; mimeType?: string }[],
+): string {
+	if (typeof content === "string") {
+		return content;
+	}
 	return content
 		.map((block) => {
-			if (isTextBlock(block)) return block.text;
-			if (isImageBlock(block) || isNonImageMediaType(block.type)) return `[${block.type} omitted from transcript]`;
+			if (isTextBlock(block)) {
+				return block.text;
+			}
+			if (isImageBlock(block) || isNonImageMediaType(block.type)) {
+				return `[${block.type} omitted from transcript]`;
+			}
 			return "";
 		})
 		.filter(Boolean)
@@ -198,13 +244,11 @@ function formatMessage(msg: Message): string | undefined {
 			return `${label} (${getCursorReplayPromptLabel(msg.toolName)}, call ${msg.toolCallId}): ${text}`;
 		}
 	}
+	return undefined;
 }
 
 function getLatestUserMessageIndex(messages: Message[]): number {
-	for (let index = messages.length - 1; index >= 0; index -= 1) {
-		if (messages[index].role === "user") return index;
-	}
-	return -1;
+	return messages.findLastIndex((message) => message.role === "user");
 }
 
 export function getCursorPendingInput(messages: Message[], nativeSourceRoles: readonly string[]) {
@@ -213,7 +257,11 @@ export function getCursorPendingInput(messages: Message[], nativeSourceRoles: re
 	return { start, latestUserIndex };
 }
 
-function formatPromptMessage(message: Message, index: number, nativeSourceRoles?: readonly string[]): string | undefined {
+function formatPromptMessage(
+	message: Message,
+	index: number,
+	nativeSourceRoles?: readonly string[],
+): string | undefined {
 	if (message.role === "user" && nativeSourceRoles && nativeSourceRoles[index] !== "user") {
 		const text = formatContentBlocks(message.content);
 		return text ? `Background context: ${text}` : undefined;
@@ -240,17 +288,20 @@ function applyPromptBudget(
 	const charsPerToken = options.charsPerToken ?? CURSOR_APPROX_CHARS_PER_TOKEN;
 	const maxChars = Math.max(1, Math.floor(maxInputTokens * charsPerToken));
 	const requiredMessageSections = messageSections.filter((section) => requiredMessageIndexes.includes(section.index));
-	const requiredCost = [...sectionsBeforeMessages, ...requiredMessageSections.map((section) => section.text), ...sectionsAfterMessages].reduce(
-		(total, section) => total + getSectionCost(section),
-		0,
-	);
+	const requiredCost = [
+		...sectionsBeforeMessages,
+		...requiredMessageSections.map((section) => section.text),
+		...sectionsAfterMessages,
+	].reduce((total, section) => total + getSectionCost(section), 0);
 	let remainingChars = maxChars - requiredCost;
 	const includedMessageIndexes = new Set(requiredMessageSections.map((section) => section.index));
 	let omittedMessageCount = 0;
 
 	for (let index = messageSections.length - 1; index >= 0; index -= 1) {
 		const section = messageSections[index];
-		if (includedMessageIndexes.has(section.index)) continue;
+		if (!section || includedMessageIndexes.has(section.index)) {
+			continue;
+		}
 		const cost = getSectionCost(section.text);
 		if (cost <= remainingChars) {
 			includedMessageIndexes.add(section.index);
@@ -265,7 +316,9 @@ function applyPromptBudget(
 
 	const budgetNotice =
 		omittedMessageCount > 0
-			? [`[Earlier transcript omitted: ${omittedMessageCount} message${omittedMessageCount === 1 ? "" : "s"} to fit Cursor context budget]`]
+			? [
+					`[Earlier transcript omitted: ${omittedMessageCount} message${omittedMessageCount === 1 ? "" : "s"} to fit Cursor context budget]`,
+				]
 			: [];
 	const includedMessages = messageSections
 		.filter((section) => includedMessageIndexes.has(section.index))
@@ -273,16 +326,28 @@ function applyPromptBudget(
 	return [...sectionsBeforeMessages, ...budgetNotice, ...includedMessages, ...sectionsAfterMessages];
 }
 
-export function estimateCursorTextTokens(text: string, options: Pick<CursorPromptOptions, "charsPerToken"> = {}): number {
+export function estimateCursorTextTokens(
+	text: string,
+	options: Pick<CursorPromptOptions, "charsPerToken"> = {},
+): number {
 	const charsPerToken = options.charsPerToken ?? CURSOR_APPROX_CHARS_PER_TOKEN;
 	return Math.ceil(text.length / charsPerToken);
 }
 
-export function estimateCursorPromptTokens(prompt: CursorPrompt, options: Pick<CursorPromptOptions, "charsPerToken" | "imageTokenEstimate"> = {}): number {
-	return estimateCursorTextTokens(prompt.text, options) + prompt.images.length * (options.imageTokenEstimate ?? CURSOR_IMAGE_TOKEN_ESTIMATE);
+export function estimateCursorPromptTokens(
+	prompt: CursorPrompt,
+	options: Pick<CursorPromptOptions, "charsPerToken" | "imageTokenEstimate"> = {},
+): number {
+	return (
+		estimateCursorTextTokens(prompt.text, options) +
+		prompt.images.length * (options.imageTokenEstimate ?? CURSOR_IMAGE_TOKEN_ESTIMATE)
+	);
 }
 
-export function estimateCursorPromptMessageTokens(message: Message, options: Pick<CursorPromptOptions, "charsPerToken"> = {}): number {
+export function estimateCursorPromptMessageTokens(
+	message: Message,
+	options: Pick<CursorPromptOptions, "charsPerToken"> = {},
+): number {
 	const text = formatMessage(message);
 	return text ? estimateCursorTextTokens(text, options) : 0;
 }
@@ -303,10 +368,7 @@ function hashCursorContextValue(value: string): string {
 export function serializeMessageForFingerprint(message: Message, index: number): string {
 	switch (message.role) {
 		case "user": {
-			const text =
-				typeof message.content === "string"
-					? message.content
-					: JSON.stringify(message.content);
+			const text = typeof message.content === "string" ? message.content : JSON.stringify(message.content);
 			return hashCursorContextValue(`user:${message.timestamp ?? index}:${text}`);
 		}
 		case "assistant":
@@ -366,8 +428,12 @@ function serializeRawPiMessageForFingerprint(message: Context["messages"][number
 function parseCursorContextFingerprint(fingerprint: string): CursorContextFingerprintPayload | undefined {
 	try {
 		const parsed = JSON.parse(fingerprint) as CursorContextFingerprintPayload;
-		if (!parsed || typeof parsed.systemHash !== "string" || !Array.isArray(parsed.messageHashes)) return undefined;
-		if (!parsed.messageHashes.every((entry) => typeof entry === "string")) return undefined;
+		if (!parsed || typeof parsed.systemHash !== "string" || !Array.isArray(parsed.messageHashes)) {
+			return undefined;
+		}
+		if (!parsed.messageHashes.every((entry) => typeof entry === "string")) {
+			return undefined;
+		}
 		return parsed;
 	} catch {
 		return undefined;
@@ -378,8 +444,9 @@ export function computeCursorContextFingerprint(context: CursorHistoryContext): 
 	const conversationMessages = getCursorConversationMessages(context);
 	const payload: CursorContextFingerprintPayload = {
 		systemHash: hashCursorContextValue(JSON.stringify(resolveCursorPiContext(context))),
-		messageHashes: conversationMessages.map((message, index) =>
-			context.canonicalCustomHashes?.[index] ?? serializeRawPiMessageForFingerprint(message, index)),
+		messageHashes: conversationMessages.map(
+			(message, index) => context.canonicalCustomHashes?.[index] ?? serializeRawPiMessageForFingerprint(message, index),
+		),
 	};
 	return JSON.stringify(payload);
 }
@@ -394,34 +461,52 @@ export function shouldBootstrapCursorContext(
 	nativeSourceRoles?: readonly string[],
 	pendingBackground?: ReadonlySet<number>,
 ): boolean {
-	if (!sendState.bootstrapped) return true;
+	if (!sendState.bootstrapped) {
+		return true;
+	}
 	const previous = parseCursorContextFingerprint(sendState.contextFingerprint);
-	if (!previous) return true;
+	if (!previous) {
+		return true;
+	}
 	const current = parseCursorContextFingerprint(computeCursorContextFingerprint(context));
-	if (!current) return true;
-	if (current.systemHash !== previous.systemHash) return true;
+	if (!current) {
+		return true;
+	}
+	if (current.systemHash !== previous.systemHash) {
+		return true;
+	}
 	const conversationMessages = getCursorConversationMessages(context);
-	if (current.messageHashes.length < previous.messageHashes.length) return true;
+	if (current.messageHashes.length < previous.messageHashes.length) {
+		return true;
+	}
 	if (current.messageHashes.length > previous.messageHashes.length) {
 		for (let index = previous.messageHashes.length; index < conversationMessages.length; index += 1) {
 			const role = (conversationMessages[index] as { role?: string }).role;
-			if (role === "branchSummary" || role === "compactionSummary") return true;
+			if (role === "branchSummary" || role === "compactionSummary") {
+				return true;
+			}
 		}
 	}
 	for (let index = 0; index < previous.messageHashes.length; index += 1) {
-		if (current.messageHashes[index] !== previous.messageHashes[index]) return true;
+		if (current.messageHashes[index] !== previous.messageHashes[index]) {
+			return true;
+		}
 	}
 	const appended = normalizePiContextMessages(conversationMessages.slice(previous.messageHashes.length));
 	if (pendingBackground) {
 		// A deferred notice can precede further replay batches. Its dedicated follow-up
 		// carries those messages even though they are no longer the final user input.
-		return appended.some((message, index) => message.role === "user" && !pendingBackground.has(previous.messageHashes.length + index));
+		return appended.some(
+			(message, index) => message.role === "user" && !pendingBackground.has(previous.messageHashes.length + index),
+		);
 	}
 	if (nativeSourceRoles) {
 		const messages = normalizePiContextMessages(context.messages);
 		const offset = messages.length - appended.length;
 		// Native summaries invalidate the pool; other pending input travels together.
-		if (nativeSourceRoles.slice(offset).some((role) => role === "branchSummary" || role === "compactionSummary")) return true;
+		if (nativeSourceRoles.slice(offset).some((role) => role === "branchSummary" || role === "compactionSummary")) {
+			return true;
+		}
 		const { start } = getCursorPendingInput(messages, nativeSourceRoles);
 		return appended.some((message, index) => message.role === "user" && offset + index < start);
 	}
@@ -442,10 +527,13 @@ export function buildCursorIncrementalPrompt(context: Context, options: CursorPr
 	];
 	const latestUserMessageSections = pending
 		? messages.flatMap((message, index) => {
-			const text = index >= pending.start ? formatPromptMessage(message, index, options.nativeSourceRoles) : undefined;
-			return text ? [{ index, text }] : [];
-		})
-		: latestUserText && latestUserMessageIndex >= 0 ? [{ index: latestUserMessageIndex, text: latestUserText }] : [];
+				const text =
+					index >= pending.start ? formatPromptMessage(message, index, options.nativeSourceRoles) : undefined;
+				return text ? [{ index, text }] : [];
+			})
+		: latestUserText && latestUserMessageIndex >= 0
+			? [{ index: latestUserMessageIndex, text: latestUserText }]
+			: [];
 	const images = extractLatestImages(messages, latestUserMessageIndex);
 	const imageTokenReserve = images.length * (options.imageTokenEstimate ?? 0);
 	const budgetOptions =
@@ -467,25 +555,26 @@ export function buildCursorIncrementalPrompt(context: Context, options: CursorPr
  * images travel with them. A receipt-less side call stands in for a conversation turn
  * instead, and passes `includeImages` so the latest user screenshot still reaches the model.
  */
-export function buildCursorSummaryPrompt(
-	context: Context,
-	options: { includeImages?: boolean } = {},
-): CursorPrompt {
+export function buildCursorSummaryPrompt(context: Context, options: { includeImages?: boolean } = {}): CursorPrompt {
 	const { systemPrompt } = resolveCursorPiContext(context);
 	const messages = normalizePiContextMessages(context.messages);
 	const sections = messages.map(formatMessage).filter((text): text is string => text !== undefined);
-	if (systemPrompt) sections.unshift(`System instructions from pi:\n${systemPrompt}`);
+	if (systemPrompt) {
+		sections.unshift(`System instructions from pi:\n${systemPrompt}`);
+	}
 	return { text: sections.join(SECTION_SEPARATOR), images: options.includeImages ? extractLatestImages(messages) : [] };
 }
 
 export function buildCursorPrompt(context: Context, options: CursorPromptOptions = {}): CursorPrompt {
-	const sectionsBeforeMessages: string[] = [getCursorToolBoundaryText({
-		agentMode: options.agentMode,
-		hasToolManifest: Boolean(options.toolManifest),
-		includePiBridgeGuidance: options.includePiBridgeGuidance,
-		nativeToolsEnabled: options.nativeToolsEnabled,
-		includePiAskQuestionGuidance: options.includePiAskQuestionGuidance,
-	})];
+	const sectionsBeforeMessages: string[] = [
+		getCursorToolBoundaryText({
+			agentMode: options.agentMode,
+			hasToolManifest: Boolean(options.toolManifest),
+			includePiBridgeGuidance: options.includePiBridgeGuidance,
+			nativeToolsEnabled: options.nativeToolsEnabled,
+			includePiAskQuestionGuidance: options.includePiAskQuestionGuidance,
+		}),
+	];
 	if (options.toolManifest) {
 		sectionsBeforeMessages.push(options.toolManifest);
 	}
@@ -514,7 +603,8 @@ export function buildCursorPrompt(context: Context, options: CursorPromptOptions
 		sectionsBeforeMessages,
 		messageSections,
 		sectionsAfterMessages,
-		pending ? messageSections.filter((section) => section.index >= pending.start).map((section) => section.index)
+		pending
+			? messageSections.filter((section) => section.index >= pending.start).map((section) => section.index)
 			: [getLatestUserMessageIndex(messages)],
 		budgetOptions,
 	);

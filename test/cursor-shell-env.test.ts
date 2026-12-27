@@ -9,8 +9,11 @@ function withHome<T>(home: string, body: () => T): T {
 	try {
 		return body();
 	} finally {
-		if (previous === undefined) delete process.env.HOME;
-		else process.env.HOME = previous;
+		if (previous === undefined) {
+			delete process.env.HOME;
+		} else {
+			process.env.HOME = previous;
+		}
 	}
 }
 

@@ -1,5 +1,5 @@
 import { toNamespacedPath } from "node:path";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { assert, describe, it, expect, vi, beforeEach } from "vitest";
 import { createEventHarness, makeContext } from "./helpers/pi-harness.js";
 import { __testUtils as cursorSessionScopeTestUtils, registerCursorSessionScope } from "../src/cursor-session-scope.js";
 import { __testUtils as resumeTestUtils } from "../src/cursor-session-agent-resume.js";
@@ -43,6 +43,8 @@ describe("cursor-session-agent", () => {
 			workspaceRef: "/tmp/project",
 			stateRoot: toNamespacedPath(buildCursorSessionStateRoot("/tmp/cursor-sdk-state/workspace", scopeKey)),
 		});
+		assert.isDefined(storeMock.stores[0]);
+		assert.isDefined(createAgent.mock.calls[0]);
 		expect(lease.store).toEqual(sessionStoreBackedBy(storeMock.stores[0]));
 		expect(createAgent.mock.calls[0][0].local?.store).toBe(lease.store);
 
@@ -287,7 +289,9 @@ describe("cursor-session-agent", () => {
 		await Promise.resolve();
 		await sessionAgentTestUtils.disposeSessionCursorAgent(scopeKey);
 
-		await expect(blockedAcquirePromise).rejects.toBeInstanceOf(sessionAgentTestUtils.SessionCursorAgentScopeClosedError);
+		await expect(blockedAcquirePromise).rejects.toBeInstanceOf(
+			sessionAgentTestUtils.SessionCursorAgentScopeClosedError,
+		);
 		expect(mockDispose).toHaveBeenCalledTimes(1);
 	});
 
@@ -353,7 +357,11 @@ describe("cursor-session-agent", () => {
 		const lease = await acquireSessionCursorAgent(params);
 		const context = makeContext([{ role: "user", content: "Hello", timestamp: 1 }]);
 
-		expect(planCursorSessionSend(lease.sendState, context)).toEqual({ mode: "bootstrap", resetAgent: false, reason: "initial" });
+		expect(planCursorSessionSend(lease.sendState, context)).toEqual({
+			mode: "bootstrap",
+			resetAgent: false,
+			reason: "initial",
+		});
 		void lease.commitSend(context, true);
 		expect(lease.sendState).toMatchObject({ bootstrapped: true, incrementalSendCount: 0 });
 
@@ -362,11 +370,19 @@ describe("cursor-session-agent", () => {
 		expect(lease.sendState).toMatchObject({ bootstrapped: true, incrementalSendCount: 2 });
 
 		for (let committed = 2; committed < MAX_COMPLETED_INCREMENTAL_SENDS_BEFORE_REBOOTSTRAP; committed += 1) {
-			expect(planCursorSessionSend(lease.sendState, context)).toEqual({ mode: "incremental", resetAgent: false, reason: "incremental" });
+			expect(planCursorSessionSend(lease.sendState, context)).toEqual({
+				mode: "incremental",
+				resetAgent: false,
+				reason: "incremental",
+			});
 			void lease.commitSend(context, false);
 		}
 		expect(lease.sendState).toMatchObject({ bootstrapped: true, incrementalSendCount: 20 });
-		expect(planCursorSessionSend(lease.sendState, context)).toEqual({ mode: "bootstrap", resetAgent: true, reason: "incremental_threshold" });
+		expect(planCursorSessionSend(lease.sendState, context)).toEqual({
+			mode: "bootstrap",
+			resetAgent: true,
+			reason: "incremental_threshold",
+		});
 
 		void lease.commitSend(context, true);
 		expect(lease.sendState).toMatchObject({ bootstrapped: true, incrementalSendCount: 0 });
@@ -382,7 +398,10 @@ describe("cursor-session-agent", () => {
 		registerCursorSessionAgentLifecycle(pi);
 
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
-		await pi.runSessionStart({ cwd: "/tmp/project", sessionManager: { getSessionFile: () => "/tmp/sessions/test.jsonl" } });
+		await pi.runSessionStart({
+			cwd: "/tmp/project",
+			sessionManager: { getSessionFile: () => "/tmp/sessions/test.jsonl" },
+		});
 		const params = {
 			apiKey: "test-key",
 			agentMode: "agent" as const,
@@ -434,7 +453,9 @@ describe("cursor-session-agent", () => {
 		expect(mockDisposeLate).toHaveBeenCalledTimes(1);
 		expect(createAgent).toHaveBeenCalledTimes(1);
 		expect(sessionAgentTestUtils.getSessionCursorAgentPoolState("/tmp/sessions/test.jsonl").status).toBe("empty");
-		await expect(acquireSessionCursorAgent(params)).rejects.toBeInstanceOf(sessionAgentTestUtils.SessionCursorAgentScopeClosedError);
+		await expect(acquireSessionCursorAgent(params)).rejects.toBeInstanceOf(
+			sessionAgentTestUtils.SessionCursorAgentScopeClosedError,
+		);
 	});
 
 	it("does not retry a superseded fileless acquire or remove its replacement store", async () => {
@@ -479,16 +500,20 @@ describe("cursor-session-agent", () => {
 			[Symbol.asyncDispose]: mockDisposeLate,
 		});
 
-		await expect(firstAcquirePromise).rejects.toBeInstanceOf(sessionAgentTestUtils.SessionCursorAgentCreationSupersededError);
+		await expect(firstAcquirePromise).rejects.toBeInstanceOf(
+			sessionAgentTestUtils.SessionCursorAgentCreationSupersededError,
+		);
 		const secondLease = await secondAcquirePromise;
 
 		expect(mockDisposeLate).toHaveBeenCalledTimes(1);
 		expect(mockDisposeReplacement).not.toHaveBeenCalled();
 		expect(secondLease.agent).toMatchObject({ agentId: "agent-replacement" });
 		expect(createAgent).toHaveBeenCalledTimes(2);
+		assert.isDefined(storeMock.openedOptions[0]);
+		assert.isDefined(storeMock.openedOptions[1]);
 		expect(storeMock.openedOptions[0].stateRoot).not.toBe(storeMock.openedOptions[1].stateRoot);
-		expect(storeMock.stores[0].dispose).toHaveBeenCalledTimes(1);
-		expect(storeMock.stores[1].dispose).not.toHaveBeenCalled();
+		expect(storeMock.stores[0]?.dispose).toHaveBeenCalledTimes(1);
+		expect(storeMock.stores[1]?.dispose).not.toHaveBeenCalled();
 	});
 
 	it("clears invalidation before the first agent is created", async () => {
@@ -566,7 +591,10 @@ describe("cursor-session-agent", () => {
 
 		registerCursorSessionAgentLifecycle(pi);
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
-		await pi.runSessionStart({ cwd: "/tmp/project", sessionManager: { getSessionFile: () => "/tmp/sessions/test.jsonl" } });
+		await pi.runSessionStart({
+			cwd: "/tmp/project",
+			sessionManager: { getSessionFile: () => "/tmp/sessions/test.jsonl" },
+		});
 		const params = {
 			apiKey: "test-key",
 			agentMode: "agent" as const,
@@ -610,7 +638,9 @@ describe("cursor-session-agent", () => {
 			},
 		});
 		const first = await acquireSessionCursorAgent(params);
-		expect(first.poolKey.split("\0")[0]).toBe(`${cursorSessionScopeTestUtils.EPHEMERAL_SESSION_SCOPE_PREFIX}ephemeral-a`);
+		expect(first.poolKey.split("\0")[0]).toBe(
+			`${cursorSessionScopeTestUtils.EPHEMERAL_SESSION_SCOPE_PREFIX}ephemeral-a`,
+		);
 
 		await pi.runSessionShutdown({ reason: "new" });
 		await pi.runSessionStart({
@@ -622,7 +652,9 @@ describe("cursor-session-agent", () => {
 		});
 		const second = await acquireSessionCursorAgent(params);
 
-		expect(second.poolKey.split("\0")[0]).toBe(`${cursorSessionScopeTestUtils.EPHEMERAL_SESSION_SCOPE_PREFIX}ephemeral-b`);
+		expect(second.poolKey.split("\0")[0]).toBe(
+			`${cursorSessionScopeTestUtils.EPHEMERAL_SESSION_SCOPE_PREFIX}ephemeral-b`,
+		);
 		expect(first.agent).not.toBe(second.agent);
 		expect(createAgent).toHaveBeenCalledTimes(2);
 		expect(mockDispose).toHaveBeenCalledTimes(1);
@@ -690,7 +722,10 @@ describe("cursor-session-agent", () => {
 
 		registerCursorSessionAgentLifecycle(pi);
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
-		await pi.runSessionStart({ cwd: "/tmp/project", sessionManager: { getSessionFile: () => "/tmp/sessions/test.jsonl" } });
+		await pi.runSessionStart({
+			cwd: "/tmp/project",
+			sessionManager: { getSessionFile: () => "/tmp/sessions/test.jsonl" },
+		});
 		await acquireSessionCursorAgent({
 			apiKey: "test-key",
 			agentMode: "agent" as const,
@@ -715,7 +750,10 @@ describe("cursor-session-agent", () => {
 
 		registerCursorSessionAgentLifecycle(pi);
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
-		await pi.runSessionStart({ cwd: "/tmp/project", sessionManager: { getSessionFile: () => "/tmp/sessions/test.jsonl" } });
+		await pi.runSessionStart({
+			cwd: "/tmp/project",
+			sessionManager: { getSessionFile: () => "/tmp/sessions/test.jsonl" },
+		});
 		const params = {
 			apiKey: "test-key",
 			agentMode: "agent" as const,
@@ -750,15 +788,17 @@ describe("cursor-session-agent", () => {
 			createAgent,
 		});
 
-		expect(createAgent).toHaveBeenCalledWith(expect.objectContaining({
-			local: expect.objectContaining({
-				cwd: "/tmp/project",
-				settingSources: ["all"],
-				autoReview: true,
-				sandboxOptions: { enabled: true },
-				store: expect.any(Object),
+		expect(createAgent).toHaveBeenCalledWith(
+			expect.objectContaining({
+				local: expect.objectContaining({
+					cwd: "/tmp/project",
+					settingSources: ["all"],
+					autoReview: true,
+					sandboxOptions: { enabled: true },
+					store: expect.any(Object),
+				}),
 			}),
-		}));
+		);
 	});
 
 	it("keeps an explicit sandbox opt-out separate from the SDK default in both directions", async () => {
@@ -776,12 +816,18 @@ describe("cursor-session-agent", () => {
 			createAgent,
 		};
 		const inherited = await acquireSessionCursorAgent(params);
-		const off = await acquireSessionCursorAgent({ ...params, localSafety: { autoReview: false, sandboxEnabled: false } });
+		const off = await acquireSessionCursorAgent({
+			...params,
+			localSafety: { autoReview: false, sandboxEnabled: false },
+		});
 		const restored = await acquireSessionCursorAgent(params);
 
 		expect(off.poolKey).not.toBe(inherited.poolKey);
 		expect(restored.poolKey).toBe(inherited.poolKey);
 		expect(createAgent).toHaveBeenCalledTimes(3);
+		assert.isDefined(createAgent.mock.calls[0]);
+		assert.isDefined(createAgent.mock.calls[1]);
+		assert.isDefined(createAgent.mock.calls[2]);
 		expect(createAgent.mock.calls[0][0].local).not.toHaveProperty("sandboxOptions");
 		expect(createAgent.mock.calls[1][0].local).not.toHaveProperty("autoReview");
 		expect(createAgent.mock.calls[1][0].local.sandboxOptions).toEqual({ enabled: false });
@@ -805,14 +851,18 @@ describe("cursor-session-agent", () => {
 			createAgent,
 		});
 
-		await expect(sessionAgentTestUtils.refreshSessionCursorAgentConfig("/tmp/sessions/test.jsonl")).resolves.toBe("reloaded");
+		await expect(sessionAgentTestUtils.refreshSessionCursorAgentConfig("/tmp/sessions/test.jsonl")).resolves.toBe(
+			"reloaded",
+		);
 		expect(reload).toHaveBeenCalledTimes(1);
 		expect(createAgent).toHaveBeenCalledTimes(1);
 	});
 
 	it("reports no agent or busy instead of creating during config refresh", async () => {
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
-		await expect(sessionAgentTestUtils.refreshSessionCursorAgentConfig("/tmp/sessions/test.jsonl")).resolves.toBe("no-agent");
+		await expect(sessionAgentTestUtils.refreshSessionCursorAgentConfig("/tmp/sessions/test.jsonl")).resolves.toBe(
+			"no-agent",
+		);
 
 		const createAgent = vi.fn().mockResolvedValue({
 			agentId: "agent-busy-refresh",
@@ -828,7 +878,9 @@ describe("cursor-session-agent", () => {
 		});
 		lease.trackRunCompletion(new Promise(() => {}));
 
-		await expect(sessionAgentTestUtils.refreshSessionCursorAgentConfig("/tmp/sessions/test.jsonl")).resolves.toBe("busy");
+		await expect(sessionAgentTestUtils.refreshSessionCursorAgentConfig("/tmp/sessions/test.jsonl")).resolves.toBe(
+			"busy",
+		);
 		expect(createAgent).toHaveBeenCalledTimes(1);
 	});
 });

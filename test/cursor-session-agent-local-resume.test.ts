@@ -3,10 +3,14 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { writeRawTestEvidence } from "./helpers/raw-test-evidence.mjs";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { assert, describe, it, expect, vi, beforeEach } from "vitest";
 import { computeCursorContextFingerprint } from "../src/context.js";
 import { __testUtils as cursorSessionScopeTestUtils, registerCursorSessionScope } from "../src/cursor-session-scope.js";
-import { __testUtils as resumeTestUtils, registerCursorSessionAgentResume, CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE } from "../src/cursor-session-agent-resume.js";
+import {
+	__testUtils as resumeTestUtils,
+	registerCursorSessionAgentResume,
+	CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE,
+} from "../src/cursor-session-agent-resume.js";
 import {
 	acquireSessionCursorAgent,
 	MAX_COMPLETED_INCREMENTAL_SENDS_BEFORE_REBOOTSTRAP,
@@ -18,12 +22,23 @@ import { installCursorSessionStoreMock, sessionStoreBackedBy } from "./helpers/c
 import { buildCursorSessionStateRoot } from "../src/cursor-session-store.js";
 
 // Independent historical persisted bytes, not the current production key builder.
-const historicalPoolKey = (scopeKey: string) => [scopeKey, "/tmp/project", '{"id":"composer-2.5"}', "",
-	'{"autoReview":false,"sandboxEnabled":false}', "http1:default", "62af8704764faf8e", "bridge:absent"].join("\0");
+const historicalPoolKey = (scopeKey: string) =>
+	[
+		scopeKey,
+		"/tmp/project",
+		'{"id":"composer-2.5"}',
+		"",
+		'{"autoReview":false,"sandboxEnabled":false}',
+		"http1:default",
+		"62af8704764faf8e",
+		"bridge:absent",
+	].join("\0");
 
 const sessionManagerContext = (manager: SessionManager) => ({
-	getSessionFile: () => manager.getSessionFile(), getSessionId: () => manager.getSessionId(),
-	getBranch: () => manager.getBranch(), getEntries: () => manager.getEntries(),
+	getSessionFile: () => manager.getSessionFile(),
+	getSessionId: () => manager.getSessionId(),
+	getBranch: () => manager.getBranch(),
+	getEntries: () => manager.getEntries(),
 });
 
 describe("cursor-session-agent local resume", () => {
@@ -45,7 +60,9 @@ describe("cursor-session-agent local resume", () => {
 			incrementalSendCount: 3,
 		};
 		const resumedAgent = { agentId: "agent-recorded", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) };
-		const createAgent = vi.fn().mockResolvedValue({ agentId: "agent-new", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
+		const createAgent = vi
+			.fn()
+			.mockResolvedValue({ agentId: "agent-new", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
 		const resumeAgent = vi.fn().mockResolvedValue(resumedAgent);
 		cursorSessionScopeTestUtils.set("/tmp/project", scopeKey);
 		const params = {
@@ -88,7 +105,11 @@ describe("cursor-session-agent local resume", () => {
 		expect(lease.resumed).toBe(true);
 		expect(lease.agent).toBe(resumedAgent);
 		expect(lease.sendState).toEqual(sendState);
-		expect(storeMock.openSqliteStore).toHaveBeenCalledWith({ workspaceRef: "/tmp/project", stateRoot: toNamespacedPath(stateRoot) });
+		expect(storeMock.openSqliteStore).toHaveBeenCalledWith({
+			workspaceRef: "/tmp/project",
+			stateRoot: toNamespacedPath(stateRoot),
+		});
+		assert.isDefined(storeMock.stores[0]);
 		expect(resumeAgent).toHaveBeenCalledWith(
 			"agent-recorded",
 			expect.objectContaining({
@@ -99,22 +120,39 @@ describe("cursor-session-agent local resume", () => {
 			}),
 		);
 		expect(createAgent).not.toHaveBeenCalled();
+		assert.isDefined(resumeAgent.mock.calls[0]);
 		expect(resumeAgent.mock.calls[0][1]).not.toHaveProperty("agents");
 	});
 
 	it("persists digest-only definitions and resumes same content, rejecting changed content from reopened JSONL", async () => {
 		const root = mkdtempSync(join(tmpdir(), "cursor-custom-resume-"));
 		const createAgent = vi.fn().mockImplementation(async () => ({
-			agentId: `agent-new-${createAgent.mock.calls.length}`, [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			agentId: `agent-new-${createAgent.mock.calls.length}`,
+			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
 		}));
-		const resumeAgent = vi.fn().mockResolvedValue({ agentId: "agent-new-1", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
-		const agents = { reviewer: { description: "private description", prompt: "private definition prompt", model: "inherit" as const } };
-		const params = { apiKey: "test-key", cwd: root, agentMode: "agent" as const, modelSelection: { id: "fixture" },
-			teamId: 41, localResume: true, createAgent, resumeAgent, agents };
+		const resumeAgent = vi
+			.fn()
+			.mockResolvedValue({ agentId: "agent-new-1", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
+		const agents = {
+			reviewer: { description: "private description", prompt: "private definition prompt", model: "inherit" as const },
+		};
+		const params = {
+			apiKey: "test-key",
+			cwd: root,
+			agentMode: "agent" as const,
+			modelSelection: { id: "fixture" },
+			teamId: 41,
+			localResume: true,
+			createAgent,
+			resumeAgent,
+			agents,
+		};
 		try {
 			const manager = SessionManager.create(root, join(root, "sessions"));
 			const pi = createPiHarness();
-			pi.appendEntry.mockImplementation((type, data) => { manager.appendCustomEntry(type, data); });
+			pi.appendEntry.mockImplementation((type, data) => {
+				manager.appendCustomEntry(type, data);
+			});
 			registerCursorSessionScope(pi);
 			registerCursorSessionAgentResume(pi);
 			await pi.runSessionStart({ cwd: root, sessionManager: sessionManagerContext(manager) });
@@ -131,7 +169,9 @@ describe("cursor-session-agent local resume", () => {
 			expect(persisted).toContain("subagents:");
 			expect(persisted).not.toContain("private definition prompt");
 			expect(persisted).not.toContain("private description");
-			const record = manager.getEntries().find(entry => entry.type === "custom" && entry.customType === CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE);
+			const record = manager
+				.getEntries()
+				.find((entry) => entry.type === "custom" && entry.customType === CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE);
 			expect(record).toMatchObject({
 				data: {
 					runtime: "local",
@@ -151,13 +191,17 @@ describe("cursor-session-agent local resume", () => {
 			await pi.runSessionStart({ cwd: root, sessionManager: sessionManagerContext(reopened) });
 			const resumed = await acquireSessionCursorAgent(params);
 			expect(resumed.resumed).toBe(true);
+			assert.isDefined(resumeAgent.mock.calls[0]);
 			expect(resumeAgent.mock.calls[0][1].agents).toEqual(agents);
 			expect(resumeAgent.mock.calls[0][1].teamId).toBe(41);
 			expect(resumed.sendState.bootstrapped).toBe(true);
 
 			await sessionAgentTestUtils.disposeAllSessionCursorAgents();
 			resumeTestUtils.reset();
-			await pi.runSessionStart({ cwd: root, sessionManager: sessionManagerContext(SessionManager.open(file, join(root, "sessions"), root)) });
+			await pi.runSessionStart({
+				cwd: root,
+				sessionManager: sessionManagerContext(SessionManager.open(file, join(root, "sessions"), root)),
+			});
 			const otherTeam = await acquireSessionCursorAgent({ ...params, teamId: 42 });
 			expect(otherTeam.resumed).toBe(false);
 			expect(createAgent.mock.calls.at(-1)![0].teamId).toBe(42);
@@ -165,21 +209,39 @@ describe("cursor-session-agent local resume", () => {
 
 			await sessionAgentTestUtils.disposeAllSessionCursorAgents();
 			resumeTestUtils.reset();
-			await pi.runSessionStart({ cwd: root, sessionManager: sessionManagerContext(SessionManager.open(file, join(root, "sessions"), root)) });
-			const changed = await acquireSessionCursorAgent({ ...params, agents: {
-				reviewer: { ...agents.reviewer, prompt: "changed private prompt" },
-			} });
+			await pi.runSessionStart({
+				cwd: root,
+				sessionManager: sessionManagerContext(SessionManager.open(file, join(root, "sessions"), root)),
+			});
+			const changed = await acquireSessionCursorAgent({
+				...params,
+				agents: {
+					reviewer: { ...agents.reviewer, prompt: "changed private prompt" },
+				},
+			});
 			expect(changed.resumed).toBe(false);
 			expect(changed.sendState.bootstrapped).toBe(false);
 			expect(resumeAgent).toHaveBeenCalledTimes(1);
 			expect(createAgent.mock.calls.at(-1)![0].agents.reviewer.prompt).toBe("changed private prompt");
 			if (process.env.PI_CURSOR_TEST_EVIDENCE_DIR) {
 				writeRawTestEvidence(process.env.PI_CURSOR_TEST_EVIDENCE_DIR, "custom-agent-resume.jsonl", persisted);
-				writeRawTestEvidence(process.env.PI_CURSOR_TEST_EVIDENCE_DIR, "custom-agent-resume.json", JSON.stringify({
-					poolKey: lease.poolKey, agentId: lease.agent.agentId, resumed: resumed.resumed,
-					changedResumed: changed.resumed, changedBootstrapped: changed.sendState.bootstrapped,
-					resumeCalls: resumeAgent.mock.calls.length, createCalls: createAgent.mock.calls.length,
-				}, null, 2));
+				writeRawTestEvidence(
+					process.env.PI_CURSOR_TEST_EVIDENCE_DIR,
+					"custom-agent-resume.json",
+					JSON.stringify(
+						{
+							poolKey: lease.poolKey,
+							agentId: lease.agent.agentId,
+							resumed: resumed.resumed,
+							changedResumed: changed.resumed,
+							changedBootstrapped: changed.sendState.bootstrapped,
+							resumeCalls: resumeAgent.mock.calls.length,
+							createCalls: createAgent.mock.calls.length,
+						},
+						null,
+						2,
+					),
+				);
 			}
 		} finally {
 			await sessionAgentTestUtils.disposeAllSessionCursorAgents();
@@ -189,14 +251,28 @@ describe("cursor-session-agent local resume", () => {
 
 	it("admits a persisted send state that never bootstrapped as fresh, then restarts counting at its first successful bootstrap", async () => {
 		const root = mkdtempSync(join(tmpdir(), "cursor-fresh-resume-"));
-		const createAgent = vi.fn().mockResolvedValue({ agentId: "agent-recorded", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
-		const resumeAgent = vi.fn().mockResolvedValue({ agentId: "agent-recorded", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
-		const params = { apiKey: "test-key", cwd: root, agentMode: "agent" as const, modelSelection: { id: "fixture" }, localResume: true, createAgent, resumeAgent };
+		const createAgent = vi
+			.fn()
+			.mockResolvedValue({ agentId: "agent-recorded", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
+		const resumeAgent = vi
+			.fn()
+			.mockResolvedValue({ agentId: "agent-recorded", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
+		const params = {
+			apiKey: "test-key",
+			cwd: root,
+			agentMode: "agent" as const,
+			modelSelection: { id: "fixture" },
+			localResume: true,
+			createAgent,
+			resumeAgent,
+		};
 		const context = makeContext();
 		try {
 			const manager = SessionManager.create(root, join(root, "sessions"));
 			const pi = createPiHarness();
-			pi.appendEntry.mockImplementation((type, data) => { manager.appendCustomEntry(type, data); });
+			pi.appendEntry.mockImplementation((type, data) => {
+				manager.appendCustomEntry(type, data);
+			});
 			registerCursorSessionScope(pi);
 			registerCursorSessionAgentResume(pi);
 			await pi.runSessionStart({ cwd: root, sessionManager: sessionManagerContext(manager) });
@@ -205,12 +281,20 @@ describe("cursor-session-agent local resume", () => {
 			original.commitSend(context, true)?.publish();
 			manager.appendMessage(makeAssistantMessage("ordinary answer"));
 			await pi.runTurnEnd({}, { cwd: root, sessionManager: sessionManagerContext(manager) });
-			const published = manager.getEntries().findLast(entry => entry.type === "custom" && entry.customType === CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE);
-			if (published?.type !== "custom") throw new Error("successful send did not publish a resume handle");
+			const published = manager
+				.getEntries()
+				.findLast((entry) => entry.type === "custom" && entry.customType === CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE);
+			if (published?.type !== "custom") {
+				throw new Error("successful send did not publish a resume handle");
+			}
 			// Valid persisted JSON a successful send never writes: stale progress on an agent that never bootstrapped.
 			manager.appendCustomEntry(CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE, {
 				...(published.data as object),
-				sendState: { bootstrapped: false, contextFingerprint: computeCursorContextFingerprint(context), incrementalSendCount: MAX_COMPLETED_INCREMENTAL_SENDS_BEFORE_REBOOTSTRAP },
+				sendState: {
+					bootstrapped: false,
+					contextFingerprint: computeCursorContextFingerprint(context),
+					incrementalSendCount: MAX_COMPLETED_INCREMENTAL_SENDS_BEFORE_REBOOTSTRAP,
+				},
 			});
 
 			await sessionAgentTestUtils.disposeAllSessionCursorAgents();
@@ -220,11 +304,22 @@ describe("cursor-session-agent local resume", () => {
 			const resumed = await acquireSessionCursorAgent(params);
 
 			expect(resumed.resumed).toBe(true);
-			expect(planCursorSessionSend(resumed.sendState, context)).toEqual({ mode: "bootstrap", resetAgent: false, reason: "initial" });
+			expect(planCursorSessionSend(resumed.sendState, context)).toEqual({
+				mode: "bootstrap",
+				resetAgent: false,
+				reason: "initial",
+			});
 			resumed.commitSend(context, true)?.publish();
-			const bootstrapped = { bootstrapped: true, contextFingerprint: computeCursorContextFingerprint(context), incrementalSendCount: 0 };
+			const bootstrapped = {
+				bootstrapped: true,
+				contextFingerprint: computeCursorContextFingerprint(context),
+				incrementalSendCount: 0,
+			};
 			expect(resumed.sendState).toEqual(bootstrapped);
-			expect(resumeTestUtils.stateFor(resumed.scopeKey)?.pendingPublication).toMatchObject({ agentId: "agent-recorded", sendState: bootstrapped });
+			expect(resumeTestUtils.stateFor(resumed.scopeKey)?.pendingPublication).toMatchObject({
+				agentId: "agent-recorded",
+				sendState: bootstrapped,
+			});
 		} finally {
 			await sessionAgentTestUtils.disposeAllSessionCursorAgents();
 			rmSync(root, { recursive: true, force: true });
@@ -234,57 +329,73 @@ describe("cursor-session-agent local resume", () => {
 	it.each([
 		{ disposal: "fulfilled", dispose: () => Promise.resolve(), resumedAgain: true },
 		{ disposal: "rejected", dispose: () => Promise.reject(new Error("SDK disposal failed")), resumedAgain: false },
-	])("releases a resumed agent's exact claim only after $disposal SDK disposal proves closure", async ({ disposal, dispose, resumedAgain }) => {
-		// The claim outlives a failed disposal for the whole process, so each row owns its identities.
-		const scopeKey = `/tmp/sessions/claim-${disposal}.jsonl`;
-		const agentId = `agent-claim-${disposal}`;
-		const resumeAgent = vi.fn().mockImplementation(async () => ({ agentId, [Symbol.asyncDispose]: vi.fn(dispose) }));
-		const createAgent = vi.fn().mockResolvedValue({ agentId: `${agentId}-new`, [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
-		cursorSessionScopeTestUtils.set("/tmp/project", scopeKey);
-		resumeTestUtils.set({
-			scopeKey,
-			sessionFile: scopeKey,
-			cwd: "/tmp/project",
-			branchPathHash: resumeTestUtils.EMPTY_BRANCH_HASH,
-			compactionGeneration: 0,
-			activeHandle: {
-				version: 2,
-				runtime: "local",
-				agentId,
+	])(
+		"releases a resumed agent's exact claim only after $disposal SDK disposal proves closure",
+		async ({ disposal, dispose, resumedAgain }) => {
+			// The claim outlives a failed disposal for the whole process, so each row owns its identities.
+			const scopeKey = `/tmp/sessions/claim-${disposal}.jsonl`;
+			const agentId = `agent-claim-${disposal}`;
+			const resumeAgent = vi.fn().mockImplementation(async () => ({ agentId, [Symbol.asyncDispose]: vi.fn(dispose) }));
+			const createAgent = vi
+				.fn()
+				.mockResolvedValue({ agentId: `${agentId}-new`, [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
+			cursorSessionScopeTestUtils.set("/tmp/project", scopeKey);
+			resumeTestUtils.set({
 				scopeKey,
 				sessionFile: scopeKey,
 				cwd: "/tmp/project",
-				poolKey: historicalPoolKey(scopeKey),
 				branchPathHash: resumeTestUtils.EMPTY_BRANCH_HASH,
 				compactionGeneration: 0,
-				sendState: { bootstrapped: true, contextFingerprint: computeCursorContextFingerprint(makeContext()), incrementalSendCount: 0 },
-				createdAt: "2026-07-07T00:00:00.000Z",
-				storeIdentity: { version: 1, stateRoot: buildCursorSessionStateRoot("/tmp/cursor-sdk-state/workspace", scopeKey) },
-			},
-		});
-		const params = {
-			apiKey: "test-key",
-			agentMode: "agent" as const,
-			cwd: "/tmp/project",
-			modelSelection: { id: "composer-2.5" },
-			localResume: true,
-			createAgent,
-			resumeAgent,
-		};
+				activeHandle: {
+					version: 2,
+					runtime: "local",
+					agentId,
+					scopeKey,
+					sessionFile: scopeKey,
+					cwd: "/tmp/project",
+					poolKey: historicalPoolKey(scopeKey),
+					branchPathHash: resumeTestUtils.EMPTY_BRANCH_HASH,
+					compactionGeneration: 0,
+					sendState: {
+						bootstrapped: true,
+						contextFingerprint: computeCursorContextFingerprint(makeContext()),
+						incrementalSendCount: 0,
+					},
+					createdAt: "2026-07-07T00:00:00.000Z",
+					storeIdentity: {
+						version: 1,
+						stateRoot: buildCursorSessionStateRoot("/tmp/cursor-sdk-state/workspace", scopeKey),
+					},
+				},
+			});
+			const params = {
+				apiKey: "test-key",
+				agentMode: "agent" as const,
+				cwd: "/tmp/project",
+				modelSelection: { id: "composer-2.5" },
+				localResume: true,
+				createAgent,
+				resumeAgent,
+			};
 
-		expect((await acquireSessionCursorAgent(params)).resumed).toBe(true);
-		await sessionAgentTestUtils.resetSessionCursorAgent(scopeKey);
-		const next = await acquireSessionCursorAgent(params);
+			expect((await acquireSessionCursorAgent(params)).resumed).toBe(true);
+			await sessionAgentTestUtils.resetSessionCursorAgent(scopeKey);
+			const next = await acquireSessionCursorAgent(params);
 
-		expect(resumeAgent).toHaveBeenCalledTimes(resumedAgain ? 2 : 1);
-		expect(next.resumed).toBe(resumedAgain);
-		expect(next.agent.agentId).toBe(resumedAgain ? agentId : `${agentId}-new`);
-	});
+			expect(resumeAgent).toHaveBeenCalledTimes(resumedAgain ? 2 : 1);
+			expect(next.resumed).toBe(resumedAgain);
+			expect(next.agent.agentId).toBe(resumedAgain ? agentId : `${agentId}-new`);
+		},
+	);
 
 	it("does not resume recorded agents unless local resume is enabled", async () => {
 		const scopeKey = "/tmp/sessions/test.jsonl";
-		const createAgent = vi.fn().mockResolvedValue({ agentId: "agent-new", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
-		const resumeAgent = vi.fn().mockResolvedValue({ agentId: "agent-recorded", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
+		const createAgent = vi
+			.fn()
+			.mockResolvedValue({ agentId: "agent-new", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
+		const resumeAgent = vi
+			.fn()
+			.mockResolvedValue({ agentId: "agent-recorded", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
 		cursorSessionScopeTestUtils.set("/tmp/project", scopeKey);
 		const params = {
 			apiKey: "test-key",
@@ -311,7 +422,11 @@ describe("cursor-session-agent local resume", () => {
 				poolKey: historicalPoolKey(scopeKey),
 				branchPathHash: resumeTestUtils.EMPTY_BRANCH_HASH,
 				compactionGeneration: 0,
-				sendState: { bootstrapped: true, contextFingerprint: computeCursorContextFingerprint(makeContext()), incrementalSendCount: 0 },
+				sendState: {
+					bootstrapped: true,
+					contextFingerprint: computeCursorContextFingerprint(makeContext()),
+					incrementalSendCount: 0,
+				},
 				createdAt: "2026-07-07T00:00:00.000Z",
 			},
 		});
@@ -328,9 +443,13 @@ describe("cursor-session-agent local resume", () => {
 		"falls back from a recorded workspace store to the per-session store when %s fails",
 		async (failure) => {
 			const storeMock = installCursorSessionStoreMock();
-			if (failure === "store open") storeMock.openSqliteStore.mockRejectedValueOnce(new Error("workspace index.db is locked"));
+			if (failure === "store open") {
+				storeMock.openSqliteStore.mockRejectedValueOnce(new Error("workspace index.db is locked"));
+			}
 			const scopeKey = "/tmp/sessions/test.jsonl";
-			const createAgent = vi.fn().mockResolvedValue({ agentId: "agent-new", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
+			const createAgent = vi
+				.fn()
+				.mockResolvedValue({ agentId: "agent-new", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
 			const resumeAgent = vi.fn().mockRejectedValue(new Error("Agent agent-recorded not found"));
 			cursorSessionScopeTestUtils.set("/tmp/project", scopeKey);
 			const agents = { reviewer: { description: "D", prompt: "P", model: "inherit" as const } };
@@ -361,7 +480,11 @@ describe("cursor-session-agent local resume", () => {
 					poolKey: `${historicalPoolKey(scopeKey)}\0subagents:77ec30f9ad60c1b60d34bf999c9d4e68d5d89b86ee31c3d139084d1c2a2f37c0`,
 					branchPathHash: resumeTestUtils.EMPTY_BRANCH_HASH,
 					compactionGeneration: 0,
-					sendState: { bootstrapped: true, contextFingerprint: computeCursorContextFingerprint(makeContext()), incrementalSendCount: 0 },
+					sendState: {
+						bootstrapped: true,
+						contextFingerprint: computeCursorContextFingerprint(makeContext()),
+						incrementalSendCount: 0,
+					},
 					createdAt: "2026-07-07T00:00:00.000Z",
 				},
 			});
@@ -377,12 +500,16 @@ describe("cursor-session-agent local resume", () => {
 				stateRoot: toNamespacedPath(buildCursorSessionStateRoot("/tmp/cursor-sdk-state/workspace", scopeKey)),
 			});
 			if (failure === "Agent.resume") {
+				assert.isDefined(resumeAgent.mock.calls[0]);
+				assert.isDefined(storeMock.stores[0]);
 				expect(resumeAgent.mock.calls[0][1]?.local?.store).toEqual(sessionStoreBackedBy(storeMock.stores[0]));
 				expect(resumeAgent.mock.calls[0][1]?.agents).toEqual(agents);
 			} else {
 				expect(resumeAgent).not.toHaveBeenCalled();
 			}
 			const createdStore = storeMock.stores[failure === "Agent.resume" ? 1 : 0];
+			assert.isDefined(createdStore);
+			assert.isDefined(createAgent.mock.calls[0]);
 			expect(lease.store).toEqual(sessionStoreBackedBy(createdStore));
 			expect(createAgent.mock.calls[0][0].local?.store).toBe(lease.store);
 			expect(createAgent.mock.calls[0][0].agents).toEqual(agents);
@@ -396,7 +523,9 @@ describe("cursor-session-agent local resume", () => {
 		const storeMock = installCursorSessionStoreMock();
 		const sessionId = "ephemeral";
 		const scopeKey = `${cursorSessionScopeTestUtils.EPHEMERAL_SESSION_SCOPE_PREFIX}${sessionId}`;
-		const createAgent = vi.fn().mockResolvedValue({ agentId: "agent-new", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
+		const createAgent = vi
+			.fn()
+			.mockResolvedValue({ agentId: "agent-new", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
 		const resumeAgent = vi.fn();
 		cursorSessionScopeTestUtils.set("/tmp/project", undefined, sessionId);
 		const params = {
@@ -433,17 +562,24 @@ describe("cursor-session-agent local resume", () => {
 		const lease = await acquireSessionCursorAgent(params);
 
 		expect(storeMock.openSqliteStore).toHaveBeenCalledTimes(1);
+		assert.isDefined(storeMock.openedOptions[0]);
 		expect(storeMock.openedOptions[0].stateRoot).toContain("pi-sessions");
 		expect(storeMock.openedOptions[0].stateRoot).not.toBe(toNamespacedPath("/tmp/cursor-sdk-state/workspace"));
 		expect(resumeAgent).not.toHaveBeenCalled();
+		assert.isDefined(storeMock.stores[0]);
+		assert.isDefined(createAgent.mock.calls[0]);
 		expect(createAgent.mock.calls[0][0].local?.store).toEqual(sessionStoreBackedBy(storeMock.stores[0]));
 		expect(lease.resumeNotice).toBeUndefined();
 	});
 
 	it("creates in the current session store and reports continuity when a recorded store identity is stale", async () => {
 		const scopeKey = "/tmp/sessions/test.jsonl";
-		const createAgent = vi.fn().mockResolvedValue({ agentId: "agent-new", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
-		const resumeAgent = vi.fn().mockResolvedValue({ agentId: "agent-recorded", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
+		const createAgent = vi
+			.fn()
+			.mockResolvedValue({ agentId: "agent-new", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
+		const resumeAgent = vi
+			.fn()
+			.mockResolvedValue({ agentId: "agent-recorded", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
 		cursorSessionScopeTestUtils.set("/tmp/project", scopeKey);
 		const params = {
 			apiKey: "test-key",
@@ -470,7 +606,11 @@ describe("cursor-session-agent local resume", () => {
 				poolKey: historicalPoolKey(scopeKey),
 				branchPathHash: resumeTestUtils.EMPTY_BRANCH_HASH,
 				compactionGeneration: 0,
-				sendState: { bootstrapped: true, contextFingerprint: computeCursorContextFingerprint(makeContext()), incrementalSendCount: 0 },
+				sendState: {
+					bootstrapped: true,
+					contextFingerprint: computeCursorContextFingerprint(makeContext()),
+					incrementalSendCount: 0,
+				},
 				createdAt: "2026-07-07T00:00:00.000Z",
 				storeIdentity: { version: 1, stateRoot: "/tmp/stale-sdk-root" },
 			},
@@ -485,7 +625,9 @@ describe("cursor-session-agent local resume", () => {
 	});
 
 	it("refreshes resume persistence on a pooled agent across false, true, and false leases", async () => {
-		const createAgent = vi.fn().mockResolvedValue({ agentId: "agent-1", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
+		const createAgent = vi
+			.fn()
+			.mockResolvedValue({ agentId: "agent-1", [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
 		const scopeKey = "/tmp/sessions/test.jsonl";
 		cursorSessionScopeTestUtils.set("/tmp/project", scopeKey);
 		resumeTestUtils.set({

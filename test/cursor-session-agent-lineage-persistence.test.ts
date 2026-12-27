@@ -106,7 +106,9 @@ describe("cursor-sdk-agent-lineage SessionManager persistence contract", () => {
 				.getEntries()
 				.find((entry) => entry.type === "custom" && entry.customType === CURSOR_SESSION_AGENT_LINEAGE_ENTRY_TYPE);
 			expect(reopenedEntry?.type).toBe("custom");
-			if (!reopenedEntry || reopenedEntry.type !== "custom") throw new Error("expected lineage custom entry after reopen");
+			if (!reopenedEntry || reopenedEntry.type !== "custom") {
+				throw new Error("expected lineage custom entry after reopen");
+			}
 			expect(parseCursorSessionAgentLineageEntryData(reopenedEntry.data)).toMatchObject({
 				agentId: "agent-fail-1",
 				sessionId,
@@ -114,8 +116,11 @@ describe("cursor-sdk-agent-lineage SessionManager persistence contract", () => {
 			});
 			expect(process.env.PI_CURSOR_LOCAL_RESUME).toBe("0");
 		} finally {
-			if (previousResume === undefined) delete process.env.PI_CURSOR_LOCAL_RESUME;
-			else process.env.PI_CURSOR_LOCAL_RESUME = previousResume;
+			if (previousResume === undefined) {
+				delete process.env.PI_CURSOR_LOCAL_RESUME;
+			} else {
+				process.env.PI_CURSOR_LOCAL_RESUME = previousResume;
+			}
 		}
 	});
 });

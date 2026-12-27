@@ -18,7 +18,9 @@ function loadXtermAssets() {
 			js: readFileSync(require.resolve("@xterm/xterm/lib/xterm.js"), "utf8"),
 		};
 	} catch (error) {
-		throw new Error(`failed to load @xterm/xterm assets; run npm install: ${error instanceof Error ? error.message : String(error)}`);
+		throw new Error(
+			`failed to load @xterm/xterm assets; run npm install: ${error instanceof Error ? error.message : String(error)}`,
+		);
 	}
 }
 
@@ -125,8 +127,12 @@ export async function writeTerminalScreenshot(htmlPath, pngPath, width, height) 
 		await page.locator("#terminal").screenshot({ path: pngPath });
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
-		throw new Error(`failed to capture PNG with Playwright: ${message}\nInstall Chromium with: npx playwright install chromium\nOr rerun with --no-screenshot and capture ${htmlPath} with agent_browser.`);
+		throw new Error(
+			`failed to capture PNG with Playwright: ${message}\nInstall Chromium with: npx playwright install chromium\nOr rerun with --no-screenshot and capture ${htmlPath} with agent_browser.`,
+		);
 	} finally {
-		if (browser) await browser.close();
+		if (browser) {
+			await browser.close();
+		}
 	}
 }

@@ -4,7 +4,9 @@ export const CURSOR_PI_BRIDGE_PREFERENCE_TEXT =
 
 function formatPromptGuidelines(promptGuidelines: readonly string[] | undefined): string | undefined {
 	const guidelines = promptGuidelines?.map((guideline) => guideline.trim()).filter(Boolean) ?? [];
-	if (guidelines.length === 0) return undefined;
+	if (guidelines.length === 0) {
+		return undefined;
+	}
 	return ["Pi tool prompt guidelines:", ...guidelines.map((guideline) => `- ${guideline}`)].join("\n");
 }
 
@@ -12,11 +14,13 @@ export function buildCursorPiBridgeMcpToolDescription(options: {
 	piToolName: string;
 	mcpToolName: string;
 	piToolDescription: string;
-	piToolPromptGuidelines?: readonly string[];
+	piToolPromptGuidelines?: readonly string[] | undefined;
 }): string {
 	return [
 		options.piToolDescription,
 		formatPromptGuidelines(options.piToolPromptGuidelines),
 		`Call MCP name ${options.mcpToolName} (pi tool: ${options.piToolName}). Full tool-surface rules are in the session bootstrap prompt.`,
-	].filter((line): line is string => line !== undefined).join("\n");
+	]
+		.filter((line): line is string => line !== undefined)
+		.join("\n");
 }

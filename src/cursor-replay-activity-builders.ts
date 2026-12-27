@@ -26,7 +26,13 @@ import {
 	inferImageMimeType,
 } from "./cursor-tool-result-display-readers.js";
 import { extractWebFetchTarget, extractWebSearchQuery } from "./cursor-web-tool-args.js";
-import { formatCursorTaskAgentId, formatCursorTaskKind, getCursorTaskDescription, getCursorTaskPresentationMode, readCursorTaskMetadata } from "./cursor-task-presentation.js";
+import {
+	formatCursorTaskAgentId,
+	formatCursorTaskKind,
+	getCursorTaskDescription,
+	getCursorTaskPresentationMode,
+	readCursorTaskMetadata,
+} from "./cursor-task-presentation.js";
 
 export interface CursorReplayActivityBuildContext {
 	args: Record<string, unknown>;
@@ -34,14 +40,17 @@ export interface CursorReplayActivityBuildContext {
 	options: { cwd?: string };
 }
 
-export function buildDeleteReplaySummaryArgs({ args, options }: CursorReplayActivityBuildContext): CursorReplayPathSummaryArgs {
+export function buildDeleteReplaySummaryArgs({
+	args,
+	options,
+}: CursorReplayActivityBuildContext): CursorReplayPathSummaryArgs {
 	const displayPath = typeof args.path === "string" ? formatDisplayPath(args.path, options.cwd) : undefined;
 	return displayPath ? { path: displayPath } : {};
 }
 
 export function buildDeleteReplayDetailFields({ args, result, options }: CursorReplayActivityBuildContext): {
-	path?: string;
-	fileSize?: number;
+	path?: string | undefined;
+	fileSize?: number | undefined;
 } {
 	const displayPath = typeof args.path === "string" ? formatDisplayPath(args.path, options.cwd) : undefined;
 	const value = asRecord(result.value);
@@ -74,12 +83,13 @@ export function buildTodoReplaySummaryArgs(
 	const completedCount = todos.filter((todo) => todo.status === "completed").length;
 	const inProgressCount = todos.filter((todo) => todo.status === "inProgress").length;
 	const pendingCount = todos.filter((todo) => todo.status === "pending").length;
-	return todos.length > 0
-		? { totalCount, completedCount, inProgressCount, pendingCount }
-		: { totalCount };
+	return todos.length > 0 ? { totalCount, completedCount, inProgressCount, pendingCount } : { totalCount };
 }
 
-export function buildCreatePlanReplaySummaryArgs({ args, result }: CursorReplayActivityBuildContext): CursorReplayPlanSummaryArgs {
+export function buildCreatePlanReplaySummaryArgs({
+	args,
+	result,
+}: CursorReplayActivityBuildContext): CursorReplayPlanSummaryArgs {
 	const plan = getString(args, "plan") ?? getString(asRecord(result.value) ?? {}, "plan");
 	const planTitle = plan ? firstNonEmptyLine(plan) : undefined;
 	return {
@@ -88,7 +98,11 @@ export function buildCreatePlanReplaySummaryArgs({ args, result }: CursorReplayA
 	};
 }
 
-export function buildTaskReplaySummaryArgs({ args, result, options }: CursorReplayActivityBuildContext): CursorReplayTaskSummaryArgs {
+export function buildTaskReplaySummaryArgs({
+	args,
+	result,
+	options,
+}: CursorReplayActivityBuildContext): CursorReplayTaskSummaryArgs {
 	const description = getCursorTaskDescription(args, result.value);
 	const preview = firstNonEmptyLine(collectTaskText(result, options));
 	const metadata = readCursorTaskMetadata(args, result.value);
@@ -98,7 +112,9 @@ export function buildTaskReplaySummaryArgs({ args, result, options }: CursorRepl
 		description: truncateArg(description),
 		...(preview ? { preview: truncateArg(preview) } : {}),
 		...(includeMetadata && metadata.subagentName ? { subagentName: truncateArg(metadata.subagentName) } : {}),
-		...(includeMetadata && metadata.subagentKind ? { subagentKind: truncateArg(formatCursorTaskKind(metadata.subagentKind) ?? metadata.subagentKind) } : {}),
+		...(includeMetadata && metadata.subagentKind
+			? { subagentKind: truncateArg(formatCursorTaskKind(metadata.subagentKind) ?? metadata.subagentKind) }
+			: {}),
 		...(includeMetadata && metadata.model ? { model: truncateArg(metadata.model) } : {}),
 		...(includeMetadata && displayAgentId ? { agentId: truncateArg(displayAgentId) } : {}),
 		...(includeMetadata && metadata.isBackground === true ? { isBackground: true } : {}),
@@ -118,7 +134,10 @@ export function buildGenerateImageReplaySummaryArgs({
 	};
 }
 
-export function buildMcpReplaySummaryArgs({ args, result }: CursorReplayActivityBuildContext): CursorReplayMcpSummaryArgs {
+export function buildMcpReplaySummaryArgs({
+	args,
+	result,
+}: CursorReplayActivityBuildContext): CursorReplayMcpSummaryArgs {
 	const toolName = getString(args, "toolName") ?? "mcp";
 	const preview = readMcpDisplayResult(result).preview;
 	return {
@@ -127,9 +146,13 @@ export function buildMcpReplaySummaryArgs({ args, result }: CursorReplayActivity
 	};
 }
 
-export function buildSemSearchReplaySummaryArgs({ args }: CursorReplayActivityBuildContext): CursorReplaySemSearchSummaryArgs {
+export function buildSemSearchReplaySummaryArgs({
+	args,
+}: CursorReplayActivityBuildContext): CursorReplaySemSearchSummaryArgs {
 	const query = getString(args, "query") ?? "semantic search";
-	const targetDirectories = (getArray(args, "targetDirectories") ?? []).filter((entry): entry is string => typeof entry === "string");
+	const targetDirectories = (getArray(args, "targetDirectories") ?? []).filter(
+		(entry): entry is string => typeof entry === "string",
+	);
 	return {
 		query: truncateArg(query),
 		...(targetDirectories.length > 0 ? { targetDirectories } : {}),
@@ -152,12 +175,16 @@ export function buildRecordScreenReplaySummaryArgs({
 	};
 }
 
-export function buildWebSearchReplaySummaryArgs({ args }: CursorReplayActivityBuildContext): CursorReplayWebSearchSummaryArgs {
+export function buildWebSearchReplaySummaryArgs({
+	args,
+}: CursorReplayActivityBuildContext): CursorReplayWebSearchSummaryArgs {
 	const query = extractWebSearchQuery(args);
 	return query ? { query: truncateArg(query) } : {};
 }
 
-export function buildWebFetchReplaySummaryArgs({ args }: CursorReplayActivityBuildContext): CursorReplayWebFetchSummaryArgs {
+export function buildWebFetchReplaySummaryArgs({
+	args,
+}: CursorReplayActivityBuildContext): CursorReplayWebFetchSummaryArgs {
 	const url = extractWebFetchTarget(args);
 	return url ? { url: truncateArg(url) } : {};
 }

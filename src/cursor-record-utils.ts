@@ -1,3 +1,7 @@
+export function isErrnoException(error: unknown, code: string): error is NodeJS.ErrnoException {
+	return error instanceof Error && "code" in error && error.code === code;
+}
+
 export function asRecord(value: unknown): Record<string, unknown> | undefined {
 	return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
@@ -25,7 +29,10 @@ export function getBoolean(record: Record<string, unknown> | undefined, key: str
 	return typeof value === "boolean" ? value : undefined;
 }
 
-export function getRecord(record: Record<string, unknown> | undefined, key: string): Record<string, unknown> | undefined {
+export function getRecord(
+	record: Record<string, unknown> | undefined,
+	key: string,
+): Record<string, unknown> | undefined {
 	return asRecord(record?.[key]);
 }
 
@@ -37,14 +44,20 @@ export function getArray(record: Record<string, unknown> | undefined, key: strin
 export function firstNonEmptyString(...values: Array<string | undefined>): string | undefined {
 	for (const value of values) {
 		const trimmed = value?.trim();
-		if (trimmed) return trimmed;
+		if (trimmed) {
+			return trimmed;
+		}
 	}
 	return undefined;
 }
 
 export function stringifyUnknown(value: unknown, options: { pretty?: boolean } = {}): string {
-	if (value === undefined) return "";
-	if (typeof value === "string") return value;
+	if (value === undefined) {
+		return "";
+	}
+	if (typeof value === "string") {
+		return value;
+	}
 	try {
 		return JSON.stringify(value, null, options.pretty ? 2 : undefined) ?? String(value);
 	} catch {
@@ -57,11 +70,17 @@ export function getFirstStringByKeys(
 	keys: readonly string[],
 	options?: { nonEmpty?: boolean },
 ): string | undefined {
-	if (!record) return undefined;
+	if (!record) {
+		return undefined;
+	}
 	for (const key of keys) {
 		const value = record[key];
-		if (typeof value !== "string") continue;
-		if (options?.nonEmpty && !value) continue;
+		if (typeof value !== "string") {
+			continue;
+		}
+		if (options?.nonEmpty && !value) {
+			continue;
+		}
 		return value;
 	}
 	return undefined;

@@ -14,11 +14,13 @@ import {
 import { makeModel } from "./model-fixtures.js";
 import type { ExtensionCommandContextOverrides, ExtensionContextOverrides } from "./pi-harness-types.js";
 
-const sharedTestModelRegistry = new ModelRegistry(await ModelRuntime.create({
-	allowModelNetwork: false,
-	credentials: new InMemoryCredentialStore(),
-	modelsPath: null,
-}));
+const sharedTestModelRegistry = new ModelRegistry(
+	await ModelRuntime.create({
+		allowModelNetwork: false,
+		credentials: new InMemoryCredentialStore(),
+		modelsPath: null,
+	}),
+);
 
 function getSharedTestModelRegistry(): ModelRegistry {
 	return sharedTestModelRegistry;
@@ -42,7 +44,10 @@ export function createDefaultSystemPromptOptions(cwd: string): NormalizedBuildSy
 	return options;
 }
 
-function createMinimalSessionManager(cwd: string, overrides: Partial<ExtensionContext["sessionManager"]> = {}): ExtensionContext["sessionManager"] {
+function createMinimalSessionManager(
+	cwd: string,
+	overrides: Partial<ExtensionContext["sessionManager"]> = {},
+): ExtensionContext["sessionManager"] {
 	// Native contexts retain the manager object across events and commands.
 	if (overrides.getCwd && overrides.buildSessionProjection && overrides.getTree) {
 		return overrides as ExtensionContext["sessionManager"];
@@ -166,8 +171,7 @@ function createMinimalExtensionCommandContextInternal(
 		...base,
 		...overrides,
 		agentDir,
-		getSystemPromptOptions:
-			overrides.getSystemPromptOptions ?? vi.fn(() => createDefaultSystemPromptOptions(base.cwd)),
+		getSystemPromptOptions: overrides.getSystemPromptOptions ?? vi.fn(() => createDefaultSystemPromptOptions(base.cwd)),
 		waitForIdle: overrides.waitForIdle ?? vi.fn(async () => undefined),
 		newSession: overrides.newSession ?? vi.fn(async () => ({ cancelled: false })),
 		fork: overrides.fork ?? vi.fn(async () => ({ cancelled: false })),
@@ -193,7 +197,9 @@ export function createExtensionCommandContext(
 	return createMinimalExtensionCommandContextInternal(ctxOverrides);
 }
 
-export function makeContext(messages: Context["messages"] = [{ role: "user", content: "Hello", timestamp: 1 }]): Context {
+export function makeContext(
+	messages: Context["messages"] = [{ role: "user", content: "Hello", timestamp: 1 }],
+): Context {
 	return {
 		systemPrompt: "Be helpful.",
 		messages,

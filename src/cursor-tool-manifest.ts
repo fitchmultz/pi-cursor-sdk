@@ -10,19 +10,19 @@ export const CURSOR_TOOL_MANIFEST_ENV = "PI_CURSOR_TOOL_MANIFEST";
 export const CURSOR_HOST_TOOL_MANIFEST_SUMMARY =
 	"read/shell/search/edit/write and other host tools when Cursor exposes them";
 
-export function resolveCursorToolManifestEnabled(
-	env: Record<string, string | undefined> = process.env,
-): boolean {
+export function resolveCursorToolManifestEnabled(env: Record<string, string | undefined> = process.env): boolean {
 	return parseEnvBoolean(env[CURSOR_TOOL_MANIFEST_ENV], true);
 }
 
-export function buildCursorToolManifestText(options: {
-	bridgeSnapshot?: CursorPiToolBridgeSnapshot;
-	nativeToolsEnabled?: boolean;
-	/** When false, bridge is off via PI_CURSOR_PI_TOOL_BRIDGE=0 (not merely empty). */
-	piBridgeEnabled?: boolean;
-	includePiBridgeGuidance?: boolean;
-} = {}): string {
+export function buildCursorToolManifestText(
+	options: {
+		bridgeSnapshot?: CursorPiToolBridgeSnapshot | undefined;
+		nativeToolsEnabled?: boolean;
+		/** When false, bridge is off via PI_CURSOR_PI_TOOL_BRIDGE=0 (not merely empty). */
+		piBridgeEnabled?: boolean;
+		includePiBridgeGuidance?: boolean;
+	} = {},
+): string {
 	const piBridgeEnabled = options.piBridgeEnabled ?? true;
 	const includePiBridgeGuidance = options.includePiBridgeGuidance !== false;
 	const lines = [
@@ -32,7 +32,7 @@ export function buildCursorToolManifestText(options: {
 			: `- Cursor host/MCP: ${CURSOR_HOST_TOOL_MANIFEST_SUMMARY}; configured MCP depends on Cursor settings.`,
 		"- Pi tool toggles affect pi tools/bridge exposure only; they do not disable Cursor host/configured MCP tools.",
 	];
-	const bridgeTools = includePiBridgeGuidance ? options.bridgeSnapshot?.tools ?? [] : [];
+	const bridgeTools = includePiBridgeGuidance ? (options.bridgeSnapshot?.tools ?? []) : [];
 	if (includePiBridgeGuidance) {
 		if (!piBridgeEnabled) {
 			lines.push("- Pi bridge: disabled (PI_CURSOR_PI_TOOL_BRIDGE=0).");

@@ -10,18 +10,18 @@ import {
 } from "../src/cursor-replay-tool-details.js";
 
 type Expect<T extends true> = T;
-type Equal<X, Y> = (<T>() => T extends X ? 1 : 2) extends (<T>() => T extends Y ? 1 : 2) ? true : false;
+type Equal<X, Y> = (<T>() => T extends X ? 1 : 2) extends <T>() => T extends Y ? 1 : 2 ? true : false;
 type NotExtends<A, B> = A extends B ? false : true;
 
-type _variantNativeEdit = Expect<Equal<CursorReplayNativeEditDetails["variant"], "nativeEdit">>;
-type _variantNativeWrite = Expect<Equal<CursorReplayNativeWriteDetails["variant"], "nativeWrite">>;
-type _variantGenerateImage = Expect<Equal<CursorReplayGenerateImageDetails["variant"], "generateImage">>;
-type _variantActivity = Expect<Equal<CursorReplayActivityDetails["variant"], "activity">>;
-type _variantGenericFallback = Expect<Equal<CursorReplayGenericFallbackDetails["variant"], "genericFallback">>;
-type _generateImageNotActivity = Expect<NotExtends<"generateImage", CursorReplayActivitySourceToolName>>;
-type _mcpIsActivity = Expect<Equal<"mcp" extends CursorReplayActivitySourceToolName ? true : false, true>>;
-type _editIsActivity = Expect<Equal<"edit" extends CursorReplayActivitySourceToolName ? true : false, true>>;
-type _writeIsActivity = Expect<Equal<"write" extends CursorReplayActivitySourceToolName ? true : false, true>>;
+export type _variantNativeEdit = Expect<Equal<CursorReplayNativeEditDetails["variant"], "nativeEdit">>;
+export type _variantNativeWrite = Expect<Equal<CursorReplayNativeWriteDetails["variant"], "nativeWrite">>;
+export type _variantGenerateImage = Expect<Equal<CursorReplayGenerateImageDetails["variant"], "generateImage">>;
+export type _variantActivity = Expect<Equal<CursorReplayActivityDetails["variant"], "activity">>;
+export type _variantGenericFallback = Expect<Equal<CursorReplayGenericFallbackDetails["variant"], "genericFallback">>;
+export type _generateImageNotActivity = Expect<NotExtends<"generateImage", CursorReplayActivitySourceToolName>>;
+export type _mcpIsActivity = Expect<Equal<"mcp" extends CursorReplayActivitySourceToolName ? true : false, true>>;
+export type _editIsActivity = Expect<Equal<"edit" extends CursorReplayActivitySourceToolName ? true : false, true>>;
+export type _writeIsActivity = Expect<Equal<"write" extends CursorReplayActivitySourceToolName ? true : false, true>>;
 
 // Compile-time regression: generateImage must use the dedicated generateImage variant.
 const _rejectGenerateImageOnActivity: CursorReplayActivityDetails = {

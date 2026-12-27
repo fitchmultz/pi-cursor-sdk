@@ -8,13 +8,17 @@ import {
 const [evidencePath, releasePath, mode] = process.argv.slice(2);
 const temporary = `${evidencePath}.tmp`;
 const shutdown = createCloudSmokeShutdownController(async () => {});
-installCloudSmokeSignalHandlers(shutdown, process, () => { process.exitCode = 1; });
+installCloudSmokeSignalHandlers(shutdown, process, () => {
+	process.exitCode = 1;
+});
 writeFileSync(temporary, "staged\n");
 
 function waitForRelease() {
 	const deadline = Date.now() + 5_000;
 	while (!existsSync(releasePath) && Date.now() < deadline) {}
-	if (!existsSync(releasePath)) throw new Error("release file was not created");
+	if (!existsSync(releasePath)) {
+		throw new Error("release file was not created");
+	}
 }
 
 try {
@@ -29,7 +33,9 @@ try {
 	}
 	waitForRelease();
 	await checkpointCloudSmokeShutdown(shutdown);
-	if (mode !== "postcommit") renameSync(temporary, evidencePath);
+	if (mode !== "postcommit") {
+		renameSync(temporary, evidencePath);
+	}
 	process.stdout.write("UNEXPECTED_SUCCESS\n");
 	process.exitCode = 2;
 } catch (error) {

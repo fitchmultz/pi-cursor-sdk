@@ -59,7 +59,10 @@ describe("native replay stress", () => {
 			name: "task",
 			args: { description: "Verify explicit replay loadout" },
 			result: { result: { success: { command: "echo ok", stdout: "ok\n" } } },
-			expected: { name: "cursor", arguments: { activityTitle: "Cursor subagent", activitySummary: "Verify explicit replay loadout: $ echo ok" } },
+			expected: {
+				name: "cursor",
+				arguments: { activityTitle: "Cursor subagent", activitySummary: "Verify explicit replay loadout: $ echo ok" },
+			},
 		},
 	])("replays $name when its display tool is explicitly active", async ({ name, args, result, expected }) => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
@@ -87,21 +90,24 @@ describe("native replay stress", () => {
 		["grep", { pattern: "sidebar", path: "src" }, { matches: ["src/a.css"] }, /grep|sidebar/i],
 		["edit", { path: "src/app.tsx" }, {}, /Cursor edit:|edit.*completed/i],
 		["find", { pattern: "**/*", path: "." }, {}, /find/i],
-	] as const)("inactive %s in context uses trace fallback instead of toolUse", async (name, args, result, traceMatcher) => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
-		await createNativeToolDisplayPiForTest();
-		mockCreatedAgent({
-			agentId: "agent-1",
-			send: mockFinishedToolSend({ name, args, result: { status: "success", value: result } }, `${name}-1`),
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
-		});
+	] as const)(
+		"inactive %s in context uses trace fallback instead of toolUse",
+		async (name, args, result, traceMatcher) => {
+			process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+			await createNativeToolDisplayPiForTest();
+			mockCreatedAgent({
+				agentId: "agent-1",
+				send: mockFinishedToolSend({ name, args, result: { status: "success", value: result } }, `${name}-1`),
+				[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			});
 
-		const context = makeContext();
-		context.tools = [{ name: "read", description: "Read", parameters: Type.Object({}) }];
-		const events = await collectEvents(streamCursor(makeModel(), context, { apiKey: "test-key" }));
-		expect(hasEventType(events, "toolcall_start")).toBe(false);
-		expect(collectThinkingDeltas(events)).toMatch(traceMatcher);
-	});
+			const context = makeContext();
+			context.tools = [{ name: "read", description: "Read", parameters: Type.Object({}) }];
+			const events = await collectEvents(streamCursor(makeModel(), context, { apiKey: "test-key" }));
+			expect(hasEventType(events, "toolcall_start")).toBe(false);
+			expect(collectThinkingDeltas(events)).toMatch(traceMatcher);
+		},
+	);
 
 	it("inactive MCP trace scrubs secrets from collapsed summary", async () => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";

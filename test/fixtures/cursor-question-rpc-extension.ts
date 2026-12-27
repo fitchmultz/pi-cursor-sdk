@@ -21,23 +21,54 @@ export default function cursorQuestionRpcExtension(pi: ExtensionAPI): void {
 		baseUrl: "https://example.invalid",
 		apiKey: "offline-fixture-only",
 		api: "cursor-sdk",
-		models: [{
-			id: "question-proof", name: "Question proof", reasoning: false, input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 256000, maxTokens: 32000,
-		}],
+		models: [
+			{
+				id: "question-proof",
+				name: "Question proof",
+				reasoning: false,
+				input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 256000,
+				maxTokens: 32000,
+			},
+		],
 		streamSimple(model, context) {
 			const stream = createAssistantMessageEventStream();
 			const last = context.messages.at(-1);
-			const prompt = last?.role !== "user" ? undefined
-				: typeof last.content === "string" ? last.content
-				: last.content.map((block) => (block.type === "text" ? block.text : "")).join("");
-			const content: AssistantMessage["content"] = prompt === undefined
-				? [{ type: "text", text: "Question tool finished." }]
-				: [{ type: "toolCall", id: "question-rpc", name: CURSOR_ASK_QUESTION_TOOL_NAME, arguments: JSON.parse(prompt) }];
+			const prompt =
+				last?.role !== "user"
+					? undefined
+					: typeof last.content === "string"
+						? last.content
+						: last.content.map((block) => (block.type === "text" ? block.text : "")).join("");
+			const content: AssistantMessage["content"] =
+				prompt === undefined
+					? [{ type: "text", text: "Question tool finished." }]
+					: [
+							{
+								type: "toolCall",
+								id: "question-rpc",
+								name: CURSOR_ASK_QUESTION_TOOL_NAME,
+								arguments: JSON.parse(prompt),
+							},
+						];
 			const reason = prompt === undefined ? "stop" : "toolUse";
 			const message: AssistantMessage = {
-				role: "assistant", content, api: model.api, provider: model.provider, model: model.id, stopReason: reason, timestamp: Date.now(),
-				usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+				role: "assistant",
+				content,
+				api: model.api,
+				provider: model.provider,
+				model: model.id,
+				stopReason: reason,
+				timestamp: Date.now(),
+				usage: {
+					input: 0,
+					output: 0,
+					cacheRead: 0,
+					cacheWrite: 0,
+					totalTokens: 0,
+					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+				},
 			};
 			queueMicrotask(() => {
 				stream.push({ type: "start", partial: message });

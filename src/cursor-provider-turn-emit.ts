@@ -27,7 +27,9 @@ export interface EmitCursorLiveTurnParams {
 
 export async function emitCursorLiveTurn(emitParams: EmitCursorLiveTurnParams): Promise<void> {
 	const { params, prepared, sdkEventDebug, discardIncompleteTools } = emitParams;
-	if (prepared.runtime.kind !== "live") throw new Error("emitCursorLiveTurn requires a live run");
+	if (prepared.runtime.kind !== "live") {
+		throw new Error("emitCursorLiveTurn requires a live run");
+	}
 	const { liveRun, turnCoordinator } = prepared.runtime;
 
 	const { options, model } = params;

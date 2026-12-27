@@ -68,7 +68,14 @@ export function readCursorSdkTurnUsage(value: unknown): CursorSdkTurnUsage | und
 	const outputTokens = getNonNegativeTokenCount(record, "outputTokens");
 	const cacheReadTokens = getNonNegativeTokenCount(record, "cacheReadTokens");
 	const cacheWriteTokens = getNonNegativeTokenCount(record, "cacheWriteTokens");
-	if (inputTokens === undefined || outputTokens === undefined || cacheReadTokens === undefined || cacheWriteTokens === undefined) return undefined;
+	if (
+		inputTokens === undefined ||
+		outputTokens === undefined ||
+		cacheReadTokens === undefined ||
+		cacheWriteTokens === undefined
+	) {
+		return undefined;
+	}
 	return { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens };
 }
 
@@ -94,8 +101,12 @@ function stringifyUsageValue(value: unknown): string {
 export function estimateCursorAssistantSessionOutputTokens(message: AssistantMessage): number {
 	const parts = message.content
 		.map((block) => {
-			if (block.type === "text") return block.text;
-			if (block.type === "thinking") return block.thinking;
+			if (block.type === "text") {
+				return block.text;
+			}
+			if (block.type === "thinking") {
+				return block.thinking;
+			}
 			if (block.type === "toolCall") {
 				return `Tool call (${block.name}, call ${block.id}): ${stringifyUsageValue(block.arguments)}`;
 			}
@@ -109,7 +120,11 @@ function withAssistantMessage(context: Context, partial: AssistantMessage): Cont
 	return { ...context, messages: [...context.messages, partial] };
 }
 
-export function estimateCursorContextTotalTokens(partial: AssistantMessage, model: Model<Api>, context: Context): number {
+export function estimateCursorContextTotalTokens(
+	partial: AssistantMessage,
+	model: Model<Api>,
+	context: Context,
+): number {
 	return estimateCursorContextTokens(withAssistantMessage(context, partial), getCursorPromptOptions(model));
 }
 
@@ -147,9 +162,9 @@ export type CursorSdkSpend =
 
 export interface CursorSdkUsageApplyOptions {
 	runtime: CursorRuntime;
-	turn?: CursorSdkTurnUsage;
+	turn?: CursorSdkTurnUsage | undefined;
 	spend?: CursorSdkSpend;
-	occupancyFloor?: number;
+	occupancyFloor?: number | undefined;
 }
 
 function getCursorSdkUsageCounts(turnUsage: CursorSdkTurnUsage): Omit<AssistantMessage["usage"], "cost"> {
@@ -163,9 +178,21 @@ function getCursorSdkUsageCounts(turnUsage: CursorSdkTurnUsage): Omit<AssistantM
 	};
 }
 
-export function applyCursorApproximateUsage(partial: AssistantMessage, model: Model<Api>, context: Context, sessionInputTokens: number, occupancyFloor?: number): void {
+export function applyCursorApproximateUsage(
+	partial: AssistantMessage,
+	model: Model<Api>,
+	context: Context,
+	sessionInputTokens: number,
+	occupancyFloor?: number,
+): void {
 	const outputTokens = estimateCursorAssistantSessionOutputTokens(partial);
-	const floor = occupancyFloor !== undefined && Number.isFinite(occupancyFloor) && occupancyFloor > 0 && occupancyFloor <= model.contextWindow ? occupancyFloor : 0;
+	const floor =
+		occupancyFloor !== undefined &&
+		Number.isFinite(occupancyFloor) &&
+		occupancyFloor > 0 &&
+		occupancyFloor <= model.contextWindow
+			? occupancyFloor
+			: 0;
 	const totalTokens = Math.max(
 		Math.max(0, sessionInputTokens) + outputTokens,
 		estimateCursorContextTotalTokens(partial, model, context),

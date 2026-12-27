@@ -8,6 +8,14 @@ Start with [README](../README.md) for installation and [docs/reference.md](./ref
 - Use live Cursor calls only when changed runtime/TUI behavior needs real-service proof not covered offline, selecting one targeted check on one representative environment ([docs/platform-smoke.md](./platform-smoke.md)). For visual card changes, `npm run smoke:visual` renders an offscreen tmux PTY through `@xterm/xterm` + Playwright (or `--no-screenshot` + `agent_browser` on generated HTML) in isolated native-replay mode; `npm run smoke:live` and `npm run smoke:isolated` (`SKIP_LIVE=1` for offline pack checks) cover inner-loop smoke subsets.
 - Paid Cursor Cloud runs are prohibited for generic PRs and releases; only PRs/issues explicitly focused on Cursor Cloud may run a focused Cloud check with verified `bc-*` cleanup.
 
+## TypeScript and Oxc migration (PIF-454)
+
+Run `npm run format:check`, `npm run lint` and `npm run typecheck`. The static CI phase owns formatting and lint. Oxlint uses the installed `oxlint-tsgolint` backend with type-aware rules and fatal warnings. The `automation/` checkout belongs to the shared CI workflow. Oxfmt leaves captured evidence and fixtures, npm's lockfile, and the two catalog generator outputs to their producers.
+
+This is a migration, not full [v6 compliance](https://fitchhub.com/standards/oxlint-oxfmt.md). The initial unrestricted pass found 19,025 diagnostics. After strict TypeScript fixes, formatting and braces, 16,443 remained in 378 existing files, concentrated in untyped JavaScript boundaries, test mocks and strict boolean checks. The overrides after the Vitest profile in `.oxlintrc.json` list existing file and rule pairs. They also miss new violations of those rules in those files. New files inherit the applicable full profile. Remove the affected paths from an override when migrating an owner, validate its real consumers, and delete empty overrides. Prioritize typed JavaScript boundaries and Promise ownership before stylistic cleanups.
+
+The declaration-only check enables `skipLibCheck: false`. Cursor SDK 1.5.6's `UnimplementedRun.result` conflicts with its `Run` interface under exact optional types (TS2420). Retest without the declaration project's exception on an SDK upgrade. Source, test and build projects enforce exact optional types throughout.
+
 ## Dependency cooldown
 
 `.npmrc` sets `min-release-age=2` (2-day cooldown on fresh third-party installs; `@earendil-works/*`, `@fitchmultz/*`, and `pi-cursor-sdk` are exempt by package name only). `npm ci` and in-sync lockfile installs are unaffected. Wait out the 2-day window by default; for urgent security fixes, use a reviewed `min-release-age-exclude[]` entry or one-off `--min-release-age=0` rather than removing `.npmrc`.

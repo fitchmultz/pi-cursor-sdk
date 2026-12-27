@@ -49,9 +49,9 @@ export interface CursorSdkDisplayDecisionRecord {
 	action: CursorSdkDisplayDecisionAction;
 	disposition?: string;
 	toolName: string;
-	identity?: string;
-	source?: "started" | "fallback" | "transcript" | "delta" | "step";
-	transcript?: string;
+	identity?: string | undefined;
+	source?: "started" | "fallback" | "transcript" | "delta" | "step" | undefined;
+	transcript?: string | undefined;
 	traceText?: string;
 	replayToolId?: string;
 	reason?: string;
@@ -81,16 +81,22 @@ export interface CursorSdkEventDebugSendMeta {
 
 export interface CursorSdkEventDebugRunMeta {
 	runId: string;
-	requestId?: string;
+	requestId?: string | undefined;
 	agentId: string;
 	status: string;
 }
 
 function eventType(value: unknown): string {
 	const record = asRecord(value);
-	if (typeof record?.type === "string") return record.type;
-	if (typeof record?.event === "string") return record.event;
-	if (typeof record?.kind === "string") return record.kind;
+	if (typeof record?.type === "string") {
+		return record.type;
+	}
+	if (typeof record?.event === "string") {
+		return record.event;
+	}
+	if (typeof record?.kind === "string") {
+		return record.kind;
+	}
 	return "unknown";
 }
 
@@ -117,14 +123,20 @@ function snapshotCursorSdkEventDebugRecord(record: unknown): unknown {
 function serializeCursorSdkEventDebugRecord(record: unknown): string {
 	try {
 		const seen = new WeakSet<object>();
-		return JSON.stringify(snapshotCursorSdkEventDebugRecord(record), (_key, value: unknown) => {
-			if (typeof value === "bigint") return value.toString();
-			if (value && typeof value === "object") {
-				if (seen.has(value)) return "[Circular]";
-				seen.add(value);
-			}
-			return value;
-		}) ?? JSON.stringify({ type: "artifact_serialization_error" });
+		return (
+			JSON.stringify(snapshotCursorSdkEventDebugRecord(record), (_key, value: unknown) => {
+				if (typeof value === "bigint") {
+					return value.toString();
+				}
+				if (value && typeof value === "object") {
+					if (seen.has(value)) {
+						return "[Circular]";
+					}
+					seen.add(value);
+				}
+				return value;
+			}) ?? JSON.stringify({ type: "artifact_serialization_error" })
+		);
 	} catch {
 		return JSON.stringify({ type: "artifact_serialization_error" });
 	}
@@ -188,7 +200,9 @@ export function recordDiscardedIncompleteStartedToolCall(
 	env: Record<string, string | undefined>,
 	record: { toolName: string; callId: string; reason?: DiscardedIncompleteStartedToolCallReason },
 ): void {
-	if (!recorder && !resolveCursorSdkEventDebugEnabled(env)) return;
+	if (!recorder && !resolveCursorSdkEventDebugEnabled(env)) {
+		return;
+	}
 	try {
 		const payload = serializeDiscardedIncompleteStartedToolCall(record);
 		recorder?.recordCoordinatorEvent("discarded-incomplete-started-tool-call", payload);
@@ -204,7 +218,9 @@ export function attachCursorSdkEventDebugPiStreamTap(
 	stream: AssistantMessageEventStream,
 	sinkRef: { current?: CursorSdkEventDebugSink },
 ): void {
-	if (!resolveCursorSdkEventDebugEnabled()) return;
+	if (!resolveCursorSdkEventDebugEnabled()) {
+		return;
+	}
 	const originalPush = stream.push.bind(stream);
 	stream.push = (event) => {
 		try {
@@ -228,9 +244,9 @@ type CursorSdkEventDebugFinalization =
 
 export class CursorSdkEventDebugSink {
 	readonly artifactDir: string;
-	readonly sessionDir?: string;
-	readonly turn?: number;
-	readonly sessionKey?: string;
+	readonly sessionDir?: string | undefined;
+	readonly turn?: number | undefined;
+	readonly sessionKey?: string | undefined;
 	readonly pinnedRun: boolean;
 	private readonly env: Record<string, string | undefined>;
 	private readonly startedAt = Date.now();
@@ -261,7 +277,9 @@ export class CursorSdkEventDebugSink {
 
 	static maybeCreate(options: CursorSdkEventDebugSinkOptions): CursorSdkEventDebugSink | undefined {
 		const env = options.env ?? process.env;
-		if (!resolveCursorSdkEventDebugEnabled(env)) return undefined;
+		if (!resolveCursorSdkEventDebugEnabled(env)) {
+			return undefined;
+		}
 		const scope = options.scope ?? getCursorSessionScopeSnapshot();
 		const allocation = allocateCursorSdkEventDebugTurn(options.cwd, env, scope);
 		return new CursorSdkEventDebugSink(allocation, { ...options, scope }, env);
@@ -387,7 +405,9 @@ export class CursorSdkEventDebugSink {
 	}
 
 	recordError(label: string, error: unknown): void {
-		if (!this.acceptsRecords()) return;
+		if (!this.acceptsRecords()) {
+			return;
+		}
 		this.counts.errors += 1;
 		const payload = {
 			label,
@@ -433,7 +453,9 @@ export class CursorSdkEventDebugSink {
 
 	/** The first wait result is attempted once; a failed write is a capture error, not a recorded result. */
 	recordWaitResult(result: unknown): void {
-		if (this.waitResult !== "absent" || !this.acceptsRecords()) return;
+		if (this.waitResult !== "absent" || !this.acceptsRecords()) {
+			return;
+		}
 		try {
 			this.writeJsonArtifact(ARTIFACTS.waitResult, result);
 			this.waitResult = "written";
@@ -472,7 +494,9 @@ export class CursorSdkEventDebugSink {
 	}
 
 	private updateSessionManifest(summary: Record<string, unknown>): void {
-		if (this.pinnedRun || !this.sessionDir || this.turn === undefined) return;
+		if (this.pinnedRun || !this.sessionDir || this.turn === undefined) {
+			return;
+		}
 		updateCursorSdkEventDebugSessionManifest(this.sessionDir, this.artifactDir, summary);
 	}
 
@@ -559,7 +583,9 @@ export class CursorSdkEventDebugSink {
 	}
 
 	private writeJsonArtifact(fileName: string, value: unknown): void {
-		if (!this.acceptsRecords()) return;
+		if (!this.acceptsRecords()) {
+			return;
+		}
 		writeFileSync(join(this.artifactDir, fileName), `${JSON.stringify(value, null, 2)}\n`);
 	}
 
@@ -618,10 +644,21 @@ export class CursorSdkEventDebugSink {
 	}
 
 	/** Counts every accepted event in `counts` when given, including events past the file cap, and buffers its line until finalization. */
-	private bufferJsonl(fileName: string, record: unknown, counts: Record<string, number> | undefined, countKey: string): void {
-		if (!this.acceptsRecords()) return;
-		if (counts) counts[countKey] = (counts[countKey] ?? 0) + 1;
-		if (this.truncatedJsonlFiles.has(fileName)) return;
+	private bufferJsonl(
+		fileName: string,
+		record: unknown,
+		counts: Record<string, number> | undefined,
+		countKey: string,
+	): void {
+		if (!this.acceptsRecords()) {
+			return;
+		}
+		if (counts) {
+			counts[countKey] = (counts[countKey] ?? 0) + 1;
+		}
+		if (this.truncatedJsonlFiles.has(fileName)) {
+			return;
+		}
 		const line = `${serializeCursorSdkEventDebugRecord(record)}\n`;
 		const marker = `${JSON.stringify({ type: "artifact_truncated", limitBytes: MAX_CURSOR_SDK_EVENT_DEBUG_JSONL_BYTES })}\n`;
 		const usedBytes = this.jsonlBufferBytes.get(fileName) ?? 0;

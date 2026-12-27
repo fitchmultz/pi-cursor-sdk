@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isRetryableAssistantError } from "@earendil-works/pi-ai";
 import {
 	collectEvents,
@@ -61,7 +61,11 @@ function makeCursorBackendUnavailableConnectError(): Error & {
 	return error;
 }
 
-function makeGenericConnectNodeNetworkConnectError(): Error & { rawMessage: string; code: number; cause: NodeJS.ErrnoException } {
+function makeGenericConnectNodeNetworkConnectError(): Error & {
+	rawMessage: string;
+	code: number;
+	cause: NodeJS.ErrnoException;
+} {
 	const error = new Error("[aborted] read ECONNRESET") as Error & {
 		rawMessage: string;
 		code: number;
@@ -99,17 +103,19 @@ describe("streamCursor connect timeout boundary", () => {
 			process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
 			await registerNativeToolDisplayForTest([]);
 		}
-		const send = vi.fn().mockImplementation(async (_message: unknown, { onDelta }: { onDelta: CursorDeltaHandler }) => asMockCursorRun({
-			id: "run-partial-stall",
-			agentId: "agent-1",
-			status: "running",
-			wait: async () => {
-				onDelta({ update: { type: "thinking-delta", text: "Working." } });
-				onDelta({ update: { type: "text-delta", text: "Partial answer." } });
-				throw makeCursorSdkStallCutConnectError();
-			},
-			cancel: vi.fn(),
-		}));
+		const send = vi.fn().mockImplementation(async (_message: unknown, { onDelta }: { onDelta: CursorDeltaHandler }) =>
+			asMockCursorRun({
+				id: "run-partial-stall",
+				agentId: "agent-1",
+				status: "running",
+				wait: async () => {
+					onDelta({ update: { type: "thinking-delta", text: "Working." } });
+					onDelta({ update: { type: "text-delta", text: "Partial answer." } });
+					throw makeCursorSdkStallCutConnectError();
+				},
+				cancel: vi.fn(),
+			}),
+		);
 		mockCreatedAgent({ send });
 
 		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
@@ -216,6 +222,7 @@ describe("streamCursor connect timeout boundary", () => {
 			const errors = getEventsOfType(events, "error");
 
 			expect(errors).toHaveLength(1);
+			assert.isDefined(errors[0]);
 			expect(errors[0].reason).toBe("error");
 			expect(errors[0].error.errorMessage).toContain("Cursor SDK run interrupted");
 			expect(errors[0].error.errorMessage).toContain("Cursor may already have received the prompt");
@@ -252,6 +259,7 @@ describe("streamCursor connect timeout boundary", () => {
 			const errors = getEventsOfType(events, "error");
 
 			expect(errors).toHaveLength(1);
+			assert.isDefined(errors[0]);
 			expect(errors[0].reason).toBe("error");
 			expect(errors[0].error.errorMessage).toContain("Cursor SDK run interrupted");
 			expect(errors[0].error.errorMessage).toContain("Cursor may already have received the prompt");

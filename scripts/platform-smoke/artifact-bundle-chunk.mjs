@@ -17,14 +17,24 @@ function fail(message) {
 }
 
 if (args.includes("-h") || args.includes("--help")) {
-	console.log("Usage: node scripts/platform-smoke/artifact-bundle-chunk.mjs --path .platform-artifact-bundle.gz --offset <bytes> --length <1..32768>");
+	console.log(
+		"Usage: node scripts/platform-smoke/artifact-bundle-chunk.mjs --path .platform-artifact-bundle.gz --offset <bytes> --length <1..32768>",
+	);
 	process.exit(0);
 }
 
 const pathValue = value("--path");
 const offset = Number(value("--offset"));
 const length = Number(value("--length"));
-if (args.length !== 6 || !pathValue || !Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length < 1 || length > MAX_CHUNK_BYTES) {
+if (
+	args.length !== 6 ||
+	!pathValue ||
+	!Number.isSafeInteger(offset) ||
+	offset < 0 ||
+	!Number.isSafeInteger(length) ||
+	length < 1 ||
+	length > MAX_CHUNK_BYTES
+) {
 	fail("invalid arguments");
 } else if (pathValue !== PLATFORM_ARTIFACT_BUNDLE_PATH) {
 	fail(`path must be exactly ${PLATFORM_ARTIFACT_BUNDLE_PATH}`);
@@ -34,7 +44,9 @@ if (args.length !== 6 || !pathValue || !Number.isSafeInteger(offset) || offset <
 	try {
 		descriptor = openRegularFileNoFollow(PLATFORM_ARTIFACT_BUNDLE_PATH);
 		const total = fstatSync(descriptor).size;
-		if (offset >= total) throw new Error("offset is outside the bundle");
+		if (offset >= total) {
+			throw new Error("offset is outside the bundle");
+		}
 		const buffer = Buffer.alloc(Math.min(length, total - offset));
 		const bytes = readSync(descriptor, buffer, 0, buffer.length, offset);
 		output = `PLATFORM_BUNDLE_CHUNK_JSON=${JSON.stringify({
@@ -47,11 +59,15 @@ if (args.length !== 6 || !pathValue || !Number.isSafeInteger(offset) || offset <
 		fail(error instanceof Error ? error.message : String(error));
 	} finally {
 		if (descriptor !== undefined) {
-			try { closeSync(descriptor); } catch {
+			try {
+				closeSync(descriptor);
+			} catch {
 				output = undefined;
 				fail("failed to close bundle");
 			}
 		}
 	}
-	if (output) console.log(output);
+	if (output) {
+		console.log(output);
+	}
 }

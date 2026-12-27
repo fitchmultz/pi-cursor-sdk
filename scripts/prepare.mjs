@@ -37,9 +37,7 @@ function hasBuildDependencies() {
 async function runNpm(args) {
 	const npmExecPath = process.env.npm_execpath;
 	if (!npmExecPath) {
-		throw new Error(
-			`npm_execpath is not set; run "npm ${args.join(" ")}" manually in ${process.cwd()} and retry.`,
-		);
+		throw new Error(`npm_execpath is not set; run "npm ${args.join(" ")}" manually in ${process.cwd()} and retry.`);
 	}
 	// No shell: process.execPath runs npm's cli.js directly, which is safe for paths
 	// containing spaces on every platform (shell:true concatenates args unescaped).
@@ -56,8 +54,12 @@ async function runBuild() {
 	});
 	// Keep successful-build cleanup warnings visible during installs.
 	// reportError forwards failed-build output, including paths to retained previous builds.
-	if (stdout) process.stdout.write(stdout);
-	if (stderr) process.stderr.write(stderr);
+	if (stdout) {
+		process.stdout.write(stdout);
+	}
+	if (stderr) {
+		process.stderr.write(stderr);
+	}
 }
 
 async function pruneDevDependencies() {
@@ -73,8 +75,12 @@ async function pruneQuietly() {
 }
 
 function reportError(error) {
-	if (error?.stdout) process.stdout.write(error.stdout);
-	if (error?.stderr) process.stderr.write(error.stderr);
+	if (error?.stdout) {
+		process.stdout.write(error.stdout);
+	}
+	if (error?.stderr) {
+		process.stderr.write(error.stderr);
+	}
 	console.error(error instanceof Error ? error.message : String(error));
 }
 

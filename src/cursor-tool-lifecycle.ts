@@ -21,23 +21,39 @@ function getCursorToolLifecycleTitle(visibility: CursorToolVisibility): string {
 const LIFECYCLE_DETAIL_PATH_PREFIX = String.raw`(?:^|[\s'"({=,:;\[\]{}])`;
 
 function containsCursorLifecycleUnsafeDetail(text: string): boolean {
-	if (/\b[a-z][a-z0-9+.-]*:\/\//i.test(text)) return true;
-	if (/\bwww\.\S+/i.test(text)) return true;
-	if (new RegExp(`${LIFECYCLE_DETAIL_PATH_PREFIX}~\\/\\S*`).test(text)) return true;
-	if (new RegExp(`${LIFECYCLE_DETAIL_PATH_PREFIX}\\/\\S+`).test(text)) return true;
-	if (new RegExp(`${LIFECYCLE_DETAIL_PATH_PREFIX}[A-Za-z]:[\\\\/]`).test(text)) return true;
+	if (/\b[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
+		return true;
+	}
+	if (/\bwww\.\S+/i.test(text)) {
+		return true;
+	}
+	if (new RegExp(`${LIFECYCLE_DETAIL_PATH_PREFIX}~\\/\\S*`).test(text)) {
+		return true;
+	}
+	if (new RegExp(`${LIFECYCLE_DETAIL_PATH_PREFIX}\\/\\S+`).test(text)) {
+		return true;
+	}
+	if (new RegExp(`${LIFECYCLE_DETAIL_PATH_PREFIX}[A-Za-z]:[\\\\/]`).test(text)) {
+		return true;
+	}
 	return false;
 }
 
 function scrubLifecycleDetail(value: string | undefined, apiKey?: string): string | undefined {
-	if (!value?.trim()) return undefined;
+	if (!value?.trim()) {
+		return undefined;
+	}
 	const scrubbed = truncateCursorDisplayLine(scrubSensitiveText(value, apiKey));
-	if (containsCursorLifecycleUnsafeDetail(scrubbed)) return undefined;
+	if (containsCursorLifecycleUnsafeDetail(scrubbed)) {
+		return undefined;
+	}
 	return scrubbed;
 }
 
 function scrubShellLifecycleDetail(value: string | undefined, apiKey?: string): string | undefined {
-	if (!value?.trim()) return undefined;
+	if (!value?.trim()) {
+		return undefined;
+	}
 	return truncateCursorDisplayLine(scrubSensitiveText(value, apiKey));
 }
 
@@ -58,7 +74,9 @@ function buildCursorToolLifecycleLabelFromVisibility(
 			return scrubLifecycleDetail(getString(args, "toolName"), apiKey) ?? "mcp";
 		}
 		case "generateImage": {
-			return scrubLifecycleDetail(getString(args, "prompt") ?? getString(args, "description"), apiKey) ?? "image generation";
+			return (
+				scrubLifecycleDetail(getString(args, "prompt") ?? getString(args, "description"), apiKey) ?? "image generation"
+			);
 		}
 		case "recordScreen": {
 			return scrubLifecycleDetail(getString(args, "mode"), apiKey) ?? "screen recording";
@@ -74,11 +92,13 @@ function buildCursorToolLifecycleLabelFromVisibility(
 		}
 		case "createPlan": {
 			const plan = getString(args, "plan");
-			return scrubLifecycleDetail(plan ? firstNonEmptyLine(plan) ?? plan : undefined, apiKey) ?? "plan";
+			return scrubLifecycleDetail(plan ? (firstNonEmptyLine(plan) ?? plan) : undefined, apiKey) ?? "plan";
 		}
 		case "updateTodos": {
 			const todos = getArray(args, "todos") ?? getArray(args, "items");
-			if (todos && todos.length > 0) return truncateArg(`${todos.length} item${todos.length === 1 ? "" : "s"}`);
+			if (todos && todos.length > 0) {
+				return truncateArg(`${todos.length} item${todos.length === 1 ? "" : "s"}`);
+			}
 			return "todos";
 		}
 		default:
@@ -89,6 +109,8 @@ function buildCursorToolLifecycleLabelFromVisibility(
 export function formatCursorToolLifecycleProgressText(toolCall: unknown, apiKey?: string): string | undefined {
 	const visibility = classifyCursorToolVisibility(toolCall);
 	const label = buildCursorToolLifecycleLabelFromVisibility(visibility, apiKey);
-	if (!label) return undefined;
+	if (!label) {
+		return undefined;
+	}
 	return `${getCursorToolLifecycleTitle(visibility)}: ${label}\n`;
 }

@@ -49,19 +49,34 @@ type CursorReplayRenderResult = NonNullable<ToolDefinition<typeof cursorReplayTo
 export type CursorReplayRenderTheme = Parameters<CursorReplayRenderCall>[1];
 
 function readImageFileForReplay(path: string | undefined): string | undefined {
-	if (!path) return undefined;
+	if (!path) {
+		return undefined;
+	}
 	try {
 		const stat = statSync(path);
-		if (!stat.isFile() || stat.size <= 0 || stat.size > 25 * 1024 * 1024) return undefined;
+		if (!stat.isFile() || stat.size <= 0 || stat.size > 25 * 1024 * 1024) {
+			return undefined;
+		}
 		return readFileSync(path).toString("base64");
 	} catch {
 		return undefined;
 	}
 }
 
-function buildImageReplayComponent(text: string, imageData: string, mimeType: string, filename: string, theme: CursorReplayRenderTheme): Component {
+function buildImageReplayComponent(
+	text: string,
+	imageData: string,
+	mimeType: string,
+	filename: string,
+	theme: CursorReplayRenderTheme,
+): Component {
 	const textComponent = new Text(text, 0, 0);
-	const imageComponent = new Image(imageData, mimeType, { fallbackColor: (value) => theme.fg("muted", value) }, { filename, maxWidthCells: 40, maxHeightCells: 16 });
+	const imageComponent = new Image(
+		imageData,
+		mimeType,
+		{ fallbackColor: (value) => theme.fg("muted", value) },
+		{ filename, maxWidthCells: 40, maxHeightCells: 16 },
+	);
 	return {
 		render(width: number): string[] {
 			return [...textComponent.render(width), ...imageComponent.render(width)];
@@ -83,7 +98,9 @@ function getCursorReplayPath(
 
 function parseUnifiedDiffHunkHeader(line: string): { oldLine: number; newLine: number } | undefined {
 	const match = /^@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@/.exec(line);
-	if (!match) return undefined;
+	if (!match) {
+		return undefined;
+	}
 	return { oldLine: Number(match[1]), newLine: Number(match[2]) };
 }
 
@@ -135,15 +152,28 @@ function sliceCursorReplayPreview(
 
 function formatCursorReplayOmission(slice: CursorReplayPreviewSlice): string | undefined {
 	const parts = [];
-	if (slice.omittedLines > 0) parts.push(`${slice.omittedLines} more lines`);
-	if (slice.omittedChars > 0) parts.push(`${slice.omittedChars} more chars`);
+	if (slice.omittedLines > 0) {
+		parts.push(`${slice.omittedLines} more lines`);
+	}
+	if (slice.omittedChars > 0) {
+		parts.push(`${slice.omittedChars} more chars`);
+	}
 	return parts.length > 0 ? `... (${parts.join(", ")} truncated)` : undefined;
 }
 
-function formatCursorReplayDiffLine(prefix: string, lineNumber: number, content: string, theme: CursorReplayRenderTheme): string {
+function formatCursorReplayDiffLine(
+	prefix: string,
+	lineNumber: number,
+	content: string,
+	theme: CursorReplayRenderTheme,
+): string {
 	const rendered = `${prefix}${lineNumber} ${truncateCursorReplayLine(replaceCursorReplayTabs(content))}`;
-	if (prefix === "+") return theme.fg("toolDiffAdded", rendered);
-	if (prefix === "-") return theme.fg("toolDiffRemoved", rendered);
+	if (prefix === "+") {
+		return theme.fg("toolDiffAdded", rendered);
+	}
+	if (prefix === "-") {
+		return theme.fg("toolDiffRemoved", rendered);
+	}
 	return theme.fg("toolDiffContext", rendered);
 }
 
@@ -156,7 +186,9 @@ export function formatCursorReplayDiff(diff: string, theme: CursorReplayRenderTh
 	let newLine = 1;
 
 	for (const line of lines) {
-		if (!line || line.startsWith("--- ") || line.startsWith("+++ ")) continue;
+		if (!line || line.startsWith("--- ") || line.startsWith("+++ ")) {
+			continue;
+		}
 		const hunk = parseUnifiedDiffHunkHeader(line);
 		if (hunk) {
 			oldLine = hunk.oldLine;
@@ -165,11 +197,15 @@ export function formatCursorReplayDiff(diff: string, theme: CursorReplayRenderTh
 		}
 
 		if (line.startsWith("+")) {
-			if (newFileIsNull) continue;
+			if (newFileIsNull) {
+				continue;
+			}
 			rendered.push(formatCursorReplayDiffLine("+", newLine, line.slice(1), theme));
 			newLine += 1;
 		} else if (line.startsWith("-")) {
-			if (oldFileIsNull && line === "-") continue;
+			if (oldFileIsNull && line === "-") {
+				continue;
+			}
 			rendered.push(formatCursorReplayDiffLine("-", oldLine, line.slice(1), theme));
 			oldLine += 1;
 		} else if (line.startsWith(" ")) {
@@ -182,7 +218,9 @@ export function formatCursorReplayDiff(diff: string, theme: CursorReplayRenderTh
 	}
 
 	const visible = rendered.slice(0, maxLines);
-	if (rendered.length > maxLines) visible.push(theme.fg("muted", `... (${rendered.length - maxLines} more diff lines hidden)`));
+	if (rendered.length > maxLines) {
+		visible.push(theme.fg("muted", `... (${rendered.length - maxLines} more diff lines hidden)`));
+	}
 	return visible.join("\n");
 }
 
@@ -192,7 +230,10 @@ function stripCursorReplayHeader(text: string): string {
 }
 
 function formatMutedBlock(text: string, theme: CursorReplayRenderTheme): string {
-	return text.split("\n").map((line) => theme.fg("muted", line)).join("\n");
+	return text
+		.split("\n")
+		.map((line) => theme.fg("muted", line))
+		.join("\n");
 }
 
 function hasUnifiedDiffHunk(text: string): boolean {
@@ -205,7 +246,9 @@ function extractUnifiedDiffSection(text: string): string | undefined {
 	const markerIndex = lines.findIndex((line) => line.startsWith("--- ") || line.startsWith("+++ "));
 	const hunkIndex = lines.findIndex((line) => Boolean(parseUnifiedDiffHunkHeader(line)));
 	const start = markerIndex >= 0 ? markerIndex : hunkIndex;
-	if (start < 0) return undefined;
+	if (start < 0) {
+		return undefined;
+	}
 	return lines.slice(start).join("\n");
 }
 
@@ -217,7 +260,9 @@ function formatCursorReplayActivityDiffPreview(
 ): string | undefined {
 	const body = (stripHeader ? stripCursorReplayHeader(text) : text).trimEnd();
 	const diffSection = body ? extractUnifiedDiffSection(body) : undefined;
-	if (!diffSection || !hasUnifiedDiffHunk(diffSection)) return undefined;
+	if (!diffSection || !hasUnifiedDiffHunk(diffSection)) {
+		return undefined;
+	}
 	// Fallback for unstructured activity details that carry a unified diff only in expanded text.
 	// All actual diff coloring lives in the single `formatCursorReplayDiff` renderer.
 	return formatCursorReplayDiff(diffSection, theme, maxLines);
@@ -235,7 +280,9 @@ function formatCursorReplayActivityEditPreview(
 		return formatCursorReplayDiff(structuredDiff, theme, maxLines);
 	}
 	const diffPreview = formatCursorReplayActivityDiffPreview(text, theme, maxLines, stripHeader);
-	if (diffPreview) return diffPreview;
+	if (diffPreview) {
+		return diffPreview;
+	}
 	return stripHeader ? formatCursorReplayPreview(text, theme, maxLines, true) : formatMutedBlock(text, theme);
 }
 
@@ -251,16 +298,12 @@ function formatCursorReplayActivityWritePreview(
 		return formatCursorReplayDiff(structuredDiff, theme, maxLines);
 	}
 	if (details.fileContentAfterWrite) {
-		return formatCursorReplayFilePreview(
-			details.fileContentAfterWrite,
-			details.path,
-			theme,
-			maxLines,
-			false,
-		);
+		return formatCursorReplayFilePreview(details.fileContentAfterWrite, details.path, theme, maxLines, false);
 	}
 	const diffPreview = formatCursorReplayActivityDiffPreview(text, theme, maxLines, stripHeader);
-	if (diffPreview) return diffPreview;
+	if (diffPreview) {
+		return diffPreview;
+	}
 	return stripHeader ? formatCursorReplayPreview(text, theme, maxLines, true) : formatMutedBlock(text, theme);
 }
 
@@ -287,7 +330,9 @@ function formatCursorReplayPreview(
 	stripHeader = true,
 ): string | undefined {
 	const body = (stripHeader ? stripCursorReplayHeader(text) : text).trimEnd();
-	if (!body) return undefined;
+	if (!body) {
+		return undefined;
+	}
 	const slice = sliceCursorReplayPreview(body, maxLines);
 	const omission = formatCursorReplayOmission(slice);
 	const preview = omission ? `${slice.text}\n${omission}` : slice.text;
@@ -296,7 +341,9 @@ function formatCursorReplayPreview(
 
 function safeHighlightCursorReplayCode(text: string, path: string | undefined): string[] | undefined {
 	const lang = path ? getLanguageFromPath(path) : undefined;
-	if (!lang) return undefined;
+	if (!lang) {
+		return undefined;
+	}
 	try {
 		return highlightCode(replaceCursorReplayTabs(text), lang);
 	} catch {
@@ -312,17 +359,28 @@ export function formatCursorReplayFilePreview(
 	stripHeader = true,
 ): string | undefined {
 	const body = (stripHeader ? stripCursorReplayHeader(text) : text).trimEnd();
-	if (!body) return undefined;
+	if (!body) {
+		return undefined;
+	}
 	const slice = sliceCursorReplayPreview(body, maxLines);
-	const highlightedLines = slice.text.length <= CURSOR_REPLAY_HIGHLIGHT_MAX_CHARS ? safeHighlightCursorReplayCode(slice.text, path) : undefined;
+	const highlightedLines =
+		slice.text.length <= CURSOR_REPLAY_HIGHLIGHT_MAX_CHARS
+			? safeHighlightCursorReplayCode(slice.text, path)
+			: undefined;
 	const renderedLines = highlightedLines ?? slice.text.split("\n").map((line) => theme.fg("toolOutput", line));
 	const omission = formatCursorReplayOmission(slice);
-	if (omission) renderedLines.push(theme.fg("muted", omission));
+	if (omission) {
+		renderedLines.push(theme.fg("muted", omission));
+	}
 	return renderedLines.join("\n");
 }
 
 function getCursorReplayCardTitle(toolName: CursorReplayToolName, args: Record<string, unknown> | undefined): string {
-	if (toolName === CURSOR_REPLAY_ACTIVITY_TOOL_NAME && typeof args?.activityTitle === "string" && args.activityTitle.trim()) {
+	if (
+		toolName === CURSOR_REPLAY_ACTIVITY_TOOL_NAME &&
+		typeof args?.activityTitle === "string" &&
+		args.activityTitle.trim()
+	) {
 		return args.activityTitle.trim();
 	}
 	return "Cursor activity";
@@ -334,10 +392,14 @@ function renderCursorReplayCall(
 	theme: CursorReplayRenderTheme,
 	isPartial: boolean,
 ): Text {
-	if (!isPartial) return new Text("", 0, 0);
+	if (!isPartial) {
+		return new Text("", 0, 0);
+	}
 	let text = theme.fg("toolTitle", theme.bold(`${getCursorReplayCardTitle(toolName, args)} `));
 	const summary = getCursorReplayCallSummary(toolName, args);
-	if (summary) text += theme.fg("accent", summary);
+	if (summary) {
+		text += theme.fg("accent", summary);
+	}
 	return new Text(text.trimEnd(), 0, 0);
 }
 
@@ -352,7 +414,9 @@ export function renderNativeLookingCursorFileMutationCall(
 	theme: CursorReplayRenderTheme,
 	isPartial: boolean,
 ): Text {
-	if (!isPartial) return new Text("", 0, 0);
+	if (!isPartial) {
+		return new Text("", 0, 0);
+	}
 	let text = theme.fg("toolTitle", theme.bold(`${toolName} `));
 	const path = typeof args?.path === "string" && args.path.trim() ? args.path : "unknown";
 	text += theme.fg("accent", path);
@@ -375,19 +439,33 @@ function hasCursorEditChanges(details: CursorReplayNativeEditDetails): boolean {
 	return Boolean(getCursorEditDiff(details)) || Boolean(details.linesAdded) || Boolean(details.linesRemoved);
 }
 
-function classifyCursorEditOperation(details: CursorReplayNativeEditDetails): "created" | "deleted" | "updated" | "unchanged" {
-	if (!hasCursorEditChanges(details)) return "unchanged";
+function classifyCursorEditOperation(
+	details: CursorReplayNativeEditDetails,
+): "created" | "deleted" | "updated" | "unchanged" {
+	if (!hasCursorEditChanges(details)) {
+		return "unchanged";
+	}
 	const diff = getCursorEditDiff(details);
-	if (diff?.startsWith("--- /dev/null")) return "created";
-	if (diff?.includes("\n+++ /dev/null")) return "deleted";
+	if (diff?.startsWith("--- /dev/null")) {
+		return "created";
+	}
+	if (diff?.includes("\n+++ /dev/null")) {
+		return "deleted";
+	}
 	return "updated";
 }
 
 function formatCursorEditSummary(details: CursorReplayNativeEditDetails): string {
 	const operation = classifyCursorEditOperation(details);
-	if (operation === "unchanged") return "no changes needed";
-	if (operation === "created" && details.linesAdded !== undefined) return `created ${pluralize(details.linesAdded, "line")}`;
-	if (operation === "deleted" && details.linesRemoved !== undefined) return `deleted ${pluralize(details.linesRemoved, "line")}`;
+	if (operation === "unchanged") {
+		return "no changes needed";
+	}
+	if (operation === "created" && details.linesAdded !== undefined) {
+		return `created ${pluralize(details.linesAdded, "line")}`;
+	}
+	if (operation === "deleted" && details.linesRemoved !== undefined) {
+		return `deleted ${pluralize(details.linesRemoved, "line")}`;
+	}
 	const parts = [
 		details.linesAdded ? `added ${pluralize(details.linesAdded, "line")}` : undefined,
 		details.linesRemoved ? `removed ${pluralize(details.linesRemoved, "line")}` : undefined,
@@ -401,24 +479,26 @@ function firstContentText(result: Parameters<CursorReplayRenderResult>[0]): stri
 }
 
 type CursorReplayExpandableResultDetails = {
-	summary?: string;
-	expandedText?: string;
-	collapseDetailsByDefault?: boolean;
-	imagePath?: string;
-	imageMimeType?: string;
+	summary?: string | undefined;
+	expandedText?: string | undefined;
+	collapseDetailsByDefault?: boolean | undefined;
+	imagePath?: string | undefined;
+	imageMimeType?: string | undefined;
 	sourceToolName?: CursorReplayActivityDetails["sourceToolName"];
-	path?: string;
+	path?: string | undefined;
 	/** Structured diff fields populated on activity edit/write details for canonical coloring (primary over text parse). */
-	diffString?: string;
-	diff?: string;
-	linesAdded?: number;
-	linesRemoved?: number;
+	diffString?: string | undefined;
+	diff?: string | undefined;
+	linesAdded?: number | undefined;
+	linesRemoved?: number | undefined;
 	/** Structured post-write content for activity write fallbacks; drives canonical file preview (mirrors nativeWrite). */
-	fileContentAfterWrite?: string;
+	fileContentAfterWrite?: string | undefined;
 };
 
 function hasCursorReplayDisplayTitle(details: CursorReplayToolDetails | undefined): boolean {
-	if (!details) return false;
+	if (!details) {
+		return false;
+	}
 	return isCursorReplayActivityDetails(details) || isCursorReplayGenerateImageDetails(details);
 }
 
@@ -434,7 +514,8 @@ function renderExpandableCursorReplayResult(
 	const text = firstContentText(result);
 	const summary = details.summary ?? text.split("\n").find((line) => line.trim()) ?? "completed";
 	const expandedText = details.expandedText ?? (text.includes("\n") ? text : undefined);
-	const showExpandHint = expandedText && !options.expanded && shouldShowCursorReplayCollapsedExpandHint(details.sourceToolName);
+	const showExpandHint =
+		expandedText && !options.expanded && shouldShowCursorReplayCollapsedExpandHint(details.sourceToolName);
 	const expandHint = showExpandHint ? theme.fg("dim", ` (${context.keyHint("app.tools.expand", "to expand")})`) : "";
 	let rendered = `${theme.fg("toolTitle", theme.bold(title))} ${theme.fg(isError ? "error" : "success", summary)}${expandHint}`;
 	if (expandedText && (options.expanded || !details.collapseDetailsByDefault)) {
@@ -445,12 +526,22 @@ function renderExpandableCursorReplayResult(
 			options.expanded ? Number.POSITIVE_INFINITY : CURSOR_REPLAY_COLLAPSED_PREVIEW_LINES,
 			!options.expanded,
 		);
-		if (preview) rendered += `\n${preview}`;
+		if (preview) {
+			rendered += `\n${preview}`;
+		}
 	}
 	if (details.imagePath && !isError && context.showImages) {
 		const imageData = readImageFileForReplay(details.imagePath);
 		const mimeType = details.imageMimeType ?? inferImageMimeType(details.imagePath);
-		if (imageData && mimeType) return buildImageReplayComponent(rendered, imageData, mimeType, basename(details.imagePath ?? "generated-image"), theme);
+		if (imageData && mimeType) {
+			return buildImageReplayComponent(
+				rendered,
+				imageData,
+				mimeType,
+				basename(details.imagePath ?? "generated-image"),
+				theme,
+			);
+		}
 	}
 	return new Text(rendered, 0, 0);
 }
@@ -463,7 +554,9 @@ function renderCursorReplayEditResult(
 	const summary = formatCursorEditSummary(details);
 	let rendered = `${theme.fg("toolTitle", theme.bold("edit"))} ${theme.fg("accent", getCursorReplayPath(undefined, details))} ${theme.fg("success", summary)}`;
 	const diff = getCursorEditDiff(details);
-	if (diff) rendered += `\n${formatCursorReplayDiff(diff, theme, options.expanded ? 40 : CURSOR_REPLAY_COLLAPSED_PREVIEW_LINES)}`;
+	if (diff) {
+		rendered += `\n${formatCursorReplayDiff(diff, theme, options.expanded ? 40 : CURSOR_REPLAY_COLLAPSED_PREVIEW_LINES)}`;
+	}
 	return new Text(rendered, 0, 0);
 }
 
@@ -474,7 +567,9 @@ function renderCursorReplayWriteResult(
 ): Component {
 	const text = firstContentText(result);
 	const parts = [
-		details.linesCreated !== undefined ? `${details.linesCreated} line${details.linesCreated === 1 ? "" : "s"}` : undefined,
+		details.linesCreated !== undefined
+			? `${details.linesCreated} line${details.linesCreated === 1 ? "" : "s"}`
+			: undefined,
 		details.fileSize !== undefined ? `${details.fileSize} bytes` : undefined,
 	].filter(Boolean);
 	const summary = parts.length > 0 ? parts.join(", ") : "written";
@@ -487,7 +582,9 @@ function renderCursorReplayWriteResult(
 		CURSOR_REPLAY_COLLAPSED_PREVIEW_LINES,
 		details.fileContentAfterWrite === undefined,
 	);
-	if (preview) rendered += `\n${preview}`;
+	if (preview) {
+		rendered += `\n${preview}`;
+	}
 	return new Text(rendered, 0, 0);
 }
 
@@ -538,13 +635,17 @@ export function renderCursorReplayResult(
 	context: Parameters<CursorReplayRenderResult>[3],
 	isError: boolean,
 ): Component {
-	if (options.isPartial) return new Text(theme.fg("warning", "Replaying Cursor tool result..."), 0, 0);
+	if (options.isPartial) {
+		return new Text(theme.fg("warning", "Replaying Cursor tool result..."), 0, 0);
+	}
 	const details = parseCursorReplayToolDetails(result.details);
 	const text = firstContentText(result);
 	if (isError && !hasCursorReplayDisplayTitle(details)) {
 		return new Text(theme.fg("error", text.split("\n")[0] || "Cursor replay failed"), 0, 0);
 	}
-	if (!details) return new Text(text || theme.fg("success", "Cursor tool result replayed"), 0, 0);
+	if (!details) {
+		return new Text(text || theme.fg("success", "Cursor tool result replayed"), 0, 0);
+	}
 	return renderCursorReplayDetails(details, result, options, theme, context, isError, text);
 }
 
@@ -573,14 +674,19 @@ export function renderNativeLookingCursorReadReplayResult(
 	return base;
 }
 
-export function createCursorReplayOnlyToolDefinition(toolName: CursorReplayToolName): ToolDefinition<typeof cursorReplayToolSchema, unknown> {
+export function createCursorReplayOnlyToolDefinition(
+	toolName: CursorReplayToolName,
+): ToolDefinition<typeof cursorReplayToolSchema, unknown> {
 	return {
 		name: toolName,
 		label: "Cursor activity",
-		description: "Display recorded Cursor SDK tool activity. This tool only returns recorded Cursor results and never executes work directly.",
+		description:
+			"Display recorded Cursor SDK tool activity. This tool only returns recorded Cursor results and never executes work directly.",
 		parameters: cursorReplayToolSchema,
 		async execute() {
-			throw new Error("No recorded Cursor activity result was available. This replay-only tool does not execute work directly.");
+			throw new Error(
+				"No recorded Cursor activity result was available. This replay-only tool does not execute work directly.",
+			);
 		},
 		renderCall(args, theme, context) {
 			return renderCursorReplayCall(toolName, args as Record<string, unknown>, theme, context.isPartial);

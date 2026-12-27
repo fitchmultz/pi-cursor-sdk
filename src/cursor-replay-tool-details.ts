@@ -21,34 +21,34 @@ export type CursorReplayUnknownSourceToolName = string & {
 
 export interface CursorReplayNativeEditDetails {
 	variant: "nativeEdit";
-	path?: string;
-	linesAdded?: number;
-	linesRemoved?: number;
-	diffString?: string;
-	diff?: string;
-	firstChangedLine?: number;
-	summary?: string;
-	expandedText?: string;
+	path?: string | undefined;
+	linesAdded?: number | undefined;
+	linesRemoved?: number | undefined;
+	diffString?: string | undefined;
+	diff?: string | undefined;
+	firstChangedLine?: number | undefined;
+	summary?: string | undefined;
+	expandedText?: string | undefined;
 }
 
 export interface CursorReplayNativeWriteDetails {
 	variant: "nativeWrite";
-	path?: string;
-	linesCreated?: number;
-	fileSize?: number;
-	fileContentAfterWrite?: string;
-	expandedText?: string;
-	summary?: string;
+	path?: string | undefined;
+	linesCreated?: number | undefined;
+	fileSize?: number | undefined;
+	fileContentAfterWrite?: string | undefined;
+	expandedText?: string | undefined;
+	summary?: string | undefined;
 }
 
 export interface CursorReplayGenerateImageDetails {
 	variant: "generateImage";
-	imagePath?: string;
-	imageDisplayPath?: string;
-	imageMimeType?: string;
-	summary?: string;
-	expandedText?: string;
-	collapseDetailsByDefault?: boolean;
+	imagePath?: string | undefined;
+	imageDisplayPath?: string | undefined;
+	imageMimeType?: string | undefined;
+	summary?: string | undefined;
+	expandedText?: string | undefined;
+	collapseDetailsByDefault?: boolean | undefined;
 }
 
 /** Neutral Cursor activity cards and unknown-tool fallbacks with a display title. */
@@ -56,26 +56,26 @@ export interface CursorReplayActivityDetails {
 	variant: "activity";
 	sourceToolName: CursorReplayActivitySourceToolName;
 	title: string;
-	summary?: string;
-	expandedText?: string;
-	collapseDetailsByDefault?: boolean;
-	path?: string;
-	fileSize?: number;
+	summary?: string | undefined;
+	expandedText?: string | undefined;
+	collapseDetailsByDefault?: boolean | undefined;
+	path?: string | undefined;
+	fileSize?: number | undefined;
 	/** Structured unified diff for edit (and similar) activity cards; drives canonical colored diff rendering. */
-	diffString?: string;
-	diff?: string;
-	linesAdded?: number;
-	linesRemoved?: number;
+	diffString?: string | undefined;
+	diff?: string | undefined;
+	linesAdded?: number | undefined;
+	linesRemoved?: number | undefined;
 	/** Optional post-write content for write activity fallbacks (mirrors nativeWrite). */
-	fileContentAfterWrite?: string;
+	fileContentAfterWrite?: string | undefined;
 }
 
 /** Parsed replay details without a display title. */
 export interface CursorReplayGenericFallbackDetails {
 	variant: "genericFallback";
 	sourceToolName: CursorReplayUnknownSourceToolName;
-	summary?: string;
-	expandedText?: string;
+	summary?: string | undefined;
+	expandedText?: string | undefined;
 }
 
 export type CursorReplayToolDetails =
@@ -192,8 +192,12 @@ function parseCursorReplayGenericFallbackDetails(
 }
 
 function isCursorReplayActivitySourceToolName(name: string): name is CursorReplayActivitySourceToolName {
-	if (name === CURSOR_REPLAY_UNREGISTERED_ACTIVITY_TOOL_NAME) return true;
-	if (name === "generateImage") return false;
+	if (name === CURSOR_REPLAY_UNREGISTERED_ACTIVITY_TOOL_NAME) {
+		return true;
+	}
+	if (name === "generateImage") {
+		return false;
+	}
 	return isCursorReplayActivitySourceName(name);
 }
 
@@ -207,13 +211,17 @@ function resolveParseActivitySourceToolName(sourceToolName: string): CursorRepla
 export function resolveIncompleteReplayActivitySourceToolName(
 	sourceToolName: string,
 ): CursorReplayActivitySourceToolName {
-	if (sourceToolName === "generateImage") return CURSOR_REPLAY_UNREGISTERED_ACTIVITY_TOOL_NAME;
+	if (sourceToolName === "generateImage") {
+		return CURSOR_REPLAY_UNREGISTERED_ACTIVITY_TOOL_NAME;
+	}
 	return resolveParseActivitySourceToolName(sourceToolName);
 }
 
 function parseActivityVariantDetails(record: Record<string, unknown>): CursorReplayActivityDetails | undefined {
 	const title = getString(record, "title")?.trim();
-	if (!title) return undefined;
+	if (!title) {
+		return undefined;
+	}
 	return parseCursorReplayActivityDetails(
 		record,
 		resolveParseActivitySourceToolName(readSourceToolName(record) ?? CURSOR_REPLAY_UNREGISTERED_ACTIVITY_TOOL_NAME),
@@ -223,7 +231,9 @@ function parseActivityVariantDetails(record: Record<string, unknown>): CursorRep
 
 export function parseCursorReplayToolDetails(value: unknown): CursorReplayToolDetails | undefined {
 	const record = asRecord(value);
-	if (!record) return undefined;
+	if (!record) {
+		return undefined;
+	}
 	switch (readVariant(record)) {
 		case "nativeEdit":
 			return parseCursorReplayNativeEditDetails(record);
@@ -255,7 +265,9 @@ export function assembleCursorReplayActivityDetails(
 		title,
 		summary,
 		expandedText: fields.expandedText ?? contentText,
-		...(fields.collapseDetailsByDefault !== undefined ? { collapseDetailsByDefault: fields.collapseDetailsByDefault } : {}),
+		...(fields.collapseDetailsByDefault !== undefined
+			? { collapseDetailsByDefault: fields.collapseDetailsByDefault }
+			: {}),
 		...(fields.path !== undefined ? { path: fields.path } : {}),
 		...(fields.fileSize !== undefined ? { fileSize: fields.fileSize } : {}),
 		...(fields.diffString !== undefined ? { diffString: fields.diffString } : {}),

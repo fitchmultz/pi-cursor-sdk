@@ -1,4 +1,9 @@
-import type { AssistantMessage, AssistantMessageEventStream, TextContent, ThinkingContent } from "@earendil-works/pi-ai";
+import type {
+	AssistantMessage,
+	AssistantMessageEventStream,
+	TextContent,
+	ThinkingContent,
+} from "@earendil-works/pi-ai";
 
 const DEFAULT_THINKING_TRACE_MAX_CHARS = 50000;
 export const CURSOR_TEXT_MESSAGE_SEPARATOR = "\n\n";
@@ -18,16 +23,27 @@ export class CursorPartialContentEmitter {
 	private activityTraceChars = 0;
 	private activityTraceTruncated = false;
 
+	private readonly stream: AssistantMessageEventStream;
+	private readonly partial: AssistantMessage;
+	private readonly thinkingMaxChars: number;
+	private readonly mutuallyExclusive: boolean;
 	constructor(
-		private readonly stream: AssistantMessageEventStream,
-		private readonly partial: AssistantMessage,
-		private readonly thinkingMaxChars = DEFAULT_THINKING_TRACE_MAX_CHARS,
-		private readonly mutuallyExclusive = true,
-	) {}
+		stream: AssistantMessageEventStream,
+		partial: AssistantMessage,
+		thinkingMaxChars = DEFAULT_THINKING_TRACE_MAX_CHARS,
+		mutuallyExclusive = true,
+	) {
+		this.stream = stream;
+		this.partial = partial;
+		this.thinkingMaxChars = thinkingMaxChars;
+		this.mutuallyExclusive = mutuallyExclusive;
+	}
 
 	closeThinking(): void {
 		const open = this.openThinking;
-		if (!open) return;
+		if (!open) {
+			return;
+		}
 		this.openThinking = undefined;
 		this.stream.push({
 			type: "thinking_end",
@@ -39,7 +55,9 @@ export class CursorPartialContentEmitter {
 
 	closeText(): string {
 		const open = this.openText;
-		if (!open) return "";
+		if (!open) {
+			return "";
+		}
 		this.openText = undefined;
 		this.stream.push({
 			type: "text_end",
@@ -57,8 +75,12 @@ export class CursorPartialContentEmitter {
 
 	appendThinkingDelta(delta: string, options?: { closeText?: boolean }): void {
 		const closeText = options?.closeText ?? this.mutuallyExclusive;
-		if (closeText) this.closeText();
-		if (this.activityTraceTruncated || !delta) return;
+		if (closeText) {
+			this.closeText();
+		}
+		if (this.activityTraceTruncated || !delta) {
+			return;
+		}
 
 		let text = delta;
 		if (this.thinkingMaxChars >= 0 && this.activityTraceChars + text.length > this.thinkingMaxChars) {
@@ -92,8 +114,12 @@ export class CursorPartialContentEmitter {
 
 	appendTextDelta(delta: string, options?: { closeThinking?: boolean }): void {
 		const closeThinking = options?.closeThinking ?? this.mutuallyExclusive;
-		if (closeThinking) this.closeThinking();
-		if (!delta) return;
+		if (closeThinking) {
+			this.closeThinking();
+		}
+		if (!delta) {
+			return;
+		}
 		if (this.textMessageCompleted) {
 			this.textMessageCompleted = false;
 			this.appendTextDelta(CURSOR_TEXT_MESSAGE_SEPARATOR, { closeThinking: false });
@@ -117,14 +143,19 @@ export class CursorPartialContentEmitter {
 
 	appendThinkingBlock(text: string, options?: { closeText?: boolean }): void {
 		const closeText = options?.closeText ?? this.mutuallyExclusive;
-		if (closeText) this.closeAll();
-		else this.closeThinking();
+		if (closeText) {
+			this.closeAll();
+		} else {
+			this.closeThinking();
+		}
 		this.appendThinkingDelta(text.endsWith("\n") ? text : `${text}\n`, { closeText: false });
 		this.closeThinking();
 	}
 
 	flushText(deltas: string[]): string {
-		for (const delta of deltas) this.appendTextDelta(delta);
+		for (const delta of deltas) {
+			this.appendTextDelta(delta);
+		}
 		return this.closeText();
 	}
 }

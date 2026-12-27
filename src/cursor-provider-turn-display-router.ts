@@ -20,29 +20,34 @@ function formatCursorToolName(toolCall: unknown): string {
 }
 
 export interface CursorTurnDisplayRouterOptions {
-	resolvedApiKey?: string;
-	liveRun?: CursorLiveRun;
+	resolvedApiKey?: string | undefined;
+	liveRun?: CursorLiveRun | undefined;
 	useNativeToolReplay: boolean;
-	activeToolNames?: ReadonlySet<string>;
-	registeredToolNames?: ReadonlySet<string>;
+	activeToolNames?: ReadonlySet<string> | undefined;
+	registeredToolNames?: ReadonlySet<string> | undefined;
 	nativeReplayId: string;
 	contentEmitter: CursorPartialContentEmitter;
-	debugRecorder?: CursorSdkEventDebugRecorder;
+	debugRecorder?: CursorSdkEventDebugRecorder | undefined;
 }
 
 export type CursorTurnDisplayAction =
-	| { kind: "queue_replay"; tool: ReturnType<typeof scrubPiToolDisplay>; replayToolId: string; disposition: NativeReplayDisposition }
+	| {
+			kind: "queue_replay";
+			tool: ReturnType<typeof scrubPiToolDisplay>;
+			replayToolId: string;
+			disposition: NativeReplayDisposition;
+	  }
 	| { kind: "emit_trace"; traceText: string; disposition: NativeReplayDisposition };
 
 export class CursorTurnDisplayRouter {
-	private readonly resolvedApiKey?: string;
-	private readonly liveRun?: CursorLiveRun;
+	private readonly resolvedApiKey?: string | undefined;
+	private readonly liveRun?: CursorLiveRun | undefined;
 	private readonly useNativeToolReplay: boolean;
-	private readonly activeToolNames?: ReadonlySet<string>;
-	private readonly registeredToolNames?: ReadonlySet<string>;
+	private readonly activeToolNames?: ReadonlySet<string> | undefined;
+	private readonly registeredToolNames?: ReadonlySet<string> | undefined;
 	private readonly nativeReplayId: string;
 	private readonly contentEmitter: CursorPartialContentEmitter;
-	private readonly debugRecorder?: CursorSdkEventDebugRecorder;
+	private readonly debugRecorder?: CursorSdkEventDebugRecorder | undefined;
 	private nativeToolDisplayCounter = 0;
 	nativeToolReplayStarted = false;
 	planTextCandidate: string | undefined;
@@ -60,10 +65,12 @@ export class CursorTurnDisplayRouter {
 
 	routeCompletedToolCall(
 		{ toolCall, display, formatTranscript }: ReturnType<typeof prepareCursorToolDisplay>,
-		options: { identity?: string; source?: CursorToolDisplaySource } = {},
+		options: { identity?: string | undefined; source?: CursorToolDisplaySource | undefined } = {},
 	): CursorTurnDisplayAction | undefined {
 		const planText = getCursorCreatePlanText(toolCall);
-		if (planText) this.planTextCandidate = scrubSensitiveText(planText, this.resolvedApiKey);
+		if (planText) {
+			this.planTextCandidate = scrubSensitiveText(planText, this.resolvedApiKey);
+		}
 
 		const disposition = resolveNativeReplayDisposition({
 			toolName: display.toolName,
@@ -72,9 +79,10 @@ export class CursorTurnDisplayRouter {
 			registeredToolNames: this.registeredToolNames,
 			hasLiveRun: this.liveRun !== undefined,
 		});
-		const transcript = disposition === "transcript_trace" || this.debugRecorder
-			? scrubSensitiveText(formatTranscript(), this.resolvedApiKey)
-			: undefined;
+		const transcript =
+			disposition === "transcript_trace" || this.debugRecorder
+				? scrubSensitiveText(formatTranscript(), this.resolvedApiKey)
+				: undefined;
 
 		if (disposition === "queue_replay" && this.liveRun) {
 			this.nativeToolReplayStarted = true;
@@ -155,7 +163,9 @@ export class CursorTurnDisplayRouter {
 
 	emitDisplayAction(action: CursorTurnDisplayAction, modelCall?: CursorLiveToolModelCall): void {
 		if (action.kind === "queue_replay") {
-			if (!this.liveRun) return;
+			if (!this.liveRun) {
+				return;
+			}
 			cursorLiveRuns.queueEvent(this.liveRun, {
 				type: "tool",
 				tool: { ...action.tool, id: action.replayToolId, modelCall },
@@ -165,11 +175,7 @@ export class CursorTurnDisplayRouter {
 		this.emitCursorToolTrace(action.traceText);
 	}
 
-	recordIgnoreBridgeDecision(
-		identity: string | undefined,
-		toolName: string,
-		source: "delta" | "step",
-	): void {
+	recordIgnoreBridgeDecision(identity: string | undefined, toolName: string, source: "delta" | "step"): void {
 		this.debugRecorder?.recordDisplayDecision({
 			action: "ignore-bridge",
 			toolName,
@@ -180,7 +186,7 @@ export class CursorTurnDisplayRouter {
 
 	recordDuplicateSkip(
 		toolName: string,
-		options: { identity?: string; source?: CursorToolDisplaySource; reason: string },
+		options: { identity?: string | undefined; source?: CursorToolDisplaySource | undefined; reason: string },
 	): void {
 		this.recordDisplayDecision({
 			action: "skip-duplicate",
@@ -191,10 +197,7 @@ export class CursorTurnDisplayRouter {
 		});
 	}
 
-	recordIncompleteSkip(
-		toolName: string,
-		reason: string,
-	): void {
+	recordIncompleteSkip(toolName: string, reason: string): void {
 		this.recordDisplayDecision({
 			action: "skip-incomplete-fast-local",
 			toolName,

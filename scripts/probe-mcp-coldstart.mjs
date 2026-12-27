@@ -91,9 +91,7 @@ async function probe(Agent, apiKey, label, { settingSources, installConnectOverr
 			Agent.create({
 				apiKey,
 				model: { id: "composer-2.5" },
-				local: settingSources
-					? { cwd: process.cwd(), settingSources }
-					: { cwd: process.cwd() },
+				local: settingSources ? { cwd: process.cwd(), settingSources } : { cwd: process.cwd() },
 			}),
 		);
 		mark("agent.create");
@@ -185,7 +183,9 @@ function runScenarioChild(args, scenario) {
 		});
 		child.on("close", (code) => {
 			const scrubbedStderr = scrubSensitiveText(stderr, args.apiKey);
-			if (scrubbedStderr) process.stderr.write(scrubbedStderr.endsWith("\n") ? scrubbedStderr : `${scrubbedStderr}\n`);
+			if (scrubbedStderr) {
+				process.stderr.write(scrubbedStderr.endsWith("\n") ? scrubbedStderr : `${scrubbedStderr}\n`);
+			}
 			if (code === 0 && stdout.trim()) {
 				process.stdout.write(stdout.endsWith("\n") ? stdout : `${stdout}\n`);
 				resolve();

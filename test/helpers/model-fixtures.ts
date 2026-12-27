@@ -39,10 +39,7 @@ export function makeHarnessModel<TApi extends Api>(
 	};
 }
 
-export function makeProviderModelConfig(
-	id: string,
-	overrides: Partial<ProviderModelConfig> = {},
-): ProviderModelConfig {
+export function makeProviderModelConfig(id: string, overrides: Partial<ProviderModelConfig> = {}): ProviderModelConfig {
 	return {
 		id,
 		name: id,

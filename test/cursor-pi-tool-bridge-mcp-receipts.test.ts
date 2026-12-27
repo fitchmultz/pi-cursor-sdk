@@ -10,17 +10,23 @@ import { createBridgePiHarness, createTestToolInfo, getCursorPiBridgeMcpUrl } fr
 describe("installed MCP server initialization and catalog diagnostic receipts", () => {
 	const directory = mkdtempSync(join(tmpdir(), "pi-bridge-receipts-"));
 	const file = join(directory, "diagnostics.jsonl");
-	const records = () => readFileSync(file, "utf8").trim().split("\n")
-		.map((line) => JSON.parse(line) as Record<string, unknown>);
-	const receipts = (runId: string) => records().filter((record) =>
-		record.runId === runId && (record.event === "mcp_initialized" || record.event === "mcp_tools_list"));
-	const createRegistry = () => __testUtils.createRegistry(
-		createBridgePiHarness({
-			active: ["subagent"],
-			tools: [createTestToolInfo("subagent", Type.Object({ task: Type.String() }), "private catalog description")],
-		}),
-		{ PI_CURSOR_PI_TOOL_BRIDGE_DEBUG_FILE: file },
-	);
+	const records = () =>
+		readFileSync(file, "utf8")
+			.trim()
+			.split("\n")
+			.map((line) => JSON.parse(line) as Record<string, unknown>);
+	const receipts = (runId: string) =>
+		records().filter(
+			(record) => record.runId === runId && (record.event === "mcp_initialized" || record.event === "mcp_tools_list"),
+		);
+	const createRegistry = () =>
+		__testUtils.createRegistry(
+			createBridgePiHarness({
+				active: ["subagent"],
+				tools: [createTestToolInfo("subagent", Type.Object({ task: Type.String() }), "private catalog description")],
+			}),
+			{ PI_CURSOR_PI_TOOL_BRIDGE_DEBUG_FILE: file },
+		);
 
 	afterEach(() => {
 		rmSync(file, { force: true });
@@ -45,9 +51,7 @@ describe("installed MCP server initialization and catalog diagnostic receipts", 
 		try {
 			expect(receipts(run.id)).toEqual([]);
 			await client.connect(transport);
-			await vi.waitFor(() => expect(receipts(run.id)).toEqual([
-				{ event: "mcp_initialized", runId: run.id },
-			]));
+			await vi.waitFor(() => expect(receipts(run.id)).toEqual([{ event: "mcp_initialized", runId: run.id }]));
 			expect(receipts(otherRun.id)).toEqual([]);
 
 			const invalid = await fetch(url, {
@@ -59,7 +63,9 @@ describe("installed MCP server initialization and catalog diagnostic receipts", 
 					"mcp-protocol-version": "2025-11-25",
 				},
 				body: JSON.stringify({
-					jsonrpc: "2.0", id: "private-protocol-id", method: "tools/list",
+					jsonrpc: "2.0",
+					id: "private-protocol-id",
+					method: "tools/list",
 					params: { cursor: 42 },
 				}),
 			});
@@ -76,24 +82,43 @@ describe("installed MCP server initialization and catalog diagnostic receipts", 
 			]);
 			expect(receipts(otherRun.id)).toEqual([]);
 
-			const cancelledCall = client.callTool({
-				name: "pi__subagent", arguments: { task: "private-request-argument" },
-			}).catch((error: unknown) => error);
-			await vi.waitFor(() => expect(records()).toContainEqual(expect.objectContaining({
-				event: "request_queued", runId: run.id,
-			})));
+			const cancelledCall = client
+				.callTool({
+					name: "pi__subagent",
+					arguments: { task: "private-request-argument" },
+				})
+				.catch((error: unknown) => error);
+			await vi.waitFor(() =>
+				expect(records()).toContainEqual(
+					expect.objectContaining({
+						event: "request_queued",
+						runId: run.id,
+					}),
+				),
+			);
 			run.cancel("private-cancellation-reason");
 			expect(await cancelledCall).toBeInstanceOf(Error);
-			expect(records()).toContainEqual(expect.objectContaining({
-				event: "request_rejected", runId: run.id, rejectionKind: "cancelled",
-			}));
+			expect(records()).toContainEqual(
+				expect.objectContaining({
+					event: "request_rejected",
+					runId: run.id,
+					rejectionKind: "cancelled",
+				}),
+			);
 			expect(run.hasPendingToolCalls()).toBe(false);
 
 			const wire = readFileSync(file, "utf8");
 			for (const privateValue of [
-				url, new URL(url).pathname, transport.sessionId!, "private-header-token",
-				"private-protocol-id", "private-client-name", "private-client-version",
-				"private catalog description", "inputSchema", "private-request-argument",
+				url,
+				new URL(url).pathname,
+				transport.sessionId!,
+				"private-header-token",
+				"private-protocol-id",
+				"private-client-name",
+				"private-client-version",
+				"private catalog description",
+				"inputSchema",
+				"private-request-argument",
 				"private-cancellation-reason",
 			]) {
 				expect(wire).not.toContain(privateValue);
@@ -120,9 +145,12 @@ describe("installed MCP server initialization and catalog diagnostic receipts", 
 			"content-type": "application/json",
 			accept: "application/json, text/event-stream",
 		};
-		const post = (body: unknown, extraHeaders: Record<string, string> = {}) => fetch(url, {
-			method: "POST", headers: { ...headers, ...extraHeaders }, body: JSON.stringify(body),
-		});
+		const post = (body: unknown, extraHeaders: Record<string, string> = {}) =>
+			fetch(url, {
+				method: "POST",
+				headers: { ...headers, ...extraHeaders },
+				body: JSON.stringify(body),
+			});
 		try {
 			const unattached = await post({ jsonrpc: "2.0", id: "private-list-id", method: "tools/list" });
 			expect(unattached.status).toBe(400);
@@ -136,9 +164,12 @@ describe("installed MCP server initialization and catalog diagnostic receipts", 
 			expect(receipts(run.id)).toEqual([]);
 
 			const initialize = await post({
-				jsonrpc: "2.0", id: "private-init-id", method: "initialize",
+				jsonrpc: "2.0",
+				id: "private-init-id",
+				method: "initialize",
 				params: {
-					protocolVersion: "2025-11-25", capabilities: {},
+					protocolVersion: "2025-11-25",
+					capabilities: {},
 					clientInfo: { name: "private-client", version: "1" },
 				},
 			});

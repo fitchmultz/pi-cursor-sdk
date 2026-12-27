@@ -21,14 +21,26 @@ export const MAX_BUNDLE_PATH_COMPONENTS = 4096;
  * exactly `exactDecodedSize` bytes — rejects re-encodings that round-trip to a different string.
  */
 export function decodeCanonicalBase64(value, exactDecodedSize) {
-	if (typeof value !== "string" || value.length !== 4 * Math.ceil(exactDecodedSize / 3)) return undefined;
+	if (typeof value !== "string" || value.length !== 4 * Math.ceil(exactDecodedSize / 3)) {
+		return undefined;
+	}
 	const decoded = Buffer.from(value, "base64");
 	return decoded.toString("base64") === value ? decoded : undefined;
 }
 
 /** A relative, forward-slash, dot-segment-free path — the only path shape a bundle may declare. */
 export function isCanonicalPlatformBundlePath(path) {
-	if (typeof path !== "string" || !path || Buffer.byteLength(path) > MAX_BUNDLE_PATH_BYTES || path.includes("\\") || path.includes("\0")) return false;
-	if (path.startsWith("/") || /^[A-Za-z]:/.test(path)) return false;
+	if (
+		typeof path !== "string" ||
+		!path ||
+		Buffer.byteLength(path) > MAX_BUNDLE_PATH_BYTES ||
+		path.includes("\\") ||
+		path.includes("\0")
+	) {
+		return false;
+	}
+	if (path.startsWith("/") || /^[A-Za-z]:/.test(path)) {
+		return false;
+	}
 	return path.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
 }

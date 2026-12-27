@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shared maintainer smoke shell helpers (timeout, logging, auth seeding).
 # Source from top-level smoke scripts: . "$(dirname "$0")/lib/cursor-smoke-shell.sh"
 
@@ -84,13 +85,18 @@ smoke_build_cursor_sdk_event_debug_unsets() {
 # command is still running. Prefer GNU/BSD timeout; fall back to a process-group kill watcher.
 smoke_run_with_timeout() {
 	local timeout_secs="$1"
+	local smoke_child_pid="" smoke_watcher_pid=""
 	shift
 	if command -v timeout >/dev/null 2>&1; then
-		timeout -k "$SMOKE_KILL_GRACE_SECS" "$timeout_secs" "$@"
+		timeout -k "$SMOKE_KILL_GRACE_SECS" "$timeout_secs" "$@" <&0 &
+		smoke_child_pid=$!
+		wait "$smoke_child_pid"
 		return $?
 	fi
 	if command -v gtimeout >/dev/null 2>&1; then
-		gtimeout -k "$SMOKE_KILL_GRACE_SECS" "$timeout_secs" "$@"
+		gtimeout -k "$SMOKE_KILL_GRACE_SECS" "$timeout_secs" "$@" <&0 &
+		smoke_child_pid=$!
+		wait "$smoke_child_pid"
 		return $?
 	fi
 
@@ -104,23 +110,23 @@ smoke_run_with_timeout() {
 	esac
 
 	"$@" &
-	local pid=$!
+	smoke_child_pid=$!
 	(
 		sleep "$timeout_secs"
-		kill -TERM "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+		kill -TERM "-$smoke_child_pid" 2>/dev/null || kill -TERM "$smoke_child_pid" 2>/dev/null || true
 		sleep "$SMOKE_KILL_GRACE_SECS"
-		kill -KILL "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+		kill -KILL "-$smoke_child_pid" 2>/dev/null || kill -KILL "$smoke_child_pid" 2>/dev/null || true
 	) &
-	local watcher=$!
+	smoke_watcher_pid=$!
 	local code=0
-	if wait "$pid"; then
+	if wait "$smoke_child_pid"; then
 		code=0
 	else
 		code=$?
 	fi
 	# Under set -m the watcher leads its own process group; kill the group so its sleep goes too.
-	kill -- "-$watcher" 2>/dev/null || kill "$watcher" 2>/dev/null || true
-	wait "$watcher" 2>/dev/null || true
+	kill -- "-$smoke_watcher_pid" 2>/dev/null || kill "$smoke_watcher_pid" 2>/dev/null || true
+	wait "$smoke_watcher_pid" 2>/dev/null || true
 	if (( restore_monitor )); then
 		set +m
 	fi

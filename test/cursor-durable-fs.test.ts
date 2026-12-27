@@ -2,12 +2,19 @@ import { closeSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { appendDurableFrame, fsyncDirectoryIfSupported, fsyncExistingRegularFile, openExistingRegularFileNoFollow } from "../src/cursor-durable-fs.js";
+import {
+	appendDurableFrame,
+	fsyncDirectoryIfSupported,
+	fsyncExistingRegularFile,
+	openExistingRegularFileNoFollow,
+} from "../src/cursor-durable-fs.js";
 
 let tempDir: string | undefined;
 
 afterEach(() => {
-	if (tempDir) rmSync(tempDir, { recursive: true, force: true });
+	if (tempDir) {
+		rmSync(tempDir, { recursive: true, force: true });
+	}
 	tempDir = undefined;
 });
 

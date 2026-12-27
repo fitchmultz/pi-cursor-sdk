@@ -27,8 +27,10 @@ export interface CursorCloudPreflightResult {
 	issues: CursorCloudPreflightIssue[];
 }
 
-const CLOUD_REPO_URL_MESSAGE = "Cursor cloud repository must be an HTTPS repository URL without embedded credentials, query parameters, or fragments.";
-const CLOUD_STARTING_REF_MESSAGE = "Cursor cloud branch/ref must be a valid Git branch name, refs/heads/<branch>, or full commit SHA; invalid branch names and other refs/* are unsupported.";
+const CLOUD_REPO_URL_MESSAGE =
+	"Cursor cloud repository must be an HTTPS repository URL without embedded credentials, query parameters, or fragments.";
+const CLOUD_STARTING_REF_MESSAGE =
+	"Cursor cloud branch/ref must be a valid Git branch name, refs/heads/<branch>, or full commit SHA; invalid branch names and other refs/* are unsupported.";
 const CLOUD_LOCAL_STATE_REASON_LABELS: Record<CursorCloudLocalStateUnknownReason["code"], string> = {
 	bare_repo: "the repository is bare",
 	repository_detection_failed: "Git could not determine whether the working directory is a repository",
@@ -45,12 +47,12 @@ const CLOUD_LOCAL_STATE_REASON_LABELS: Record<CursorCloudLocalStateUnknownReason
 
 export function buildCursorCloudAgentOptions(options: {
 	apiKey: string;
-	teamId?: number;
+	teamId?: number | undefined;
 	modelSelection: ModelSelection;
 	agentMode: AgentModeOption;
 	resolvedConfig: CursorResolvedSdkConfig;
-	name?: string;
-	agents?: AgentOptions["agents"];
+	name?: string | undefined;
+	agents?: AgentOptions["agents"] | undefined;
 }): AgentOptions {
 	const { resolvedConfig } = options;
 	const environment = resolvedConfig.cloud.environment.value;
@@ -58,9 +60,13 @@ export function buildCursorCloudAgentOptions(options: {
 	const environmentName = environment?.name;
 	const configuredRepo = resolvedConfig.cloud.repo.value;
 	const repo = parseCursorCloudRepositoryUrl(configuredRepo);
-	if (configuredRepo && !repo) throw new Error(CLOUD_REPO_URL_MESSAGE);
+	if (configuredRepo && !repo) {
+		throw new Error(CLOUD_REPO_URL_MESSAGE);
+	}
 	const startingRef = normalizeCursorCloudStartingRef(resolvedConfig.cloud.branch.value);
-	if (startingRef.kind === "unsupported") throw new Error(CLOUD_STARTING_REF_MESSAGE);
+	if (startingRef.kind === "unsupported") {
+		throw new Error(CLOUD_STARTING_REF_MESSAGE);
+	}
 	const cloud = {
 		...(isCursorCloudEnvironmentType(environmentType)
 			? {
@@ -75,7 +81,9 @@ export function buildCursorCloudAgentOptions(options: {
 					repos: [
 						{
 							url: repo,
-							...(startingRef.kind === "branch" || startingRef.kind === "commit" ? { startingRef: startingRef.value } : {}),
+							...(startingRef.kind === "branch" || startingRef.kind === "commit"
+								? { startingRef: startingRef.value }
+								: {}),
 						},
 					],
 				}
@@ -109,13 +117,15 @@ export function preflightCursorCloudRuntime(options: {
 	if (!resolvedConfig.cloud.acknowledged.value) {
 		issues.push({
 			code: "cloud_ack_required",
-			message: "Cursor cloud runtime requires first-use acknowledgement; run /cursor-runtime cloud in an interactive session or pass --cursor-cloud-ack / PI_CURSOR_CLOUD_ACK=1.",
+			message:
+				"Cursor cloud runtime requires first-use acknowledgement; run /cursor-runtime cloud in an interactive session or pass --cursor-cloud-ack / PI_CURSOR_CLOUD_ACK=1.",
 		});
 	}
 	if (options.hasPriorContext && resolvedConfig.cloud.contextHandoff.value === "never") {
 		issues.push({
 			code: "context_handoff_required",
-			message: "Cursor cloud runtime needs --cursor-cloud-context=fresh or --cursor-cloud-context=bootstrap for sessions with prior pi context.",
+			message:
+				"Cursor cloud runtime needs --cursor-cloud-context=fresh or --cursor-cloud-context=bootstrap for sessions with prior pi context.",
 		});
 	}
 	if (
@@ -124,13 +134,21 @@ export function preflightCursorCloudRuntime(options: {
 		!resolvedConfig.cloud.allowLocalState.value
 	) {
 		const causes: string[] = [];
-		if (options.localState.dirty === true) causes.push("the worktree or index is dirty");
-		if (options.localState.dirty === "unknown") causes.push("Git could not determine whether the worktree or index is clean");
-		if (options.localState.comparison === "unpushed") causes.push("local HEAD contains unpushed commits");
+		if (options.localState.dirty === true) {
+			causes.push("the worktree or index is dirty");
+		}
+		if (options.localState.dirty === "unknown") {
+			causes.push("Git could not determine whether the worktree or index is clean");
+		}
+		if (options.localState.comparison === "unpushed") {
+			causes.push("local HEAD contains unpushed commits");
+		}
 		if (options.localState.comparison === "unknown") {
-			causes.push(...options.localState.reasons
-				.filter((reason) => reason.code !== "status_failed")
-				.map((reason) => CLOUD_LOCAL_STATE_REASON_LABELS[reason.code]));
+			causes.push(
+				...options.localState.reasons
+					.filter((reason) => reason.code !== "status_failed")
+					.map((reason) => CLOUD_LOCAL_STATE_REASON_LABELS[reason.code]),
+			);
 		}
 		issues.push({
 			code: "local_state_not_allowed",
@@ -140,7 +158,8 @@ export function preflightCursorCloudRuntime(options: {
 	if (resolvedConfig.cloud.envNames.value.length > 0 || resolvedConfig.cloud.envFromFiles.value) {
 		issues.push({
 			code: "env_forwarding_not_implemented",
-			message: "Cursor cloud env forwarding is not implemented; use Cursor-native environment setup such as .cursor/environment.json or dashboard-managed secrets.",
+			message:
+				"Cursor cloud env forwarding is not implemented; use Cursor-native environment setup such as .cursor/environment.json or dashboard-managed secrets.",
 		});
 	}
 	if (resolvedConfig.cloud.repo.value && !parseCursorCloudRepositoryUrl(resolvedConfig.cloud.repo.value)) {
@@ -152,7 +171,8 @@ export function preflightCursorCloudRuntime(options: {
 	if (resolvedConfig.cloud.branch.value && !resolvedConfig.cloud.repo.value) {
 		issues.push({
 			code: "cloud_branch_repo_required",
-			message: "Cursor cloud branch/ref requires --cursor-cloud-repo because the installed Cursor SDK supports startingRef only on cloud.repos entries.",
+			message:
+				"Cursor cloud branch/ref requires --cursor-cloud-repo because the installed Cursor SDK supports startingRef only on cloud.repos entries.",
 		});
 	}
 	if (normalizeCursorCloudStartingRef(resolvedConfig.cloud.branch.value).kind === "unsupported") {
@@ -168,13 +188,15 @@ export function preflightCursorCloudRuntime(options: {
 	if (environment?.name && !environment.type) {
 		issues.push({
 			code: "cloud_environment_type_required",
-			message: "Cursor cloud environment name requires --cursor-cloud-env-type=cloud|pool|machine or PI_CURSOR_CLOUD_ENV_TYPE.",
+			message:
+				"Cursor cloud environment name requires --cursor-cloud-env-type=cloud|pool|machine or PI_CURSOR_CLOUD_ENV_TYPE.",
 		});
 	}
 	if (environment?.type === "cloud" && environment.name && resolvedConfig.cloud.repo.value) {
 		issues.push({
 			code: "cloud_environment_repo_conflict",
-			message: "Cursor cloud named environments cannot be combined with --cursor-cloud-repo; omit the repo or use a pool/machine environment.",
+			message:
+				"Cursor cloud named environments cannot be combined with --cursor-cloud-repo; omit the repo or use a pool/machine environment.",
 		});
 	}
 	return { ok: issues.length === 0, issues };

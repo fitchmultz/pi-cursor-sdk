@@ -11,7 +11,12 @@ import { captureCursorUsageRecorder, type CursorUsageTurnRecorder } from "../../
 import { createExtensionTestContext, createPiHarness, type PiHarness } from "./pi-harness.js";
 
 /** Explicit direct-provider fixture, not proof of native header receipt ownership. */
-export function captureProviderTestOwnership(model: Model<Api>, context: Context, scope = getCursorSessionScopeSnapshot(), ownerPi?: PiHarness): CursorProviderOwnership {
+export function captureProviderTestOwnership(
+	model: Model<Api>,
+	context: Context,
+	scope = getCursorSessionScopeSnapshot(),
+	ownerPi?: PiHarness,
+): CursorProviderOwnership {
 	const pi = ownerPi ?? createPiHarness();
 	const manager = SessionManager.inMemory(scope.cwd);
 	const append = pi.appendEntry.getMockImplementation();
@@ -19,12 +24,13 @@ export function captureProviderTestOwnership(model: Model<Api>, context: Context
 		manager.appendCustomEntry(type, data);
 		append?.(type, data);
 	});
+	const bridge = getRegisteredCursorPiToolBridge(ownerPi);
 	const ctx = { ...createExtensionTestContext({ cwd: scope.cwd }), sessionManager: manager };
 	return {
 		scope,
 		// Direct tests deliberately register one display/bridge fixture globally.
 		// Native multi-session ownership remains covered by the binding suites.
-		bridge: getRegisteredCursorPiToolBridge(ownerPi),
+		...(bridge && { bridge }),
 		nativeDisplay: getCursorNativeToolDisplayState(ownerPi),
 		recordCloudLifecycle: captureCursorCloudLifecycleRecorder(ownerPi),
 		request: resolveCursorRequestProvenance(captureCursorRequestProjection(manager), model, context, "normal"),

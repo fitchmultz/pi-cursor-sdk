@@ -68,16 +68,26 @@ export interface ToolDisplayContext {
 	args: Record<string, unknown>;
 	result: NormalizedResult;
 	options: TranscriptOptions;
-	localReadPreview?: string;
+	localReadPreview?: string | undefined;
 }
 
 const nativeToolNames = { read: "read", shell: "bash", grep: "grep", glob: "find", ls: "ls" } as const;
 
 /** Duplicate debug records need the replay name without building the result or reading a preview. */
-export function getCursorDisplayToolName({ rawName, name, args }: Pick<ToolDisplayContext, "rawName" | "name" | "args">): string {
-	if (Object.hasOwn(nativeToolNames, name)) return nativeToolNames[name as keyof typeof nativeToolNames];
-	if (name === "edit" && buildNativeEditDisplayArgs(rawName, args, {})) return "edit";
-	if (name === "write" && getCursorWriteArgContent(args) !== undefined) return "write";
+export function getCursorDisplayToolName({
+	rawName,
+	name,
+	args,
+}: Pick<ToolDisplayContext, "rawName" | "name" | "args">): string {
+	if (Object.hasOwn(nativeToolNames, name)) {
+		return nativeToolNames[name as keyof typeof nativeToolNames];
+	}
+	if (name === "edit" && buildNativeEditDisplayArgs(rawName, args, {})) {
+		return "edit";
+	}
+	if (name === "write" && getCursorWriteArgContent(args) !== undefined) {
+		return "write";
+	}
 	return CURSOR_REPLAY_ACTIVITY_TOOL_NAME;
 }
 
@@ -133,7 +143,9 @@ function buildActivityReplayDisplay(
 ): CursorPiToolDisplay {
 	const spec = TOOL_DISPLAY_IMPLEMENTATIONS[sourceToolName];
 	const activity = getCursorToolActivityReplaySpec(sourceToolName);
-	if (!activity) throw new Error(`Missing activity replay spec for ${sourceToolName}`);
+	if (!activity) {
+		throw new Error(`Missing activity replay spec for ${sourceToolName}`);
+	}
 	const activityTitle = getCursorToolActivityTitle(sourceToolName);
 	const replayArgs = activity.buildActivityArgs(context);
 	const activitySummary = getCursorReplayCallSummary(sourceToolName, replayArgs);
@@ -148,13 +160,21 @@ function buildActivityReplayDisplay(
 		context.result.status === "error",
 		activitySummary,
 	);
-	return buildReplaySummaryDisplay(CURSOR_REPLAY_ACTIVITY_TOOL_NAME, activityArgs, context.result, contentText, details);
+	return buildReplaySummaryDisplay(
+		CURSOR_REPLAY_ACTIVITY_TOOL_NAME,
+		activityArgs,
+		context.result,
+		contentText,
+		details,
+	);
 }
 
 function buildGenerateImageReplayDisplay(context: ToolDisplayContext): CursorPiToolDisplay {
 	const spec = TOOL_DISPLAY_IMPLEMENTATIONS.generateImage;
 	const replay = getCursorToolGenerateImageReplaySpec("generateImage");
-	if (!replay) throw new Error("Missing generate image replay spec");
+	if (!replay) {
+		throw new Error("Missing generate image replay spec");
+	}
 	const activityTitle = getCursorToolActivityTitle("generateImage");
 	const replayArgs = replay.buildActivityArgs(context);
 	const activitySummary = getCursorReplayCallSummary("generateImage", replayArgs);
@@ -166,7 +186,13 @@ function buildGenerateImageReplayDisplay(context: ToolDisplayContext): CursorPiT
 		context.result.status === "error",
 		activitySummary,
 	);
-	return buildReplaySummaryDisplay(CURSOR_REPLAY_ACTIVITY_TOOL_NAME, activityArgs, context.result, contentText, details);
+	return buildReplaySummaryDisplay(
+		CURSOR_REPLAY_ACTIVITY_TOOL_NAME,
+		activityArgs,
+		context.result,
+		contentText,
+		details,
+	);
 }
 
 function buildGenericPiToolDisplay(context: ToolDisplayContext): CursorPiToolDisplay {
@@ -175,13 +201,12 @@ function buildGenericPiToolDisplay(context: ToolDisplayContext): CursorPiToolDis
 	const activityTitle = getCursorToolActivityTitle(displayName);
 	const contentText = formatFallback(name, args, result, options);
 	const fallbackBody = contentText.includes("\n\n") ? contentText.slice(contentText.indexOf("\n\n") + 2) : "";
-	const activitySummary =
-		result.status === "error" ? undefined : firstNonEmptyLine(fallbackBody);
+	const activitySummary = result.status === "error" ? undefined : firstNonEmptyLine(fallbackBody);
 	const activityArgs = buildCursorActivityDisplayArgs({}, activityTitle, activitySummary);
 	const summary =
 		result.status === "error"
 			? undefined
-			: activitySummary ?? truncateArg(displayName === "unknown" ? "tool" : displayName);
+			: (activitySummary ?? truncateArg(displayName === "unknown" ? "tool" : displayName));
 	return buildReplaySummaryDisplay(
 		CURSOR_REPLAY_ACTIVITY_TOOL_NAME,
 		activityArgs,
@@ -198,10 +223,7 @@ function buildGenericPiToolDisplay(context: ToolDisplayContext): CursorPiToolDis
 	);
 }
 
-function buildEditActivitySummary(
-	displayPath: string | undefined,
-	value: Record<string, unknown>,
-): string | undefined {
+function buildEditActivitySummary(displayPath: string | undefined, value: Record<string, unknown>): string | undefined {
 	const path = displayPath ?? "replayed";
 	const linesAdded = getNumber(value, "linesAdded");
 	const linesRemoved = getNumber(value, "linesRemoved");
@@ -209,7 +231,9 @@ function buildEditActivitySummary(
 		linesAdded ? `added ${linesAdded} line${linesAdded === 1 ? "" : "s"}` : undefined,
 		linesRemoved ? `removed ${linesRemoved} line${linesRemoved === 1 ? "" : "s"}` : undefined,
 	].filter((part): part is string => Boolean(part));
-	if (parts.length > 0) return `${path} ${parts.join(", ")}`;
+	if (parts.length > 0) {
+		return `${path} ${parts.join(", ")}`;
+	}
 	return path;
 }
 
@@ -292,7 +316,7 @@ function buildWritePiToolDisplay(context: ToolDisplayContext): CursorPiToolDispl
 				activityTitle,
 				{
 					path: displayPath,
-					summary: result.status === "error" ? undefined : displayPath ?? "wrote file",
+					summary: result.status === "error" ? undefined : (displayPath ?? "wrote file"),
 					expandedText: contentText,
 					fileContentAfterWrite: getString(value, "fileContentAfterWrite"),
 				},
@@ -312,7 +336,8 @@ function buildWritePiToolDisplay(context: ToolDisplayContext): CursorPiToolDispl
 
 const TOOL_DISPLAY_IMPLEMENTATIONS: Record<CursorNormalizedToolName, ToolDisplaySpec> = {
 	read: {
-		formatTranscript: ({ args, result, options, localReadPreview }) => formatRead(args, result, options, localReadPreview),
+		formatTranscript: ({ args, result, options, localReadPreview }) =>
+			formatRead(args, result, options, localReadPreview),
 		buildPiToolDisplay: ({ args, result, options, localReadPreview }) => {
 			const isError = result.status === "error";
 			const usesLocalPreview = localReadPreview !== undefined;
@@ -331,11 +356,16 @@ const TOOL_DISPLAY_IMPLEMENTATIONS: Record<CursorNormalizedToolName, ToolDisplay
 		formatTranscript: ({ args, result, options }) => formatShell(args, result, options),
 		buildPiToolDisplay: ({ args, result, options }) => {
 			const shellOutput = getShellOutput(result, args);
-			const isError = result.status === "error" || shellOutput.timedOut || (shellOutput.exitCode !== undefined && shellOutput.exitCode !== 0);
+			const isError =
+				result.status === "error" ||
+				shellOutput.timedOut ||
+				(shellOutput.exitCode !== undefined && shellOutput.exitCode !== 0);
 			return {
 				toolName: nativeToolNames.shell,
 				args: buildShellDisplayArgs(args),
-				result: textToolResult(result.status === "error" ? formatError(result.error) : limitText(shellOutput.text, options)),
+				result: textToolResult(
+					result.status === "error" ? formatError(result.error) : limitText(shellOutput.text, options),
+				),
 				isError,
 			};
 		},
@@ -428,18 +458,24 @@ const TOOL_DISPLAY_IMPLEMENTATIONS: Record<CursorNormalizedToolName, ToolDisplay
 };
 
 function getToolDisplaySpec(name: string): ToolDisplaySpec | undefined {
-	if (Object.hasOwn(TOOL_DISPLAY_IMPLEMENTATIONS, name)) return TOOL_DISPLAY_IMPLEMENTATIONS[name as CursorNormalizedToolName];
+	if (Object.hasOwn(TOOL_DISPLAY_IMPLEMENTATIONS, name)) {
+		return TOOL_DISPLAY_IMPLEMENTATIONS[name as CursorNormalizedToolName];
+	}
 	return undefined;
 }
 
 export function formatCursorToolTranscriptFromSpec(context: ToolDisplayContext): string {
 	const spec = getToolDisplaySpec(context.name);
-	if (spec) return spec.formatTranscript(context);
+	if (spec) {
+		return spec.formatTranscript(context);
+	}
 	return formatFallback(context.name, context.args, context.result, context.options);
 }
 
 export function buildCursorPiToolDisplayFromSpec(context: ToolDisplayContext): CursorPiToolDisplay {
 	const spec = getToolDisplaySpec(context.name);
-	if (spec) return spec.buildPiToolDisplay(context);
+	if (spec) {
+		return spec.buildPiToolDisplay(context);
+	}
 	return buildGenericPiToolDisplay(context);
 }

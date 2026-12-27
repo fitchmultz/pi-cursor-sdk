@@ -1,5 +1,16 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdtempSync,
+	mkdirSync,
+	readFileSync,
+	readdirSync,
+	realpathSync,
+	renameSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -22,14 +33,19 @@ const packageJson = require("../package.json") as {
 };
 const packageLock = require("../package-lock.json") as {
 	version: string;
-	packages: Record<string, { version?: string; resolved?: string; dev?: boolean; dependencies?: Record<string, string>; bundleDependencies?: boolean | string[] }>;
+	packages: Record<
+		string,
+		{
+			version?: string;
+			resolved?: string;
+			dev?: boolean;
+			dependencies?: Record<string, string>;
+			bundleDependencies?: boolean | string[];
+		}
+	>;
 };
 
-const PI_PACKAGES = [
-	"@earendil-works/pi-ai",
-	"@earendil-works/pi-coding-agent",
-	"@earendil-works/pi-tui",
-] as const;
+const PI_PACKAGES = ["@earendil-works/pi-ai", "@earendil-works/pi-coding-agent", "@earendil-works/pi-tui"] as const;
 
 const BUNDLED_MCP_HONO_CLOSURE = [
 	"@hono/node-server",
@@ -44,14 +60,18 @@ function lockPackageVersion(packageName: string): string | undefined {
 
 function isPathWithin(root: string, target: string): boolean {
 	const pathFromRoot = relative(root, target);
-	return pathFromRoot === "" || (pathFromRoot !== ".." && !pathFromRoot.startsWith(`..${sep}`) && !isAbsolute(pathFromRoot));
+	return (
+		pathFromRoot === "" || (pathFromRoot !== ".." && !pathFromRoot.startsWith(`..${sep}`) && !isAbsolute(pathFromRoot))
+	);
 }
 
 function packageIdentitiesFromTarListing(listing: string): Set<string> {
 	const identities = new Set<string>();
 	for (const line of listing.split(/\r?\n/)) {
 		const match = line.match(/(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\/package\.json$/);
-		if (match?.[1]) identities.add(match[1]);
+		if (match?.[1]) {
+			identities.add(match[1]);
+		}
 	}
 	return identities;
 }
@@ -68,13 +88,14 @@ function npmPack(args: string[], cwd: string): string {
 				cwd,
 				encoding: "utf8",
 				stdio: ["ignore", "pipe", "pipe"],
-
 			});
 }
 
 describe("package metadata cutover baselines", () => {
 	it("keeps package, lockfile, and changelog release versions aligned", () => {
-		const changelogVersion = readFileSync(join(process.cwd(), "CHANGELOG.md"), "utf8").match(/^## (\d+\.\d+\.\d+)(?:\s|$)/m)?.[1];
+		const changelogVersion = readFileSync(join(process.cwd(), "CHANGELOG.md"), "utf8").match(
+			/^## (\d+\.\d+\.\d+)(?:\s|$)/m,
+		)?.[1];
 
 		expect(packageLock.version).toBe(packageJson.version);
 		expect(packageLock.packages[""]?.version).toBe(packageJson.version);
@@ -96,7 +117,9 @@ describe("package metadata cutover baselines", () => {
 						sharedCalls += 1;
 						expect(invocation.uses.split("@")[1], `${file}: shared workflow should track @main`).toBe("main");
 						if (invocation.with?.["automation-ref"] !== undefined) {
-							expect(invocation.with["automation-ref"], file).toMatch(/^\$\{\{\s*(needs\.plan\.outputs|inputs)\.automation-ref\s*\}\}$/);
+							expect(invocation.with["automation-ref"], file).toMatch(
+								/^\$\{\{\s*(needs\.plan\.outputs|inputs)\.automation-ref\s*\}\}$/,
+							);
 						}
 					}
 					if (invocation.with?.repository === "fitchmultz/.github") {
@@ -166,13 +189,17 @@ describe("package metadata cutover baselines", () => {
 		expect(bounded.safeParse([1, 2]).success).toBe(true);
 		expect(bounded.safeParse([1, "a"]).error?.issues.map((issue) => issue.code)).toEqual(["invalid_type"]);
 		expect(unbounded.safeParse([1, "a", "b", "c"]).error?.issues.map((issue) => issue.code)).toEqual([
-			"invalid_type", "invalid_type", "invalid_type",
+			"invalid_type",
+			"invalid_type",
+			"invalid_type",
 		]);
 	});
 
 	it("keeps registry dependencies public", () => {
 		for (const entry of Object.values(packageLock.packages)) {
-			if (!entry.resolved) continue;
+			if (!entry.resolved) {
+				continue;
+			}
 			const url = new URL(entry.resolved);
 			expect(url.protocol).toBe("https:");
 			expect(url.host).toBe("registry.npmjs.org");
@@ -186,7 +213,9 @@ describe("package metadata cutover baselines", () => {
 	});
 
 	it("keeps the SDK-vendored Node transport out of the external dependency tree", () => {
-		expect(packageLock.packages["node_modules/@cursor/sdk"]?.dependencies?.["@connectrpc/connect-node"]).toBeUndefined();
+		expect(
+			packageLock.packages["node_modules/@cursor/sdk"]?.dependencies?.["@connectrpc/connect-node"],
+		).toBeUndefined();
 		expect(packageJson.dependencies["@connectrpc/connect-node"]).toBeUndefined();
 		expect(lockPackageVersion("@connectrpc/connect-node")).toBeUndefined();
 	});
@@ -217,11 +246,20 @@ describe("package metadata cutover baselines", () => {
 			mkdirSync(hostNodeModules, { recursive: true });
 			execFileSync("tar", ["-xzf", tarballName!, "-C", "host/node_modules"], { cwd: tempRoot });
 			renameSync(join(hostNodeModules, "package"), packageDir);
-			const paths = new Set(listing.trim().split(/\r?\n/).map((path) => path.replace(/^package\//, "")));
+			const paths = new Set(
+				listing
+					.trim()
+					.split(/\r?\n/)
+					.map((path) => path.replace(/^package\//, "")),
+			);
 			for (const path of paths) {
-				if (!path.endsWith(".mjs")) continue;
+				if (!path.endsWith(".mjs")) {
+					continue;
+				}
 				const declarationPath = path.replace(/\.mjs$/, ".d.mts");
-				if (existsSync(declarationPath)) expect(paths.has(declarationPath)).toBe(true);
+				if (existsSync(declarationPath)) {
+					expect(paths.has(declarationPath)).toBe(true);
+				}
 			}
 			expect(paths.has("shared/cursor-setting-sources.mjs")).toBe(true);
 			expect(paths.has("shared/cursor-setting-sources.d.mts")).toBe(true);
@@ -235,7 +273,9 @@ describe("package metadata cutover baselines", () => {
 			expect(paths.has("src/index.ts")).toBe(true);
 			// pi silently drops manifest entries whose file is missing; assert the
 			// manifest target exists inside the actual published tarball.
-			const manifest = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8")) as { pi?: { extensions?: string[] } };
+			const manifest = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8")) as {
+				pi?: { extensions?: string[] };
+			};
 			for (const entry of manifest.pi?.extensions ?? []) {
 				expect(paths.has(entry.replace(/^\.\//, "")), `pi.extensions entry missing from package: ${entry}`).toBe(true);
 			}
@@ -269,7 +309,9 @@ describe("package metadata cutover baselines", () => {
 				),
 			).toBe(false);
 			for (const path of paths) {
-				if (path.startsWith("node_modules/") || !path.endsWith(".md")) continue;
+				if (path.startsWith("node_modules/") || !path.endsWith(".md")) {
+					continue;
+				}
 				const markdown = readFileSync(join(packageDir, path), "utf8");
 				for (const match of markdown.matchAll(/\]\((?!https?:\/\/|mailto:|#)([^)\s#]+\.md)(?:#[^)\s]*)?\)/g)) {
 					const target = resolve(dirname(join(packageDir, path)), match[1]!);
@@ -328,12 +370,9 @@ describe("package metadata cutover baselines", () => {
 
 		expect(grok45?.parameters?.map((parameter) => parameter.id)).toEqual(["effort", "fast"]);
 		expect(grok46?.parameters?.map((parameter) => parameter.id)).toEqual(["effort", "fast"]);
-		expect(grok46?.parameters?.find((parameter) => parameter.id === "effort")?.values?.map((value) => value.value)).toEqual([
-			"low",
-			"medium",
-			"high",
-			"xhigh",
-		]);
+		expect(
+			grok46?.parameters?.find((parameter) => parameter.id === "effort")?.values?.map((value) => value.value),
+		).toEqual(["low", "medium", "high", "xhigh"]);
 		expect(FALLBACK_MODEL_ITEMS.some((item) => item.id === "grok-4.3")).toBe(false);
 		expect(spec).toContain("### `grok-4.5`");
 		expect(spec).toContain("### `grok-4.6`");
@@ -361,7 +400,9 @@ describe("package metadata cutover baselines", () => {
 				/^docs\/(?:plans|reviews|investigations)\//.test(file),
 				`stale artifact path tracked in git: ${file}`,
 			).toBe(false);
-			if (!file.endsWith(".md") || file === "CHANGELOG.md") continue;
+			if (!file.endsWith(".md") || file === "CHANGELOG.md") {
+				continue;
+			}
 			const markdown = readFileSync(join(process.cwd(), file), "utf8");
 			for (const match of markdown.matchAll(/\]\((?!https?:\/\/|mailto:|#)([^)\s#]+\.md)(?:#[^)\s]*)?\)/g)) {
 				const target = resolve(dirname(join(process.cwd(), file)), match[1]!);

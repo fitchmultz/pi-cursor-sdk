@@ -37,7 +37,13 @@ export default defineConfig({
 			{ test: { name: "native-runtime", include: nativeRuntime } },
 			{ test: { name: "static", include: independent } },
 			// New tests run on both hosts unless explicitly classified above.
-			{ test: { name: "runtime", include: ["test/**/*.test.ts"], exclude: [...trust, ...platform, ...nativeRuntime, ...independent, "test/**/*.compile.test.ts"] } },
+			{
+				test: {
+					name: "runtime",
+					include: ["test/**/*.test.ts"],
+					exclude: [...trust, ...platform, ...nativeRuntime, ...independent, "test/**/*.compile.test.ts"],
+				},
+			},
 		],
 	},
 });

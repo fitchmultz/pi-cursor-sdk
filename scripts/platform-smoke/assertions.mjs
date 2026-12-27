@@ -13,7 +13,9 @@ export function runAssertions(dir, checks) {
 		try {
 			const ok = check.fn();
 			results.push({ id: check.id, ok, ...(ok ? {} : { error: check.error }) });
-			if (!ok) allOk = false;
+			if (!ok) {
+				allOk = false;
+			}
 		} catch (e) {
 			results.push({ id: check.id, ok: false, error: e.message });
 			allOk = false;
@@ -29,11 +31,11 @@ export function runAssertions(dir, checks) {
 	writeFileSync(resolve(dir, "assertions.json"), JSON.stringify(assertions, null, 2));
 
 	if (!allOk) {
-		const failures = results.filter(r => !r.ok);
+		const failures = results.filter((r) => !r.ok);
 		const md = [
 			"# Assertion Failures",
 			"",
-			...failures.map(f => `- **${f.id}**: ${f.error ?? "failed"}`),
+			...failures.map((f) => `- **${f.id}**: ${f.error ?? "failed"}`),
 			"",
 			`Total: ${failures.length} failure(s)`,
 		];
@@ -45,12 +47,22 @@ export function runAssertions(dir, checks) {
 
 /** Parse a JSONL file into an array of objects. */
 export function parseJSONL(path) {
-	if (!existsSync(path)) return [];
+	if (!existsSync(path)) {
+		return [];
+	}
 	try {
 		const text = readFileSync(path, "utf-8");
-		return text.split("\n").filter(Boolean).map(line => {
-			try { return JSON.parse(line); } catch { return null; }
-		}).filter(Boolean);
+		return text
+			.split("\n")
+			.filter(Boolean)
+			.map((line) => {
+				try {
+					return JSON.parse(line);
+				} catch {
+					return null;
+				}
+			})
+			.filter(Boolean);
 	} catch {
 		return [];
 	}
@@ -58,11 +70,15 @@ export function parseJSONL(path) {
 
 /** Find a session JSONL file in a session directory. */
 export function findSessionJSONL(sessionDir) {
-	if (!existsSync(sessionDir)) return null;
+	if (!existsSync(sessionDir)) {
+		return null;
+	}
 	for (const entry of readdirSync(sessionDir, { withFileTypes: true })) {
 		if (entry.isDirectory()) {
 			const found = findSessionJSONL(resolve(sessionDir, entry.name));
-			if (found) return found;
+			if (found) {
+				return found;
+			}
 		}
 		if (entry.name.endsWith(".jsonl") && !entry.name.includes("events")) {
 			return resolve(sessionDir, entry.name);
@@ -87,13 +103,15 @@ export function assertJSONLToolCalls(jsonlPath, expectedTools) {
 		id: "jsonl-tool-calls",
 		fn: () => {
 			const events = parseJSONL(jsonlPath);
-			const toolCalls = events.filter(e => e.type === "tool_use" || e.toolCall);
+			const toolCalls = events.filter((e) => e.type === "tool_use" || e.toolCall);
 			for (const expected of expectedTools) {
-				const found = toolCalls.some(tc => {
+				const found = toolCalls.some((tc) => {
 					const name = tc.toolCall?.name ?? tc.name ?? tc.tool_name ?? "";
 					return name === expected.name;
 				});
-				if (!found) return false;
+				if (!found) {
+					return false;
+				}
 			}
 			return true;
 		},

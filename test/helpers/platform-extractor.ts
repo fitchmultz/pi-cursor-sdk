@@ -11,9 +11,14 @@ export async function warmUpExtractor() {
 	const out = mkdtempSync(join(tmpdir(), "platform-extractor-ready-"));
 	try {
 		const content = Buffer.from("ready");
-		expect(extractPlatformArtifactBundle(out, formatPlatformArtifactBundle({ files: [
-			{ path: "ready.txt", size: content.length, contentBase64: content.toString("base64") },
-		] })).ok).toBe(true);
+		expect(
+			extractPlatformArtifactBundle(
+				out,
+				formatPlatformArtifactBundle({
+					files: [{ path: "ready.txt", size: content.length, contentBase64: content.toString("base64") }],
+				}),
+			).ok,
+		).toBe(true);
 	} finally {
 		rmSync(out, { recursive: true, force: true });
 	}

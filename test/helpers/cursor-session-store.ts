@@ -29,5 +29,9 @@ export function installCursorSessionStoreMock(
 
 /** Matches the store handed to the SDK, which wraps the opened SDK store to observe terminal run errors. */
 export function sessionStoreBackedBy(opened: LocalAgentStore) {
-	return expect.objectContaining({ agents: opened.agents, checkpoints: opened.checkpoints, runEvents: opened.runEvents });
+	return expect.objectContaining({
+		agents: opened.agents,
+		checkpoints: opened.checkpoints,
+		runEvents: opened.runEvents,
+	});
 }

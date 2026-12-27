@@ -68,7 +68,10 @@ describe("CursorProviderTurnRunner config snapshotting (F3)", () => {
 
 		expect(mockResolveCursorProviderTurnConfig).toHaveBeenCalledTimes(1);
 		expect(mockPrepareCursorProviderTurn).toHaveBeenCalledTimes(1);
-		const preparedCallArgs = mockPrepareCursorProviderTurn.mock.calls[0]?.[0] as { resolvedConfig: CursorResolvedSdkConfig; nativeToolsEnabled: boolean };
+		const preparedCallArgs = mockPrepareCursorProviderTurn.mock.calls[0]?.[0] as {
+			resolvedConfig: CursorResolvedSdkConfig;
+			nativeToolsEnabled: boolean;
+		};
 		expect(preparedCallArgs.nativeToolsEnabled).toBe(false);
 		expect(preparedCallArgs).toHaveProperty("teamId", 41);
 		vi.unstubAllEnvs();

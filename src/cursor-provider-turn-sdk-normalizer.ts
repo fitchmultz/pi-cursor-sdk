@@ -11,8 +11,12 @@ export type CursorToolCompletionSource = "delta" | "step";
 function mergeCursorToolCalls(startedToolCall: unknown, completedToolCall: unknown): unknown {
 	const started = asRecord(startedToolCall);
 	const completed = asRecord(completedToolCall);
-	if (!started) return completedToolCall;
-	if (!completed) return startedToolCall;
+	if (!started) {
+		return completedToolCall;
+	}
+	if (!completed) {
+		return startedToolCall;
+	}
 	return {
 		...started,
 		...completed,
@@ -25,13 +29,13 @@ function mergeCursorToolCalls(startedToolCall: unknown, completedToolCall: unkno
 }
 
 export type ToolCompletionResolution =
-	| { action: "ignore-bridge"; identity?: string }
+	| { action: "ignore-bridge"; identity?: string | undefined }
 	| {
 			action: "handle";
 			toolCall: unknown;
-			identity?: string;
-			source?: "started" | "fallback";
-			matchedStartedCallId?: string;
+			identity?: string | undefined;
+			source?: "started" | "fallback" | undefined;
+			matchedStartedCallId?: string | undefined;
 	  };
 
 export interface ResolveCursorToolCompletionOptions {
@@ -39,7 +43,7 @@ export interface ResolveCursorToolCompletionOptions {
 	callId: unknown;
 	toolCall: unknown;
 	startedToolCall?: unknown;
-	liveRun?: CursorLiveRun;
+	liveRun?: CursorLiveRun | undefined;
 	ledger: CursorToolCompletionLedger;
 	shellOutput: CursorShellOutputTracker;
 	onClearStartedCallId?: (callId: string) => void;
@@ -70,7 +74,9 @@ export function resolveCursorToolCompletion(options: ResolveCursorToolCompletion
 			options.ledger.clearStartedToolCall(callId);
 		} else {
 			matchedStartedCallId = options.ledger.removeStartedToolCallForStep(options.toolCall, callId);
-			if (matchedStartedCallId) options.onClearStartedCallId?.(matchedStartedCallId);
+			if (matchedStartedCallId) {
+				options.onClearStartedCallId?.(matchedStartedCallId);
+			}
 		}
 		resolvedToolCall = mergeShellOutputDeltasIntoCursorToolCall(
 			resolvedToolCall,
@@ -97,7 +103,9 @@ export function resolveCursorToolCompletion(options: ResolveCursorToolCompletion
 	if (options.liveRun?.bridgeRun?.isBridgeMcpToolCall(resolvedToolCall)) {
 		const bridgeIdentity =
 			options.source === "step" && matchedStartedCallId ? getCursorToolCallIdentity(matchedStartedCallId) : identity;
-		if (bridgeIdentity) options.ledger.recordCompletedIdentity(bridgeIdentity);
+		if (bridgeIdentity) {
+			options.ledger.recordCompletedIdentity(bridgeIdentity);
+		}
 		return { action: "ignore-bridge", identity: bridgeIdentity };
 	}
 

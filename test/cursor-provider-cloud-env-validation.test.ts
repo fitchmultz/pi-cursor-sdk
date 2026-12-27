@@ -90,53 +90,64 @@ describe("streamCursor cloud request validation", () => {
 			expect(getErrorEvent(events).error.errorMessage).toContain("cloud target has no locally verified tracking ref");
 			expect(mockedCreate).not.toHaveBeenCalled();
 		} finally {
-			if (previousHome === undefined) delete process.env.HOME;
-			else process.env.HOME = previousHome;
-			if (previousXdg === undefined) delete process.env.XDG_CONFIG_HOME;
-			else process.env.XDG_CONFIG_HOME = previousXdg;
+			if (previousHome === undefined) {
+				delete process.env.HOME;
+			} else {
+				process.env.HOME = previousHome;
+			}
+			if (previousXdg === undefined) {
+				delete process.env.XDG_CONFIG_HOME;
+			} else {
+				process.env.XDG_CONFIG_HOME = previousXdg;
+			}
 			rmSync(root, { recursive: true, force: true });
 			rmSync(cleanHome, { recursive: true, force: true });
 			rmSync(cleanXdg, { recursive: true, force: true });
 		}
 	});
 
-	it.skipIf(process.platform === "win32")("aborts an in-flight cloud preflight Git probe without creating an agent", async () => {
-		const root = mkdtempSync(join(tmpdir(), "pi-cursor-cloud-abort-"));
-		const marker = join(root, "git-started");
-		writeFileSync(
-			join(root, "git"),
-			'#!/bin/sh\nprintf "%s\\n" "$$" > git-started.tmp && mv git-started.tmp git-started\nexec /bin/sleep 15\n',
-			{ mode: 0o755 },
-		);
-		cursorSessionScopeTestUtils.set(root, join(root, "session.jsonl"), "test-session", true);
-		vi.stubEnv("PATH", `${root}${delimiter}${process.env.PATH ?? ""}`);
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
-		const controller = new AbortController();
-		const events = collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), {
-			apiKey: "test-key",
-			signal: controller.signal,
-		}));
-		try {
-			const gitPid = await vi.waitFor(() => {
-				const pid = Number(readFileSync(marker, "utf8").trim());
-				expect(pid).toBeGreaterThan(0);
-				return pid;
-			});
-			process.kill(gitPid, 0);
+	it.skipIf(process.platform === "win32")(
+		"aborts an in-flight cloud preflight Git probe without creating an agent",
+		async () => {
+			const root = mkdtempSync(join(tmpdir(), "pi-cursor-cloud-abort-"));
+			const marker = join(root, "git-started");
+			writeFileSync(
+				join(root, "git"),
+				'#!/bin/sh\nprintf "%s\\n" "$$" > git-started.tmp && mv git-started.tmp git-started\nexec /bin/sleep 15\n',
+				{ mode: 0o755 },
+			);
+			cursorSessionScopeTestUtils.set(root, join(root, "session.jsonl"), "test-session", true);
+			vi.stubEnv("PATH", `${root}${delimiter}${process.env.PATH ?? ""}`);
+			process.env.PI_CURSOR_RUNTIME = "cloud";
+			process.env.PI_CURSOR_CLOUD_ACK = "1";
+			const controller = new AbortController();
+			const events = collectEvents(
+				streamCursor(makeModel("gpt-5.5@1m"), makeContext(), {
+					apiKey: "test-key",
+					signal: controller.signal,
+				}),
+			);
+			try {
+				const gitPid = await vi.waitFor(() => {
+					const pid = Number(readFileSync(marker, "utf8").trim());
+					expect(pid).toBeGreaterThan(0);
+					return pid;
+				});
+				process.kill(gitPid, 0);
 
-			controller.abort();
+				controller.abort();
 
-			expect(getErrorEvent(await events).error.stopReason).toBe("aborted");
-			expect(mockedCreate).not.toHaveBeenCalled();
-			await vi.waitFor(() => expect(() => process.kill(gitPid, 0)).toThrow(/ESRCH/));
-		} finally {
-			controller.abort();
-			await events;
-			vi.unstubAllEnvs();
-			rmSync(root, { recursive: true, force: true });
-		}
-	});
+				expect(getErrorEvent(await events).error.stopReason).toBe("aborted");
+				expect(mockedCreate).not.toHaveBeenCalled();
+				await vi.waitFor(() => expect(() => process.kill(gitPid, 0)).toThrow(/ESRCH/));
+			} finally {
+				controller.abort();
+				await events;
+				vi.unstubAllEnvs();
+				rmSync(root, { recursive: true, force: true });
+			}
+		},
+	);
 
 	it("skips local Git inspection when the explicit local-state override is active", async () => {
 		const missingRoot = join(tmpdir(), `pi-cursor-cloud-missing-${Date.now()}`);

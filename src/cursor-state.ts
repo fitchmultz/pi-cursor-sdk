@@ -94,7 +94,8 @@ interface CursorModeEntryData {
 type CursorRuntimeControlsExtensionApi = Pick<
 	ExtensionAPI,
 	"appendEntry" | "getFlag" | "registerFlag" | "registerCommand" | "on" | "getActiveTools" | "getAllTools"
-> & CursorRuntimeStateExtensionApi;
+> &
+	CursorRuntimeStateExtensionApi;
 
 let globalFastPreferences = new Map<string, boolean>();
 
@@ -103,15 +104,21 @@ function isCursorAgentMode(value: unknown): value is AgentModeOption {
 }
 
 function parseCursorAgentMode(raw: unknown): AgentModeOption | undefined {
-	if (typeof raw !== "string") return undefined;
+	if (typeof raw !== "string") {
+		return undefined;
+	}
 	const mode = raw.trim();
 	return isCursorAgentMode(mode) ? mode : undefined;
 }
 
 function isCursorFastEntryData(value: unknown): value is CursorFastEntryData {
 	const record = asRecord(value);
-	if (!record) return false;
-	return (typeof record.modelId === "string" || typeof record.baseModelId === "string") && typeof record.fast === "boolean";
+	if (!record) {
+		return false;
+	}
+	return (
+		(typeof record.modelId === "string" || typeof record.baseModelId === "string") && typeof record.fast === "boolean"
+	);
 }
 
 function getCursorFastEntryModelId(data: CursorFastEntryData): string {
@@ -133,9 +140,7 @@ function saveGlobalFastPreference(modelId: string, fast: boolean): void {
 			const fastDefaults = { ...asRecord(current.fastDefaults), [modelId]: fast };
 			return {
 				...current,
-				fastDefaults: Object.fromEntries(
-					Object.entries(fastDefaults).sort(([a], [b]) => a.localeCompare(b)),
-				),
+				fastDefaults: Object.fromEntries(Object.entries(fastDefaults).sort(([a], [b]) => a.localeCompare(b))),
 			};
 		},
 		{ newFileMode: 0o600 },
@@ -145,9 +150,10 @@ function saveGlobalFastPreference(modelId: string, fast: boolean): void {
 function saveGlobalCursorHttp1Enabled(enabled: boolean): void {
 	updateCursorSdkConfig(
 		getCursorSdkUserConfigPath(),
-		(current) => mergeCursorSdkConfigForUpdate(current, {
-			local: { useHttp1ForAgent: enabled },
-		}),
+		(current) =>
+			mergeCursorSdkConfigForUpdate(current, {
+				local: { useHttp1ForAgent: enabled },
+			}),
 		{ newFileMode: 0o600 },
 	);
 }
@@ -156,10 +162,14 @@ function restoreSessionFastPreferences(branch: readonly SessionEntry[], scopeKey
 	const sessionFastPreferences = getCursorSessionSettings(scopeKey).fast;
 	sessionFastPreferences.clear();
 	for (const entry of branch) {
-		if (entry.type !== "custom" || entry.customType !== FAST_ENTRY_TYPE) continue;
+		if (entry.type !== "custom" || entry.customType !== FAST_ENTRY_TYPE) {
+			continue;
+		}
 		if (isCursorFastEntryData(entry.data)) {
 			const modelId = getCursorFastEntryModelId(entry.data);
-			if (modelId) sessionFastPreferences.set(modelId, entry.data.fast);
+			if (modelId) {
+				sessionFastPreferences.set(modelId, entry.data.fast);
+			}
 		}
 	}
 }
@@ -168,7 +178,9 @@ function restoreSessionCursorMode(branch: readonly SessionEntry[], scopeKey?: st
 	const state = getCursorSessionSettings(scopeKey);
 	state.mode = undefined;
 	for (const entry of branch) {
-		if (entry.type !== "custom" || entry.customType !== MODE_ENTRY_TYPE) continue;
+		if (entry.type !== "custom" || entry.customType !== MODE_ENTRY_TYPE) {
+			continue;
+		}
 		if (isCursorModeEntryData(entry.data)) {
 			state.mode = entry.data.mode;
 		}
@@ -187,7 +199,9 @@ function restoreSessionCursorPreferences(ctx: Pick<ExtensionContext, "sessionMan
 function restoreSessionCursorHttp1(branch: readonly SessionEntry[], scopeKey?: string): void {
 	setStoredCursorHttp1Enabled(undefined, scopeKey);
 	for (const entry of branch) {
-		if (entry.type !== "custom" || entry.customType !== CURSOR_HTTP1_ENTRY_TYPE) continue;
+		if (entry.type !== "custom" || entry.customType !== CURSOR_HTTP1_ENTRY_TYPE) {
+			continue;
+		}
 		if (isCursorHttp1EntryData(entry.data)) {
 			setStoredCursorHttp1Enabled(entry.data.enabled, scopeKey);
 		}
@@ -207,14 +221,19 @@ function getMapFastPreference(
 	metadata: NonNullable<ReturnType<typeof getCursorModelMetadata>>,
 ): boolean | undefined {
 	const preferenceModelId = getFastPreferenceModelId(metadata);
-	return map.get(preferenceModelId) ?? (preferenceModelId !== metadata.baseModelId ? map.get(metadata.baseModelId) : undefined);
+	return (
+		map.get(preferenceModelId) ??
+		(preferenceModelId !== metadata.baseModelId ? map.get(metadata.baseModelId) : undefined)
+	);
 }
 
 function getEffectiveFast(modelId: string, scopeKey?: string): boolean | undefined {
 	const settings = getCursorSessionSettings(scopeKey);
 	const { forceNoFast: cliForceNoFast, forceFast: cliForceFast } = settings.cli;
 	const metadata = getCursorModelMetadata(modelId);
-	if (!metadata?.supportsFast) return undefined;
+	if (!metadata?.supportsFast) {
+		return undefined;
+	}
 	return resolveCursorFastDefault({
 		cliForceNoFast,
 		cliForceFast,
@@ -253,13 +272,19 @@ function resolveCursorAgentMode(scopeKey?: string): CursorAgentModeResolution {
 
 export function getCursorProviderAgentModeOrThrow(scopeKey?: string): AgentModeOption {
 	const resolution = resolveCursorAgentMode(scopeKey);
-	if (resolution.kind === "invalid") throw new Error(resolution.message);
+	if (resolution.kind === "invalid") {
+		throw new Error(resolution.message);
+	}
 	return resolution.mode;
 }
 
-type CursorStatusContext = Pick<ExtensionContext, "cwd"> & Partial<Pick<ExtensionContext, "isProjectTrusted" | "sessionManager">>;
+type CursorStatusContext = Pick<ExtensionContext, "cwd"> &
+	Partial<Pick<ExtensionContext, "isProjectTrusted" | "sessionManager">>;
 
-function updateCursorStatus(ctx: CursorStatusContext & Pick<ExtensionContext, "model" | "ui">, model = ctx.model): void {
+function updateCursorStatus(
+	ctx: CursorStatusContext & Pick<ExtensionContext, "model" | "ui">,
+	model = ctx.model,
+): void {
 	if (!model || !isCursorModel(model) || !parseEnvBoolean(process.env[CURSOR_FOOTER_ENV], true)) {
 		ctx.ui.setStatus("cursor", undefined);
 		return;
@@ -273,16 +298,20 @@ function updateCursorStatus(ctx: CursorStatusContext & Pick<ExtensionContext, "m
 		return;
 	}
 	const runtime = resolution.runtime.value;
-	const fast = runtime === "cloud" ? undefined : metadata?.supportsFast ? getEffectiveFast(model.id, cursorSettingsScopeForContext(ctx)) : undefined;
-	ctx.ui.setStatus(
-		"cursor",
-		formatCursorStatus(runtime, fast, mode, resolution.useHttp1ForAgent.value),
-	);
+	const fast =
+		runtime === "cloud"
+			? undefined
+			: metadata?.supportsFast
+				? getEffectiveFast(model.id, cursorSettingsScopeForContext(ctx))
+				: undefined;
+	ctx.ui.setStatus("cursor", formatCursorStatus(runtime, fast, mode, resolution.useHttp1ForAgent.value));
 }
 
 function getCurrentCursorMetadata(ctx: Pick<ExtensionContext, "model">) {
 	const model = ctx.model;
-	if (!model || !isCursorModel(model)) return undefined;
+	if (!model || !isCursorModel(model)) {
+		return undefined;
+	}
 	return getCursorModelMetadata(model.id);
 }
 
@@ -296,17 +325,26 @@ function persistFastPreference(
 		config: () => saveGlobalFastPreference(modelId, fast),
 		branch: () => pi.appendEntry<CursorFastEntryData>(FAST_ENTRY_TYPE, { modelId, fast }),
 	});
-	if (outcome.kind === "failed") return outcome;
+	if (outcome.kind === "failed") {
+		return outcome;
+	}
 	const settings = getCursorSessionSettings(scopeKey);
 	// Base-model writes remain an alias session fallback; globalOnly only masks the saved model ID.
 	settings.fast.set(modelId, fast);
 	globalFastPreferences.set(modelId, fast);
-	if (outcome.kind === "globalOnly") settings.fastGlobalOnly.add(modelId);
-	else settings.fastGlobalOnly.delete(modelId);
+	if (outcome.kind === "globalOnly") {
+		settings.fastGlobalOnly.add(modelId);
+	} else {
+		settings.fastGlobalOnly.delete(modelId);
+	}
 	return outcome;
 }
 
-function persistCursorModePreference(pi: Pick<ExtensionAPI, "appendEntry">, mode: AgentModeOption, scopeKey: string | undefined): void {
+function persistCursorModePreference(
+	pi: Pick<ExtensionAPI, "appendEntry">,
+	mode: AgentModeOption,
+	scopeKey: string | undefined,
+): void {
 	const state = getCursorSessionSettings(scopeKey);
 	const previousMode = state.mode;
 	state.mode = mode;
@@ -327,8 +365,12 @@ function persistCursorHttp1Preference(
 		config: () => saveGlobalCursorHttp1Enabled(enabled),
 		branch: () => pi.appendEntry<CursorHttp1EntryData>(CURSOR_HTTP1_ENTRY_TYPE, { enabled }),
 	});
-	if (outcome.kind === "failed") return outcome;
-	if (outcome.kind === "saved") setStoredCursorHttp1Enabled(enabled, scopeKey);
+	if (outcome.kind === "failed") {
+		return outcome;
+	}
+	if (outcome.kind === "saved") {
+		setStoredCursorHttp1Enabled(enabled, scopeKey);
+	}
 	setCursorHttp1GlobalPreferenceAuthoritative(outcome.kind === "globalOnly", scopeKey);
 	return outcome;
 }
@@ -336,7 +378,9 @@ function persistCursorHttp1Preference(
 function restoreCliCursorMode(raw: boolean | string | undefined, scopeKey?: string): void {
 	const cli = getCursorSessionSettings(scopeKey).cli;
 	cli.mode = { kind: "unset" };
-	if (raw === undefined || raw === "" || raw === false) return;
+	if (raw === undefined || raw === "" || raw === false) {
+		return;
+	}
 	const parsed = parseCursorAgentMode(raw);
 	if (parsed) {
 		cli.mode = { kind: "valid", mode: parsed };
@@ -347,27 +391,33 @@ function restoreCliCursorMode(raw: boolean | string | undefined, scopeKey?: stri
 	cli.mode = { kind: "invalid", raw: rawText, message };
 }
 
-function notifyInvalidCursorModeIfCursorActive(ctx: Pick<ExtensionContext, "hasUI" | "mode" | "ui" | "sessionManager">): void {
+function notifyInvalidCursorModeIfCursorActive(
+	ctx: Pick<ExtensionContext, "hasUI" | "mode" | "ui" | "sessionManager">,
+): void {
 	const settingsScopeKey = cursorSettingsScopeForContext(ctx);
 	const modeResolution = resolveCursorAgentMode(settingsScopeKey);
-	if (modeResolution.kind !== "invalid" || !ctx.hasUI || ctx.mode !== "tui") return;
+	if (modeResolution.kind !== "invalid" || !ctx.hasUI || ctx.mode !== "tui") {
+		return;
+	}
 	const scopeKey = settingsScopeKey ?? getCursorSessionScopeKey();
 	const notifiedScopeKeys = getCursorSessionSettings(settingsScopeKey).cli.invalidModeNoticeScopes;
-	if (notifiedScopeKeys.has(scopeKey)) return;
+	if (notifiedScopeKeys.has(scopeKey)) {
+		return;
+	}
 	notifiedScopeKeys.add(scopeKey);
 	ctx.ui.notify(modeResolution.message, "error");
 }
 
-function formatEffectiveCursorSettingSourcesLabel(raw: string | undefined = process.env[CURSOR_SETTING_SOURCES_ENV]): string {
+function formatEffectiveCursorSettingSourcesLabel(
+	raw: string | undefined = process.env[CURSOR_SETTING_SOURCES_ENV],
+): string {
 	const effective = resolveCursorSettingSources(raw);
 	const effectiveLabel = effective === undefined ? "none" : effective.join(",");
 	const rawLabel = raw?.trim() ? raw.trim() : `(unset → ${DEFAULT_CURSOR_SETTING_SOURCES.join(",")})`;
 	return `${rawLabel} (effective: ${effectiveLabel})`;
 }
 
-function formatCursorToolsDebugReport(
-	pi: Pick<ExtensionAPI, "getActiveTools" | "getAllTools">,
-): string {
+function formatCursorToolsDebugReport(pi: Pick<ExtensionAPI, "getActiveTools" | "getAllTools">): string {
 	const env = process.env;
 	const bridgeEnabled = resolveCursorPiToolBridgeEnabled(env);
 	const manifestEnabled = resolveCursorToolManifestEnabled(env);
@@ -456,7 +506,9 @@ export function registerCursorRuntimeControls(pi: CursorRuntimeControlsExtension
 				ctx.ui.notify(`Fast mode not supported by ${modelName}`, "info");
 				return;
 			}
-			const { forceNoFast: cliForceNoFast, forceFast: cliForceFast } = getCursorSessionSettings(cursorSettingsScopeForContext(ctx)).cli;
+			const { forceNoFast: cliForceNoFast, forceFast: cliForceFast } = getCursorSessionSettings(
+				cursorSettingsScopeForContext(ctx),
+			).cli;
 			if (cliForceNoFast) {
 				ctx.ui.notify("Cursor fast is forced off by --cursor-no-fast", "info");
 				return;
@@ -490,7 +542,10 @@ export function registerCursorRuntimeControls(pi: CursorRuntimeControlsExtension
 					);
 					return;
 				case "failed":
-					ctx.ui.notify(`Failed to save Cursor fast preference: ${outcome.error instanceof Error ? outcome.error.message : String(outcome.error)}`, "error");
+					ctx.ui.notify(
+						`Failed to save Cursor fast preference: ${outcome.error instanceof Error ? outcome.error.message : String(outcome.error)}`,
+						"error",
+					);
 					return;
 				default: {
 					const _exhaustive: never = outcome;
@@ -511,7 +566,9 @@ export function registerCursorRuntimeControls(pi: CursorRuntimeControlsExtension
 		description: "Toggle Cursor SDK HTTP/1.1/SSE transport compatibility mode",
 		getArgumentCompletions: (prefix) => {
 			const query = prefix.trimStart();
-			if (/\s/.test(query)) return null;
+			if (/\s/.test(query)) {
+				return null;
+			}
 			const matches = fuzzyFilter(CURSOR_HTTP_COMPLETIONS, query, (item) => item.label);
 			return matches.length > 0 ? matches : null;
 		},
@@ -531,28 +588,23 @@ export function registerCursorRuntimeControls(pi: CursorRuntimeControlsExtension
 				);
 				return;
 			}
-			const next = normalized === "on"
-				? true
-				: normalized === "off"
-					? false
-					: normalized === "toggle"
-						? !setting.value
-						: undefined;
+			const next =
+				normalized === "on"
+					? true
+					: normalized === "off"
+						? false
+						: normalized === "toggle"
+							? !setting.value
+							: undefined;
 			if (next === undefined) {
-				ctx.ui.notify(
-					`Invalid Cursor HTTP transport mode "${args.trim()}". ${usage}`,
-					"error",
-				);
+				ctx.ui.notify(`Invalid Cursor HTTP transport mode "${args.trim()}". ${usage}`, "error");
 				return;
 			}
 			const outcome = persistCursorHttp1Preference(pi, next, cursorSettingsScopeForContext(ctx));
 			updateCursorStatus(ctx);
 			switch (outcome.kind) {
 				case "saved":
-					ctx.ui.notify(
-						`Cursor HTTP/1.1/SSE transport ${next ? "enabled" : "disabled"}`,
-						"info",
-					);
+					ctx.ui.notify(`Cursor HTTP/1.1/SSE transport ${next ? "enabled" : "disabled"}`, "info");
 					return;
 				case "globalOnly":
 					ctx.ui.notify(
@@ -599,7 +651,10 @@ export function registerCursorRuntimeControls(pi: CursorRuntimeControlsExtension
 				};
 				ctx.ui.notify(messages[result], result === "reloaded" ? "info" : "warning");
 			} catch (error) {
-				ctx.ui.notify(`Failed to refresh Cursor config: ${error instanceof Error ? error.message : String(error)}`, "error");
+				ctx.ui.notify(
+					`Failed to refresh Cursor config: ${error instanceof Error ? error.message : String(error)}`,
+					"error",
+				);
 			}
 		},
 	});
@@ -608,7 +663,9 @@ export function registerCursorRuntimeControls(pi: CursorRuntimeControlsExtension
 		description: "Set Cursor SDK conversation mode: agent or plan",
 		getArgumentCompletions: (prefix) => {
 			const query = prefix.trimStart();
-			if (/\s/.test(query)) return null;
+			if (/\s/.test(query)) {
+				return null;
+			}
 			const matches = fuzzyFilter(CURSOR_MODE_COMPLETIONS, query, (item) => item.label);
 			return matches.length > 0 ? matches : null;
 		},
@@ -643,7 +700,10 @@ export function registerCursorRuntimeControls(pi: CursorRuntimeControlsExtension
 				}
 			} catch (error) {
 				updateCursorStatus(ctx);
-				ctx.ui.notify(`Failed to save Cursor mode preference: ${error instanceof Error ? error.message : String(error)}`, "error");
+				ctx.ui.notify(
+					`Failed to save Cursor mode preference: ${error instanceof Error ? error.message : String(error)}`,
+					"error",
+				);
 				return;
 			}
 			updateCursorStatus(ctx);
@@ -673,7 +733,9 @@ export function registerCursorRuntimeControls(pi: CursorRuntimeControlsExtension
 			restoreCliCursorMode(pi.getFlag("cursor-mode"), scopeKey);
 		},
 		sync: (ctx) => {
-			if (isCursorModel(ctx.model)) notifyInvalidCursorModeIfCursorActive(ctx);
+			if (isCursorModel(ctx.model)) {
+				notifyInvalidCursorModeIfCursorActive(ctx);
+			}
 			updateCursorStatus(ctx);
 		},
 	});

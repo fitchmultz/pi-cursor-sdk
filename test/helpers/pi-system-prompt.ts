@@ -24,17 +24,17 @@ let cachedBuildSystemPrompt: PiBuildSystemPrompt | undefined;
 
 /** The installed Pi host's prompt builder: a serialization contract fixture, not an extension runtime dependency. */
 export function loadInstalledPiBuildSystemPrompt(): PiBuildSystemPrompt {
-	if (cachedBuildSystemPrompt) return cachedBuildSystemPrompt;
+	if (cachedBuildSystemPrompt) {
+		return cachedBuildSystemPrompt;
+	}
 	const piMain = fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"));
 	const require = createRequire(piMain);
-	cachedBuildSystemPrompt = require(join(dirname(dirname(piMain)), "dist/core/system-prompt.js")).buildSystemPrompt as PiBuildSystemPrompt;
+	cachedBuildSystemPrompt = require(join(dirname(dirname(piMain)), "dist/core/system-prompt.js"))
+		.buildSystemPrompt as PiBuildSystemPrompt;
 	return cachedBuildSystemPrompt;
 }
 
 /** The installed Pi system prompt for these context files, with no tools. */
-export function buildPiSystemPromptWithContextFiles(
-	contextFiles: PiAgentsContextFile[],
-	cwd = "/repo",
-): string {
+export function buildPiSystemPromptWithContextFiles(contextFiles: PiAgentsContextFile[], cwd = "/repo"): string {
 	return loadInstalledPiBuildSystemPrompt()(makeSystemPromptOptions(contextFiles, cwd));
 }

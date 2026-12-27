@@ -55,7 +55,9 @@ export function createThrowawayRepository(
 ): CloudSmokeOwnedRepository;
 
 export function deleteThrowawayRepository(
-	repo: CloudSmokeOwnedRepository | { fullName: string; ownershipToken: string; description: string; repoUrl?: string; seedDir?: string },
+	repo:
+		| CloudSmokeOwnedRepository
+		| { fullName: string; ownershipToken: string; description: string; repoUrl?: string; seedDir?: string },
 	options?: {
 		cwd?: string;
 		githubCli?: string;

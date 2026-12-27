@@ -8,10 +8,16 @@ export function scrubSensitiveText(text: string, apiKey?: string): string {
 }
 
 function scrubDisplayValue(value: unknown, apiKey?: string): unknown {
-	if (typeof value === "string") return scrubSensitiveText(value, apiKey);
-	if (Array.isArray(value)) return value.map((entry) => scrubDisplayValue(entry, apiKey));
+	if (typeof value === "string") {
+		return scrubSensitiveText(value, apiKey);
+	}
+	if (Array.isArray(value)) {
+		return value.map((entry) => scrubDisplayValue(entry, apiKey));
+	}
 	const record = asRecord(value);
-	if (!record) return value;
+	if (!record) {
+		return value;
+	}
 	return Object.fromEntries(Object.entries(record).map(([key, entry]) => [key, scrubDisplayValue(entry, apiKey)]));
 }
 

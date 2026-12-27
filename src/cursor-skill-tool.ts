@@ -1,17 +1,16 @@
 import type { Dirent } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
-import type {
-	BuildSystemPromptOptions,
-	ExtensionAPI,
-	ExtensionContext,
-	Skill,
-} from "@earendil-works/pi-coding-agent";
+import type { BuildSystemPromptOptions, ExtensionAPI, ExtensionContext, Skill } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 import { arePiToolsDisabled } from "./cursor-active-tools.js";
 import type { CursorRuntime } from "./cursor-config.js";
 import { isCursorModel } from "./cursor-model.js";
-import { canEditSystemPromptOptions, registerCursorModelLifecycle, type CursorModelLifecycleExtensionApi } from "./cursor-model-lifecycle.js";
+import {
+	canEditSystemPromptOptions,
+	registerCursorModelLifecycle,
+	type CursorModelLifecycleExtensionApi,
+} from "./cursor-model-lifecycle.js";
 import { resolveCursorPiToolBridgeEnabled } from "./cursor-pi-tool-bridge-env.js";
 import { asRecord } from "./cursor-record-utils.js";
 import { resolveEffectiveCursorConfigForContext } from "./cursor-runtime-state.js";
@@ -19,18 +18,25 @@ import { resolveEffectiveCursorConfigForContext } from "./cursor-runtime-state.j
 export const CURSOR_ACTIVATE_SKILL_TOOL_NAME = "cursor_activate_skill";
 export const CURSOR_ACTIVATE_SKILL_MCP_NAME = "pi__cursor_activate_skill";
 
-const GENERATED_CATALOG = /The following skills provide specialized instructions for specific tasks\.\n(?:(?!<\/?(?:skills|available_skills)>)[\s\S])*?<available_skills>(?:(?!<\/?(?:skills|available_skills)>)[\s\S])*?<\/available_skills>/;
-const SKILLS_BLOCK = new RegExp(String.raw`(?:\n\n|(?<![^\n]))<skills>\n${GENERATED_CATALOG.source}\n</skills>(?=\n|$)`);
+const GENERATED_CATALOG =
+	/The following skills provide specialized instructions for specific tasks\.\n(?:(?!<\/?(?:skills|available_skills)>)[\s\S])*?<available_skills>(?:(?!<\/?(?:skills|available_skills)>)[\s\S])*?<\/available_skills>/;
+const SKILLS_BLOCK = new RegExp(
+	String.raw`(?:\n\n|(?<![^\n]))<skills>\n${GENERATED_CATALOG.source}\n</skills>(?=\n|$)`,
+);
 // Pi's structured `sections.skills` value is the body, before Pi adds its outer tag.
 const SKILLS_SECTION_BODY = new RegExp(String.raw`^\s*${GENERATED_CATALOG.source}\s*$`);
 const MAX_SKILL_RESOURCES = 80;
 const RESOURCE_DIR_NAMES = ["scripts", "references", "assets"] as const;
 
-type CursorSkillToolExtensionApi = Pick<ExtensionAPI, "getActiveTools" | "registerTool" | "setActiveTools"> & CursorModelLifecycleExtensionApi;
+type CursorSkillToolExtensionApi = Pick<ExtensionAPI, "getActiveTools" | "registerTool" | "setActiveTools"> &
+	CursorModelLifecycleExtensionApi;
 
-const cursorActivateSkillSchema = Type.Object({
-	skill: Type.String({ description: "Skill name from the current <available_skills> catalog" }),
-}, { additionalProperties: false });
+const cursorActivateSkillSchema = Type.Object(
+	{
+		skill: Type.String({ description: "Skill name from the current <available_skills> catalog" }),
+	},
+	{ additionalProperties: false },
+);
 
 interface CursorSkillActivationDetails {
 	name: string;
@@ -62,7 +68,9 @@ function resolveEffectiveRuntimeForSkillLifecycle(
 
 export function formatCursorSkillsForPrompt(skills: readonly Skill[]): string {
 	const visibleSkills = getVisibleSkills(skills);
-	if (visibleSkills.length === 0) return "";
+	if (visibleSkills.length === 0) {
+		return "";
+	}
 
 	const lines = [
 		"\n\nThe following skills provide specialized instructions for specific tasks.",
@@ -94,11 +102,15 @@ function applyCursorSkillsPromptOptions(options: BuildSystemPromptOptions, runti
 	const existingSection = options.sections?.skills;
 	if (runtime === "cloud") {
 		options.skills = [];
-		if (existingSection !== undefined && SKILLS_SECTION_BODY.test(existingSection)) delete options.sections!.skills;
+		if (options.sections && existingSection !== undefined && SKILLS_SECTION_BODY.test(existingSection)) {
+			delete options.sections.skills;
+		}
 		return;
 	}
 	const catalog = formatCursorSkillsForPrompt(options.skills ?? []).trim();
-	if (!catalog) return;
+	if (!catalog) {
+		return;
+	}
 	const sections = (options.sections ??= {});
 	if (!existingSection) {
 		sections.skills = catalog;
@@ -115,10 +127,16 @@ export function resolveCursorSkillSystemPrompt(
 	systemPromptOptions?: BuildSystemPromptOptions,
 	runtime: CursorRuntime = "local",
 ): string {
-	if (!isCursorModel(model)) return systemPrompt;
-	if (runtime === "cloud") return systemPrompt.replace(SKILLS_BLOCK, "");
+	if (!isCursorModel(model)) {
+		return systemPrompt;
+	}
+	if (runtime === "cloud") {
+		return systemPrompt.replace(SKILLS_BLOCK, "");
+	}
 	const replacement = formatCursorSkillsForPrompt(systemPromptOptions?.skills ?? []);
-	if (!replacement) return systemPrompt;
+	if (!replacement) {
+		return systemPrompt;
+	}
 	if (SKILLS_BLOCK.test(systemPrompt)) {
 		return replaceGeneratedSkillsCatalog(systemPrompt, replacement);
 	}
@@ -126,7 +144,9 @@ export function resolveCursorSkillSystemPrompt(
 }
 
 async function collectResourcePaths(root: string, absoluteDir: string, output: string[]): Promise<void> {
-	if (output.length >= MAX_SKILL_RESOURCES) return;
+	if (output.length >= MAX_SKILL_RESOURCES) {
+		return;
+	}
 	let entries: Dirent[];
 	try {
 		entries = await readdir(absoluteDir, { withFileTypes: true });
@@ -134,14 +154,20 @@ async function collectResourcePaths(root: string, absoluteDir: string, output: s
 		return;
 	}
 	for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-		if (output.length >= MAX_SKILL_RESOURCES) return;
+		if (output.length >= MAX_SKILL_RESOURCES) {
+			return;
+		}
 		const absolutePath = join(absoluteDir, entry.name);
-		if (entry.isSymbolicLink()) continue;
+		if (entry.isSymbolicLink()) {
+			continue;
+		}
 		if (entry.isDirectory()) {
 			await collectResourcePaths(root, absolutePath, output);
 			continue;
 		}
-		if (!entry.isFile()) continue;
+		if (!entry.isFile()) {
+			continue;
+		}
 		output.push(relative(root, absolutePath).replaceAll(sep, "/"));
 	}
 }
@@ -150,13 +176,17 @@ async function listSkillResourcePaths(baseDir: string): Promise<string[]> {
 	const resources: string[] = [];
 	for (const resourceDirName of RESOURCE_DIR_NAMES) {
 		await collectResourcePaths(baseDir, join(baseDir, resourceDirName), resources);
-		if (resources.length >= MAX_SKILL_RESOURCES) break;
+		if (resources.length >= MAX_SKILL_RESOURCES) {
+			break;
+		}
 	}
 	return resources;
 }
 
 function formatSkillResources(resources: readonly string[]): string {
-	if (resources.length === 0) return "<skill_resources />";
+	if (resources.length === 0) {
+		return "<skill_resources />";
+	}
 	return [
 		"<skill_resources>",
 		...resources.map((resource) => `  <file>${escapeXml(resource)}</file>`),
@@ -190,10 +220,16 @@ export function registerCursorSkillTool(pi: CursorSkillToolExtensionApi): void {
 
 	function syncCursorSkillToolForModel(model: ExtensionContext["model"], runtime: CursorRuntime): void {
 		const activeToolNames = new Set(pi.getActiveTools());
-		const shouldBeActive = !arePiToolsDisabled(pi) && runtime === "local" && isCursorModel(model)
-			&& resolveCursorPiToolBridgeEnabled() && currentSkillsByName.size > 0;
+		const shouldBeActive =
+			!arePiToolsDisabled(pi) &&
+			runtime === "local" &&
+			isCursorModel(model) &&
+			resolveCursorPiToolBridgeEnabled() &&
+			currentSkillsByName.size > 0;
 		const alreadyActive = activeToolNames.has(CURSOR_ACTIVATE_SKILL_TOOL_NAME);
-		if (shouldBeActive === alreadyActive) return;
+		if (shouldBeActive === alreadyActive) {
+			return;
+		}
 		if (shouldBeActive) {
 			activeToolNames.add(CURSOR_ACTIVATE_SKILL_TOOL_NAME);
 		} else {
@@ -205,7 +241,8 @@ export function registerCursorSkillTool(pi: CursorSkillToolExtensionApi): void {
 	pi.registerTool({
 		name: CURSOR_ACTIVATE_SKILL_TOOL_NAME,
 		label: "Cursor skill",
-		description: "Load full pi Agent Skill instructions for Cursor. Use with a skill name from the current <available_skills> catalog before applying that skill.",
+		description:
+			"Load full pi Agent Skill instructions for Cursor. Use with a skill name from the current <available_skills> catalog before applying that skill.",
 		parameters: cursorActivateSkillSchema,
 		prepareArguments(args) {
 			const record = asRecord(args);
@@ -266,7 +303,9 @@ export function registerCursorSkillTool(pi: CursorSkillToolExtensionApi): void {
 		turnStart: (_event, ctx) => {
 			const cursorModel = isCursorModel(ctx.model);
 			const runtime = resolveEffectiveRuntimeForSkillLifecycle(cursorModel, ctx);
-			if (!cursorModel || runtime === "cloud") setCurrentSkills([]);
+			if (!cursorModel || runtime === "cloud") {
+				setCurrentSkills([]);
+			}
 			syncCursorSkillToolForModel(ctx.model, runtime);
 		},
 		beforeAgentStart: (event, ctx) => {
@@ -278,14 +317,18 @@ export function registerCursorSkillTool(pi: CursorSkillToolExtensionApi): void {
 				setCurrentSkills([]);
 			}
 			syncCursorSkillToolForModel(ctx.model, runtime);
-			if (!cursorModel) return undefined;
+			if (!cursorModel) {
+				return undefined;
+			}
 			const options = event.systemPromptOptions;
 			if (canEditSystemPromptOptions(options)) {
 				applyCursorSkillsPromptOptions(options, runtime);
 				return undefined;
 			}
 			const resolved = resolveCursorSkillSystemPrompt(event.systemPrompt, ctx.model, options, runtime);
-			if (resolved === event.systemPrompt) return undefined;
+			if (resolved === event.systemPrompt) {
+				return undefined;
+			}
 			return { systemPrompt: resolved };
 		},
 	});

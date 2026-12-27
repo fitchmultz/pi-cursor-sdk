@@ -109,7 +109,7 @@ static int parse_input(unsigned char *buffer, size_t length, InputFile **files_o
 	if (count > MAX_FILES) return 0;
 	if (count == 0) {
 		if (length != 12) return 0;
-		*files_out = NULL;
+		*files_out = nullptr;
 		*count_out = 0;
 		return 1;
 	}
@@ -201,15 +201,16 @@ static int open_parent(int root_fd, const char *path, CreatedEntry *created, siz
 	if (current < 0) { free(copy); free(prefix); return -1; }
 	char *cursor = copy;
 	char *slash;
-	while ((slash = strchr(cursor, '/')) != NULL) {
+	while ((slash = strchr(cursor, '/')) != nullptr) {
 		*slash = 0;
 		if (prefix[0]) strcat(prefix, "/");
 		strcat(prefix, cursor);
+		struct stat created_stat;
 		int next = openat(current, cursor, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
-		if (next < 0 && errno == ENOENT && create) {
+		const bool creating = next < 0 && errno == ENOENT && create;
+		if (creating) {
 			if (mkdirat(current, cursor, 0700) != 0) goto fail;
 			entries_created = 1;
-			struct stat created_stat;
 			if (fstatat(current, cursor, &created_stat, AT_SYMLINK_NOFOLLOW) != 0 || !S_ISDIR(created_stat.st_mode)) {
 				cleanup_incomplete = 1;
 				goto fail;
@@ -222,7 +223,11 @@ static int open_parent(int root_fd, const char *path, CreatedEntry *created, siz
 		}
 		if (next < 0) goto fail;
 		struct stat stat;
-		if (fstat(next, &stat) != 0 || !S_ISDIR(stat.st_mode)) { close(next); goto fail; }
+		if (fstat(next, &stat) != 0 || !S_ISDIR(stat.st_mode) ||
+			(creating && !same_identity(&created_stat, &stat))) {
+			close(next);
+			goto fail;
+		}
 		close(current);
 		current = next;
 		cursor = slash + 1;
@@ -262,7 +267,7 @@ static int verify_entries(int root_fd, CreatedEntry *entries, size_t count) {
 	for (size_t index = 0; index < count; index++) {
 		struct stat current;
 		int parent;
-		char *name = NULL;
+		char *name = nullptr;
 		if (!stat_relative(root_fd, entries[index].path, &current, &parent, &name)) return 0;
 		const int ok = current.st_dev == entries[index].dev && current.st_ino == entries[index].ino &&
 			(entries[index].directory ? S_ISDIR(current.st_mode) : S_ISREG(current.st_mode));
@@ -275,7 +280,7 @@ static int verify_entries(int root_fd, CreatedEntry *entries, size_t count) {
 
 static int extract_files(int root_fd, InputFile *files, uint32_t count, CreatedEntry *created, size_t *created_count) {
 	for (uint32_t index = 0; index < count; index++) {
-		char *name = NULL;
+		char *name = nullptr;
 		const int parent = open_parent(root_fd, files[index].path, created, created_count, 1, &name);
 		if (parent < 0) return 0;
 		const int fd = openat(parent, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
@@ -300,7 +305,8 @@ static int extract_files(int root_fd, InputFile *files, uint32_t count, CreatedE
 			offset += (size_t)written;
 		}
 		struct stat after;
-		const int ok = fstat(fd, &after) == 0 && same_identity(&stat, &after) && S_ISREG(after.st_mode);
+		const int ok = fstat(fd, &after) == 0 && same_identity(&stat, &after) && S_ISREG(after.st_mode) &&
+			after.st_size == files[index].size;
 		close(fd);
 		close(parent);
 		free(name);
@@ -313,14 +319,14 @@ static int extract_files(int root_fd, InputFile *files, uint32_t count, CreatedE
  * removed, and 4 when an entry this run created could not be confirmed removed. */
 int main(int argc, char **argv) {
 	if (argc != 4) return 2;
-	char *dev_end = NULL;
-	char *ino_end = NULL;
+	char *dev_end = nullptr;
+	char *ino_end = nullptr;
 	const unsigned long long expected_dev = strtoull(argv[2], &dev_end, 10);
 	const unsigned long long expected_ino = strtoull(argv[3], &ino_end, 10);
 	if (!dev_end || *dev_end || !ino_end || *ino_end) return 2;
-	unsigned char *buffer = NULL;
+	unsigned char *buffer = nullptr;
 	size_t length = 0;
-	InputFile *files = NULL;
+	InputFile *files = nullptr;
 	uint32_t file_count = 0;
 	if (!read_input(&buffer, &length) || !parse_input(buffer, length, &files, &file_count)) { free(buffer); return 2; }
 	CreatedEntry *created = calloc(MAX_CREATED_ENTRIES, sizeof(*created));

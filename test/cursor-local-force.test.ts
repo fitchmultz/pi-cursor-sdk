@@ -69,7 +69,7 @@ describe("Cursor local force consumption", () => {
 		await send();
 		expect(resetFlag).toHaveBeenCalledExactlyOnceWith("cursor-local-force");
 		expect(resetFlag.mock.invocationCallOrder[0]).toBeLessThan(mockSend.mock.invocationCallOrder[0]!);
-		expect(mockSend.mock.calls.map(call => call[1].local)).toEqual([{ force: true }, undefined]);
+		expect(mockSend.mock.calls.map((call) => call[1].local)).toEqual([{ force: true }, undefined]);
 	});
 
 	it("preserves environment local force after pre-send failure", async () => {
@@ -96,7 +96,9 @@ describe("Cursor local force consumption", () => {
 			return asMockSdkAgent({ send: mockSend });
 		});
 
-		await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key", signal: abortController.signal }));
+		await collectEvents(
+			streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key", signal: abortController.signal }),
+		);
 		mockCreatedAgent({ send: mockSend });
 		await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
 
@@ -113,9 +115,7 @@ describe("Cursor local force consumption", () => {
 			registerCursorRuntimeControls(pi);
 			await pi.runSessionStart({ model: makeModel("gpt-5.5@1m") });
 		}
-		const mockSend = vi.fn()
-			.mockRejectedValueOnce(new Error("forced send rejected"))
-			.mockResolvedValue(finishedRun());
+		const mockSend = vi.fn().mockRejectedValueOnce(new Error("forced send rejected")).mockResolvedValue(finishedRun());
 		mockCreatedAgent({ send: mockSend });
 
 		const rejected = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));

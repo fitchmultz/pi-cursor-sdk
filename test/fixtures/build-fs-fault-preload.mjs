@@ -12,7 +12,9 @@ let elapsedMs = 0;
 
 // Advance the build's native retry clock without waiting on wall time.
 function useSimulatedRetryClock() {
-	timersPromises.setTimeout = async (ms) => { elapsedMs += ms; };
+	timersPromises.setTimeout = async (ms) => {
+		elapsedMs += ms;
+	};
 }
 
 // Cross-process barriers order real builds that share one cwd. The wall-clock
@@ -22,7 +24,9 @@ const signal = (name) => fs.writeFileSync(barrier(name), "");
 async function reached(name) {
 	const deadline = Date.now() + 20_000;
 	while (!fs.existsSync(barrier(name))) {
-		if (Date.now() > deadline) throw new Error(`build-swap barrier not reached: ${name}`);
+		if (Date.now() > deadline) {
+			throw new Error(`build-swap barrier not reached: ${name}`);
+		}
 		await realDelay(5);
 	}
 }
@@ -30,7 +34,9 @@ const pause = new Int32Array(new SharedArrayBuffer(4));
 function reachedSync(name) {
 	const deadline = Date.now() + 20_000;
 	while (!fs.existsSync(barrier(name))) {
-		if (Date.now() > deadline) throw new Error(`build-swap barrier not reached: ${name}`);
+		if (Date.now() > deadline) {
+			throw new Error(`build-swap barrier not reached: ${name}`);
+		}
 		Atomics.wait(pause, 0, 0, 5);
 	}
 }
@@ -41,7 +47,9 @@ function aroundLockWait(beforeWait, onAcquired = () => {}) {
 	const { DatabaseSync } = require("node:sqlite");
 	const exec = DatabaseSync.prototype.exec;
 	DatabaseSync.prototype.exec = function (sql) {
-		if (!/^BEGIN/i.test(sql)) return exec.call(this, sql);
+		if (!/^BEGIN/i.test(sql)) {
+			return exec.call(this, sql);
+		}
 		beforeWait();
 		const result = exec.call(this, sql);
 		onAcquired();
@@ -77,7 +85,9 @@ const faults = {
 	"late-winner"() {
 		useSimulatedRetryClock();
 		patchRename(publishing, async (...args) => {
-			if (elapsedMs < 2_200) throw new Error("synthetic late-winner race");
+			if (elapsedMs < 2_200) {
+				throw new Error("synthetic late-winner race");
+			}
 			fs.writeFileSync(join(args[0], "late-winner.txt"), String(elapsedMs));
 			return originalRename(...args);
 		});
@@ -126,7 +136,9 @@ const faults = {
 					return permanentFailure();
 				}
 				await originalRename(...args);
-				if (fromDist(from)) signal("holder-moved-dist");
+				if (fromDist(from)) {
+					signal("holder-moved-dist");
+				}
 			};
 			return;
 		}
@@ -178,6 +190,8 @@ const faults = {
 };
 
 const faultName = process.env.BUILD_SWAP_FAULT;
-if (faultName && !Object.hasOwn(faults, faultName)) throw new Error(`unknown build-swap fault: ${faultName}`);
+if (faultName && !Object.hasOwn(faults, faultName)) {
+	throw new Error(`unknown build-swap fault: ${faultName}`);
+}
 faults[faultName]?.();
 syncBuiltinESMExports();

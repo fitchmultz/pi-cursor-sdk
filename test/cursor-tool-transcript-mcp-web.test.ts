@@ -3,9 +3,7 @@ import { CURSOR_REPLAY_ACTIVITY_TOOL_NAME } from "../src/cursor-tool-presentatio
 import { buildCursorPiToolDisplay, formatCursorToolTranscript } from "../src/cursor-tool-transcript.js";
 import { getCursorDisplayDetailSummary } from "./helpers/cursor-display-details.js";
 
-
 describe("formatCursorToolTranscript MCP and web", () => {
-
 	it("scrubs secrets from Cursor MCP collapsed summaries", () => {
 		const secret = "super-secret-key-12345";
 		const display = buildCursorPiToolDisplay({
@@ -43,7 +41,7 @@ describe("formatCursorToolTranscript MCP and web", () => {
 		};
 		const display = buildCursorPiToolDisplay(toolCall);
 		expect(display.args.activitySummary).toBe("image_service · useful text preview");
-		expect(display.result.content[0].text).toBe("image_service\n\nuseful text preview\nsecond line");
+		expect(display.result.content[0]?.text).toBe("image_service\n\nuseful text preview\nsecond line");
 		expect(formatCursorToolTranscript(toolCall)).toBe("image_service\n\nuseful text preview\nsecond line\n");
 	});
 
@@ -64,10 +62,10 @@ describe("formatCursorToolTranscript MCP and web", () => {
 		const display = buildCursorPiToolDisplay(toolCall);
 		const transcript = formatCursorToolTranscript(toolCall);
 
-		expect(display.result.content[0].text).toContain("[image image/png omitted]");
-		expect(display.result.content[0].text).toContain("[resource omitted]");
-		expect(display.result.content[0].text).not.toContain("base64-image-data");
-		expect(display.result.content[0].text).not.toContain("raw-resource-payload");
+		expect(display.result.content[0]?.text).toContain("[image image/png omitted]");
+		expect(display.result.content[0]?.text).toContain("[resource omitted]");
+		expect(display.result.content[0]?.text).not.toContain("base64-image-data");
+		expect(display.result.content[0]?.text).not.toContain("raw-resource-payload");
 		expect(transcript).toContain("[image image/png omitted]");
 		expect(transcript).not.toContain("base64-image-data");
 	});
@@ -78,7 +76,7 @@ describe("formatCursorToolTranscript MCP and web", () => {
 		const toolCall = { name: "mcp", args: { toolName: "empty" }, result };
 		const display = buildCursorPiToolDisplay(toolCall);
 		expect(display.args.activitySummary).toBe("empty");
-		expect(display.result.content[0].text).toBe('empty\n\n{"content":[]}');
+		expect(display.result.content[0]?.text).toBe('empty\n\n{"content":[]}');
 		expect(formatCursorToolTranscript(toolCall)).toBe('empty\n\n{"content":[]}\n');
 	});
 
@@ -88,7 +86,7 @@ describe("formatCursorToolTranscript MCP and web", () => {
 		const toolCall = { name: "mcp", args: { toolName: "remote" }, result };
 		const display = buildCursorPiToolDisplay(toolCall);
 		expect(display.args.activitySummary).toBe("remote · failed remotely");
-		expect(display.result.content[0].text).toBe("remote\n\n[tool error]\nfailed remotely");
+		expect(display.result.content[0]?.text).toBe("remote\n\n[tool error]\nfailed remotely");
 		expect(formatCursorToolTranscript(toolCall)).toBe("remote\n\n[tool error]\nfailed remotely\n");
 	});
 
@@ -107,12 +105,23 @@ describe("formatCursorToolTranscript MCP and web", () => {
 
 		expect(display).toMatchObject({
 			toolName: CURSOR_REPLAY_ACTIVITY_TOOL_NAME,
-			args: { query: "main entrypoint", activityTitle: "Cursor semantic search", activitySummary: "main entrypoint (1 dir)" },
-			result: { details: { variant: "activity", sourceToolName: "semSearch", title: "Cursor semantic search", summary: "main entrypoint (1 dir)" } },
+			args: {
+				query: "main entrypoint",
+				activityTitle: "Cursor semantic search",
+				activitySummary: "main entrypoint (1 dir)",
+			},
+			result: {
+				details: {
+					variant: "activity",
+					sourceToolName: "semSearch",
+					title: "Cursor semantic search",
+					summary: "main entrypoint (1 dir)",
+				},
+			},
 			isError: false,
 		});
-		expect(display.result.content[0].text).toContain(results);
-		expect(display.result.content[0].text).not.toContain('"results"');
+		expect(display.result.content[0]?.text).toContain(results);
+		expect(display.result.content[0]?.text).not.toContain('"results"');
 		expect(transcript).toContain("semSearch main entrypoint");
 		expect(transcript).toContain(results);
 		expect(transcript).not.toContain('"results"');
@@ -140,7 +149,11 @@ describe("formatCursorToolTranscript MCP and web", () => {
 				args: { mode: "SAVE_RECORDING" },
 				result: {
 					status: "success",
-					value: { path: "/repo/.cursor/recordings/demo.webm", recordingDurationMs: 4200, wasPriorRecordingCancelled: false },
+					value: {
+						path: "/repo/.cursor/recordings/demo.webm",
+						recordingDurationMs: 4200,
+						wasPriorRecordingCancelled: false,
+					},
 				},
 			},
 			{ cwd: "/repo" },
@@ -175,8 +188,8 @@ describe("formatCursorToolTranscript MCP and web", () => {
 			},
 			isError: false,
 		});
-		expect(display.result.content[0].text).toContain("Recording: .cursor/recordings/demo.webm");
-		expect(display.result.content[0].text).toContain("Duration: 4.2s");
+		expect(display.result.content[0]?.text).toContain("Recording: .cursor/recordings/demo.webm");
+		expect(display.result.content[0]?.text).toContain("Duration: 4.2s");
 		expect(transcript).toContain("recordScreen save recording");
 		expect(transcript).not.toContain('"recordingDurationMs"');
 	});
@@ -196,7 +209,11 @@ describe("formatCursorToolTranscript MCP and web", () => {
 
 		expect(display).toMatchObject({
 			toolName: CURSOR_REPLAY_ACTIVITY_TOOL_NAME,
-			args: { prompt: "Small badge", activityTitle: "Cursor image generation", activitySummary: "/Users/example/.cursor/projects/repo/assets/badge.png" },
+			args: {
+				prompt: "Small badge",
+				activityTitle: "Cursor image generation",
+				activitySummary: "/Users/example/.cursor/projects/repo/assets/badge.png",
+			},
 			result: {
 				details: {
 					variant: "generateImage",
@@ -208,8 +225,10 @@ describe("formatCursorToolTranscript MCP and web", () => {
 			},
 			isError: false,
 		});
-		expect(display.result.content[0].text).toContain("Saved image: /Users/example/.cursor/projects/repo/assets/badge.png");
-		expect(display.result.content[0].text).not.toContain("base64-image-data");
+		expect(display.result.content[0]?.text).toContain(
+			"Saved image: /Users/example/.cursor/projects/repo/assets/badge.png",
+		);
+		expect(display.result.content[0]?.text).not.toContain("base64-image-data");
 		expect(display.result.details).not.toHaveProperty("title");
 	});
 });

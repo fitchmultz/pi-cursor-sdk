@@ -1,5 +1,16 @@
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	readdirSync,
+	rmSync,
+	statSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,18 +47,15 @@ import {
 	updateCursorSdkConfig,
 } from "../src/cursor-config.js";
 
-function runConfigWriter(
-	path: string,
-	gatePath: string,
-	key: string,
-) {
-	const child = spawn(
-		process.execPath,
-		[resolve("test/fixtures/cursor-config-writer.mjs"), path, gatePath, key],
-	);
+function runConfigWriter(path: string, gatePath: string, key: string) {
+	const child = spawn(process.execPath, [resolve("test/fixtures/cursor-config-writer.mjs"), path, gatePath, key]);
 	let output = "";
-	child.stdout?.on("data", (chunk) => { output += chunk; });
-	child.stderr?.on("data", (chunk) => { output += chunk; });
+	child.stdout?.on("data", (chunk) => {
+		output += chunk;
+	});
+	child.stderr?.on("data", (chunk) => {
+		output += chunk;
+	});
 	const result = new Promise<{ code: number | null; output: string }>((done, reject) => {
 		child.on("error", reject);
 		child.on("close", (code) => done({ code, output }));
@@ -81,7 +89,9 @@ describe("Cursor SDK config resolver", () => {
 		expect(resolveCursorTeamId({ PI_CURSOR_TEAM_ID: "  " }, path)).toBe(23);
 		expect(resolveCursorTeamId({ PI_CURSOR_TEAM_ID: " 42 " }, path)).toBe(42);
 		for (const value of ["oops", "2x", "1e3", "+1", "0x10", "0", "-1", "1.5", "9007199254740992"]) {
-			expect(() => resolveCursorTeamId({ PI_CURSOR_TEAM_ID: value }, path)).toThrow(/PI_CURSOR_TEAM_ID.*positive safe integer/);
+			expect(() => resolveCursorTeamId({ PI_CURSOR_TEAM_ID: value }, path)).toThrow(
+				/PI_CURSOR_TEAM_ID.*positive safe integer/,
+			);
 		}
 		writeFileSync(path, '{"teamId": 23,}');
 		expect(() => resolveCursorTeamId({}, path)).toThrow(/Invalid JSON in Cursor SDK config/);
@@ -98,16 +108,35 @@ describe("Cursor SDK config resolver", () => {
 	});
 
 	it("validates named subagents individually without forwarding unsupported fields", () => {
-		const valid = { description: " Review ", prompt: " Be thorough ", model: " inherit ", thinking: "max", fast: false, mcpServers: ["secret"] };
-		const parsed = parseCursorSdkConfig({ subagents: {
-			reviewer: valid, constructor: valid, toString: valid,
-			optional: { description: "D", prompt: "P", model: 1, thinking: "ultra", fast: "true" },
-			"bad name": valid, ["a".repeat(65)]: valid, "1start": valid,
-			empty: { description: " ", prompt: "P" }, missing: { description: "D" }, array: [], nil: null,
-		} });
+		const valid = {
+			description: " Review ",
+			prompt: " Be thorough ",
+			model: " inherit ",
+			thinking: "max",
+			fast: false,
+			mcpServers: ["secret"],
+		};
+		const parsed = parseCursorSdkConfig({
+			subagents: {
+				reviewer: valid,
+				constructor: valid,
+				toString: valid,
+				optional: { description: "D", prompt: "P", model: 1, thinking: "ultra", fast: "true" },
+				"bad name": valid,
+				["a".repeat(65)]: valid,
+				"1start": valid,
+				empty: { description: " ", prompt: "P" },
+				missing: { description: "D" },
+				array: [],
+				nil: null,
+			},
+		});
 		const expected = { description: "Review", prompt: "Be thorough", model: "inherit", thinking: "max", fast: false };
 		expect(parsed?.subagents).toEqual({
-			reviewer: expected, constructor: expected, toString: expected, optional: { description: "D", prompt: "P" },
+			reviewer: expected,
+			constructor: expected,
+			toString: expected,
+			optional: { description: "D", prompt: "P" },
 		});
 		expect(Object.hasOwn(parsed!.subagents!, "constructor")).toBe(true);
 	});
@@ -116,19 +145,33 @@ describe("Cursor SDK config resolver", () => {
 		const user = { subagents: { userAgent: { description: "D", prompt: "P" } } };
 		const project = { subagents: { projectAgent: { description: "Other", prompt: "P" } } };
 		expect(resolveCursorSdkConfig({ env: {}, user, project }).subagents).toEqual({
-			value: project.subagents, source: "project", trustLevel: "trusted-project",
+			value: project.subagents,
+			source: "project",
+			trustLevel: "trusted-project",
 		});
 		for (const project of [{ subagents: {} }, { subagents: { invalid: { description: "", prompt: "P" } } }]) {
-			expect(resolveCursorSdkConfig({ env: {}, user, project: parseCursorSdkConfig(project) }).subagents.value).toEqual(user.subagents);
+			expect(resolveCursorSdkConfig({ env: {}, user, project: parseCursorSdkConfig(project) }).subagents.value).toEqual(
+				user.subagents,
+			);
 		}
-		expect(resolveCursorSdkConfig({ env: { PI_CURSOR_SUBAGENTS: JSON.stringify(project.subagents) }, cli: project, session: project, builtIn: project }).subagents.value).toBeUndefined();
+		expect(
+			resolveCursorSdkConfig({
+				env: { PI_CURSOR_SUBAGENTS: JSON.stringify(project.subagents) },
+				cli: project,
+				session: project,
+				builtIn: project,
+			}).subagents.value,
+		).toBeUndefined();
 
 		updateCursorSdkConfig(getCursorSdkUserConfigPath(agentDir), () => user, { newFileMode: 0o600 });
 		updateCursorSdkConfig(getCursorSdkProjectConfigPath(cwd), () => project);
 		const loaded = loadCursorSdkConfig({ cwd, agentDir, projectTrusted: false });
 		expect(resolveCursorSdkConfig({ env: {}, ...loaded }).subagents.value).toEqual(user.subagents);
-		expect(resolveCursorSdkConfig({ env: {}, ...loadCursorSdkConfig({ cwd, agentDir, projectTrusted: true }) }).subagents.value).toEqual(project.subagents);
-		updateCursorSdkConfig(getCursorSdkUserConfigPath(agentDir), current => ({
+		expect(
+			resolveCursorSdkConfig({ env: {}, ...loadCursorSdkConfig({ cwd, agentDir, projectTrusted: true }) }).subagents
+				.value,
+		).toEqual(project.subagents);
+		updateCursorSdkConfig(getCursorSdkUserConfigPath(agentDir), (current) => ({
 			...mergeCursorSdkConfigForUpdate(current, { runtime: "local", local: { useHttp1ForAgent: true } }),
 			fastDefaults: { "composer-2": false },
 		}));
@@ -139,7 +182,11 @@ describe("Cursor SDK config resolver", () => {
 		const user = { runtime: "cloud" as const };
 		const project = { runtime: "local" as const };
 
-		expect(resolveCursorSdkConfig({ user }).runtime).toMatchObject({ value: "cloud", source: "user", trustLevel: "user" });
+		expect(resolveCursorSdkConfig({ user }).runtime).toMatchObject({
+			value: "cloud",
+			source: "user",
+			trustLevel: "user",
+		});
 		expect(resolveCursorSdkConfig({ user, project }).runtime).toMatchObject({
 			value: "local",
 			source: "project",
@@ -150,14 +197,19 @@ describe("Cursor SDK config resolver", () => {
 			source: "environment",
 		});
 		expect(
-			resolveCursorSdkConfig({ cli: { runtime: "local" }, env: { [CURSOR_RUNTIME_ENV]: "cloud" }, user, project }).runtime,
+			resolveCursorSdkConfig({ cli: { runtime: "local" }, env: { [CURSOR_RUNTIME_ENV]: "cloud" }, user, project })
+				.runtime,
 		).toMatchObject({ value: "local", source: "cli", trustLevel: "one-shot" });
 		expect(resolveCursorSdkConfig().runtime).toMatchObject({ value: "local", source: "builtin" });
-		expect(resolveCursorSdkConfig({ session: { runtime: "cloud" }, project: { runtime: "local" } }).runtime).toMatchObject({
+		expect(
+			resolveCursorSdkConfig({ session: { runtime: "cloud" }, project: { runtime: "local" } }).runtime,
+		).toMatchObject({
 			value: "cloud",
 			source: "session",
 		});
-		expect(resolveCursorSdkConfig({ env: { [CURSOR_RUNTIME_ENV]: "local" }, session: { runtime: "cloud" } }).runtime).toMatchObject({
+		expect(
+			resolveCursorSdkConfig({ env: { [CURSOR_RUNTIME_ENV]: "local" }, session: { runtime: "cloud" } }).runtime,
+		).toMatchObject({
 			value: "local",
 			source: "environment",
 		});
@@ -200,42 +252,59 @@ describe("Cursor SDK config resolver", () => {
 		const layers = { env: {}, cli: other, project: other, session: other, builtIn: other };
 		expect(resolveCursorSdkConfig(layers).local.storeRoot).toMatchObject({ value: undefined, source: "builtin" });
 		const user = { local: { storeRoot: join(root, "user") } };
-		expect(resolveCursorSdkConfig({ ...layers, user }).local.storeRoot).toMatchObject({ value: user.local.storeRoot, source: "user" });
-		expect(resolveCursorSdkConfig({ ...layers, user, env: { [CURSOR_STATE_ROOT_ENV]: "relative/invalid" } }).local.storeRoot)
-			.toMatchObject({ value: "relative/invalid", source: "environment" });
-		expect(resolveCursorSdkConfig({ ...layers, user, env: { [CURSOR_STATE_ROOT_ENV]: "  " } }).local.storeRoot)
-			.toMatchObject({ value: user.local.storeRoot, source: "user" });
+		expect(resolveCursorSdkConfig({ ...layers, user }).local.storeRoot).toMatchObject({
+			value: user.local.storeRoot,
+			source: "user",
+		});
+		expect(
+			resolveCursorSdkConfig({ ...layers, user, env: { [CURSOR_STATE_ROOT_ENV]: "relative/invalid" } }).local.storeRoot,
+		).toMatchObject({ value: "relative/invalid", source: "environment" });
+		expect(
+			resolveCursorSdkConfig({ ...layers, user, env: { [CURSOR_STATE_ROOT_ENV]: "  " } }).local.storeRoot,
+		).toMatchObject({ value: user.local.storeRoot, source: "user" });
 		const path = getCursorSdkUserConfigPath(agentDir);
 		updateCursorSdkConfig(path, () => ({ local: { storeRoot: "~/invalid" } }), { newFileMode: 0o600 });
-		updateCursorSdkConfig(path, current => mergeCursorSdkConfigForUpdate(current, { local: { resume: false } }));
-		expect(resolveCursorSdkConfig({ env: {}, user: loadCursorSdkUserConfig(path) }).local.storeRoot)
-			.toMatchObject({ value: "~/invalid", source: "user" });
+		updateCursorSdkConfig(path, (current) => mergeCursorSdkConfigForUpdate(current, { local: { resume: false } }));
+		expect(resolveCursorSdkConfig({ env: {}, user: loadCursorSdkUserConfig(path) }).local.storeRoot).toMatchObject({
+			value: "~/invalid",
+			source: "user",
+		});
 		expect(existsSync(join(root, "user"))).toBe(false);
 	});
 
 	it("rejects invalid explicit CLI and env runtime and cloud-context overrides before lower layers", () => {
-		expect(() => resolveCursorSdkConfig({
-			cli: { runtime: "remote" },
-			env: { [CURSOR_RUNTIME_ENV]: "cloud" },
-		})).toThrow('Invalid --cursor-runtime "remote". Use "local" or "cloud".');
-		expect(() => resolveCursorSdkConfig({
-			cli: { cloud: { contextHandoff: "reuse" } },
-			user: { cloud: { contextHandoff: "bootstrap" } },
-		})).toThrow('Invalid --cursor-cloud-context "reuse". Use "never", "fresh", or "bootstrap".');
-		expect(() => resolveCursorSdkConfig({
-			env: { [CURSOR_RUNTIME_ENV]: "remote" },
-			user: { runtime: "cloud" },
-		})).toThrow('Invalid PI_CURSOR_RUNTIME "remote". Use "local" or "cloud".');
-		expect(() => resolveCursorSdkConfig({
-			env: { [CURSOR_CLOUD_CONTEXT_ENV]: "reuse" },
-			user: { runtime: "cloud", cloud: { contextHandoff: "bootstrap" } },
-		})).toThrow('Invalid PI_CURSOR_CLOUD_CONTEXT "reuse". Use "never", "fresh", or "bootstrap".');
+		expect(() =>
+			resolveCursorSdkConfig({
+				cli: { runtime: "remote" },
+				env: { [CURSOR_RUNTIME_ENV]: "cloud" },
+			}),
+		).toThrow('Invalid --cursor-runtime "remote". Use "local" or "cloud".');
+		expect(() =>
+			resolveCursorSdkConfig({
+				cli: { cloud: { contextHandoff: "reuse" } },
+				user: { cloud: { contextHandoff: "bootstrap" } },
+			}),
+		).toThrow('Invalid --cursor-cloud-context "reuse". Use "never", "fresh", or "bootstrap".');
+		expect(() =>
+			resolveCursorSdkConfig({
+				env: { [CURSOR_RUNTIME_ENV]: "remote" },
+				user: { runtime: "cloud" },
+			}),
+		).toThrow('Invalid PI_CURSOR_RUNTIME "remote". Use "local" or "cloud".');
+		expect(() =>
+			resolveCursorSdkConfig({
+				env: { [CURSOR_CLOUD_CONTEXT_ENV]: "reuse" },
+				user: { runtime: "cloud", cloud: { contextHandoff: "bootstrap" } },
+			}),
+		).toThrow('Invalid PI_CURSOR_CLOUD_CONTEXT "reuse". Use "never", "fresh", or "bootstrap".');
 	});
 
 	it("rejects a nonempty cloud env request when every name is malformed or forbidden", () => {
-		expect(() => resolveCursorSdkConfig({
-			env: { [CURSOR_CLOUD_ENV_ENV]: "bad-name,CURSOR_SECRET,9INVALID" },
-		})).toThrow("Invalid PI_CURSOR_CLOUD_ENV: no valid environment variable names were requested.");
+		expect(() =>
+			resolveCursorSdkConfig({
+				env: { [CURSOR_CLOUD_ENV_ENV]: "bad-name,CURSOR_SECRET,9INVALID" },
+			}),
+		).toThrow("Invalid PI_CURSOR_CLOUD_ENV: no valid environment variable names were requested.");
 	});
 
 	it("loads cloud PR controls from user JSON", () => {
@@ -257,7 +326,9 @@ describe("Cursor SDK config resolver", () => {
 		expect(cursorFastDefaultsFromConfig(config)).toEqual(new Map([["composer-2", false]]));
 
 		const savedPath = join(agentDir, "saved-cursor-sdk.json");
-		updateCursorSdkConfig(savedPath, () => ({ ...config, fastDefaults: { "composer-2": true } }), { newFileMode: 0o600 });
+		updateCursorSdkConfig(savedPath, () => ({ ...config, fastDefaults: { "composer-2": true } }), {
+			newFileMode: 0o600,
+		});
 		expect(JSON.parse(readFileSync(savedPath, "utf-8"))).toEqual({ fastDefaults: { "composer-2": true } });
 		expect(statSync(savedPath).mode & 0o777).toBe(0o600);
 	});
@@ -293,11 +364,21 @@ describe("Cursor SDK config resolver", () => {
 	});
 
 	it("preserves current fast precedence through the resolver", () => {
-		expect(resolveCursorFastDefault({ cliForceFast: true, aliasOverride: false, sessionValue: false, userValue: false, modelDefault: false })).toMatchObject({
+		expect(
+			resolveCursorFastDefault({
+				cliForceFast: true,
+				aliasOverride: false,
+				sessionValue: false,
+				userValue: false,
+				modelDefault: false,
+			}),
+		).toMatchObject({
 			value: true,
 			source: "cli",
 		});
-		expect(resolveCursorFastDefault({ aliasOverride: false, sessionValue: true, userValue: true, modelDefault: true })).toMatchObject({
+		expect(
+			resolveCursorFastDefault({ aliasOverride: false, sessionValue: true, userValue: true, modelDefault: true }),
+		).toMatchObject({
 			value: false,
 			source: "model-alias",
 		});
@@ -305,7 +386,10 @@ describe("Cursor SDK config resolver", () => {
 			value: false,
 			source: "session",
 		});
-		expect(resolveCursorFastDefault({ userValue: false, modelDefault: true })).toMatchObject({ value: false, source: "user" });
+		expect(resolveCursorFastDefault({ userValue: false, modelDefault: true })).toMatchObject({
+			value: false,
+			source: "user",
+		});
 		expect(resolveCursorFastDefault({ modelDefault: true })).toMatchObject({ value: true, source: "builtin" });
 	});
 
@@ -315,7 +399,10 @@ describe("Cursor SDK config resolver", () => {
 		writeFileSync(projectPath, JSON.stringify({ runtime: "cloud" }));
 
 		expect(loadCursorSdkConfig({ cwd, agentDir, projectTrusted: false })).toEqual({ user: {} });
-		expect(loadCursorSdkConfig({ cwd, agentDir, projectTrusted: true })).toEqual({ user: {}, project: { runtime: "cloud" } });
+		expect(loadCursorSdkConfig({ cwd, agentDir, projectTrusted: true })).toEqual({
+			user: {},
+			project: { runtime: "cloud" },
+		});
 	});
 
 	it("serializes two process writers without losing unrelated fields", async () => {
@@ -324,18 +411,23 @@ describe("Cursor SDK config resolver", () => {
 		const first = runConfigWriter(path, gatePath, "writerA");
 		const second = runConfigWriter(path, gatePath, "writerB");
 		try {
-			await vi.waitFor(() => {
-				const output = `${first.output()}${second.output()}`;
-				expect(existsSync(`${gatePath}.writerA.started`), output).toBe(true);
-				expect(existsSync(`${gatePath}.writerB.started`), output).toBe(true);
-				expect(
-					Number(existsSync(`${gatePath}.writerA.ready`)) + Number(existsSync(`${gatePath}.writerB.ready`)),
-					output,
-				).toBe(1);
-			}, { timeout: 20_000, interval: 20 });
+			await vi.waitFor(
+				() => {
+					const output = `${first.output()}${second.output()}`;
+					expect(existsSync(`${gatePath}.writerA.started`), output).toBe(true);
+					expect(existsSync(`${gatePath}.writerB.started`), output).toBe(true);
+					expect(
+						Number(existsSync(`${gatePath}.writerA.ready`)) + Number(existsSync(`${gatePath}.writerB.ready`)),
+						output,
+					).toBe(1);
+				},
+				{ timeout: 20_000, interval: 20 },
+			);
 			writeFileSync(gatePath, "go");
 			const results = await Promise.all([first.result, second.result]);
-			for (const result of results) expect(result.code, result.output).toBe(0);
+			for (const result of results) {
+				expect(result.code, result.output).toBe(0);
+			}
 			expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ writerA: true, writerB: true });
 			expect(existsSync(`${path}.lock`)).toBe(false);
 		} finally {
@@ -375,7 +467,11 @@ describe("Cursor SDK config resolver", () => {
 		const path = getCursorSdkUserConfigPath(agentDir);
 		mkdirSync(agentDir, { recursive: true });
 		writeFileSync(path, '{"runtime":"local"}\n');
-		expect(() => updateCursorSdkConfig(path, () => { throw new Error("update failed"); })).toThrow("update failed");
+		expect(() =>
+			updateCursorSdkConfig(path, () => {
+				throw new Error("update failed");
+			}),
+		).toThrow("update failed");
 		expect(readFileSync(path, "utf8")).toBe('{"runtime":"local"}\n');
 		expect(existsSync(`${path}.lock`)).toBe(false);
 
@@ -385,16 +481,18 @@ describe("Cursor SDK config resolver", () => {
 		expect(existsSync(`${path}.lock`)).toBe(false);
 
 		writeFileSync(path, "[]");
-		expect(() => updateCursorSdkConfig(path, current => current)).toThrow("expected a JSON object");
+		expect(() => updateCursorSdkConfig(path, (current) => current)).toThrow("expected a JSON object");
 		expect(readFileSync(path, "utf8")).toBe("[]");
 		expect(existsSync(`${path}.lock`)).toBe(false);
 
-		writeFileSync(path, '{}\n');
-		expect(() => updateCursorSdkConfig(path, (current) => {
-			rmSync(path);
-			mkdirSync(path);
-			return { ...current, runtime: "cloud" };
-		})).toThrow();
+		writeFileSync(path, "{}\n");
+		expect(() =>
+			updateCursorSdkConfig(path, (current) => {
+				rmSync(path);
+				mkdirSync(path);
+				return { ...current, runtime: "cloud" };
+			}),
+		).toThrow();
 		expect(existsSync(`${path}.lock`)).toBe(false);
 		expect(readdirSync(agentDir).filter((name) => name.includes(".tmp"))).toEqual([]);
 	});
@@ -471,20 +569,25 @@ describe("Cursor SDK config resolver", () => {
 	it.each(["autoCreatePR", "skipReviewerRequest"] as const)(
 		"resolves %s through CLI, environment, session, user, and excludes project scope",
 		(control) => {
-			const envName = control === "autoCreatePR" ? CURSOR_CLOUD_AUTO_CREATE_PR_ENV : CURSOR_CLOUD_SKIP_REVIEWER_REQUEST_ENV;
+			const envName =
+				control === "autoCreatePR" ? CURSOR_CLOUD_AUTO_CREATE_PR_ENV : CURSOR_CLOUD_SKIP_REVIEWER_REQUEST_ENV;
 			expect(resolveCursorSdkConfig({ env: {}, user: { cloud: { [control]: true } } }).cloud[control]).toMatchObject({
 				value: true,
 				source: "user",
 			});
-			expect(resolveCursorSdkConfig({
-				env: {},
-				session: { cloud: { [control]: true } },
-				user: { cloud: { [control]: true } },
-			}).cloud[control]).toMatchObject({ value: true, source: "session" });
-			expect(resolveCursorSdkConfig({
-				env: { [envName]: "1" },
-				session: { cloud: { [control]: true } },
-			}).cloud[control]).toMatchObject({ value: true, source: "environment" });
+			expect(
+				resolveCursorSdkConfig({
+					env: {},
+					session: { cloud: { [control]: true } },
+					user: { cloud: { [control]: true } },
+				}).cloud[control],
+			).toMatchObject({ value: true, source: "session" });
+			expect(
+				resolveCursorSdkConfig({
+					env: { [envName]: "1" },
+					session: { cloud: { [control]: true } },
+				}).cloud[control],
+			).toMatchObject({ value: true, source: "environment" });
 			const denied = resolveCursorSdkConfig({
 				env: { [envName]: "1" },
 				user: { cloud: { [control]: false } },
@@ -498,10 +601,12 @@ describe("Cursor SDK config resolver", () => {
 			}).cloud[control];
 			expect(cliOverride).toMatchObject({ value: true, source: "cli" });
 			expect(cliOverride).not.toHaveProperty("cappedBy");
-			expect(resolveCursorSdkConfig({ env: {}, project: { cloud: { [control]: true } } }).cloud[control]).toMatchObject({
-				value: false,
-				source: "builtin",
-			});
+			expect(resolveCursorSdkConfig({ env: {}, project: { cloud: { [control]: true } } }).cloud[control]).toMatchObject(
+				{
+					value: false,
+					source: "builtin",
+				},
+			);
 		},
 	);
 
@@ -592,7 +697,7 @@ describe("Cursor SDK config resolver", () => {
 		const path = getCursorSdkUserConfigPath(agentDir);
 		writeFileSync(path, `${JSON.stringify({ cloud: { environment: { type: "poll" } } }, null, 2)}\n`);
 
-		updateCursorSdkConfig(path, current => mergeCursorSdkConfigForUpdate(current, { runtime: "cloud" }));
+		updateCursorSdkConfig(path, (current) => mergeCursorSdkConfigForUpdate(current, { runtime: "cloud" }));
 
 		expect(JSON.parse(readFileSync(path, "utf8")).cloud.environment).toEqual({ type: "poll" });
 		expect(loadCursorSdkUserConfig(path).cloud?.environment).toEqual({ type: "poll" });
@@ -601,7 +706,11 @@ describe("Cursor SDK config resolver", () => {
 	it("merges nested cursor sdk config", () => {
 		expect(
 			mergeCursorSdkConfigForUpdate(
-				{ runtime: "local", cloud: { repo: "repo", environment: { type: "pool" }, acknowledged: false }, local: { sandboxOptions: { enabled: true } } },
+				{
+					runtime: "local",
+					cloud: { repo: "repo", environment: { type: "pool" }, acknowledged: false },
+					local: { sandboxOptions: { enabled: true } },
+				},
 				{ runtime: "cloud", cloud: { environment: { name: "gpu" }, acknowledged: true }, local: { autoReview: true } },
 			),
 		).toEqual({
@@ -639,10 +748,22 @@ describe("Cursor SDK config resolver", () => {
 	it("lets a project request sandboxing but never opt out for the user", () => {
 		const project = { local: { sandboxOptions: { enabled: false } } };
 		const user = { local: { sandbox: true } };
-		expect(resolveCursorSdkConfig({ env: {}, project }).local.sandboxEnabled).toMatchObject({ value: undefined, source: "builtin" });
-		expect(resolveCursorSdkConfig({ env: {}, project, user }).local.sandboxEnabled).toMatchObject({ value: true, source: "user" });
-		expect(resolveCursorSdkConfig({ env: {}, project: user, user: project }).local.sandboxEnabled).toMatchObject({ value: true, source: "project" });
-		expect(resolveCursorSdkConfig({ env: {}, user: project }).local.sandboxEnabled).toMatchObject({ value: false, source: "user" });
+		expect(resolveCursorSdkConfig({ env: {}, project }).local.sandboxEnabled).toMatchObject({
+			value: undefined,
+			source: "builtin",
+		});
+		expect(resolveCursorSdkConfig({ env: {}, project, user }).local.sandboxEnabled).toMatchObject({
+			value: true,
+			source: "user",
+		});
+		expect(resolveCursorSdkConfig({ env: {}, project: user, user: project }).local.sandboxEnabled).toMatchObject({
+			value: true,
+			source: "project",
+		});
+		expect(resolveCursorSdkConfig({ env: {}, user: project }).local.sandboxEnabled).toMatchObject({
+			value: false,
+			source: "user",
+		});
 	});
 
 	it("resolves local safety controls by CLI, env, project, user, built-in order", () => {
@@ -653,13 +774,24 @@ describe("Cursor SDK config resolver", () => {
 		expect(resolveCursorSdkConfig().local.force).toMatchObject({ value: false, source: "builtin" });
 		expect(resolveCursorSdkConfig().local.resume).toMatchObject({ value: true, source: "builtin" });
 		expect(resolveCursorSdkConfig({ user }).local.sandboxEnabled).toMatchObject({ value: true, source: "user" });
-		expect(resolveCursorSdkConfig({ env: {}, user, project }).local.sandboxEnabled).toMatchObject({ value: true, source: "user" });
-		expect(resolveCursorSdkConfig({ user, project }).local.autoReview).toMatchObject({ value: false, source: "project" });
+		expect(resolveCursorSdkConfig({ env: {}, user, project }).local.sandboxEnabled).toMatchObject({
+			value: true,
+			source: "user",
+		});
+		expect(resolveCursorSdkConfig({ user, project }).local.autoReview).toMatchObject({
+			value: false,
+			source: "project",
+		});
 		expect(resolveCursorSdkConfig({ user, project }).local.force).toMatchObject({ value: false, source: "builtin" });
 		expect(resolveCursorSdkConfig({ user, project }).local.resume).toMatchObject({ value: false, source: "project" });
 		expect(
 			resolveCursorSdkConfig({
-				env: { [CURSOR_AUTO_REVIEW_ENV]: "1", [CURSOR_SANDBOX_ENV]: "true", [CURSOR_LOCAL_FORCE_ENV]: "1", [CURSOR_LOCAL_RESUME_ENV]: "1" },
+				env: {
+					[CURSOR_AUTO_REVIEW_ENV]: "1",
+					[CURSOR_SANDBOX_ENV]: "true",
+					[CURSOR_LOCAL_FORCE_ENV]: "1",
+					[CURSOR_LOCAL_RESUME_ENV]: "1",
+				},
 				user,
 				project,
 			}).local,
@@ -672,7 +804,12 @@ describe("Cursor SDK config resolver", () => {
 		expect(
 			resolveCursorSdkConfig({
 				cli: { local: { autoReview: false, sandboxOptions: { enabled: false }, force: false, resume: false } },
-				env: { [CURSOR_AUTO_REVIEW_ENV]: "1", [CURSOR_SANDBOX_ENV]: "1", [CURSOR_LOCAL_FORCE_ENV]: "1", [CURSOR_LOCAL_RESUME_ENV]: "1" },
+				env: {
+					[CURSOR_AUTO_REVIEW_ENV]: "1",
+					[CURSOR_SANDBOX_ENV]: "1",
+					[CURSOR_LOCAL_FORCE_ENV]: "1",
+					[CURSOR_LOCAL_RESUME_ENV]: "1",
+				},
 				user,
 				project,
 			}).local,

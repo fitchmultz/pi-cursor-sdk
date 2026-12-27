@@ -2,7 +2,7 @@ import { scheduler } from "node:timers/promises";
 import type { SDKAgent } from "@cursor/sdk";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { makeAssistantMessage, makeContext, makeModel } from "./helpers/pi-harness.js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { Type } from "typebox";
 import { createBridgePiHarness, createTestToolInfo, getCursorPiBridgeMcpUrl } from "./helpers/pi-harness.js";
@@ -83,16 +83,26 @@ function makeCoordinator(options: { scopeKey?: string; idleDisposeMs?: number } 
 
 const liveRunsToRelease: CursorLiveRun[] = [];
 
-function startRun(coordinator: ReturnType<typeof makeCoordinator>["coordinator"], options: { id?: string; scopeKey?: string; bridgeRun?: CursorPiToolBridgeRun; sessionBridgeRun?: CursorPiToolBridgeRun } = {}): CursorLiveRun {
+function startRun(
+	coordinator: ReturnType<typeof makeCoordinator>["coordinator"],
+	options: {
+		id?: string;
+		scopeKey?: string;
+		bridgeRun?: CursorPiToolBridgeRun;
+		sessionBridgeRun?: CursorPiToolBridgeRun;
+	} = {},
+): CursorLiveRun {
 	const run = coordinator.start({
 		id: options.id ?? "cursor-replay-1",
 		agent: makeAgent(),
-		bridgeRun: options.bridgeRun,
-		sessionBridgeRun: options.sessionBridgeRun,
-		sessionAgentScopeKey: options.scopeKey,
+		...(options.bridgeRun && { bridgeRun: options.bridgeRun }),
+		...(options.sessionBridgeRun && { sessionBridgeRun: options.sessionBridgeRun }),
+		...(options.scopeKey !== undefined && { sessionAgentScopeKey: options.scopeKey }),
 		promptInputTokens: 12,
 	});
-	if (coordinator === cursorLiveRuns) liveRunsToRelease.push(run);
+	if (coordinator === cursorLiveRuns) {
+		liveRunsToRelease.push(run);
+	}
 	return run;
 }
 
@@ -102,7 +112,9 @@ function replayIdFromToolCallId(toolCallId: string): string | undefined {
 
 describe("cursor live run coordinator", () => {
 	afterEach(async () => {
-		for (const run of liveRunsToRelease.splice(0)) await cursorLiveRuns.release(run);
+		for (const run of liveRunsToRelease.splice(0)) {
+			await cursorLiveRuns.release(run);
+		}
 		resetCursorNativeReplayIdleDisposeMs();
 		vi.unstubAllEnvs();
 		vi.useRealTimers();
@@ -178,7 +190,14 @@ describe("cursor live run coordinator", () => {
 		const run = startRun(coordinator, { id: "cursor-replay-1" });
 		const context = makeContext([
 			{ role: "user", content: "run a tool", timestamp: 1 },
-			{ role: "toolResult", toolCallId: "cursor-replay-1-tool-1", toolName: "read", content: [], isError: false, timestamp: 2 },
+			{
+				role: "toolResult",
+				toolCallId: "cursor-replay-1-tool-1",
+				toolName: "read",
+				content: [],
+				isError: false,
+				timestamp: 2,
+			},
 			{ role: "user", content: "and summarize it", timestamp: 3 },
 		]);
 
@@ -187,7 +206,9 @@ describe("cursor live run coordinator", () => {
 
 		await coordinator.release(run);
 
-		expect(coordinator.getPendingFromContext(context, replayIdFromToolCallId, run.sessionAgentScopeKey)).toBeUndefined();
+		expect(
+			coordinator.getPendingFromContext(context, replayIdFromToolCallId, run.sessionAgentScopeKey),
+		).toBeUndefined();
 	});
 
 	it("drops bridge events whose pending call expired before tool emission", () => {
@@ -239,18 +260,11 @@ describe("cursor live run coordinator", () => {
 		const stream = createAssistantMessageEventStream();
 		const push = vi.spyOn(stream, "push");
 
-		const outcome = await drainCursorLiveRunTurn(
-			stream,
-			makeAssistantMessage(""),
-			makeModel(),
-			makeContext(),
-			run,
-			0,
-		);
+		const outcome = await drainCursorLiveRunTurn(stream, makeAssistantMessage(""), makeModel(), makeContext(), run, 0);
 
 		expect(outcome).toBe("terminal");
 		expect(push.mock.calls.map(([event]) => event.type)).not.toContain("toolcall_start");
-		expect(push.mock.calls.flatMap(([event]) => event.type === "done" ? [event.reason] : [])).toEqual(["stop"]);
+		expect(push.mock.calls.flatMap(([event]) => (event.type === "done" ? [event.reason] : []))).toEqual(["stop"]);
 	});
 
 	it("indexes active runs per scope without letting an older release clear a newer run", async () => {
@@ -321,7 +335,13 @@ describe("cursor live run coordinator", () => {
 		const stream = createAssistantMessageEventStream();
 		const push = vi.spyOn(stream, "push");
 		const preSend = drainExistingCursorLiveRunBeforeSend(
-			stream, makeAssistantMessage(""), makeModel(), makeContext(), undefined, undefined, "released-while-queued",
+			stream,
+			makeAssistantMessage(""),
+			makeModel(),
+			makeContext(),
+			undefined,
+			undefined,
+			"released-while-queued",
 		);
 
 		holderExit.resolve();
@@ -341,20 +361,32 @@ describe("cursor live run coordinator", () => {
 		const ack = Promise.withResolvers<"revert_to_followup">();
 		cursorLiveRuns.attachSdkRun(run, {
 			cancel: vi.fn().mockResolvedValue(undefined),
-			steer: () => { started.resolve(); return ack.promise; },
+			steer: () => {
+				started.resolve();
+				return ack.promise;
+			},
 		});
 		const context = makeContext();
 		const index = context.messages.length;
 		const overlay = { role: "user" as const, content: "late notice", timestamp: 3 };
 		context.messages.push(
-			{ role: "toolResult", toolCallId: "call", toolName: "read", content: [], isError: false, timestamp: 2 }, overlay,
+			{ role: "toolResult", toolCallId: "call", toolName: "read", content: [], isError: false, timestamp: 2 },
+			overlay,
 		);
 		const controller = new AbortController();
 		const stream = createAssistantMessageEventStream();
 		const push = vi.spyOn(stream, "push");
 		const drain = drainExistingCursorLiveRunBeforeSend(
-			stream, makeAssistantMessage(""), makeModel(), context, controller.signal, undefined, run.sessionAgentScopeKey,
-			undefined, {}, { purpose: "normal", background: { index, toolCallId: "call", persistedLength: index + 1 } },
+			stream,
+			makeAssistantMessage(""),
+			makeModel(),
+			context,
+			controller.signal,
+			undefined,
+			run.sessionAgentScopeKey,
+			undefined,
+			{},
+			{ purpose: "normal", background: { index, toolCallId: "call", persistedLength: index + 1 } },
 		);
 		await started.promise;
 		cursorLiveRuns.settle(run, { kind: "finished", finalText: "" });
@@ -383,9 +415,18 @@ describe("cursor live run coordinator", () => {
 			{ role: "user", content: "overlay", timestamp: 3 },
 		);
 		const result = await drainExistingCursorLiveRunBeforeSend(
-			createAssistantMessageEventStream(), makeAssistantMessage(""), makeModel(), context,
-			undefined, undefined, run.sessionAgentScopeKey, undefined, {}, {
-				purpose: "normal", background: { index, toolCallId: "call", persistedLength: index + 1 },
+			createAssistantMessageEventStream(),
+			makeAssistantMessage(""),
+			makeModel(),
+			context,
+			undefined,
+			undefined,
+			run.sessionAgentScopeKey,
+			undefined,
+			{},
+			{
+				purpose: "normal",
+				background: { index, toolCallId: "call", persistedLength: index + 1 },
 			},
 		);
 		expect(result).toBe("continueSend");
@@ -424,77 +465,90 @@ describe("cursor live run coordinator", () => {
 		expect(abandonSessionAgent).toHaveBeenCalledWith("scope-1");
 	});
 
-	it.each([600_001, 1])("rearms an already requested full idle window after a %i ms lease without another disposal request", async (leaseMs) => {
-		vi.useFakeTimers();
-		const { coordinator, abandonSessionAgent } = makeCoordinator({ idleDisposeMs: 300_000 });
-		const run = startRun(coordinator);
-		const cancel = vi.fn().mockResolvedValue(undefined);
-		coordinator.attachSdkRun(run, { cancel });
-		try {
-			coordinator.requestIdleDispose(run);
-			await vi.advanceTimersByTimeAsync(100_000);
-			await coordinator.withRunLease(run, undefined, async () => {
-				await vi.advanceTimersByTimeAsync(leaseMs);
+	it.each([600_001, 1])(
+		"rearms an already requested full idle window after a %i ms lease without another disposal request",
+		async (leaseMs) => {
+			vi.useFakeTimers();
+			const { coordinator, abandonSessionAgent } = makeCoordinator({ idleDisposeMs: 300_000 });
+			const run = startRun(coordinator);
+			const cancel = vi.fn().mockResolvedValue(undefined);
+			coordinator.attachSdkRun(run, { cancel });
+			try {
+				coordinator.requestIdleDispose(run);
+				await vi.advanceTimersByTimeAsync(100_000);
+				await coordinator.withRunLease(run, undefined, async () => {
+					await vi.advanceTimersByTimeAsync(leaseMs);
+					expect(run.resources.kind).toBe("open");
+					expect(cancel).not.toHaveBeenCalled();
+				});
+				await vi.advanceTimersByTimeAsync(299_999);
 				expect(run.resources.kind).toBe("open");
-				expect(cancel).not.toHaveBeenCalled();
+				await vi.advanceTimersByTimeAsync(1);
+				expect(run.resources.kind).not.toBe("open");
+				expect(coordinator.count()).toBe(0);
+				expect(cancel).toHaveBeenCalledOnce();
+				expect(abandonSessionAgent).toHaveBeenCalledExactlyOnceWith("scope-1");
+			} finally {
+				await coordinator.release(run);
+			}
+		},
+	);
+
+	it.each(["bridgeRun", "sessionBridgeRun"] as const)(
+		"defers configured idle disposal on %s until the last owned call settles, then restarts the full window",
+		async (slot) => {
+			vi.stubEnv("PI_CURSOR_LIVE_RUN_IDLE_DISPOSE_MS", "900000");
+			resetCursorNativeReplayIdleDisposeMs();
+			vi.useFakeTimers();
+			const coordinator = cursorLiveRuns;
+			let pending = 2;
+			let notify = () => {};
+			const unsubscribe = vi.fn();
+			const bridge = makeBridgeRun("owned-question");
+			bridge.hasPendingToolCalls = () => pending > 0;
+			bridge.onPendingToolCallsChanged = (listener) => {
+				notify = listener;
+				return unsubscribe;
+			};
+			const run = startRun(coordinator, { [slot]: bridge, scopeKey: "owner" });
+			const sibling = startRun(coordinator, { id: "sibling", scopeKey: "other-scope" });
+			const pendingSibling = startRun(coordinator, {
+				id: "pending-sibling",
+				scopeKey: "pending-scope",
+				bridgeRun: makeBridgeRun("other-bridge", ["other-call"]),
 			});
-			await vi.advanceTimersByTimeAsync(299_999);
+			const cancel = vi.fn().mockResolvedValue(undefined);
+			coordinator.attachSdkRun(run, { cancel });
+			coordinator.requestIdleDispose(run);
+			coordinator.requestIdleDispose(sibling);
+			coordinator.requestIdleDispose(pendingSibling);
+			await vi.advanceTimersByTimeAsync(900_001);
+			expect(run.resources.kind).toBe("open");
+			expect(sibling.resources.kind).not.toBe("open");
+			expect(cancel).not.toHaveBeenCalled();
+			pending = 1;
+			notify();
+			await vi.advanceTimersByTimeAsync(900_001);
+			expect(run.resources.kind).toBe("open");
+			pending = 0;
+			notify();
+			await vi.advanceTimersByTimeAsync(899_999);
 			expect(run.resources.kind).toBe("open");
 			await vi.advanceTimersByTimeAsync(1);
 			expect(run.resources.kind).not.toBe("open");
-			expect(coordinator.count()).toBe(0);
+			expect(pendingSibling.resources.kind).toBe("open");
 			expect(cancel).toHaveBeenCalledOnce();
-			expect(abandonSessionAgent).toHaveBeenCalledExactlyOnceWith("scope-1");
-		} finally {
-			await coordinator.release(run);
-		}
-	});
-
-	it.each(["bridgeRun", "sessionBridgeRun"] as const)("defers configured idle disposal on %s until the last owned call settles, then restarts the full window", async (slot) => {
-		vi.stubEnv("PI_CURSOR_LIVE_RUN_IDLE_DISPOSE_MS", "900000");
-		resetCursorNativeReplayIdleDisposeMs();
-		vi.useFakeTimers();
-		const coordinator = cursorLiveRuns;
-		let pending = 2;
-		let notify = () => {};
-		const unsubscribe = vi.fn();
-		const bridge = makeBridgeRun("owned-question");
-		bridge.hasPendingToolCalls = () => pending > 0;
-		bridge.onPendingToolCallsChanged = (listener) => { notify = listener; return unsubscribe; };
-		const run = startRun(coordinator, { [slot]: bridge, scopeKey: "owner" });
-		const sibling = startRun(coordinator, { id: "sibling", scopeKey: "other-scope" });
-		const pendingSibling = startRun(coordinator, {
-			id: "pending-sibling", scopeKey: "pending-scope", bridgeRun: makeBridgeRun("other-bridge", ["other-call"]),
-		});
-		const cancel = vi.fn().mockResolvedValue(undefined);
-		coordinator.attachSdkRun(run, { cancel });
-		coordinator.requestIdleDispose(run);
-		coordinator.requestIdleDispose(sibling);
-		coordinator.requestIdleDispose(pendingSibling);
-		await vi.advanceTimersByTimeAsync(900_001);
-		expect(run.resources.kind).toBe("open");
-		expect(sibling.resources.kind).not.toBe("open");
-		expect(cancel).not.toHaveBeenCalled();
-		pending = 1;
-		notify();
-		await vi.advanceTimersByTimeAsync(900_001);
-		expect(run.resources.kind).toBe("open");
-		pending = 0;
-		notify();
-		await vi.advanceTimersByTimeAsync(899_999);
-		expect(run.resources.kind).toBe("open");
-		await vi.advanceTimersByTimeAsync(1);
-		expect(run.resources.kind).not.toBe("open");
-		expect(pendingSibling.resources.kind).toBe("open");
-		expect(cancel).toHaveBeenCalledOnce();
-		expect(unsubscribe).toHaveBeenCalledOnce();
-	});
+			expect(unsubscribe).toHaveBeenCalledOnce();
+		},
+	);
 
 	it("deduplicates identical bridge slots, rechecks silent pending state, and tolerates unsubscribe failures", async () => {
 		vi.useFakeTimers();
 		const { coordinator } = makeCoordinator({ idleDisposeMs: 5 });
 		let pending = false;
-		const unsubscribe = vi.fn(() => { throw new Error("detach failed"); });
+		const unsubscribe = vi.fn(() => {
+			throw new Error("detach failed");
+		});
 		const bridge = makeBridgeRun("same-bridge");
 		bridge.hasPendingToolCalls = () => pending;
 		bridge.onPendingToolCallsChanged = vi.fn(() => unsubscribe);
@@ -519,7 +573,10 @@ describe("cursor live run coordinator", () => {
 		let notify = () => {};
 		const bridge = makeBridgeRun("owned-question");
 		bridge.hasPendingToolCalls = () => pending;
-		bridge.onPendingToolCallsChanged = (listener) => { notify = listener; return () => {}; };
+		bridge.onPendingToolCallsChanged = (listener) => {
+			notify = listener;
+			return () => {};
+		};
 		const run = startRun(coordinator, { bridgeRun: bridge, scopeKey: "explicit-release" });
 		coordinator.requestIdleDispose(run);
 		await vi.advanceTimersByTimeAsync(4);
@@ -549,14 +606,18 @@ describe("cursor live run coordinator", () => {
 			await client.connect(transport);
 			vi.useFakeTimers();
 			const calls = ["slow_tool", "cursor_ask_question"].map((name) =>
-				client.callTool({ name: `pi__${name}`, arguments: {} }, { timeout: 3_600_000 }).catch((error: unknown) => error),
+				client
+					.callTool({ name: `pi__${name}`, arguments: {} }, { timeout: 3_600_000 })
+					.catch((error: unknown) => error),
 			);
 			await vi.waitFor(() => expect(requests).toHaveLength(2), { interval: 1 });
 			run = startRun(coordinator, { bridgeRun, sessionBridgeRun: bridgeRun });
 			coordinator.attachSdkRun(run, { cancel: sdkCancel });
 			const ownedRun = run;
 			await coordinator.withRunLease(run, undefined, async () => {
-				for (const request of requests) coordinator.queueEvent(ownedRun, { type: "bridge-tool", request });
+				for (const request of requests) {
+					coordinator.queueEvent(ownedRun, { type: "bridge-tool", request });
+				}
 				expect(coordinator.collectBridgeToolBatch(ownedRun)).toEqual(requests);
 				coordinator.requestIdleDispose(ownedRun);
 			});
@@ -566,9 +627,15 @@ describe("cursor live run coordinator", () => {
 			expect(abandonSessionAgent).not.toHaveBeenCalled();
 
 			const result = (id: string) => ({
-				role: "toolResult" as const, toolCallId: id, toolName: "slow_tool",
-				content: [{ type: "text" as const, text: "same-run answer" }], isError: false, timestamp: 1,
+				role: "toolResult" as const,
+				toolCallId: id,
+				toolName: "slow_tool",
+				content: [{ type: "text" as const, text: "same-run answer" }],
+				isError: false,
+				timestamp: 1,
 			});
+			assert.isDefined(requests[0]);
+			assert.isDefined(requests[1]);
 			for (const id of ["unrelated-call", requests[0].piToolCallId]) {
 				const resolution = bridgeRun.resolveToolResults([result(id)]);
 				await vi.advanceTimersByTimeAsync(0);
@@ -580,7 +647,9 @@ describe("cursor live run coordinator", () => {
 			const resolution = bridgeRun.resolveToolResults([result(requests[1].piToolCallId)]);
 			await vi.advanceTimersByTimeAsync(0);
 			await resolution;
-			for (const call of calls) expect(await call).toMatchObject({ content: [{ type: "text", text: "same-run answer" }] });
+			for (const call of calls) {
+				expect(await call).toMatchObject({ content: [{ type: "text", text: "same-run answer" }] });
+			}
 			expect(coordinator.getActiveForScope()?.id).toBe(run.id);
 			await vi.advanceTimersByTimeAsync(299_999);
 			expect(sdkCancel).not.toHaveBeenCalled();
@@ -590,7 +659,9 @@ describe("cursor live run coordinator", () => {
 			expect(abandonSessionAgent).toHaveBeenCalledExactlyOnceWith("scope-1");
 		} finally {
 			vi.useRealTimers();
-			if (run) await coordinator.release(run);
+			if (run) {
+				await coordinator.release(run);
+			}
 			await client.close();
 			await transport.close();
 			await bridge.disposeAll();
@@ -629,39 +700,48 @@ describe("cursor live run coordinator", () => {
 
 	it.each([
 		{ label: "still running", settled: undefined, abandonsSdkRun: true },
-		{ label: "cancelled", settled: { kind: "cancelled", abortMessage: "Cancelled: Cursor SDK run was cancelled." }, abandonsSdkRun: false },
+		{
+			label: "cancelled",
+			settled: { kind: "cancelled", abortMessage: "Cancelled: Cursor SDK run was cancelled." },
+			abandonsSdkRun: false,
+		},
 		{ label: "failed", settled: { kind: "error", errorMessage: "run failed" }, abandonsSdkRun: false },
-	] as const)("releases unsuccessful ($label) session-bridge runs idempotently and abandons the session agent", async ({ settled, abandonsSdkRun }) => {
-		const { coordinator, deleteNativeToolDisplay, abandonSessionAgent } = makeCoordinator();
-		const sessionBridgeRun = makeBridgeRun("session-bridge", ["pending-tool"]);
-		const unsubscribe = vi.fn();
-		sessionBridgeRun.onPendingToolCallsChanged = vi.fn(() => unsubscribe);
-		const run = startRun(coordinator, { bridgeRun: sessionBridgeRun, sessionBridgeRun, scopeKey: "scope-error" });
-		const sdkCancel = vi.fn().mockResolvedValue(undefined);
-		const onAbandon = vi.fn().mockResolvedValue(undefined);
-		coordinator.attachSdkRun(run, { cancel: sdkCancel });
-		run.onAbandon = onAbandon;
-		run.recordedToolDisplayIds.push("tool-1");
-		if (settled) coordinator.settle(run, settled);
-		const waitForProgress = coordinator.waitForProgress(run);
+	] as const)(
+		"releases unsuccessful ($label) session-bridge runs idempotently and abandons the session agent",
+		async ({ settled, abandonsSdkRun }) => {
+			const { coordinator, deleteNativeToolDisplay, abandonSessionAgent } = makeCoordinator();
+			const sessionBridgeRun = makeBridgeRun("session-bridge", ["pending-tool"]);
+			const unsubscribe = vi.fn();
+			sessionBridgeRun.onPendingToolCallsChanged = vi.fn(() => unsubscribe);
+			const run = startRun(coordinator, { bridgeRun: sessionBridgeRun, sessionBridgeRun, scopeKey: "scope-error" });
+			const sdkCancel = vi.fn().mockResolvedValue(undefined);
+			const onAbandon = vi.fn().mockResolvedValue(undefined);
+			coordinator.attachSdkRun(run, { cancel: sdkCancel });
+			run.onAbandon = onAbandon;
+			run.recordedToolDisplayIds.push("tool-1");
+			if (settled) {
+				coordinator.settle(run, settled);
+			}
+			const waitForProgress = coordinator.waitForProgress(run);
 
-		await coordinator.release(run);
-		await waitForProgress;
-		await coordinator.release(run);
+			await coordinator.release(run);
+			await waitForProgress;
+			await coordinator.release(run);
 
-		expect(coordinator.count()).toBe(0);
-		expect(deleteNativeToolDisplay).toHaveBeenCalledOnce();
-		expect(sessionBridgeRun.cancel).toHaveBeenCalledTimes(1);
-		expect(sessionBridgeRun.setOnToolRequest).toHaveBeenCalledWith(undefined);
-		expect(sessionBridgeRun.onPendingToolCallsChanged).toHaveBeenCalledOnce();
-		expect(unsubscribe).toHaveBeenCalledOnce();
-		expect(sessionBridgeRun.dispose).not.toHaveBeenCalled();
-		// Only a run still running at release is cancelled and recorded as abandoned usage.
-		expect(sdkCancel).toHaveBeenCalledTimes(abandonsSdkRun ? 1 : 0);
-		expect(onAbandon).toHaveBeenCalledTimes(abandonsSdkRun ? 1 : 0);
-		expect(abandonSessionAgent).toHaveBeenCalledOnce();
-		expect(abandonSessionAgent).toHaveBeenCalledWith("scope-error");
-	});
+			expect(coordinator.count()).toBe(0);
+			expect(deleteNativeToolDisplay).toHaveBeenCalledOnce();
+			expect(sessionBridgeRun.cancel).toHaveBeenCalledTimes(1);
+			expect(sessionBridgeRun.setOnToolRequest).toHaveBeenCalledWith(undefined);
+			expect(sessionBridgeRun.onPendingToolCallsChanged).toHaveBeenCalledOnce();
+			expect(unsubscribe).toHaveBeenCalledOnce();
+			expect(sessionBridgeRun.dispose).not.toHaveBeenCalled();
+			// Only a run still running at release is cancelled and recorded as abandoned usage.
+			expect(sdkCancel).toHaveBeenCalledTimes(abandonsSdkRun ? 1 : 0);
+			expect(onAbandon).toHaveBeenCalledTimes(abandonsSdkRun ? 1 : 0);
+			expect(abandonSessionAgent).toHaveBeenCalledOnce();
+			expect(abandonSessionAgent).toHaveBeenCalledWith("scope-error");
+		},
+	);
 
 	it.each([
 		{ label: "completes", failure: undefined },
@@ -674,10 +754,15 @@ describe("cursor live run coordinator", () => {
 		const sdkCancel = vi.fn().mockResolvedValue(undefined);
 		coordinator.attachSdkRun(run, { cancel: sdkCancel });
 		const settledCallers: string[] = [];
-		const callRelease = (caller: string) => coordinator.release(run).then(
-			() => { settledCallers.push(`${caller}: released`); },
-			(error: unknown) => { settledCallers.push(`${caller}: ${error instanceof Error ? error.message : String(error)}`); },
-		);
+		const callRelease = (caller: string) =>
+			coordinator.release(run).then(
+				() => {
+					settledCallers.push(`${caller}: released`);
+				},
+				(error: unknown) => {
+					settledCallers.push(`${caller}: ${error instanceof Error ? error.message : String(error)}`);
+				},
+			);
 
 		const concurrentCallers = [callRelease("first"), callRelease("second")];
 		await vi.waitFor(() => expect(abandonSessionAgent).toHaveBeenCalledOnce(), { interval: 1 });
@@ -685,8 +770,11 @@ describe("cursor live run coordinator", () => {
 		expect(coordinator.count()).toBe(0);
 		expect(settledCallers).toEqual([]);
 
-		if (failure) cleanup.reject(failure);
-		else cleanup.resolve();
+		if (failure) {
+			cleanup.reject(failure);
+		} else {
+			cleanup.resolve();
+		}
 		await Promise.all(concurrentCallers);
 		const result = failure ? failure.message : "released";
 		expect(settledCallers).toEqual([`first: ${result}`, `second: ${result}`]);
@@ -758,7 +846,14 @@ describe("cursor live run coordinator", () => {
 		pending.clear();
 		expect(coordinator.getPendingFromContext(context, replayIdFromToolCallId, run.sessionAgentScopeKey)).toBe(run);
 
-		const laterRun = startRun(coordinator, { id: "bridge-2", scopeKey: "scope-2", bridgeRun, sessionBridgeRun: bridgeRun });
-		expect(coordinator.getPendingFromContext(context, replayIdFromToolCallId, laterRun.sessionAgentScopeKey)).toBeUndefined();
+		const laterRun = startRun(coordinator, {
+			id: "bridge-2",
+			scopeKey: "scope-2",
+			bridgeRun,
+			sessionBridgeRun: bridgeRun,
+		});
+		expect(
+			coordinator.getPendingFromContext(context, replayIdFromToolCallId, laterRun.sessionAgentScopeKey),
+		).toBeUndefined();
 	});
 });

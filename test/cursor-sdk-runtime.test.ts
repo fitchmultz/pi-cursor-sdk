@@ -40,7 +40,9 @@ it("initializes real native Bash parsing before SDK import when Pi lives outside
 
 it("still needs the vendor env under Bun, whose SDK entry searches from a build-time module path", () => {
 	const sdkRoot = join(dirname(sdkEntry), "..", "..");
-	const sdkPackage = JSON.parse(readFileSync(join(sdkRoot, "package.json"), "utf8")) as { exports: { ".": { bun: string } } };
+	const sdkPackage = JSON.parse(readFileSync(join(sdkRoot, "package.json"), "utf8")) as {
+		exports: { ".": { bun: string } };
+	};
 	const bunEntry = readFileSync(join(sdkRoot, sdkPackage.exports["."].bun), "utf8");
 	// The Node entries read their own location at run time; the Bun entry carries the path it was built at.
 	const builtAt = /var __filename="([^"]+platform-package-locator\.ts)"/.exec(bunEntry)?.[1];

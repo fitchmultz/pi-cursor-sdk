@@ -31,10 +31,7 @@ import type { TSchema } from "typebox";
 // Replay fixtures store tool results in Pi's JSON transcript, not arbitrary host objects.
 export type RegisteredTool = ToolDefinition<TSchema, JsonValue | undefined, unknown>;
 
-export type ExtensionContextOverrides = Omit<
-	Partial<ExtensionContext>,
-	"agentDir" | "sessionManager" | "ui"
-> & {
+export type ExtensionContextOverrides = Omit<Partial<ExtensionContext>, "agentDir" | "sessionManager" | "ui"> & {
 	agentDir?: string;
 	sessionManager?: Partial<ExtensionContext["sessionManager"]>;
 	ui?: Partial<ExtensionContext["ui"]>;
@@ -131,7 +128,6 @@ export type HarnessEventResultMap = {
 	session_before_tree: HarnessSessionBeforeTreeCombinedResult;
 };
 
-
 export type MockFn<T extends (...args: never[]) => unknown> = MockedFunction<T>;
 
 export interface PiHarnessOptions {
@@ -174,10 +170,7 @@ export interface EventHarness {
 		ctxOverrides?: ExtensionContextOverrides,
 	) => Promise<HarnessEventInvokeResult<"before_agent_start">>;
 	runTurnStart: (ctxOverrides?: ExtensionContextOverrides) => Promise<void>;
-	runTurnEnd: (
-		eventOverrides?: Partial<TurnEndEvent>,
-		ctxOverrides?: ExtensionContextOverrides,
-	) => Promise<void>;
+	runTurnEnd: (eventOverrides?: Partial<TurnEndEvent>, ctxOverrides?: ExtensionContextOverrides) => Promise<void>;
 	runSessionShutdown: (
 		eventOverrides?: Partial<HarnessEventMap["session_shutdown"]>,
 		ctxOverrides?: ExtensionContextOverrides,
@@ -202,10 +195,7 @@ export interface EventHarness {
 		event: ToolCallEvent,
 		ctxOverrides?: ExtensionContextOverrides,
 	) => Promise<ToolCallEventResult | undefined>;
-	runToolCallWithContext: (
-		event: ToolCallEvent,
-		ctx: ExtensionContext,
-	) => Promise<ToolCallEventResult | undefined>;
+	runToolCallWithContext: (event: ToolCallEvent, ctx: ExtensionContext) => Promise<ToolCallEventResult | undefined>;
 	runToolResult: (
 		event: ToolResultEvent,
 		ctxOverrides?: ExtensionContextOverrides,
@@ -226,11 +216,7 @@ export interface PiHarness extends EventHarness {
 	appendEntry: MockFn<ExtensionAPI["appendEntry"]>;
 	events: ExtensionAPI["events"];
 	_eventsEmitted: Array<{ channel: string; data: unknown }>;
-	runCommand: (
-		name: string,
-		args?: string,
-		ctxOverrides?: ExtensionCommandContextOverrides,
-	) => Promise<void>;
+	runCommand: (name: string, args?: string, ctxOverrides?: ExtensionCommandContextOverrides) => Promise<void>;
 	_registered: Array<{ name: string; config: ProviderConfig; provider?: import("@earendil-works/pi-ai").Provider }>;
 	_commands: Map<string, RegisteredCommandOptions>;
 	_tools: RegisteredTool[];

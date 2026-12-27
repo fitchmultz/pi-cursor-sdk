@@ -101,7 +101,7 @@ function originOf(ctx: ExtensionContext): CursorUsageOrigin {
 	const manager = ctx.sessionManager;
 	const sessionFile = manager.getSessionFile();
 	return {
-		...(sessionFile !== undefined ? { sessionFile: resolve(sessionFile) } : {}),
+		sessionFile: sessionFile === undefined ? undefined : resolve(sessionFile),
 		sessionId: manager.getSessionId(),
 		anchorId: manager.getLeafId(),
 	};
@@ -119,7 +119,8 @@ const TextSchema = Type.String(TextOptions);
 const OriginSchema = Type.Object(
 	{
 		sessionId: TextSchema,
-		sessionFile: Type.Optional(TextSchema),
+		// In-memory origins retain this key for ephemeral sessions; JSON omits it.
+		sessionFile: Type.Optional(Type.Union([TextSchema, Type.Undefined()])),
 		anchorId: Type.Union([TextSchema, Type.Null()]),
 	},
 	{ additionalProperties: false },

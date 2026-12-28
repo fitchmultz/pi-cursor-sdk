@@ -261,6 +261,28 @@ describe("cursor pi tool bridge flags and snapshots", () => {
 		expect(pi.setActiveTools).not.toHaveBeenCalled();
 	});
 
+	it("retains tool input schemas with explicit undefined optional keywords", () => {
+		const parameters = {
+			type: "object",
+			properties: {
+				path: { type: "string", description: undefined },
+			},
+			required: ["path"],
+		};
+		const pi = createBridgePiHarness({
+			active: ["custom_read"],
+			tools: [createToolInfo("custom_read", "Custom read files", parameters)],
+		});
+
+		const snapshot = buildCursorPiToolBridgeSnapshot(pi);
+
+		expect(snapshot.tools[0]?.inputSchema).toBe(parameters);
+		expect(snapshot.tools[0]?.inputSchema.required).toEqual(["path"]);
+		expect(snapshot.tools[0]?.inputSchema.properties).toEqual({
+			path: { type: "string", description: undefined },
+		});
+	});
+
 	it("hides overlapping pi tool names by default while keeping non-overlapping tools", () => {
 		const tools = [
 			createToolInfo("read", "Replay-wrapped read tool"),

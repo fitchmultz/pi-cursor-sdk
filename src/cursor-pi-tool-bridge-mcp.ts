@@ -27,7 +27,7 @@ function isMcpSchemaJsonValue(value: unknown, seen = new Set<object>()): value i
 		if (Array.isArray(value)) {
 			return value.every((item) => isMcpSchemaJsonValue(item, seen));
 		}
-		return Object.values(value).every((entry) => isMcpSchemaJsonValue(entry, seen));
+		return Object.values(value).every((entry) => entry === undefined || isMcpSchemaJsonValue(entry, seen));
 	} finally {
 		seen.delete(value);
 	}
@@ -38,7 +38,7 @@ function isMcpSchemaProperties(value: unknown): value is NonNullable<CursorPiMcp
 	if (!record) {
 		return false;
 	}
-	return Object.values(record).every((entry) => isMcpSchemaJsonValue(entry));
+	return Object.values(record).every((entry) => entry === undefined || isMcpSchemaJsonValue(entry));
 }
 
 function isStringArray(value: unknown): value is string[] {

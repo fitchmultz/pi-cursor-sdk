@@ -160,40 +160,47 @@ function runLiveSuite(mode) {
 	});
 }
 
-await test(
-	"pi answering but outliving every exit step fails the run while the answer stays observed",
-	{
-		timeout: 90_000,
-	},
-	async () => {
-		const run = await runLiveSuite("evidence-ignore-exit");
-		assert.equal(run.status, 1, run.stderr);
-		assert.match(
-			run.stderr,
-			/pi PTY exit was not observed after \/quit, EOF, Ctrl\+C and kill; pi may still be running/,
-		);
-		assert.equal(run.liveStatus.ok, false);
-		assert.equal(run.liveStatus.observation, "evidence-observed");
-		assert.deepEqual(run.liveStatus.ptyExit, { kind: "not-observed" });
-		assert.deepEqual(run.exitSteps, ["quit_command_sent", "eof_sent", "interrupt_exit_sent", "kill_sent"]);
-		// Independent of the runner's record: that pi really is still running.
-		assert.doesNotThrow(() => process.kill(Number(readFileSync(pidFile("evidence-ignore-exit"), "utf8")), 0));
-	},
+/** @type {Array<Promise<void>>} */
+const registeredTests = [];
+
+registeredTests.push(
+	test(
+		"pi answering but outliving every exit step fails the run while the answer stays observed",
+		{
+			timeout: 90_000,
+		},
+		async () => {
+			const run = await runLiveSuite("evidence-ignore-exit");
+			assert.equal(run.status, 1, run.stderr);
+			assert.match(
+				run.stderr,
+				/pi PTY exit was not observed after \/quit, EOF, Ctrl\+C and kill; pi may still be running/,
+			);
+			assert.equal(run.liveStatus.ok, false);
+			assert.equal(run.liveStatus.observation, "evidence-observed");
+			assert.deepEqual(run.liveStatus.ptyExit, { kind: "not-observed" });
+			assert.deepEqual(run.exitSteps, ["quit_command_sent", "eof_sent", "interrupt_exit_sent", "kill_sent"]);
+			// Independent of the runner's record: that pi really is still running.
+			assert.doesNotThrow(() => process.kill(Number(readFileSync(pidFile("evidence-ignore-exit"), "utf8")), 0));
+		},
+	),
 );
 
-await test(
-	"pi answering and then quitting passes with the answer and the exit both recorded",
-	{ timeout: 60_000 },
-	async () => {
-		const run = await runLiveSuite("evidence-then-quit");
-		assert.equal(run.status, 0, run.stderr);
-		assert.equal(run.liveStatus.ok, true);
-		assert.equal(run.liveStatus.observation, "evidence-observed");
-		assert.equal(run.liveStatus.ptyExit.kind, "exited");
-		assert.equal(run.liveStatus.ptyExit.exitCode, 0);
-		assert.deepEqual(run.exitSteps, ["quit_command_sent", "exit"]);
-		assert.match(run.read("session.jsonl"), /HTTP1_LIVE_OK/);
-	},
+registeredTests.push(
+	test(
+		"pi answering and then quitting passes with the answer and the exit both recorded",
+		{ timeout: 60_000 },
+		async () => {
+			const run = await runLiveSuite("evidence-then-quit");
+			assert.equal(run.status, 0, run.stderr);
+			assert.equal(run.liveStatus.ok, true);
+			assert.equal(run.liveStatus.observation, "evidence-observed");
+			assert.equal(run.liveStatus.ptyExit.kind, "exited");
+			assert.equal(run.liveStatus.ptyExit.exitCode, 0);
+			assert.deepEqual(run.exitSteps, ["quit_command_sent", "exit"]);
+			assert.match(run.read("session.jsonl"), /HTTP1_LIVE_OK/);
+		},
+	),
 );
 
 const EARLY_EXITS = [
@@ -213,17 +220,21 @@ const EARLY_EXITS = [
 ];
 
 for (const { name, mode, reported, ptyExit } of EARLY_EXITS) {
-	await test(name, { timeout: 60_000 }, async () => {
-		const run = await runLiveSuite(mode);
-		assert.equal(run.status, 1, run.stderr);
-		assert.ok(run.stderr.includes(`pi exited (${reported}) before final marker HTTP1_LIVE_OK`), run.stderr);
-		assert.equal(run.liveStatus.ok, false);
-		assert.equal(run.liveStatus.observation, "pi-exited");
-		for (const [field, value] of Object.entries(ptyExit)) {
-			assert.equal(run.liveStatus.ptyExit[field], value, `ptyExit.${field}`);
-		}
-		assert.deepEqual(run.exitSteps, ["exit"]);
-		// Not after waiting for a session only a live pi could still write.
-		assert.ok(run.elapsedMs < 15_000, `${run.elapsedMs}ms`);
-	});
+	registeredTests.push(
+		test(name, { timeout: 60_000 }, async () => {
+			const run = await runLiveSuite(mode);
+			assert.equal(run.status, 1, run.stderr);
+			assert.ok(run.stderr.includes(`pi exited (${reported}) before final marker HTTP1_LIVE_OK`), run.stderr);
+			assert.equal(run.liveStatus.ok, false);
+			assert.equal(run.liveStatus.observation, "pi-exited");
+			for (const [field, value] of Object.entries(ptyExit)) {
+				assert.equal(run.liveStatus.ptyExit[field], value, `ptyExit.${field}`);
+			}
+			assert.deepEqual(run.exitSteps, ["exit"]);
+			// Not after waiting for a session only a live pi could still write.
+			assert.ok(run.elapsedMs < 15_000, `${run.elapsedMs}ms`);
+		}),
+	);
 }
+
+await Promise.all(registeredTests);

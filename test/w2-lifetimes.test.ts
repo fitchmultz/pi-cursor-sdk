@@ -145,7 +145,10 @@ function automation(dir: string, setup: string) {
 	export function isolatedEnvironment(root) { writeFileSync("root", root); ${setup} }
 	export function writeJson() { throw new Error("unexpected success"); }`,
 	);
-	writeFileSync(join(dir, "scripts/hosts.mjs"), "export const prepareHost = null, selectDevelopmentHost = null;");
+	writeFileSync(
+		join(dir, "scripts/hosts.mjs"),
+		'export function prepareHost() { throw new Error("unexpected"); }\nexport function selectDevelopmentHost() { throw new Error("unexpected"); }\n',
+	);
 	return [resolve("scripts/ci-compatibility.mjs"), "--automation", dir, "--select-only"];
 }
 
@@ -299,9 +302,19 @@ describe.skipIf(process.platform === "win32")("owned command lifetimes", () => {
 		}, 10_000);
 	}
 
-	it.each(["truncate", "swap"])(
-		"rejects a native %s during extraction under sanitizers",
-		(fault) => {
+	const nativeFaultCases: readonly {
+		readonly fault: string;
+		readonly label: string;
+		readonly extraFlags: readonly string[];
+	}[] = [
+		{ fault: "truncate", label: "native", extraFlags: [] },
+		{ fault: "swap", label: "native", extraFlags: [] },
+		{ fault: "truncate", label: "fallback", extraFlags: ["-DCOMPAT_C23_FORCE_FALLBACK"] },
+	];
+
+	it.each(nativeFaultCases)(
+		"rejects a native $fault during extraction under sanitizers ($label)",
+		({ fault, extraFlags }) => {
 			const dir = workspace();
 			const binary = join(dir, "extract");
 			const sanitizerArgs = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"];
@@ -313,7 +326,7 @@ describe.skipIf(process.platform === "win32")("owned command lifetimes", () => {
 				sanitizerArgs.push("-fsanitize=function");
 			}
 			const built = compileArtifactExtractor(
-				[...sanitizerArgs, "test/fixtures/artifact-verification.c", "-o", binary],
+				[...sanitizerArgs, ...extraFlags, "test/fixtures/artifact-verification.c", "-o", binary],
 				selected,
 			);
 			expect(built?.status, built?.stderr).toBe(0);

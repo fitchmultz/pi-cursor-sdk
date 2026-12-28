@@ -10,7 +10,7 @@ import {
 } from "../src/cursor-replay-tool-details.js";
 
 type Expect<T extends true> = T;
-// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- Conditional type equality check requires separate generic callbacks.
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- QX-001: Conditional type equality check requires separate generic callbacks.
 type Equal<X, Y> = (<T>() => T extends X ? 1 : 2) extends <T>() => T extends Y ? 1 : 2 ? true : false;
 type NotExtends<A, B> = A extends B ? false : true;
 

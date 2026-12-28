@@ -1,16 +1,67 @@
 import { hash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Context, ToolResultMessage } from "@earendil-works/pi-ai";
-import { isSpecType, type CallToolResult, type Tool } from "@modelcontextprotocol/server";
+import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
 import { buildCursorPiBridgeMcpToolDescription, CURSOR_PI_BRIDGE_MCP_TOOL_PREFIX } from "./cursor-bridge-contract.js";
 import { isNonImageMediaType } from "./cursor-pi-context.js";
 import type { CursorPiBridgeToolDefinition, CursorPiMcpInputSchema } from "./cursor-pi-tool-bridge-types.js";
 import { asRecord, getString, stringifyUnknown } from "./cursor-record-utils.js";
 
+type McpSchemaJsonValue = NonNullable<CursorPiMcpInputSchema["properties"]>[string];
+
+function isMcpSchemaJsonValue(value: unknown, seen = new Set<object>()): value is McpSchemaJsonValue {
+	if (value === null || typeof value === "string" || typeof value === "boolean") {
+		return true;
+	}
+	if (typeof value === "number") {
+		return Number.isFinite(value);
+	}
+	if (typeof value !== "object") {
+		return false;
+	}
+	if (seen.has(value)) {
+		return false;
+	}
+	seen.add(value);
+	try {
+		if (Array.isArray(value)) {
+			return value.every((item) => isMcpSchemaJsonValue(item, seen));
+		}
+		return Object.values(value).every((entry) => isMcpSchemaJsonValue(entry, seen));
+	} finally {
+		seen.delete(value);
+	}
+}
+
+function isMcpSchemaProperties(value: unknown): value is NonNullable<CursorPiMcpInputSchema["properties"]> {
+	const record = asRecord(value);
+	if (!record) {
+		return false;
+	}
+	return Object.values(record).every((entry) => isMcpSchemaJsonValue(entry));
+}
+
+function isStringArray(value: unknown): value is string[] {
+	return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+
+function isMcpInputSchema(value: unknown): value is CursorPiMcpInputSchema {
+	const record = asRecord(value);
+	if (record?.type !== "object") {
+		return false;
+	}
+	if (record.properties !== undefined && !isMcpSchemaProperties(record.properties)) {
+		return false;
+	}
+	if (record.required !== undefined && !isStringArray(record.required)) {
+		return false;
+	}
+	return true;
+}
+
 export function normalizeMcpInputSchema(schema: unknown): CursorPiMcpInputSchema {
-	const tool = { name: "pi", inputSchema: schema };
-	if (isSpecType.Tool(tool)) {
-		return tool.inputSchema;
+	if (isMcpInputSchema(schema)) {
+		return schema;
 	}
 	return { type: "object", properties: {} };
 }

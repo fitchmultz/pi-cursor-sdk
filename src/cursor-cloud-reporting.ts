@@ -67,7 +67,8 @@ function fetchJsonWithAbortTimeout(
 		if (!response.ok) {
 			return;
 		}
-		return response.json();
+		const parsed: unknown = await response.json();
+		return parsed;
 	})().catch(() => undefined);
 	const timeout = new Promise<undefined>((resolve) => {
 		timer = setTimeout(() => {

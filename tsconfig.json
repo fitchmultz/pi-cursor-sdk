@@ -26,6 +26,13 @@
 		"erasableSyntaxOnly": true,
 		"verbatimModuleSyntax": true
 	},
-	"include": ["src/**/*.ts", "shared/**/*.mjs", "scripts/**/*.d.mts", "platform-smoke.config.mjs", "vitest.config.ts"],
+	"include": [
+		"src/**/*.ts",
+		"shared/**/*.mjs",
+		"scripts/**/*.mjs",
+		"scripts/**/*.ts",
+		"platform-smoke.config.mjs",
+		"vitest.config.ts"
+	],
 	"exclude": ["node_modules", "dist"]
 }

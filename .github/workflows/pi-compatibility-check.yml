@@ -54,7 +54,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24.22.3"
+          node-version: "26.15.1"
           cache: npm
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -179,7 +179,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24.22.3"
+          node-version: "26.15.1"
           cache: npm
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -243,7 +243,7 @@ jobs:
           OFFICIAL_VERSION: ${{ needs.resolve.outputs.official-version }}
           FORK_REF: ${{ needs.resolve.outputs.fork-ref }}
           AUTOMATION_REF: ${{ needs.resolve.outputs.automation-ref }}
-          LANES: '[{"os":"ubuntu-26.04","host":"official","node":"24.22.3"},{"os":"ubuntu-26.04","host":"fork","node":"24.22.3"},{"os":"macos-latest","host":"official","node":"24.22.3"}]'
+          LANES: '[{"os":"ubuntu-26.04","host":"official","node":"26.15.1"},{"os":"ubuntu-26.04","host":"fork","node":"26.15.1"},{"os":"macos-latest","host":"official","node":"26.15.1"}]'
         run: |
           set -euo pipefail
           jq -n '{

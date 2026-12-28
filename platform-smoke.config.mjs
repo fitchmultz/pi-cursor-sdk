@@ -25,9 +25,9 @@ export default {
 		install: "Homebrew package or PLATFORM_SMOKE_CRABBOX override",
 		minVersion: "0.26.0",
 	},
-	ubuntuContainerImage: "pi-cursor-sdk-platform-node:24.22.3-root",
-	ubuntuContainerBaseImage: "cimg/node:24.21",
+	ubuntuContainerImage: "pi-cursor-sdk-platform-node:26.15.1-root",
+	ubuntuContainerBaseImage: "cimg/node:26.9",
 	ubuntuContainerNodeImage:
-		"node:24.22.3-bookworm@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496",
-	nodeValidationMajor: 24,
+		"node:26.15.1-bookworm@sha256:46b1474ea201f33d5e7e48161021d9951de265d886ec0e638ebfb430ac3e84be",
+	nodeValidationMajor: 26,
 };

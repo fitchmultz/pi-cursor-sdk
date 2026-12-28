@@ -49,7 +49,7 @@ If pi started without a key, run `/cursor-refresh-models` after `/login` to refr
 ## Requirements
 
 - Apple Silicon macOS and Linux are actively tested. Windows (`win32`) support is best-effort and not tested in CI. If you encounter a Windows issue, please file an issue or open a PR.
-- Node.js 24.22.3 or newer in the 24.x line, or 26.13.1 and newer
+- Node.js 26.13.1+ is supported and qualified in CI. Node.js 24.22.3+ in the 24.x line is best-effort only, with no support guarantee, and is not qualified in CI.
 - This package requires official Pi 1.9.0 or later. The latest stable official Pi and current `fitchmultz/pi` main are required compatibility targets, resolved once per workflow run; locked development Pi packages are reproducible snapshots, not validation targets
 - optional Pi and TypeBox peer metadata uses `"*"` ranges per Pi package guidance
 - a Cursor SDK API key saved through `/login`, available as `CURSOR_API_KEY`, or passed with pi's `--api-key`

@@ -26,7 +26,7 @@ export default {
 		minVersion: "0.26.0",
 	},
 	ubuntuContainerImage: "pi-cursor-sdk-platform-node:26.15.1-root",
-	ubuntuContainerBaseImage: "cimg/node:26.9",
+	ubuntuContainerBaseImage: "cimg/node:26.15.1@sha256:2c82624604da9cc0fc67ab744e913c72c15a7bd65ad2f1add6fa41ae272781da",
 	ubuntuContainerNodeImage:
 		"node:26.15.1-bookworm@sha256:46b1474ea201f33d5e7e48161021d9951de265d886ec0e638ebfb430ac3e84be",
 	nodeValidationMajor: 26,

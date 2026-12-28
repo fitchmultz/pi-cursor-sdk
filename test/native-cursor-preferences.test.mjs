@@ -13,6 +13,19 @@ import {
 
 setupNativeCursorHarness();
 
+/** @type {Array<Promise<void>>} */
+const registeredTests = [];
+
+/**
+ * Registers a top-level test synchronously so node:test keeps root beforeEach/afterEach/after hooks active for all tests.
+ * @param {string} name
+ * @param {import("node:test").TestOptions} options
+ * @param {import("node:test").TestFn} fn
+ */
+function registerTest(name, options, fn) {
+	registeredTests.push(test(name, options, fn));
+}
+
 /**
  * @param {unknown} value
  * @returns {value is Record<string, unknown>}
@@ -95,7 +108,7 @@ function getCursorStreamSimpleRef(session) {
 	return value;
 }
 
-await test(
+registerTest(
 	"a failed journal append keeps saved global fast and HTTP authority owned by that session",
 	{ timeout: 60000 },
 	async (t) => {
@@ -151,7 +164,7 @@ await test(
 	},
 );
 
-await test(
+registerTest(
 	"native sibling CLI flags stay owned by their run across sibling binds and reload",
 	{ timeout: 60000 },
 	async (t) => {
@@ -253,7 +266,7 @@ await test(
 	},
 );
 
-await test(
+registerTest(
 	"native CLI flags stay owned by their run across persisted new, resume and fork",
 	{ timeout: 60000 },
 	async (t) => {
@@ -364,7 +377,7 @@ await test(
 	},
 );
 
-await test(
+registerTest(
 	"branch runtime, plan, fast and HTTP preferences remain owned by A after differently configured B binds",
 	{ timeout: 60000 },
 	async (t) => {
@@ -398,3 +411,5 @@ await test(
 		});
 	},
 );
+
+await Promise.all(registeredTests);

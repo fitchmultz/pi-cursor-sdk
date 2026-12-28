@@ -455,7 +455,7 @@ export function getMatchingCursorSessionAgentResumeHandle(
 ): CursorSessionAgentResumeEntryData | undefined {
 	const state = statesByScope.get(scopeKey);
 	const handle = state?.activeHandle;
-	if (!state || !handle) {
+	if (!state || !handle || !isValidLocalAgentIdFormat(handle.agentId)) {
 		return undefined;
 	}
 	if (handle.poolKey !== poolKey) {

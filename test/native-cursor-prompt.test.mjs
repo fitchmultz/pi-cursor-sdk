@@ -13,6 +13,19 @@ import {
 
 setupNativeCursorHarness();
 
+/** @type {Array<Promise<void>>} */
+const registeredTests = [];
+
+/**
+ * Registers a top-level test synchronously so node:test keeps root beforeEach/afterEach/after hooks active for all tests.
+ * @param {string} name
+ * @param {import("node:test").TestOptions} options
+ * @param {import("node:test").TestFn} fn
+ */
+function registerTest(name, options, fn) {
+	registeredTests.push(test(name, options, fn));
+}
+
 /**
  * @template T
  * @param {T | undefined | null} value
@@ -39,7 +52,7 @@ const usageData = z.object({
 	origin: z.object({ sessionId: z.string(), anchorId: z.string() }),
 });
 
-await test(
+registerTest(
 	"native user origin survives hidden notices, budgeted bootstrap, incremental images and custom-only continuation",
 	{ timeout: 60000 },
 	async (t) => {
@@ -248,7 +261,7 @@ for (const [transform, messages] of Object.entries({
 	"changed payload": 'event.messages.map(m => m.role === "custom" ? { ...m, content: "TRANSFORMED_NOTICE" } : m)',
 	"changed order": "[...event.messages.slice(0, -2), event.messages.at(-1), event.messages.at(-2)]",
 })) {
-	await test(`native source-role evidence handles ${transform}`, { timeout: 60000 }, async (t) => {
+	registerTest(`native source-role evidence handles ${transform}`, { timeout: 60000 }, async (t) => {
 		await concurrentFixture(t, async ({ root, create }) => {
 			const extension = join(root, "origin-transform.mjs");
 			await writeFile(
@@ -307,7 +320,7 @@ for (const [transform, messages] of Object.entries({
 	});
 }
 
-await test(
+registerTest(
 	"offline native Cloud fresh prompts preserve genuine input and notices without historical requests or images",
 	{ timeout: 60000 },
 	async (t) => {
@@ -398,3 +411,5 @@ await test(
 		});
 	},
 );
+
+await Promise.all(registeredTests);

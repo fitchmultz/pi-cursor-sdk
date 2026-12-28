@@ -43,7 +43,7 @@ export const NATIVE_COMPATIBILITY_TEST_FILES = Object.freeze([
  */
 export async function qualifySelectedHost(run) {
 	await run("npm", ["run", "build"]);
-	await run("npm", ["run", "check:runtime"]);
+	await run("npm", ["run", "check:runtime:built"]);
 	await run(process.execPath, ["--test", ...NATIVE_COMPATIBILITY_TEST_FILES]);
 }
 
@@ -54,7 +54,7 @@ export async function qualifySelectedHost(run) {
  * @returns {number}
  */
 function compatibilityTimeout(command, args, options) {
-	const runtime = command === "npm" && args.length === 2 && args[0] === "run" && args[1] === "check:runtime";
+	const runtime = command === "npm" && args.length === 2 && args[0] === "run" && args[1] === "check:runtime:built";
 	return options.timeout ?? (runtime ? 360_000 : 180_000);
 }
 

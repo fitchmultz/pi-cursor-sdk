@@ -166,7 +166,7 @@ for (const scenario of [undefined, "build", "verify", "native", "forwarded"]) {
 	});
 }
 
-await test("qualification gives build, check:runtime and native contracts independent commands", async (t) => {
+await test("qualification gives build, check:runtime:built, and native contracts independent commands", async (t) => {
 	const spawn = t.mock.method(childProcess, "spawn", () => {
 		const child = new EventEmitter();
 		queueMicrotask(() => child.emit("close", 0));
@@ -182,7 +182,7 @@ await test("qualification gives build, check:runtime and native contracts indepe
 			spawn.mock.calls.map(({ arguments: [command, args] }) => [command, args]),
 			[
 				["npm", ["run", "build"]],
-				["npm", ["run", "check:runtime"]],
+				["npm", ["run", "check:runtime:built"]],
 				[process.execPath, ["--test", ...NATIVE_COMPATIBILITY_TEST_FILES]],
 			],
 		);
@@ -190,14 +190,18 @@ await test("qualification gives build, check:runtime and native contracts indepe
 			watchdog.mock.calls.map((call) => call.arguments[1]),
 			[180_000, 360_000, 180_000],
 		);
-		for (const args of [["check:runtime"], ["run", "check:runtime:other"], ["run", "check:runtime", "--silent"]]) {
+		for (const args of [
+			["check:runtime:built"],
+			["run", "check:runtime:other"],
+			["run", "check:runtime:built", "--silent"],
+		]) {
 			await runCompatibilityCommand("npm", args, {});
 			assert.equal(watchdog.mock.calls.at(-1)?.arguments[1], 180_000);
 		}
 		const count = watchdog.mock.callCount();
-		await runCompatibilityCommand("npm", ["run", "check:runtime"], { timeout: 0 });
+		await runCompatibilityCommand("npm", ["run", "check:runtime:built"], { timeout: 0 });
 		assert.equal(watchdog.mock.callCount(), count);
-		await runCompatibilityCommand("npm", ["run", "check:runtime"], { timeout: 600_000 });
+		await runCompatibilityCommand("npm", ["run", "check:runtime:built"], { timeout: 600_000 });
 		assert.equal(watchdog.mock.calls.at(-1)?.arguments[1], 600_000);
 	} finally {
 		spawn.mock.restore();

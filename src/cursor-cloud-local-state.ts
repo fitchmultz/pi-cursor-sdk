@@ -43,7 +43,7 @@ type ComparisonRefResult = { kind: "found"; ref: string } | { kind: "unverified"
 type RemoteResult = { kind: "found"; remote: string } | { kind: "unverified" } | { kind: "failed" };
 
 function isValidCursorCloudBranchName(branch: string): boolean {
-	if (!branch || branch === "HEAD") {
+	if (branch === "" || branch === "HEAD") {
 		return false;
 	}
 	if (
@@ -55,7 +55,7 @@ function isValidCursorCloudBranchName(branch: string): boolean {
 	) {
 		return false;
 	}
-	if (/[\x00-\x20\x7f~^:?*\[\\]/.test(branch)) {
+	if (/[\x00-\x20\x7f~^:?*[\\]/.test(branch)) {
 		return false;
 	}
 	const components = branch.split("/");
@@ -66,7 +66,7 @@ function isValidCursorCloudBranchName(branch: string): boolean {
 
 export function normalizeCursorCloudStartingRef(value: string | undefined): CursorCloudStartingRef {
 	const ref = value?.trim();
-	if (!ref) {
+	if (ref === undefined || ref === "") {
 		return { kind: "absent" };
 	}
 	if (ref.startsWith("refs/heads/")) {
@@ -110,7 +110,7 @@ async function runGitWithEnvironment(
 	signal?: AbortSignal,
 ): Promise<string | undefined> {
 	signal?.throwIfAborted();
-	return await new Promise((resolve, reject) => {
+	const result = await new Promise<string | undefined>((complete) => {
 		const windows = process.platform === "win32";
 		const child = spawn("git", args, {
 			cwd,
@@ -129,11 +129,7 @@ async function runGitWithEnvironment(
 			settled = true;
 			clearTimeout(timeout);
 			signal?.removeEventListener("abort", stop);
-			if (signal?.aborted) {
-				reject(signal.reason);
-			} else {
-				resolve(output);
-			}
+			complete(output);
 		};
 		const killChild = () => {
 			try {
@@ -169,7 +165,8 @@ async function runGitWithEnvironment(
 		child.once("error", () => finish());
 		child.once("close", (code) => {
 			if (settled || code !== 0) {
-				return finish();
+				finish();
+				return;
 			}
 			const stdout = Buffer.concat(chunks, bytes).toString("utf8");
 			finish(stdout.endsWith("\n") ? stdout.slice(0, -1) : stdout);
@@ -184,6 +181,8 @@ async function runGitWithEnvironment(
 		});
 		signal?.addEventListener("abort", stop, { once: true });
 	});
+	signal?.throwIfAborted();
+	return result;
 }
 
 export function runCursorCloudGit(cwd: string, args: string[], signal?: AbortSignal): Promise<string | undefined> {
@@ -223,7 +222,7 @@ function parseRepositoryTransportUrl(value: string, protocols: ReadonlySet<strin
 		return undefined;
 	}
 	const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(value);
-	if (!scheme?.[1]) {
+	if (scheme?.[1] === undefined) {
 		return undefined;
 	}
 	const protocol = `${scheme[1].toLowerCase()}:`;
@@ -242,38 +241,49 @@ function parseRepositoryTransportUrl(value: string, protocols: ReadonlySet<strin
 	}
 	if (protocol === "ssh:" && authority.includes("@")) {
 		const userinfo = authority.slice(0, authority.lastIndexOf("@"));
-		if (!userinfo || userinfo.includes(":")) {
+		if (userinfo === "" || userinfo.includes(":")) {
 			return undefined;
 		}
 	}
-	if (!rawPath.replace(/\/+$/, "")) {
-		return undefined;
+	return isValidRepositoryPath(rawPath) ? parseRepositoryUrl(value) : undefined;
+}
+
+function isValidRepositoryPath(rawPath: string): boolean {
+	if (rawPath.replace(/\/+$/, "") === "") {
+		return false;
 	}
 	for (const part of rawPath.split("/")) {
 		let decoded: string;
 		try {
 			decoded = decodeURIComponent(part);
 		} catch {
-			return undefined;
+			return false;
 		}
-		if (decoded === "." || decoded === ".." || /[\/\\\s\x00-\x1f\x7f]/.test(decoded)) {
-			return undefined;
+		if (decoded === "." || decoded === ".." || /[/\\\s\x00-\x1f\x7f]/.test(decoded)) {
+			return false;
 		}
 	}
+
+	return true;
+}
+
+function parseRepositoryUrl(value: string): URL | undefined {
 	try {
 		const url = new URL(value);
-		return url.search || url.hash || url.password || !url.hostname || url.pathname === "/" ? undefined : url;
+		return url.search !== "" || url.hash !== "" || url.password !== "" || url.hostname === "" || url.pathname === "/"
+			? undefined
+			: url;
 	} catch {
 		return undefined;
 	}
 }
 
 export function parseCursorCloudRepositoryUrl(value: string | undefined): string | undefined {
-	if (!value || value !== value.trim()) {
+	if (value === undefined || value !== value.trim()) {
 		return undefined;
 	}
 	const url = parseRepositoryTransportUrl(value, HTTPS_REPOSITORY_PROTOCOLS);
-	return url && !url.username ? value : undefined;
+	return url?.username === "" ? value : undefined;
 }
 
 function normalizeRepositoryIdentity(value: string): string | undefined {
@@ -293,7 +303,7 @@ function normalizeRepositoryIdentity(value: string): string | undefined {
 			return undefined;
 		}
 		const match = /^(?:[^@/:]+@)?([^@/:]+):([^?#]+)$/.exec(value);
-		if (!match?.[1] || !match[2]) {
+		if (match?.[1] === undefined || match[2] === undefined) {
 			return undefined;
 		}
 		transport = "scp:";
@@ -327,7 +337,7 @@ interface GitConfigRecord {
 
 function parseNullGitConfigRecords(output: string): GitConfigRecord[] | undefined {
 	const records = output.split("\0");
-	if (records.pop() !== "" || records.some((record) => !record)) {
+	if (records.pop() !== "" || records.some((record) => record === "")) {
 		return undefined;
 	}
 	const parsed: GitConfigRecord[] = [];
@@ -363,12 +373,12 @@ async function readConfiguredRemoteUrls(
 		return undefined;
 	}
 	const records = parseNullGitConfigRecords(output);
-	if (!records?.length) {
+	if (!records || records.length === 0) {
 		return undefined;
 	}
 	const fetch = records.filter(({ key }) => key.toLowerCase().endsWith(".url")).map(({ value }) => value);
 	const push = records.filter(({ key }) => key.toLowerCase().endsWith(".pushurl")).map(({ value }) => value);
-	return fetch.length > 0 && [...fetch, ...push].every((url) => normalizeRepositoryIdentity(url))
+	return fetch.length > 0 && [...fetch, ...push].every((url) => normalizeRepositoryIdentity(url) !== undefined)
 		? { fetch, push }
 		: null;
 }
@@ -479,12 +489,12 @@ async function resolveRemoteRepository(
 		return undefined;
 	}
 	const records = `${fetchUrls}\n${pushUrls}`.split("\n");
-	if (records.some((record) => !record)) {
+	if (records.some((record) => record === "")) {
 		return null;
 	}
 	const urls = records.map(normalizeRepositoryIdentity);
 	const repository = urls[0];
-	return repository && urls.every((url) => url === repository) ? repository : null;
+	return repository !== undefined && urls.every((url) => url === repository) ? repository : null;
 }
 
 async function findMatchingRemote(
@@ -494,7 +504,7 @@ async function findMatchingRemote(
 	verifyGit: CursorCloudGitRunner,
 ): Promise<RemoteResult> {
 	const target = normalizeRepositoryIdentity(repo);
-	if (!target) {
+	if (target === undefined) {
 		return { kind: "unverified" };
 	}
 	const remotes = await listRemotes(cwd, runGit, verifyGit);
@@ -532,28 +542,36 @@ function matchRefPattern(pattern: string, ref: string): string | undefined {
 	return ref.slice(prefix.length, ref.length - suffix.length);
 }
 
+function wildcardCount(pattern: string): number {
+	return pattern.split("*").length - 1;
+}
+
 function isValidFetchRefspecShape(refspec: string): boolean {
 	if (refspec.startsWith("^")) {
 		const source = refspec.slice(1);
-		return source.startsWith("refs/") && !source.includes(":") && (source.match(/\*/g)?.length ?? 0) <= 1;
+		return source.startsWith("refs/") && !source.includes(":") && wildcardCount(source) <= 1;
 	}
 	const positive = refspec.startsWith("+") ? refspec.slice(1) : refspec;
 	if (positive.startsWith("^")) {
 		return false;
 	}
+	return isValidPositiveRefspec(positive);
+}
+
+function isValidPositiveRefspec(positive: string): boolean {
 	const separator = positive.indexOf(":");
 	const source = separator === -1 ? positive : positive.slice(0, separator);
 	const destination = separator === -1 ? undefined : positive.slice(separator + 1);
 	if (
-		!source ||
+		source === "" ||
 		(separator !== -1 && positive.indexOf(":", separator + 1) !== -1) ||
 		(!source.startsWith("refs/") && !/^[0-9a-fA-F]{40}$/.test(source)) ||
 		(destination !== undefined && destination !== "" && !destination.startsWith("refs/"))
 	) {
 		return false;
 	}
-	const sourceWildcards = source.match(/\*/g)?.length ?? 0;
-	const destinationWildcards = destination?.match(/\*/g)?.length ?? 0;
+	const sourceWildcards = wildcardCount(source);
+	const destinationWildcards = wildcardCount(destination ?? "");
 	return sourceWildcards <= 1 && sourceWildcards === destinationWildcards;
 }
 
@@ -569,7 +587,7 @@ async function parseFetchRefspecs(
 	const remotes = new Map<string, string[]>();
 	for (const line of output.split("\n")) {
 		const match = /^remote\.(.+)\.fetch\s+(.+)$/.exec(line);
-		if (!match?.[1] || !match[2] || !isValidFetchRefspecShape(match[2])) {
+		if (match?.[1] === undefined || match[2] === undefined || !isValidFetchRefspecShape(match[2])) {
 			return undefined;
 		}
 		remotes.set(match[1], [...(remotes.get(match[1]) ?? []), match[2]]);
@@ -591,7 +609,10 @@ function sourceForDestination(refspec: string, destination: string): string | un
 	if (matched === undefined) {
 		return undefined;
 	}
-	return sourcePattern.includes("*") ? sourcePattern.replace("*", matched) : matched === "" ? sourcePattern : undefined;
+	if (sourcePattern.includes("*")) {
+		return sourcePattern.replace("*", matched);
+	}
+	return matched === "" ? sourcePattern : undefined;
 }
 
 async function remoteTracksBranch(
@@ -619,7 +640,7 @@ async function remoteTracksBranch(
 	for (const [writerRemote, refspecs] of allRefspecs) {
 		for (const refspec of refspecs) {
 			const writerSource = sourceForDestination(refspec, destination);
-			if (writerSource) {
+			if (writerSource !== undefined && writerSource !== "") {
 				writers.add(`${writerRemote}\0${writerSource}`);
 			}
 		}
@@ -658,14 +679,14 @@ async function resolveComparisonRef(
 	runGit: CursorCloudGitRunner,
 	verifyGit: CursorCloudGitRunner,
 ): Promise<ComparisonRefResult> {
-	if (!target.repo) {
+	if (target.repo === undefined || target.repo === "") {
 		const upstream = await verifiedGitOutput(
 			cwd,
 			["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
 			runGit,
 			verifyGit,
 		);
-		if (!upstream) {
+		if (upstream === undefined || upstream === "") {
 			return { kind: "unverified" };
 		}
 		const remotes = await listRemotes(cwd, runGit, verifyGit);
@@ -681,7 +702,7 @@ async function resolveComparisonRef(
 		if (repository === undefined) {
 			return { kind: "failed" };
 		}
-		if (!repository) {
+		if (repository === null) {
 			return { kind: "unverified" };
 		}
 		return await resolveRemoteTrackingRef(cwd, remote, upstream.slice(remote.length + 1), runGit, verifyGit);
@@ -696,6 +717,57 @@ async function resolveComparisonRef(
 		: remote;
 }
 
+async function inspectIndexAndHistory(
+	cwd: string,
+	runGit: CursorCloudGitRunner,
+): Promise<CursorCloudLocalStateUnknownReason[]> {
+	const indexFlags = await runGit(cwd, ["ls-files", "-v", "--", ":/"]);
+	const reasons: CursorCloudLocalStateUnknownReason[] = [];
+
+	if (indexFlags === undefined) {
+		reasons.push({ code: "index_failed" });
+	} else if (indexFlags.split("\n").some((line) => /^[a-zS] /.test(line))) {
+		reasons.push({ code: "hidden_index_state" });
+	}
+	const historyOverrides = await hasHistoryOverrides(cwd, runGit);
+	if (historyOverrides === undefined) {
+		reasons.push({ code: "history_probe_failed" });
+	} else if (historyOverrides) {
+		reasons.push({ code: "history_overrides" });
+	}
+
+	return reasons;
+}
+
+async function inspectHead(
+	cwd: string,
+	target: Parameters<typeof resolveComparisonRef>[1],
+	runGit: CursorCloudGitRunner,
+	verifyGit: CursorCloudGitRunner,
+	reasons: CursorCloudLocalStateUnknownReason[],
+): Promise<number> {
+	const hasHead = (await runGit(cwd, ["rev-parse", "--verify", "HEAD"])) !== undefined;
+	if (!hasHead) {
+		reasons.push({ code: "head_unavailable" });
+	}
+	const comparisonRef = await resolveComparisonRef(cwd, target, runGit, verifyGit);
+	if (comparisonRef.kind === "failed") {
+		reasons.push({ code: "target_probe_failed" });
+	} else if (comparisonRef.kind === "unverified") {
+		reasons.push({ code: "unverified_target" });
+	}
+	const ahead =
+		hasHead && comparisonRef.kind === "found"
+			? await runGit(cwd, ["rev-list", "--count", `${comparisonRef.ref}..HEAD`])
+			: undefined;
+	const aheadCount = ahead !== undefined && /^\d+$/.test(ahead) ? Number(ahead) : Number.NaN;
+	if (hasHead && comparisonRef.kind === "found" && !Number.isFinite(aheadCount)) {
+		reasons.push({ code: "comparison_failed" });
+	}
+
+	return aheadCount;
+}
+
 export async function inspectCursorCloudLocalState(
 	cwd: string,
 	target: { repo?: string | undefined; branch?: string | undefined; signal?: AbortSignal | undefined } = {},
@@ -704,9 +776,9 @@ export async function inspectCursorCloudLocalState(
 	const signal = target.signal;
 	const withSignal =
 		(probe: CursorCloudGitRunner): CursorCloudGitRunner =>
-		async (cwd, args) => {
+		async (directory, args) => {
 			signal?.throwIfAborted();
-			const output = await probe(cwd, args, signal);
+			const output = await probe(directory, args, signal);
 			signal?.throwIfAborted();
 			return output;
 		};
@@ -740,41 +812,17 @@ export async function inspectCursorCloudLocalState(
 		"--untracked-files=normal",
 		"--ignore-submodules=none",
 	]);
-	const indexFlags = await runGit(cwd, ["ls-files", "-v", "--", ":/"]);
-	const dirty = status === undefined ? "unknown" : status.length > 0;
-	const reasons: CursorCloudLocalStateUnknownReason[] = [];
+	const reasons = await inspectIndexAndHistory(cwd, runGit);
+	const aheadCount = await inspectHead(cwd, target, runGit, verifyGit, reasons);
 	if (status === undefined) {
-		reasons.push({ code: "status_failed" });
+		return {
+			insideGitRepo: true,
+			dirty: "unknown",
+			comparison: "unknown",
+			reasons: [{ code: "status_failed" }, ...reasons],
+		};
 	}
-	if (indexFlags === undefined) {
-		reasons.push({ code: "index_failed" });
-	} else if (indexFlags.split("\n").some((line) => /^[a-zS] /.test(line))) {
-		reasons.push({ code: "hidden_index_state" });
-	}
-	const historyOverrides = await hasHistoryOverrides(cwd, runGit);
-	if (historyOverrides === undefined) {
-		reasons.push({ code: "history_probe_failed" });
-	} else if (historyOverrides) {
-		reasons.push({ code: "history_overrides" });
-	}
-	const hasHead = (await runGit(cwd, ["rev-parse", "--verify", "HEAD"])) !== undefined;
-	if (!hasHead) {
-		reasons.push({ code: "head_unavailable" });
-	}
-	const comparisonRef = await resolveComparisonRef(cwd, target, runGit, verifyGit);
-	if (comparisonRef.kind === "failed") {
-		reasons.push({ code: "target_probe_failed" });
-	} else if (comparisonRef.kind === "unverified") {
-		reasons.push({ code: "unverified_target" });
-	}
-	const ahead =
-		hasHead && comparisonRef.kind === "found"
-			? await runGit(cwd, ["rev-list", "--count", `${comparisonRef.ref}..HEAD`])
-			: undefined;
-	const aheadCount = ahead !== undefined && /^\d+$/.test(ahead) ? Number(ahead) : Number.NaN;
-	if (hasHead && comparisonRef.kind === "found" && !Number.isFinite(aheadCount)) {
-		reasons.push({ code: "comparison_failed" });
-	}
+	const dirty = status.length > 0;
 	const [firstReason, ...remainingReasons] = reasons;
 	if (firstReason) {
 		return {
@@ -784,5 +832,5 @@ export async function inspectCursorCloudLocalState(
 			reasons: [firstReason, ...remainingReasons],
 		};
 	}
-	return { insideGitRepo: true, dirty: dirty as boolean, comparison: aheadCount > 0 ? "unpushed" : "contains_head" };
+	return { insideGitRepo: true, dirty, comparison: aheadCount > 0 ? "unpushed" : "contains_head" };
 }

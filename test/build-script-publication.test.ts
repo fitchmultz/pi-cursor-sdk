@@ -49,8 +49,13 @@ async function runBuild(cwd: string, env: Record<string, string> = {}, nodeArgs:
 		});
 		return { code: 0, stderr };
 	} catch (error) {
-		const failure = error as { code?: number; stderr?: string };
-		return { code: failure.code ?? 1, stderr: failure.stderr ?? "" };
+		if (!(error instanceof Error)) {
+			throw error;
+		}
+		return {
+			code: "code" in error && typeof error.code === "number" ? error.code : 1,
+			stderr: "stderr" in error && typeof error.stderr === "string" ? error.stderr : "",
+		};
 	}
 }
 
@@ -73,7 +78,9 @@ async function waitForFile(path: string): Promise<void> {
 		if (Date.now() > deadline) {
 			throw new Error(`timed out waiting for ${path}`);
 		}
-		await new Promise((resolve) => setTimeout(resolve, 5));
+		await new Promise<void>((resolve) => {
+			setTimeout(resolve, 5);
+		});
 	}
 }
 

@@ -1,5 +1,5 @@
 import type { ExtensionAPI, SessionEntry } from "@earendil-works/pi-coding-agent";
-import { isCursorLocalAgentId } from "./cursor-session-agent-resume.js";
+import { isCursorLocalAgentId, isValidLocalAgentIdFormat } from "./cursor-session-agent-resume.js";
 import { getCursorSessionScopeSnapshot } from "./cursor-session-scope.js";
 import { asRecord } from "./cursor-record-utils.js";
 
@@ -8,7 +8,7 @@ export const CURSOR_SESSION_AGENT_LINEAGE_ENTRY_TYPE = "cursor-sdk-agent-lineage
 const LINEAGE_ENTRY_VERSION = 1;
 
 function isIsoTimestamp(value: unknown): value is string {
-	if (typeof value !== "string" || !value) {
+	if (typeof value !== "string" || value.length === 0) {
 		return false;
 	}
 	const timestamp = Date.parse(value);
@@ -42,6 +42,11 @@ let state: CursorSessionAgentLineageState = {
 
 const statesByScope = new Map<string, CursorSessionAgentLineageState>();
 
+function readNonEmptyStringField(record: Record<string, unknown>, key: string): string | undefined {
+	const value = record[key];
+	return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
 export function parseCursorSessionAgentLineageEntryData(
 	value: unknown,
 ): CursorSessionAgentLineageEntryData | undefined {
@@ -50,27 +55,28 @@ export function parseCursorSessionAgentLineageEntryData(
 		record?.version !== LINEAGE_ENTRY_VERSION ||
 		record.runtime !== "local" ||
 		!isCursorLocalAgentId(record.agentId) ||
-		typeof record.sessionId !== "string" ||
-		!record.sessionId ||
-		typeof record.scopeKey !== "string" ||
-		!record.scopeKey ||
-		typeof record.cwd !== "string" ||
-		!record.cwd ||
 		!isIsoTimestamp(record.timestamp)
 	) {
 		return undefined;
 	}
-	if (record.sessionFile !== undefined && (typeof record.sessionFile !== "string" || !record.sessionFile)) {
+	const sessionId = readNonEmptyStringField(record, "sessionId");
+	const scopeKey = readNonEmptyStringField(record, "scopeKey");
+	const cwd = readNonEmptyStringField(record, "cwd");
+	if (sessionId === undefined || scopeKey === undefined || cwd === undefined) {
+		return undefined;
+	}
+	const sessionFile = record.sessionFile === undefined ? undefined : readNonEmptyStringField(record, "sessionFile");
+	if (record.sessionFile !== undefined && sessionFile === undefined) {
 		return undefined;
 	}
 	return {
 		version: LINEAGE_ENTRY_VERSION,
 		runtime: "local",
 		agentId: record.agentId,
-		sessionId: record.sessionId,
-		...(record.sessionFile ? { sessionFile: record.sessionFile } : {}),
-		scopeKey: record.scopeKey,
-		cwd: record.cwd,
+		sessionId,
+		...(sessionFile !== undefined ? { sessionFile } : {}),
+		scopeKey,
+		cwd,
 		timestamp: record.timestamp,
 	};
 }
@@ -87,6 +93,25 @@ function readRecordedAgentIds(entries: readonly SessionEntry[], sessionId: strin
 	);
 }
 
+function hasRequiredLineageIdentity(
+	sessionState: CursorSessionAgentLineageState,
+): sessionState is CursorSessionAgentLineageState & {
+	appendEntry: ExtensionAPI["appendEntry"];
+	sessionId: string;
+	scopeKey: string;
+	cwd: string;
+} {
+	return (
+		sessionState.appendEntry !== undefined &&
+		sessionState.sessionId !== undefined &&
+		sessionState.sessionId.length > 0 &&
+		sessionState.scopeKey !== undefined &&
+		sessionState.scopeKey.length > 0 &&
+		sessionState.cwd !== undefined &&
+		sessionState.cwd.length > 0
+	);
+}
+
 /** Best-effort forensic lineage at the local Agent.send() boundary. Independent of resume. */
 export function recordCursorSessionAgentLineage(agentId: string, turnScopeKey?: string): void {
 	const sessionState =
@@ -94,22 +119,21 @@ export function recordCursorSessionAgentLineage(agentId: string, turnScopeKey?: 
 			? state
 			: (statesByScope.get(turnScopeKey) ??
 				((state.runtimeScopeKey ?? state.scopeKey) === turnScopeKey ? state : undefined));
-	if (!sessionState) {
+	if (
+		!sessionState ||
+		!hasRequiredLineageIdentity(sessionState) ||
+		!isValidLocalAgentIdFormat(agentId) ||
+		sessionState.recordedAgentIds.has(agentId)
+	) {
 		return;
 	}
 	const { appendEntry, sessionId, sessionFile, scopeKey, cwd } = sessionState;
-	if (!appendEntry || !sessionId || !scopeKey || !cwd) {
-		return;
-	}
-	if (!isCursorLocalAgentId(agentId) || sessionState.recordedAgentIds.has(agentId)) {
-		return;
-	}
 	const data: CursorSessionAgentLineageEntryData = {
 		version: LINEAGE_ENTRY_VERSION,
 		runtime: "local",
 		agentId,
 		sessionId,
-		...(sessionFile ? { sessionFile } : {}),
+		...(sessionFile !== undefined && sessionFile.length > 0 ? { sessionFile } : {}),
 		scopeKey,
 		cwd,
 		timestamp: new Date().toISOString(),
@@ -132,7 +156,11 @@ export function registerCursorSessionAgentLineage(pi: CursorSessionAgentLineageE
 	pi.on("session_start", (_event, ctx) => {
 		state = sessionState;
 		const record = sessionState;
-		if (record.runtimeScopeKey && statesByScope.get(record.runtimeScopeKey) === record) {
+		if (
+			record.runtimeScopeKey !== undefined &&
+			record.runtimeScopeKey.length > 0 &&
+			statesByScope.get(record.runtimeScopeKey) === record
+		) {
 			statesByScope.delete(record.runtimeScopeKey);
 		}
 		record.appendEntry = pi.appendEntry;
@@ -146,17 +174,21 @@ export function registerCursorSessionAgentLineage(pi: CursorSessionAgentLineageE
 		record.recordedAgentIds = readRecordedAgentIds(ctx.sessionManager.getEntries(), record.sessionId);
 	});
 	pi.on("session_shutdown", () => {
-		const state = sessionState;
-		if (state.runtimeScopeKey && statesByScope.get(state.runtimeScopeKey) === state) {
-			statesByScope.delete(state.runtimeScopeKey);
+		const activeState = sessionState;
+		if (
+			activeState.runtimeScopeKey !== undefined &&
+			activeState.runtimeScopeKey.length > 0 &&
+			statesByScope.get(activeState.runtimeScopeKey) === activeState
+		) {
+			statesByScope.delete(activeState.runtimeScopeKey);
 		}
-		state.appendEntry = undefined;
-		state.sessionId = undefined;
-		state.sessionFile = undefined;
-		state.scopeKey = undefined;
-		state.runtimeScopeKey = undefined;
-		state.cwd = undefined;
-		state.recordedAgentIds = new Set();
+		activeState.appendEntry = undefined;
+		activeState.sessionId = undefined;
+		activeState.sessionFile = undefined;
+		activeState.scopeKey = undefined;
+		activeState.runtimeScopeKey = undefined;
+		activeState.cwd = undefined;
+		activeState.recordedAgentIds = new Set();
 	});
 }
 

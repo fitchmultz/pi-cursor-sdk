@@ -18,7 +18,12 @@ import { openExistingRegularFileNoFollow, sameFileIdentity } from "./cursor-dura
 export function normalizeCursorCustomStoreRoot(value: string): string {
 	const root = parse(value).root;
 	const components = value.slice(root.length).split(sep);
-	if (!isAbsolute(value) || !root || value.includes("\0") || components.some((part) => part === "." || part === "..")) {
+	if (
+		!isAbsolute(value) ||
+		root === "" ||
+		value.includes("\0") ||
+		components.some((part) => part === "." || part === "..")
+	) {
 		throw new Error("Cursor local storeRoot must be a fully qualified absolute path without dot components");
 	}
 	const normalized = resolve(value);
@@ -91,7 +96,7 @@ function assertTrustedSystemTarget(target: string): void {
 	for (const part of ["", ...target.slice(path.length).split(sep).filter(Boolean)]) {
 		path = join(path, part);
 		const stat = lstatSync(path);
-		if (!stat.isDirectory() || stat.uid !== 0 || ((stat.mode & 0o022) !== 0 && !(stat.mode & 0o1000))) {
+		if (!stat.isDirectory() || stat.uid !== 0 || ((stat.mode & 0o022) !== 0 && (stat.mode & 0o1000) === 0)) {
 			invalid(path, "has an untrusted system-link target");
 		}
 	}
@@ -108,7 +113,7 @@ export function prepareCursorCustomStoreRoot(selectedRoot: string): string {
 		path = join(path, part);
 		const leaf = index === components.length - 1;
 		let stat = statIfPresent(path);
-		if (stat?.isSymbolicLink()) {
+		if (stat?.isSymbolicLink() === true) {
 			if (leaf || afterShared || stat.uid !== 0) {
 				invalid(path, "contains a link or non-directory");
 			}
@@ -139,7 +144,7 @@ export function prepareCursorCustomStoreRoot(selectedRoot: string): string {
 }
 
 /** Called after exact admission and again immediately before/after the public pathname-based SDK open. */
-export function guardCursorCustomStorePath(customRoot: string, stateRoot: string): { verify(): void } {
+export function guardCursorCustomStorePath(customRoot: string, stateRoot: string): { verify: () => void } {
 	if (prepareCursorCustomStoreRoot(customRoot) !== customRoot) {
 		invalid(customRoot, "changed canonical identity");
 	}
@@ -176,7 +181,7 @@ export function guardCursorCustomStorePath(customRoot: string, stateRoot: string
 			if (!stat.isFile() || stat.nlink !== 1) {
 				invalid(file, "contains a linked or nonregular SQLite file");
 			}
-			if (stat.uid !== currentUid(file) || stat.mode & 0o022) {
+			if (stat.uid !== currentUid(file) || (stat.mode & 0o022) !== 0) {
 				invalid(file, "contains an unowned or shared SQLite file");
 			}
 			const before = originalLeaves.get(file);
@@ -196,11 +201,11 @@ export function guardCursorCustomStorePath(customRoot: string, stateRoot: string
 			if (prepareCursorCustomStoreRoot(customRoot) !== customRoot) {
 				invalid(customRoot, "changed canonical identity");
 			}
-			for (const { path, stat } of directories) {
-				const after = lstatSync(path);
-				assertDirectory(path, after, true, true);
+			for (const { path: directory, stat } of directories) {
+				const after = lstatSync(directory);
+				assertDirectory(directory, after, true, true);
 				if (!sameFileIdentity(stat, after)) {
-					invalid(path, "changed directory identity");
+					invalid(directory, "changed directory identity");
 				}
 			}
 			checkLeaves();

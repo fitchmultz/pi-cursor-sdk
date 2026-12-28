@@ -67,7 +67,7 @@ try {
 			const agentDir = env.PI_CODING_AGENT_DIR;
 
 			expect(agentDir).toBe(join(artifactRoot, "agent"));
-			expect(existsSync(agentDir!)).toBe(true);
+			expect(agentDir !== undefined && existsSync(agentDir)).toBe(true);
 			expect(workspace).toBe(join(artifactRoot, "workspace"));
 			expect(existsSync(workspace)).toBe(true);
 			expect(env.PI_CURSOR_RUNTIME).toBe("cloud");
@@ -192,7 +192,7 @@ try {
 			expect(bridgeEnv.PI_CURSOR_PI_TOOL_BRIDGE).toBe("1");
 			expect(bridgeEnv.PI_CURSOR_EXPOSE_BUILTIN_TOOLS).toBe("1");
 			expect(env.PI_CODING_AGENT_DIR).toBe(join(artifactRoot, "agent"));
-			expect(existsSync(env.PI_CODING_AGENT_DIR!)).toBe(true);
+			expect(env.PI_CODING_AGENT_DIR !== undefined && existsSync(env.PI_CODING_AGENT_DIR)).toBe(true);
 		} finally {
 			rmSync(artifactRoot, { recursive: true, force: true });
 		}
@@ -248,7 +248,12 @@ try {
 
 	it("keeps assistant final markers out of rendered live prompts", () => {
 		for (const scenario of Object.values(SCENARIOS)) {
-			if (!(scenario.finalMarker && scenario.promptTemplate)) {
+			if (
+				typeof scenario.finalMarker !== "string" ||
+				scenario.finalMarker.length === 0 ||
+				typeof scenario.promptTemplate !== "string" ||
+				scenario.promptTemplate.length === 0
+			) {
 				continue;
 			}
 			const promptScenario = { ...scenario, promptTemplate: scenario.promptTemplate };

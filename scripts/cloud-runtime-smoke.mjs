@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+/** @import { Agent as CursorAgent } from "@cursor/sdk" */
+/** @import { CloudSmokeOwnedRepository } from "./lib/cloud-smoke-github.mjs" */
+/** @import { PiRpcRecord, PiRpcResponse } from "./lib/cursor-pi-rpc.mjs" */
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -66,15 +69,123 @@ const CLOUD_ENV_NAMES = [
 	"PI_CURSOR_CLOUD_ENV_NAME",
 ];
 
+/**
+ * @typedef {{
+ *   contextHandoff?: "fresh" | "bootstrap" | "never" | undefined;
+ *   repoUrl?: string | undefined;
+ *   startingRef?: string | undefined;
+ *   directPush?: boolean | undefined;
+ * }} CloudSmokeEnvOptions
+ */
+
+/**
+ * @typedef {{
+ *   agentId: string;
+ *   runId: string;
+ *   branches: Record<string, unknown>[];
+ *   artifacts?: unknown;
+ *   usage?: Record<string, unknown> | undefined;
+ *   [key: string]: unknown;
+ * }} CloudSmokeRunReport
+ */
+
+/**
+ * @typedef {{
+ *   send: (type: string, extra?: Record<string, unknown>, timeoutMs?: number) => Promise<PiRpcResponse>;
+ *   stop: () => Promise<void>;
+ *   throwIfFailed: () => void;
+ *   readonly events: readonly PiRpcRecord[];
+ *   readonly stderr: string;
+ * }} CloudSmokeRpc
+ */
+
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+function isRecord(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * @param {string} a
+ * @param {string} b
+ * @returns {number}
+ */
+function compareStrings(a, b) {
+	if (a < b) {
+		return -1;
+	}
+	if (a > b) {
+		return 1;
+	}
+	return 0;
+}
+
+/**
+ * @param {unknown} value
+ * @returns {string}
+ */
 function scrubSmokeText(value) {
 	return scrubSensitiveText(String(value), process.env.CURSOR_API_KEY);
 }
 
 class SmokeFailure extends Error {
+	/**
+	 * @param {string} message
+	 * @param {string} [details]
+	 */
 	constructor(message, details = "") {
 		super(message);
 		this.details = details;
 	}
+}
+
+/**
+ * @param {unknown} error
+ * @returns {string}
+ */
+function getErrorDetails(error) {
+	if (error instanceof SmokeFailure) {
+		return error.details;
+	}
+	if (typeof error === "object" && error !== null && "details" in error && typeof error.details === "string") {
+		return error.details;
+	}
+	return "";
+}
+
+/**
+ * @param {unknown} error
+ * @returns {Error}
+ */
+function toError(error) {
+	return error instanceof Error ? error : new Error(getErrorMessage(error));
+}
+
+/**
+ * @param {unknown} error
+ * @returns {string}
+ */
+function getErrorMessage(error) {
+	return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * @param {unknown} error
+ * @returns {string}
+ */
+function formatRpcError(error) {
+	if (error === undefined || error === null) {
+		return "";
+	}
+	if (typeof error === "string") {
+		return error;
+	}
+	if (error instanceof Error) {
+		return error.message;
+	}
+	return JSON.stringify(error);
 }
 
 function printHelp() {
@@ -120,24 +231,67 @@ if (unknownArgs.length > 0 || laneArgs.length > 1) {
 	process.exit(2);
 }
 
+/**
+ * @param {string} message
+ * @param {string} [details]
+ * @returns {never}
+ */
 function fail(message, details = "") {
 	throw new SmokeFailure(message, details);
 }
 
+/**
+ * @param {unknown} error
+ * @returns {void}
+ */
 function reportFailure(error) {
-	console.error(scrubSmokeText(`[cloud-smoke] FAIL: ${error instanceof Error ? error.message : String(error)}`));
-	if (error instanceof SmokeFailure && error.details) {
-		console.error(scrubSmokeText(error.details));
-	} else if (error?.details) {
-		console.error(scrubSmokeText(error.details));
+	console.error(scrubSmokeText(`[cloud-smoke] FAIL: ${getErrorMessage(error)}`));
+	const details = getErrorDetails(error);
+	if (details !== "") {
+		console.error(scrubSmokeText(details));
 	}
 }
 
+/**
+ * @param {string} name
+ * @returns {string | undefined}
+ */
 function optionalSmokeValue(name) {
 	const value = process.env[name]?.trim();
-	return value || undefined;
+	return value !== undefined && value !== "" ? value : undefined;
 }
 
+/**
+ * @param {Record<string, unknown> | undefined} raw
+ * @returns {CloudSmokeEnvOptions}
+ */
+function toCloudSmokeEnvOptions(raw) {
+	if (raw === undefined) {
+		return {};
+	}
+	/** @type {CloudSmokeEnvOptions} */
+	const options = {};
+	const contextHandoff = raw.contextHandoff;
+	if (contextHandoff === "fresh" || contextHandoff === "bootstrap" || contextHandoff === "never") {
+		options.contextHandoff = contextHandoff;
+	}
+	if (typeof raw.repoUrl === "string") {
+		options.repoUrl = raw.repoUrl;
+	}
+	if (typeof raw.startingRef === "string") {
+		options.startingRef = raw.startingRef;
+	}
+	if (typeof raw.directPush === "boolean") {
+		options.directPush = raw.directPush;
+	}
+	return options;
+}
+
+/**
+ * @param {string} artifactDir
+ * @param {CloudSmokeEnvOptions} [options]
+ * @returns {NodeJS.ProcessEnv}
+ */
 export function buildCloudSmokeEnv(artifactDir, options = {}) {
 	const agentDir = join(artifactDir, "agent");
 	mkdirSync(agentDir, { recursive: true });
@@ -145,24 +299,31 @@ export function buildCloudSmokeEnv(artifactDir, options = {}) {
 	for (const name of CLOUD_ENV_NAMES) {
 		delete env[name];
 	}
-	const smokeEnvType = options.repoUrl ? undefined : optionalSmokeValue("CURSOR_CLOUD_SMOKE_ENV_TYPE");
-	const smokeEnvName = options.repoUrl ? undefined : optionalSmokeValue("CURSOR_CLOUD_SMOKE_ENV_NAME");
+	const hasRepoUrl = options.repoUrl !== undefined && options.repoUrl !== "";
+	const smokeEnvType = hasRepoUrl ? undefined : optionalSmokeValue("CURSOR_CLOUD_SMOKE_ENV_TYPE");
+	const smokeEnvName = hasRepoUrl ? undefined : optionalSmokeValue("CURSOR_CLOUD_SMOKE_ENV_NAME");
 	Object.assign(env, {
 		PI_CURSOR_RUNTIME: "cloud",
 		PI_CURSOR_CLOUD_ACK: "1",
 		PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE: "1",
 		PI_CODING_AGENT_DIR: agentDir,
 		PI_CURSOR_CLOUD_CONTEXT: options.contextHandoff ?? "fresh",
-		...(options.repoUrl ? { PI_CURSOR_CLOUD_REPO: options.repoUrl } : {}),
-		...(options.startingRef ? { PI_CURSOR_CLOUD_BRANCH: options.startingRef } : {}),
-		...(options.directPush ? { PI_CURSOR_CLOUD_DIRECT_PUSH: "1" } : {}),
-		...(smokeEnvType ? { PI_CURSOR_CLOUD_ENV_TYPE: smokeEnvType } : {}),
-		...(smokeEnvType && smokeEnvName ? { PI_CURSOR_CLOUD_ENV_NAME: smokeEnvName } : {}),
+		...(hasRepoUrl ? { PI_CURSOR_CLOUD_REPO: options.repoUrl } : {}),
+		...(options.startingRef !== undefined && options.startingRef !== ""
+			? { PI_CURSOR_CLOUD_BRANCH: options.startingRef }
+			: {}),
+		...(options.directPush === true ? { PI_CURSOR_CLOUD_DIRECT_PUSH: "1" } : {}),
+		...(smokeEnvType !== undefined ? { PI_CURSOR_CLOUD_ENV_TYPE: smokeEnvType } : {}),
+		...(smokeEnvType !== undefined && smokeEnvName !== undefined ? { PI_CURSOR_CLOUD_ENV_NAME: smokeEnvName } : {}),
 	});
 	delete env.PI_CURSOR_PI_TOOL_BRIDGE_DEBUG;
 	return env;
 }
 
+/**
+ * @param {string} artifactDir
+ * @returns {string}
+ */
 export function buildCloudSmokeWorkspace(artifactDir) {
 	const workspaceDir = join(artifactDir, "workspace");
 	mkdirSync(workspaceDir, { recursive: true });
@@ -182,27 +343,55 @@ export {
 	validateCloudSmokeMatrixEvidence,
 };
 
-const { runPi, startRpc } = createCloudSmokePiRunner({
+const piRunner = createCloudSmokePiRunner({
 	root,
 	model: MODEL,
 	shutdown: cloudSmokeShutdown,
-	buildEnv: buildCloudSmokeEnv,
+	buildEnv: (artifactDir, options) => buildCloudSmokeEnv(artifactDir, toCloudSmokeEnvOptions(options)),
 	buildWorkspace: buildCloudSmokeWorkspace,
 });
 
+/**
+ * @param {string} commandName
+ * @param {readonly string[]} commandArgs
+ * @param {{ cwd?: string; label?: string; env?: NodeJS.ProcessEnv; maxBuffer?: number; timeoutMs?: number }} [options]
+ * @returns {string}
+ */
 function command(commandName, commandArgs, options = {}) {
 	try {
 		return runTimedCommand(commandName, commandArgs, { cwd: options.cwd ?? root, ...options });
 	} catch (error) {
-		fail(error instanceof Error ? error.message : String(error), error?.details ?? "");
+		fail(getErrorMessage(error), getErrorDetails(error));
 	}
 }
 
+/**
+ * @param {Record<string, unknown>} metadata
+ * @returns {{ agentId: string; runId: string }}
+ */
+function readRunIds(metadata) {
+	const run = isRecord(metadata.run) ? metadata.run : undefined;
+	const agentId = typeof run?.agentId === "string" ? run.agentId : "";
+	const runId = typeof run?.runId === "string" ? run.runId : "";
+	return { agentId, runId };
+}
+
+/**
+ * @param {{
+ *   artifactDir: string;
+ *   envOptions: Record<string, unknown>;
+ *   message: string;
+ *   marker: string;
+ *   sessionId: string;
+ *   timeoutMs: number;
+ * }} input
+ * @returns {Promise<{ agentId: string; runId: string; report: CloudSmokeRunReport }>}
+ */
 async function runSuccessfulPrintLane({ artifactDir, envOptions, message, marker, sessionId, timeoutMs }) {
-	const run = await runPi({ artifactDir, envOptions, message, sessionId, timeoutMs });
+	const run = await piRunner.runPi({ artifactDir, envOptions, message, sessionId, timeoutMs });
 	if (run.code !== 0) {
 		fail(
-			`pi cloud lane exited ${run.code}${run.signal ? ` (${run.signal})` : ""}`,
+			`pi cloud lane exited ${run.code ?? "null"}${run.signal !== null ? ` (${run.signal})` : ""}`,
 			`${run.stderr}\n${run.stdout}`.trim(),
 		);
 	}
@@ -210,82 +399,142 @@ async function runSuccessfulPrintLane({ artifactDir, envOptions, message, marker
 		fail(`cloud lane output missing ${marker}`, `${run.stderr}\n${run.stdout}`.trim());
 	}
 	const latest = readLatestCloudSmokeMetadata(artifactDir);
-	if (!latest) {
+	if (latest === undefined) {
 		fail("cloud lane metadata missing", artifactDir);
 	}
 	const report = assertCloudMetadata(latest.metadata, latest.metadataPath);
-	const agentId = latest.metadata.run.agentId;
-	const runId = latest.metadata.run.runId;
+	if (report === undefined) {
+		fail("cloud report was not retained after the print-mode lane exited", latest.metadataPath);
+	}
+	const { agentId, runId } = readRunIds(latest.metadata);
 	assertLaneEvidence(artifactDir, agentId, runId);
 	return { agentId, runId, report };
 }
 
-function assertCloudMetadata(metadata, metadataPath, options = {}) {
-	if (metadata.providerMeta?.runtime !== "cloud") {
+/**
+ * @param {unknown} artifacts
+ * @param {string} metadataPath
+ * @returns {void}
+ */
+function assertBoundedArtifacts(artifacts, metadataPath) {
+	if (!Array.isArray(artifacts) || artifacts.length > 10) {
+		fail("cloud report artifacts exceeded the bounded array contract", metadataPath);
+	}
+	for (const artifact of artifacts) {
+		if (
+			!isRecord(artifact) ||
+			typeof artifact.path !== "string" ||
+			artifact.path.length === 0 ||
+			artifact.path.length > 240 ||
+			typeof artifact.sizeBytes !== "number" ||
+			!Number.isFinite(artifact.sizeBytes) ||
+			artifact.sizeBytes < 0 ||
+			typeof artifact.updatedAt !== "string" ||
+			artifact.updatedAt.length > 240 ||
+			Number.isNaN(Date.parse(artifact.updatedAt))
+		) {
+			fail("cloud report artifact did not match the bounded known shape", metadataPath);
+		}
+	}
+}
+
+/**
+ * @param {unknown} usageValue
+ * @param {string} metadataPath
+ * @returns {void}
+ */
+function assertReportUsage(usageValue, metadataPath) {
+	if (!isRecord(usageValue)) {
+		fail("cloud report usage was not an object", metadataPath);
+	}
+	for (const candidate of [usageValue.totalUsage, usageValue.runUsage]) {
+		if (candidate === undefined || candidate === null) {
+			continue;
+		}
+		if (!isRecord(candidate)) {
+			fail("cloud report usage did not match the known token shape", metadataPath);
+		}
+		for (const key of ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "totalTokens"]) {
+			const count = candidate[key];
+			if (typeof count !== "number" || !Number.isFinite(count) || count < 0) {
+				fail("cloud report usage did not match the known token shape", metadataPath);
+			}
+		}
+	}
+}
+
+/**
+ * @param {Record<string, unknown>} metadata
+ * @param {string} metadataPath
+ * @returns {{ agentId: string; runId: string }}
+ */
+function assertCloudRunIdentity(metadata, metadataPath) {
+	const providerMeta = isRecord(metadata.providerMeta) ? metadata.providerMeta : undefined;
+	const send = isRecord(metadata.send) ? metadata.send : undefined;
+	if (providerMeta?.runtime !== "cloud") {
 		fail("provider metadata did not record cloud runtime", metadataPath);
 	}
-	if (metadata.send?.bridgeEnabled !== false) {
+	if (send?.bridgeEnabled !== false) {
 		fail("cloud send unexpectedly enabled pi bridge", metadataPath);
 	}
-	if (metadata.send?.useNativeToolReplay !== false) {
+	if (send.useNativeToolReplay !== false) {
 		fail("cloud send unexpectedly enabled native replay", metadataPath);
 	}
-	if (metadata.send?.agentMode !== "agent") {
+	if (send.agentMode !== "agent") {
 		fail("cloud send did not use agent mode", metadataPath);
 	}
-	if (!CLOUD_AGENT_ID_PATTERN.test(metadata.run?.agentId ?? "")) {
+	const ids = readRunIds(metadata);
+	if (!CLOUD_AGENT_ID_PATTERN.test(ids.agentId)) {
 		fail("cloud run did not return an exact cloud agent id", metadataPath);
 	}
-	if (!CLOUD_RUN_ID_PATTERN.test(metadata.run?.runId ?? "")) {
+	if (!CLOUD_RUN_ID_PATTERN.test(ids.runId)) {
 		fail("cloud run did not return an exact run id", metadataPath);
 	}
+	return ids;
+}
+
+/**
+ * @param {Record<string, unknown>} metadata
+ * @param {string} metadataPath
+ * @param {{ requireReport?: boolean }} [options]
+ * @returns {CloudSmokeRunReport | undefined}
+ */
+function assertCloudMetadata(metadata, metadataPath, options = {}) {
+	const { agentId, runId } = assertCloudRunIdentity(metadata, metadataPath);
 	const report = readCloudRunReport({ metadataPath, metadata });
-	if (!report && options.requireReport === false) {
-		return undefined;
+	if (report === undefined && options.requireReport === false) {
+		return;
 	}
-	if (!report) {
+	if (report === undefined) {
 		fail("cloud report was not retained after the print-mode lane exited", metadataPath);
 	}
-	if (report.agentId !== metadata.run.agentId || report.runId !== metadata.run.runId) {
+	if (report.agentId !== agentId || report.runId !== runId) {
 		fail("cloud report IDs did not match run metadata", metadataPath);
 	}
-	if (!Array.isArray(report.branches)) {
+	if (!Array.isArray(report.branches) || !report.branches.every(isRecord)) {
 		fail("cloud report branches were not an array", metadataPath);
 	}
 	if (report.artifacts !== undefined) {
-		if (!Array.isArray(report.artifacts) || report.artifacts.length > 10) {
-			fail("cloud report artifacts exceeded the bounded array contract", metadataPath);
-		}
-		for (const artifact of report.artifacts) {
-			if (
-				typeof artifact?.path !== "string" ||
-				artifact.path.length === 0 ||
-				artifact.path.length > 240 ||
-				!Number.isFinite(artifact.sizeBytes) ||
-				artifact.sizeBytes < 0 ||
-				typeof artifact.updatedAt !== "string" ||
-				artifact.updatedAt.length > 240 ||
-				Number.isNaN(Date.parse(artifact.updatedAt))
-			) {
-				fail("cloud report artifact did not match the bounded known shape", metadataPath);
-			}
-		}
+		assertBoundedArtifacts(report.artifacts, metadataPath);
 	}
 	if (report.usage !== undefined) {
-		if (!report.usage || typeof report.usage !== "object" || Array.isArray(report.usage)) {
-			fail("cloud report usage was not an object", metadataPath);
-		}
-		for (const usage of [report.usage.totalUsage, report.usage.runUsage].filter(Boolean)) {
-			for (const key of ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "totalTokens"]) {
-				if (!Number.isFinite(usage[key]) || usage[key] < 0) {
-					fail("cloud report usage did not match the known token shape", metadataPath);
-				}
-			}
-		}
+		assertReportUsage(report.usage, metadataPath);
 	}
-	return report;
+	return {
+		...report,
+		agentId,
+		runId,
+		branches: report.branches,
+		...(isRecord(report.usage) ? { usage: report.usage } : {}),
+	};
 }
 
+/**
+ * @param {string} artifactDir
+ * @param {string} expectedAgentId
+ * @param {string} expectedRunId
+ * @returns {void}
+ */
 function assertLaneEvidence(artifactDir, expectedAgentId, expectedRunId) {
 	const metadataIds = cloudAgentIdsFromMetadata(artifactDir);
 	const lifecycle = cloudLifecycleRecords(artifactDir);
@@ -296,26 +545,43 @@ function assertLaneEvidence(artifactDir, expectedAgentId, expectedRunId) {
 		fail("lane agent ID missing from canonical lifecycle JSONL/journal", expectedAgentId);
 	}
 	if (
-		expectedRunId &&
+		expectedRunId !== "" &&
 		!lifecycle.some(({ data }) => data.agentId === expectedAgentId && data.runId === expectedRunId)
 	) {
 		fail("lane run ID missing from canonical lifecycle JSONL/journal", expectedRunId);
 	}
 }
 
+/**
+ * @template T
+ * @param {() => T | Promise<T>} predicate
+ * @param {number} timeoutMs
+ * @param {string} errorMessage
+ * @returns {Promise<NonNullable<T>>}
+ */
 async function waitFor(predicate, timeoutMs, errorMessage) {
 	const started = Date.now();
 	while (Date.now() - started < timeoutMs) {
 		cloudSmokeShutdown.throwIfRequested();
 		const value = await predicate();
-		if (value) {
+		if (value !== undefined && value !== null && value !== false) {
 			return value;
 		}
-		await new Promise((resolveWait) => setTimeout(resolveWait, 250));
+		await new Promise((/** @type {(value: undefined) => void} */ resolveWait) => {
+			setTimeout(() => {
+				resolveWait(undefined);
+			}, 250);
+		});
 	}
 	throw new Error(errorMessage);
 }
 
+/**
+ * @param {CloudSmokeRpc} rpc
+ * @param {number} fromIndex
+ * @param {number} timeoutMs
+ * @returns {Promise<void>}
+ */
 async function waitForAgentSettled(rpc, fromIndex, timeoutMs) {
 	await waitFor(
 		() => {
@@ -327,54 +593,82 @@ async function waitForAgentSettled(rpc, fromIndex, timeoutMs) {
 	);
 }
 
+/**
+ * @param {CloudSmokeRpc} rpc
+ * @returns {Promise<string>}
+ */
 async function readLastAssistantText(rpc) {
 	const response = await rpc.send("get_last_assistant_text");
 	if (!response.success) {
-		fail("failed to read last assistant text", response.error);
+		fail("failed to read last assistant text", formatRpcError(response.error));
 	}
-	return typeof response.data?.text === "string" ? response.data.text : "";
+	return isRecord(response.data) && typeof response.data.text === "string" ? response.data.text : "";
 }
 
+/**
+ * @param {{
+ *   rpc: CloudSmokeRpc;
+ *   artifactDir: string;
+ *   message: string;
+ *   timeoutMs: number;
+ *   expectedContextHandoff?: string;
+ * }} input
+ * @returns {Promise<{ text: string; agentId: string; runId: string; report: CloudSmokeRunReport | undefined }>}
+ */
 async function promptAndRead({ rpc, artifactDir, message, timeoutMs, expectedContextHandoff }) {
 	const fromIndex = rpc.events.length;
 	const response = await rpc.send("prompt", { message }, timeoutMs);
 	if (!response.success) {
-		fail("cloud prompt was rejected", response.error);
+		fail("cloud prompt was rejected", formatRpcError(response.error));
 	}
 	await waitForAgentSettled(rpc, fromIndex, timeoutMs);
 	const text = await readLastAssistantText(rpc);
 	const latest = readLatestCloudSmokeMetadata(artifactDir);
-	if (!latest) {
+	if (latest === undefined) {
 		fail("cloud smoke metadata missing", artifactDir);
 	}
-	const report = assertCloudMetadata(latest.metadata, latest.metadataPath, { requireReport: !expectedContextHandoff });
-	if (expectedContextHandoff && latest.metadata.providerMeta?.contextHandoff !== expectedContextHandoff) {
+	const report = assertCloudMetadata(latest.metadata, latest.metadataPath, {
+		requireReport: expectedContextHandoff === undefined,
+	});
+	const providerMeta = isRecord(latest.metadata.providerMeta) ? latest.metadata.providerMeta : undefined;
+	if (expectedContextHandoff !== undefined && providerMeta?.contextHandoff !== expectedContextHandoff) {
 		fail(
 			"cloud metadata recorded wrong context handoff",
-			JSON.stringify({ expected: expectedContextHandoff, actual: latest.metadata.providerMeta?.contextHandoff }),
+			JSON.stringify({ expected: expectedContextHandoff, actual: providerMeta?.contextHandoff }),
 		);
 	}
-	const agentId = latest.metadata.run.agentId;
-	const runId = latest.metadata.run.runId;
+	const { agentId, runId } = readRunIds(latest.metadata);
 	assertLaneEvidence(artifactDir, agentId, runId);
 	return { text, agentId, runId, report };
 }
 
+/**
+ * @param {string} text
+ * @returns {string}
+ */
 function lastNonEmptyLine(text) {
 	return (
-		String(text ?? "")
+		text
 			.split(/\r?\n/)
 			.map((line) => line.trim())
-			.filter(Boolean)
-			.at(-1) ?? ""
+			.findLast((line) => line !== "") ?? ""
 	);
 }
 
+/**
+ * @param {{ artifactRoot: string; contextHandoff: "fresh" | "bootstrap"; timeoutMs: number }} input
+ * @returns {Promise<{
+ *   contextHandoff: "fresh" | "bootstrap";
+ *   marker: string;
+ *   first: { text: string; agentId: string; runId: string; report: CloudSmokeRunReport | undefined };
+ *   second: { text: string; agentId: string; runId: string; report: CloudSmokeRunReport | undefined };
+ * }>}
+ */
 async function runContextScenario({ artifactRoot, contextHandoff, timeoutMs }) {
 	const artifactDir = join(artifactRoot, `context-${contextHandoff}`);
 	mkdirSync(artifactDir, { recursive: true });
 	const marker = `CLOUD_CONTEXT_${contextHandoff}_${Date.now()}`;
-	const rpc = await startRpc({
+	const rpc = await piRunner.startRpc({
 		artifactDir,
 		contextHandoff,
 		sessionId: `cloud-context-${contextHandoff}-${Date.now()}`,
@@ -404,6 +698,10 @@ async function runContextScenario({ artifactRoot, contextHandoff, timeoutMs }) {
 	}
 }
 
+/**
+ * @param {{ artifactRoot: string; timeoutMs: number }} input
+ * @returns {Promise<Awaited<ReturnType<typeof runContextScenario>>[]>}
+ */
 async function runContextMatrix({ artifactRoot, timeoutMs }) {
 	const fresh = await runContextScenario({ artifactRoot, contextHandoff: "fresh", timeoutMs });
 	if (fresh.second.text.includes(fresh.marker) || lastNonEmptyLine(fresh.second.text) !== "NO_MARKER") {
@@ -416,6 +714,10 @@ async function runContextMatrix({ artifactRoot, timeoutMs }) {
 	return [fresh, bootstrap];
 }
 
+/**
+ * @param {{ artifactRoot: string; repo: CloudSmokeOwnedRepository; timeoutMs: number; Agent: typeof CursorAgent }} input
+ * @returns {Promise<Record<string, unknown>[]>}
+ */
 async function runBranchAndLifecycleLane({ artifactRoot, repo, timeoutMs, Agent }) {
 	const artifactDir = join(artifactRoot, "lane-branch-lifecycle");
 	const timestamp = Date.now();
@@ -433,13 +735,16 @@ async function runBranchAndLifecycleLane({ artifactRoot, repo, timeoutMs, Agent 
 	});
 	for (const branch of result.report.branches) {
 		if (normalizeCloudSmokeGitHubRepo(branch.repoUrl) !== repo.fullName.toLowerCase()) {
-			fail("branch lane reported a different repository", branch.repoUrl);
+			fail("branch lane reported a different repository", typeof branch.repoUrl === "string" ? branch.repoUrl : "");
 		}
-		if (branch.prUrl) {
+		if (branch.prUrl !== undefined && branch.prUrl !== null && branch.prUrl !== "") {
+			if (typeof branch.prUrl !== "string") {
+				fail("branch lane reported a non-string PR URL", JSON.stringify(branch.prUrl));
+			}
 			try {
-				await validatePrUrl(repo, branch.prUrl, { cwd: root });
+				validatePrUrl(repo, branch.prUrl, { cwd: root });
 			} catch (error) {
-				fail(error instanceof Error ? error.message : String(error), error?.details ?? "");
+				fail(getErrorMessage(error), getErrorDetails(error));
 			}
 		}
 	}
@@ -466,7 +771,7 @@ async function runBranchAndLifecycleLane({ artifactRoot, repo, timeoutMs, Agent 
 		fail("cloud branch proof content did not match marker", remoteContent);
 	}
 
-	const rpc = await startRpc({ artifactDir, sessionId, envOptions });
+	const rpc = await piRunner.startRpc({ artifactDir, sessionId, envOptions });
 	try {
 		const commandResponse = await rpc.send(
 			"prompt",
@@ -474,7 +779,7 @@ async function runBranchAndLifecycleLane({ artifactRoot, repo, timeoutMs, Agent 
 			timeoutMs,
 		);
 		if (!commandResponse.success) {
-			fail("lifecycle delete command failed", commandResponse.error);
+			fail("lifecycle delete command failed", formatRpcError(commandResponse.error));
 		}
 	} finally {
 		await rpc.stop();
@@ -482,7 +787,7 @@ async function runBranchAndLifecycleLane({ artifactRoot, repo, timeoutMs, Agent 
 	try {
 		await assertAgentDeleted(Agent, result.agentId);
 	} catch (error) {
-		fail(error instanceof Error ? error.message : String(error), error?.details ?? "");
+		fail(getErrorMessage(error), getErrorDetails(error));
 	}
 	if (
 		!cloudLifecycleRecords(artifactDir).some(({ data }) => data.agentId === result.agentId && data.action === "delete")
@@ -495,10 +800,12 @@ async function runBranchAndLifecycleLane({ artifactRoot, repo, timeoutMs, Agent 
 			status: "passed",
 			agentId: result.agentId,
 			runId: result.runId,
-			branchReportObserved: result.report.branches.some((branch) => Boolean(branch.branch)),
+			branchReportObserved: result.report.branches.some(
+				(branch) => typeof branch.branch === "string" && branch.branch !== "",
+			),
 			startingRefAncestryVerified: true,
 			remoteContentVerified: true,
-			prUrlReturned: result.report.branches.some((branch) => Boolean(branch.prUrl)),
+			prUrlReturned: result.report.branches.some((branch) => typeof branch.prUrl === "string" && branch.prUrl !== ""),
 			report: result.report,
 		},
 		{
@@ -511,6 +818,10 @@ async function runBranchAndLifecycleLane({ artifactRoot, repo, timeoutMs, Agent 
 	];
 }
 
+/**
+ * @param {{ artifactRoot: string; repo: CloudSmokeOwnedRepository; timeoutMs: number }} input
+ * @returns {Promise<Record<string, unknown>>}
+ */
 async function runDirectPushLane({ artifactRoot, repo, timeoutMs }) {
 	const artifactDir = join(artifactRoot, "lane-direct-push");
 	const timestamp = Date.now();
@@ -531,7 +842,7 @@ async function runDirectPushLane({ artifactRoot, repo, timeoutMs }) {
 		label: "fetch direct-push proof",
 	});
 	const after = command("git", ["rev-parse", "refs/remotes/origin/direct-push"], { cwd: repo.seedDir });
-	if (!before || before === after) {
+	if (before === undefined || before === "" || before === after) {
 		fail("direct-push remote branch content did not change");
 	}
 	const content = command("git", ["show", "refs/remotes/origin/direct-push:direct-push-proof.txt"], {
@@ -551,9 +862,54 @@ async function runDirectPushLane({ artifactRoot, repo, timeoutMs }) {
 	};
 }
 
+/**
+ * @param {{ artifactDir: string; rpc: CloudSmokeRpc; timeoutMs: number; Agent: typeof CursorAgent }} input
+ * @returns {Promise<{ agentId: string; runId: string; runIdSource: "metadata" | "agent-list-runs" }>}
+ */
+async function captureCancelRunIdentity({ artifactDir, rpc, timeoutMs, Agent }) {
+	let nextRunProbeAt = 0;
+	return waitFor(
+		async () => {
+			rpc.throwIfFailed();
+			const latest = readLatestCloudSmokeMetadata(artifactDir);
+			const { agentId, runId } = latest !== undefined ? readRunIds(latest.metadata) : { agentId: "", runId: "" };
+			if (!CLOUD_AGENT_ID_PATTERN.test(agentId)) {
+				return;
+			}
+			if (CLOUD_RUN_ID_PATTERN.test(runId)) {
+				return { agentId, runId, runIdSource: /** @type {const} */ ("metadata") };
+			}
+			if (Date.now() < nextRunProbeAt) {
+				return;
+			}
+			nextRunProbeAt = Date.now() + 2_000;
+			try {
+				const apiKey = process.env.CURSOR_API_KEY;
+				const page = await Agent.listRuns(agentId, {
+					runtime: "cloud",
+					...(apiKey !== undefined ? { apiKey } : {}),
+					limit: 10,
+				});
+				const run = page.items.find((item) => CLOUD_RUN_ID_PATTERN.test(item.id));
+				return run !== undefined
+					? { agentId, runId: run.id, runIdSource: /** @type {const} */ ("agent-list-runs") }
+					: undefined;
+			} catch {
+				return;
+			}
+		},
+		timeoutMs,
+		"cancel lane did not capture exact agent and run IDs before abort",
+	);
+}
+
+/**
+ * @param {{ artifactRoot: string; repo: CloudSmokeOwnedRepository; timeoutMs: number; Agent: typeof CursorAgent }} input
+ * @returns {Promise<Record<string, unknown>>}
+ */
 async function runCancelLane({ artifactRoot, repo, timeoutMs, Agent }) {
 	const artifactDir = join(artifactRoot, "lane-cancel");
-	const rpc = await startRpc({
+	const rpc = await piRunner.startRpc({
 		artifactDir,
 		sessionId: `cloud-cancel-${Date.now()}`,
 		envOptions: { repoUrl: repo.repoUrl, startingRef: "starting-ref" },
@@ -566,43 +922,12 @@ async function runCancelLane({ artifactRoot, repo, timeoutMs, Agent }) {
 			timeoutMs,
 		);
 		if (!response.success) {
-			fail("cancel lane prompt was rejected", response.error);
+			fail("cancel lane prompt was rejected", formatRpcError(response.error));
 		}
-		let nextRunProbeAt = 0;
-		const identity = await waitFor(
-			async () => {
-				rpc.throwIfFailed();
-				const latest = readLatestCloudSmokeMetadata(artifactDir);
-				const agentId = latest?.metadata.run?.agentId;
-				if (!CLOUD_AGENT_ID_PATTERN.test(agentId ?? "")) {
-					return undefined;
-				}
-				if (CLOUD_RUN_ID_PATTERN.test(latest.metadata.run?.runId ?? "")) {
-					return { agentId, runId: latest.metadata.run.runId, runIdSource: "metadata" };
-				}
-				if (Date.now() < nextRunProbeAt) {
-					return undefined;
-				}
-				nextRunProbeAt = Date.now() + 2_000;
-				try {
-					const page = await Agent.listRuns(agentId, {
-						runtime: "cloud",
-						apiKey: process.env.CURSOR_API_KEY,
-						limit: 10,
-					});
-					const run = page.items.find((item) => CLOUD_RUN_ID_PATTERN.test(item.id ?? ""));
-					return run ? { agentId, runId: run.id, runIdSource: "agent-list-runs" } : undefined;
-				} catch {
-					return undefined;
-				}
-			},
-			timeoutMs,
-			"cancel lane did not capture exact agent and run IDs before abort",
-		);
-		const { agentId, runId, runIdSource } = identity;
+		const { agentId, runId, runIdSource } = await captureCancelRunIdentity({ artifactDir, rpc, timeoutMs, Agent });
 		const abortResponse = await rpc.send("abort", {}, 120000);
 		if (!abortResponse.success) {
-			fail("cancel lane abort request failed", abortResponse.error);
+			fail("cancel lane abort request failed", formatRpcError(abortResponse.error));
 		}
 		await waitForAgentSettled(rpc, eventStart, timeoutMs);
 		await waitFor(
@@ -621,12 +946,19 @@ async function runCancelLane({ artifactRoot, repo, timeoutMs, Agent }) {
 		const terminal = await waitFor(
 			async () => {
 				rpc.throwIfFailed();
-				const run = await Agent.getRun(runId, { runtime: "cloud", agentId, apiKey: process.env.CURSOR_API_KEY });
-				return run.status === "cancelled"
-					? run
-					: run.status === "finished" || run.status === "error"
-						? fail(`cancel lane reached wrong terminal state ${run.status}`)
-						: undefined;
+				const apiKey = process.env.CURSOR_API_KEY;
+				const run = await Agent.getRun(runId, {
+					runtime: "cloud",
+					agentId,
+					...(apiKey !== undefined ? { apiKey } : {}),
+				});
+				if (run.status === "cancelled") {
+					return run;
+				}
+				if (run.status === "finished" || run.status === "error") {
+					fail(`cancel lane reached wrong terminal state ${run.status}`);
+				}
+				return;
 			},
 			timeoutMs,
 			"cancel lane SDK status did not reach cancelled",
@@ -645,11 +977,15 @@ async function runCancelLane({ artifactRoot, repo, timeoutMs, Agent }) {
 	}
 }
 
+/**
+ * @param {{ artifactRoot: string; repo: CloudSmokeOwnedRepository; timeoutMs: number }} input
+ * @returns {Promise<Record<string, unknown>>}
+ */
 async function runMissingBranchLane({ artifactRoot, repo, timeoutMs }) {
 	const artifactDir = join(artifactRoot, "lane-missing-branch");
 	const timestamp = Date.now();
 	const missingRef = `missing-${timestamp}`;
-	const run = await runPi({
+	const run = await piRunner.runPi({
 		artifactDir,
 		envOptions: { repoUrl: repo.repoUrl, startingRef: missingRef },
 		message: "Reply MISSING_BRANCH_UNEXPECTED_SUCCESS.",
@@ -666,11 +1002,16 @@ async function runMissingBranchLane({ artifactRoot, repo, timeoutMs }) {
 	) {
 		fail("missing branch did not fail closed with branch/ref evidence", failureOutput);
 	}
+	/** @type {Set<string>} */
 	const agentIds = new Set();
 	for (const { metadataPath, metadata } of readCloudSmokeMetadata(artifactDir)) {
-		const agentId = metadata.run?.agentId ?? metadata.providerMeta?.cloudAgentId;
-		const runId = metadata.run?.runId;
-		if (agentId) {
+		const { agentId: runAgentId, runId } = readRunIds(metadata);
+		const providerMeta = isRecord(metadata.providerMeta) ? metadata.providerMeta : undefined;
+		let agentId = runAgentId;
+		if (agentId === "" && typeof providerMeta?.cloudAgentId === "string") {
+			agentId = providerMeta.cloudAgentId;
+		}
+		if (agentId !== "") {
 			if (!CLOUD_AGENT_ID_PATTERN.test(agentId)) {
 				fail("missing-branch path recorded malformed agent ID", metadataPath);
 			}
@@ -682,21 +1023,35 @@ async function runMissingBranchLane({ artifactRoot, repo, timeoutMs }) {
 		name: "missing-branch-failure",
 		status: "passed",
 		expectedFailureObserved: true,
-		agentIds: [...agentIds].sort(),
+		agentIds: [...agentIds].sort(compareStrings),
 	};
 }
 
+/**
+ * @param {readonly unknown[]} lanes
+ * @returns {Record<string, unknown>}
+ */
 function accountConditionalLane(lanes) {
-	const reports = lanes.map((lane) => lane.report).filter(Boolean);
+	/** @type {Record<string, unknown>[]} */
+	const reports = [];
+	for (const lane of lanes) {
+		if (isRecord(lane) && isRecord(lane.report)) {
+			reports.push(lane.report);
+		}
+	}
 	return {
 		name: "passive-artifacts-and-raw-usage",
 		status: "passed",
 		artifactsObserved: reports.some((report) => Array.isArray(report.artifacts) && report.artifacts.length > 0),
-		rawUsageObserved: reports.some((report) => report.usage && Object.keys(report.usage).length > 0),
+		rawUsageObserved: reports.some((report) => isRecord(report.usage) && Object.keys(report.usage).length > 0),
 		observationsValidated: true,
 	};
 }
 
+/**
+ * @param {unknown} summary
+ * @returns {string}
+ */
 function stageEvidenceSummary(summary) {
 	const text = assertCloudSmokeEvidenceSafe(validateCloudSmokeMatrixEvidence(summary));
 	mkdirSync(dirname(EVIDENCE_PATH), { recursive: true });
@@ -705,6 +1060,10 @@ function stageEvidenceSummary(summary) {
 	return temporary;
 }
 
+/**
+ * @param {string} temporary
+ * @returns {void}
+ */
 function commitEvidenceSummary(temporary) {
 	try {
 		renameSync(temporary, EVIDENCE_PATH);
@@ -714,11 +1073,41 @@ function commitEvidenceSummary(temporary) {
 	}
 }
 
+/**
+ * @param {string} artifactRoot
+ * @param {readonly unknown[]} lanes
+ * @returns {Set<string>}
+ */
+function harvestLaneAgentIds(artifactRoot, lanes) {
+	const allAgentIds = new Set([
+		...cloudAgentIdsFromMetadata(artifactRoot),
+		...cloudAgentIdsFromLifecycleArtifacts(artifactRoot),
+	]);
+	for (const lane of lanes) {
+		if (!isRecord(lane)) {
+			continue;
+		}
+		if (typeof lane.agentId === "string" && CLOUD_AGENT_ID_PATTERN.test(lane.agentId)) {
+			allAgentIds.add(lane.agentId);
+		}
+		for (const turn of [lane.first, lane.second]) {
+			if (isRecord(turn) && typeof turn.agentId === "string" && CLOUD_AGENT_ID_PATTERN.test(turn.agentId)) {
+				allAgentIds.add(turn.agentId);
+			}
+		}
+	}
+	return allAgentIds;
+}
+
+/**
+ * @returns {Promise<void>}
+ */
 async function main() {
-	if (!process.env.CURSOR_API_KEY) {
+	if (process.env.CURSOR_API_KEY === undefined || process.env.CURSOR_API_KEY === "") {
 		fail("CURSOR_API_KEY is required for cloud smoke and verified cleanup");
 	}
-	const timeoutMs = Number(process.env.CURSOR_CLOUD_SMOKE_TIMEOUT_MS || 300000);
+	const configuredTimeout = process.env.CURSOR_CLOUD_SMOKE_TIMEOUT_MS;
+	const timeoutMs = Number(configuredTimeout !== undefined && configuredTimeout !== "" ? configuredTimeout : 300000);
 	if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
 		fail("CURSOR_CLOUD_SMOKE_TIMEOUT_MS must be a positive number");
 	}
@@ -726,13 +1115,16 @@ async function main() {
 	installCloudSmokeSignalHandlers(cloudSmokeShutdown, process, () => {
 		process.exitCode = 1;
 	});
+	/** @type {Error | undefined} */
 	let failure;
 	console.error(scrubSmokeText(`[cloud-smoke] artifacts: ${artifactRoot}`));
 	const { Agent } = await import("@cursor/sdk");
 	const contextMatrix = args.has("--context-matrix");
 	try {
 		await coordinateCloudSmokeReleaseGate({
-			throwIfInterrupted: () => cloudSmokeShutdown.throwIfRequested(),
+			throwIfInterrupted: () => {
+				cloudSmokeShutdown.throwIfRequested();
+			},
 			run: async (state) => {
 				cloudSmokeShutdown.throwIfRequested();
 				if (contextMatrix) {
@@ -740,8 +1132,10 @@ async function main() {
 					console.error("[cloud-smoke] context matrix passed");
 					return;
 				}
+				/** @type {CloudSmokeOwnedRepository} */
+				let repo;
 				try {
-					state.repository = createThrowawayRepository(
+					repo = createThrowawayRepository(
 						artifactRoot,
 						(created) => {
 							state.repository = created;
@@ -749,46 +1143,24 @@ async function main() {
 						{ cwd: root },
 					);
 				} catch (error) {
-					fail(error instanceof Error ? error.message : String(error), error?.details ?? "");
+					fail(getErrorMessage(error), getErrorDetails(error));
 				}
-				const repo = state.repository;
+				state.repository = repo;
 				state.lanes.push(await runCancelLane({ artifactRoot, repo, timeoutMs, Agent }));
 				state.lanes.push(...(await runBranchAndLifecycleLane({ artifactRoot, repo, timeoutMs, Agent })));
 				state.lanes.push(await runDirectPushLane({ artifactRoot, repo, timeoutMs }));
 				state.lanes.push(await runMissingBranchLane({ artifactRoot, repo, timeoutMs }));
 				state.lanes.push(accountConditionalLane(state.lanes));
 			},
-			harvestAgentIds: (state) => {
-				const allAgentIds = new Set([
-					...cloudAgentIdsFromMetadata(artifactRoot),
-					...cloudAgentIdsFromLifecycleArtifacts(artifactRoot),
-				]);
-				for (const lane of state.lanes) {
-					if (CLOUD_AGENT_ID_PATTERN.test(lane.agentId ?? "")) {
-						allAgentIds.add(lane.agentId);
-					}
-					for (const turn of [lane.first, lane.second]) {
-						if (CLOUD_AGENT_ID_PATTERN.test(turn?.agentId ?? "")) {
-							allAgentIds.add(turn.agentId);
-						}
-					}
-				}
-				return allAgentIds;
-			},
+			harvestAgentIds: (state) => harvestLaneAgentIds(artifactRoot, state.lanes),
 			cleanupAgent: (agentId) => cleanupCloudAgent(Agent, agentId),
 			onAgentCleanupError: (error, agentId) => {
-				console.error(
-					scrubSmokeText(
-						`[cloud-smoke] cleanup failed for ${agentId}: ${error instanceof Error ? error.message : String(error)}`,
-					),
-				);
+				console.error(scrubSmokeText(`[cloud-smoke] cleanup failed for ${agentId}: ${getErrorMessage(error)}`));
 			},
 			cleanupRepository: (repo) => deleteThrowawayRepository(repo, { cwd: root }),
 			onRepositoryCleanupError: (error, repo) => {
 				console.error(
-					scrubSmokeText(
-						`[cloud-smoke] repository cleanup failed for ${repo.fullName}: ${error instanceof Error ? error.message : String(error)}`,
-					),
+					scrubSmokeText(`[cloud-smoke] repository cleanup failed for ${repo.fullName}: ${getErrorMessage(error)}`),
 				);
 			},
 			writeEvidence: async ({ lanes, cleanup, throwawayRepository }) => {
@@ -814,18 +1186,18 @@ async function main() {
 		});
 		await checkpointCloudSmokeShutdown(cloudSmokeShutdown);
 	} catch (error) {
-		failure = error;
+		failure = toError(error);
 	}
-	if (process.env.CURSOR_CLOUD_SMOKE_KEEP_ARTIFACTS !== "1" && !failure) {
+	if (process.env.CURSOR_CLOUD_SMOKE_KEEP_ARTIFACTS !== "1" && failure === undefined) {
 		rmSync(artifactRoot, { recursive: true, force: true });
 	} else {
 		console.error(scrubSmokeText(`[cloud-smoke] retained artifacts: ${artifactRoot}`));
 	}
-	if (!failure) {
+	if (failure === undefined) {
 		try {
 			await checkpointCloudSmokeShutdown(cloudSmokeShutdown);
 		} catch (error) {
-			failure = error;
+			failure = toError(error);
 		}
 	}
 	if (failure) {
@@ -836,7 +1208,7 @@ async function main() {
 
 if (import.meta.main) {
 	ensureBuilt();
-	main().catch((error) => {
+	main().catch((/** @type {unknown} */ error) => {
 		reportFailure(error);
 		process.exit(1);
 	});

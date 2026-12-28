@@ -11,6 +11,7 @@ import {
 	planCursorSessionSend,
 	resetSessionCursorAgent,
 	type CursorSessionSendPlan,
+	type SessionCursorAgentLease,
 } from "./cursor-session-agent.js";
 import type { CursorPiBridgeToolRequest } from "./cursor-pi-tool-bridge.js";
 import { buildCursorPrompt, estimateCursorPromptTokens, getCursorPendingInput } from "./context.js";
@@ -53,7 +54,6 @@ import type {
 	LocalCursorProviderTurnPrepareResult,
 } from "./cursor-provider-turn-types.js";
 import type { CursorSdkEventDebugSink } from "./cursor-sdk-event-debug.js";
-import type { SessionCursorAgentLease } from "./cursor-session-agent.js";
 import { assertCursorNativeToolsRuntime } from "./cursor-native-tools.js";
 import { prepareCursorSummaryProviderTurn } from "./cursor-provider-turn-summary.js";
 
@@ -106,8 +106,15 @@ export function resolveCursorProviderTurnConfig(
 	cwd: string,
 	projectTrusted = getCursorSessionProjectTrusted(),
 	scopeKey?: string,
-) {
+): CursorResolvedSdkConfig {
 	return resolveEffectiveCursorConfig({ cwd, projectTrusted, scopeKey });
+}
+
+async function disposeCloudAgent(agent: SDKAgent): Promise<void> {
+	const dispose: unknown = Reflect.get(agent, Symbol.asyncDispose);
+	if (typeof dispose === "function") {
+		await Promise.resolve(Reflect.apply(dispose, agent, []));
+	}
 }
 
 function buildCloudCursorProviderTurnLifecycle(agent: SDKAgent): CursorProviderTurnLifecycle {
@@ -116,7 +123,7 @@ function buildCloudCursorProviderTurnLifecycle(agent: SDKAgent): CursorProviderT
 		commitSend: () => undefined,
 		abandon: async () => undefined,
 		dispose: async () => {
-			await agent[Symbol.asyncDispose]?.();
+			await disposeCloudAgent(agent);
 		},
 	};
 }
@@ -133,6 +140,50 @@ function buildLocalCursorProviderTurnLifecycle(
 	};
 }
 
+async function resolveCloudLocalState(
+	cwd: string,
+	resolvedConfig: CursorResolvedSdkConfig,
+	signal: AbortSignal | undefined,
+): Promise<Awaited<ReturnType<typeof inspectCursorCloudLocalState>> | { readonly insideGitRepo: false }> {
+	if (resolvedConfig.cloud.allowLocalState.value) {
+		return { insideGitRepo: false };
+	}
+	return inspectCursorCloudLocalState(cwd, {
+		repo: resolvedConfig.cloud.repo.value,
+		branch: resolvedConfig.cloud.branch.value,
+		signal,
+	});
+}
+
+async function createPreparedCloudAgent(
+	prepareParams: PrepareCursorProviderTurnContext,
+	assignAgent: (agent: SDKAgent) => void,
+): Promise<SDKAgent> {
+	const { params, resolvedApiKey, sdkEventDebug, throwIfAborted, resolvedConfig, agentMode, selection, agents } =
+		prepareParams;
+	const { Agent } = await loadCursorSdk();
+	const agent = await suppressCursorSdkOutput(() =>
+		Agent.create(
+			buildCursorCloudAgentOptions({
+				apiKey: resolvedApiKey,
+				teamId: prepareParams.teamId,
+				modelSelection: selection,
+				agentMode,
+				resolvedConfig,
+				name: params.scope.sessionName,
+				agents,
+			}),
+		),
+	);
+	assignAgent(agent);
+	if (!params.recordCloudLifecycle({ agentId: agent.agentId }, resolvedApiKey, prepareParams.teamId)) {
+		throw createCursorCloudLifecyclePersistenceError(agent.agentId, "intent", undefined, resolvedApiKey);
+	}
+	sdkEventDebug?.recordProviderMeta({ runtime: "cloud", cloudAgentId: agent.agentId, phase: "agent_created" });
+	throwIfAborted();
+	return agent;
+}
+
 async function prepareCursorCloudProviderTurn(
 	prepareParams: PrepareCursorProviderTurnContext,
 ): Promise<CloudCursorProviderTurnPrepareResult> {
@@ -146,7 +197,6 @@ async function prepareCursorCloudProviderTurn(
 		agentMode,
 		selection,
 		fastEnabled,
-		agents,
 		customSubagentNames,
 	} = prepareParams;
 	const { model, context, options } = params;
@@ -156,13 +206,7 @@ async function prepareCursorCloudProviderTurn(
 	let completed = false;
 
 	try {
-		const localState = resolvedConfig.cloud.allowLocalState.value
-			? ({ insideGitRepo: false } as const)
-			: await inspectCursorCloudLocalState(cwd, {
-					repo: resolvedConfig.cloud.repo.value,
-					branch: resolvedConfig.cloud.branch.value,
-					signal: options?.signal,
-				});
+		const localState = await resolveCloudLocalState(cwd, resolvedConfig, options?.signal);
 		throwIfAborted();
 		const preflight = preflightCursorCloudRuntime({
 			resolvedConfig,
@@ -178,7 +222,6 @@ async function prepareCursorCloudProviderTurn(
 			);
 		}
 
-		const { Agent } = await loadCursorSdk();
 		restoreCursorSdkOutputFilter = installCursorSdkOutputFilter();
 		const promptContext = buildCursorCloudPromptContext(
 			context,
@@ -197,25 +240,9 @@ async function prepareCursorCloudProviderTurn(
 		};
 		const prompt = buildCursorPrompt(promptContext, promptOptions);
 		const promptInputTokens = estimateCursorPromptTokens(prompt, promptOptions);
-		const agent = await suppressCursorSdkOutput(() =>
-			Agent.create(
-				buildCursorCloudAgentOptions({
-					apiKey: resolvedApiKey,
-					teamId: prepareParams.teamId,
-					modelSelection: selection,
-					agentMode,
-					resolvedConfig,
-					name: params.scope.sessionName,
-					agents,
-				}),
-			),
-		);
-		cloudAgentForCleanup = agent;
-		if (!params.recordCloudLifecycle({ agentId: agent.agentId }, resolvedApiKey, prepareParams.teamId)) {
-			throw createCursorCloudLifecyclePersistenceError(agent.agentId, "intent", undefined, resolvedApiKey);
-		}
-		sdkEventDebug?.recordProviderMeta({ runtime: "cloud", cloudAgentId: agent.agentId, phase: "agent_created" });
-		throwIfAborted();
+		const agent = await createPreparedCloudAgent(prepareParams, (created) => {
+			cloudAgentForCleanup = created;
+		});
 
 		const textDeltas: string[] = [];
 		const nativeReplayId = createCursorNativeReplayId();
@@ -280,10 +307,176 @@ async function prepareCursorCloudProviderTurn(
 		};
 	} finally {
 		if (!completed) {
-			await cloudAgentForCleanup?.[Symbol.asyncDispose]?.().catch(() => undefined);
+			if (cloudAgentForCleanup) {
+				await disposeCloudAgent(cloudAgentForCleanup).catch(() => undefined);
+			}
 			restoreCursorSdkOutputFilter?.();
 		}
 	}
+}
+
+function buildLocalPromptOptions(
+	prepareParams: PrepareCursorProviderTurnContext,
+	sessionAgentLease: SessionCursorAgentLease,
+	includePiBridgeGuidance: boolean,
+	plan: ReturnType<typeof planCursorSessionSend>,
+) {
+	const { params, agentMode, nativeToolsEnabled } = prepareParams;
+	const promptOptions = {
+		...getCursorPromptOptions(params.model),
+		nativeSourceRoles: params.request.nativeSourceRoles,
+		agentMode,
+		nativeToolsEnabled,
+		includePiBridgeGuidance,
+		includePiAskQuestionGuidance: false,
+	};
+	if (plan.mode !== "bootstrap" || !resolveCursorToolManifestEnabled()) {
+		return promptOptions;
+	}
+	return {
+		...promptOptions,
+		toolManifest: buildCursorToolManifestText({
+			nativeToolsEnabled,
+			bridgeSnapshot: sessionAgentLease.bridgeRun?.snapshot,
+			piBridgeEnabled: resolveCursorPiToolBridgeEnabled(),
+			includePiBridgeGuidance,
+		}),
+	};
+}
+
+function recordLocalProviderMeta(input: {
+	prepareParams: PrepareCursorProviderTurnContext;
+	sessionAgentLease: SessionCursorAgentLease;
+	sendPlan: CursorSessionSendPlan;
+	promptOptions: ReturnType<typeof buildLocalPromptOptions>;
+	settingSources: ReturnType<typeof getEffectiveCursorSettingSources>;
+	activeToolNames: ReturnType<typeof getActiveContextToolNames>;
+	sessionAgentScopeKey: string;
+}): void {
+	const {
+		prepareParams,
+		sessionAgentLease,
+		sendPlan,
+		promptOptions,
+		settingSources,
+		activeToolNames,
+		sessionAgentScopeKey,
+	} = input;
+	const {
+		params,
+		sdkEventDebug,
+		resolvedConfig,
+		agentMode,
+		selection,
+		fastEnabled,
+		customSubagentNames,
+		nativeToolsEnabled,
+	} = prepareParams;
+	const { model, options } = params;
+	sdkEventDebug?.recordProviderMeta({
+		model: {
+			id: model.id,
+			provider: model.provider,
+			api: model.api,
+			reasoning: options?.reasoning ?? "off",
+			fastEnabled,
+			selection,
+		},
+		settingSources: settingSources ?? null,
+		sendState: sessionAgentLease.sendState,
+		sendPlan,
+		promptOptions,
+		toolManifestEnabled: resolveCursorToolManifestEnabled(),
+		agentMode,
+		localForce: resolvedConfig.local.force.value,
+		localResume: resolvedConfig.local.resume.value,
+		...(nativeToolsEnabled ? {} : { nativeToolsEnabled: false, tools: ["mcp"] }),
+		resumedAgent: sessionAgentLease.resumed,
+		activeToolNames: activeToolNames ? [...activeToolNames] : [],
+		sessionAgentScopeKey,
+		bridgeRunId: sessionAgentLease.bridgeRun?.id,
+		...(customSubagentNames ? { customSubagentNames } : {}),
+	});
+}
+
+function startLocalLiveRunIfNeeded(input: {
+	prepareParams: PrepareCursorProviderTurnContext;
+	sessionAgentLease: SessionCursorAgentLease;
+	sessionAgentScopeKey: string;
+	nativeReplayId: string;
+	useNativeToolReplay: boolean;
+	promptInputTokens: number;
+	textDeltas: string[];
+	sandboxEnabled?: boolean | undefined;
+	queuedBridgeRequestsBeforeLiveRun: CursorPiBridgeToolRequest[];
+}): CursorLiveRun | undefined {
+	const {
+		prepareParams,
+		sessionAgentLease,
+		sessionAgentScopeKey,
+		nativeReplayId,
+		useNativeToolReplay,
+		promptInputTokens,
+		textDeltas,
+		sandboxEnabled,
+		queuedBridgeRequestsBeforeLiveRun,
+	} = input;
+	const bridgeRun = sessionAgentLease.bridgeRun;
+	if (!useNativeToolReplay && bridgeRun === undefined) {
+		return undefined;
+	}
+	const liveRun = cursorLiveRuns.start({
+		id: useNativeToolReplay ? nativeReplayId : (bridgeRun?.id ?? nativeReplayId),
+		agent: sessionAgentLease.agent,
+		seenBackground: prepareParams.backgroundFollowUp?.seen,
+		nativeToolsEnabled: prepareParams.nativeToolsEnabled,
+		sandboxEnabled,
+		teamId: prepareParams.teamId,
+		billingFingerprint: prepareParams.billingFingerprint,
+		bridgeRun,
+		sessionBridgeRun: bridgeRun,
+		sessionAgentScopeKey,
+		promptInputTokens,
+		textDeltas,
+		debugRecorder: prepareParams.sdkEventDebug,
+		nativeDisplay: prepareParams.params.nativeDisplay,
+	});
+	for (const request of queuedBridgeRequestsBeforeLiveRun.splice(0)) {
+		cursorLiveRuns.queueEvent(liveRun, { type: "bridge-tool", request });
+	}
+	return liveRun;
+}
+
+async function acquireAndPlanLocalTurn(input: {
+	prepareParams: PrepareCursorProviderTurnContext;
+	sessionAgentAcquireParams: Parameters<typeof acquireSessionCursorAgent>[0];
+	onScopeKey: (scopeKey: string) => void;
+}) {
+	const { prepareParams, sessionAgentAcquireParams, onScopeKey } = input;
+	const { params, backgroundFollowUp, throwIfAborted } = prepareParams;
+	const { context } = params;
+	let sessionAgentLease = await acquireSessionCursorAgent(sessionAgentAcquireParams);
+	let sessionAgentScopeKey = sessionAgentLease.scopeKey;
+	onScopeKey(sessionAgentScopeKey);
+	throwIfAborted();
+	const history = cursorHistoryContext(context, params.request);
+	let sendPlan = planCursorSessionSend(
+		sessionAgentLease.sendState,
+		history,
+		params.request.nativeSourceRoles,
+		backgroundFollowUp?.persistedIndexes,
+	);
+	if (sessionAgentLease.created && sessionAgentLease.resumed === true && sendPlan.mode === "incremental") {
+		sendPlan = { mode: "bootstrap", resetAgent: false, reason: "process_resume" };
+	}
+	if (sendPlan.resetAgent) {
+		await resetSessionCursorAgent(sessionAgentScopeKey);
+		sessionAgentLease = await acquireSessionCursorAgent({ ...sessionAgentAcquireParams, forceCreate: true });
+		sessionAgentScopeKey = sessionAgentLease.scopeKey;
+		onScopeKey(sessionAgentScopeKey);
+		sendPlan = planCursorSessionSend(sessionAgentLease.sendState, history, params.request.nativeSourceRoles);
+	}
+	return { sessionAgentLease, sessionAgentScopeKey, history, sendPlan };
 }
 
 async function prepareCursorLocalProviderTurn(
@@ -294,16 +487,13 @@ async function prepareCursorLocalProviderTurn(
 		cwd,
 		resolvedApiKey,
 		sdkEventDebug,
-		throwIfAborted,
 		resolvedConfig,
 		agentMode,
 		selection,
-		fastEnabled,
 		agents,
-		customSubagentNames,
 		nativeToolsEnabled,
 	} = prepareParams;
-	const { model, context, options } = params;
+	const { context } = params;
 
 	let restoreCursorSdkOutputFilter: (() => void) | undefined;
 	let sessionAgentScopeKey: string | undefined;
@@ -324,7 +514,7 @@ async function prepareCursorLocalProviderTurn(
 		restoreCursorSdkOutputFilter = installCursorSdkOutputFilter();
 		const settingSources = getEffectiveCursorSettingSources();
 		const queuedBridgeRequestsBeforeLiveRun: CursorPiBridgeToolRequest[] = [];
-		let liveRunForBridgeQueue: CursorLiveRun | undefined;
+		const liveRunRef: { current?: CursorLiveRun | undefined } = {};
 
 		const sessionAgentAcquireParams = {
 			scope: params.scope,
@@ -343,8 +533,8 @@ async function prepareCursorLocalProviderTurn(
 			useHttp1ForAgent,
 			debugRecorder: sdkEventDebug,
 			onBridgeToolRequest: (request: CursorPiBridgeToolRequest) => {
-				if (liveRunForBridgeQueue?.resources.kind === "open") {
-					cursorLiveRuns.queueEvent(liveRunForBridgeQueue, { type: "bridge-tool", request });
+				if (liveRunRef.current?.resources.kind === "open") {
+					cursorLiveRuns.queueEvent(liveRunRef.current, { type: "bridge-tool", request });
 				} else {
 					queuedBridgeRequestsBeforeLiveRun.push(request);
 				}
@@ -352,122 +542,49 @@ async function prepareCursorLocalProviderTurn(
 			createAgent: (createOptions: Parameters<typeof Agent.create>[0]) =>
 				suppressCursorSdkOutput(() => Agent.create(createOptions)),
 		};
-		let sessionAgentLease = await acquireSessionCursorAgent(sessionAgentAcquireParams);
-		sessionAgentScopeKey = sessionAgentLease.scopeKey;
-		throwIfAborted();
-
-		let bridgeToolNames = new Set(sessionAgentLease.bridgeRun?.snapshot.tools.map((tool) => tool.mcpToolName) ?? []);
-		let includePiBridgeGuidance = bridgeToolNames.size > 0;
-		const buildPromptOptions = (plan: ReturnType<typeof planCursorSessionSend>) => {
-			const promptOptions = {
-				...getCursorPromptOptions(model),
-				nativeSourceRoles: params.request.nativeSourceRoles,
-				agentMode,
-				nativeToolsEnabled,
-				includePiBridgeGuidance,
-				includePiAskQuestionGuidance: false,
-			};
-			if (plan.mode !== "bootstrap" || !resolveCursorToolManifestEnabled()) {
-				return promptOptions;
-			}
-			return {
-				...promptOptions,
-				toolManifest: buildCursorToolManifestText({
-					nativeToolsEnabled,
-					bridgeSnapshot: sessionAgentLease.bridgeRun?.snapshot,
-					piBridgeEnabled: resolveCursorPiToolBridgeEnabled(),
-					includePiBridgeGuidance,
-				}),
-			};
-		};
-		const { backgroundFollowUp } = prepareParams;
-		const history = cursorHistoryContext(context, params.request);
-		let sendPlan = planCursorSessionSend(
-			sessionAgentLease.sendState,
-			history,
-			params.request.nativeSourceRoles,
-			backgroundFollowUp?.persistedIndexes,
-		);
-		if (sessionAgentLease.created && sessionAgentLease.resumed && sendPlan.mode === "incremental") {
-			sendPlan = { mode: "bootstrap", resetAgent: false, reason: "process_resume" };
-		}
-		if (sendPlan.resetAgent) {
-			await resetSessionCursorAgent(sessionAgentScopeKey);
-			sessionAgentLease = await acquireSessionCursorAgent({ ...sessionAgentAcquireParams, forceCreate: true });
-			sessionAgentScopeKey = sessionAgentLease.scopeKey;
-			bridgeToolNames = new Set(sessionAgentLease.bridgeRun?.snapshot.tools.map((tool) => tool.mcpToolName) ?? []);
-			includePiBridgeGuidance = bridgeToolNames.size > 0;
-			sendPlan = planCursorSessionSend(sessionAgentLease.sendState, history, params.request.nativeSourceRoles);
-		}
-		const promptOptions = buildPromptOptions(sendPlan);
-		const bootstrap = sendPlan.mode === "bootstrap";
+		const acquired = await acquireAndPlanLocalTurn({
+			prepareParams,
+			sessionAgentAcquireParams,
+			onScopeKey: (nextScopeKey) => {
+				sessionAgentScopeKey = nextScopeKey;
+			},
+		});
+		const { sessionAgentLease, history, sendPlan } = acquired;
+		const localScopeKey = acquired.sessionAgentScopeKey;
+		const bridgeToolCount = sessionAgentLease.bridgeRun?.snapshot.tools.length ?? 0;
+		const promptOptions = buildLocalPromptOptions(prepareParams, sessionAgentLease, bridgeToolCount > 0, sendPlan);
 		const prompt = buildCursorSessionSendPrompt(
-			backgroundFollowUp ? history : context,
+			prepareParams.backgroundFollowUp ? history : context,
 			promptOptions,
 			sendPlan,
-			backgroundFollowUp,
+			prepareParams.backgroundFollowUp,
 		);
-		const agent = sessionAgentLease.agent;
-		const bridgeRun = sessionAgentLease.bridgeRun;
-		const sendPayload = {
-			text: prompt.text,
-			...(prompt.images.length > 0 ? { images: prompt.images } : {}),
-		};
-		const sessionBridgeRun = bridgeRun;
 		const promptInputTokens = estimateCursorPromptTokens(prompt, promptOptions);
 		const useNativeToolReplay = isCursorNativeToolDisplayRuntimeEnabled(params.nativeDisplay);
 		const activeToolNames = getActiveContextToolNames(context);
-		sdkEventDebug?.recordProviderMeta({
-			model: {
-				id: model.id,
-				provider: model.provider,
-				api: model.api,
-				reasoning: options?.reasoning ?? "off",
-				fastEnabled,
-				selection,
-			},
-			settingSources: settingSources ?? null,
-			sendState: sessionAgentLease.sendState,
+		recordLocalProviderMeta({
+			prepareParams,
+			sessionAgentLease,
 			sendPlan,
 			promptOptions,
-			toolManifestEnabled: resolveCursorToolManifestEnabled(),
-			agentMode,
-			localForce: resolvedConfig.local.force.value,
-			localResume: resolvedConfig.local.resume.value,
-			...(nativeToolsEnabled ? {} : { nativeToolsEnabled: false, tools: ["mcp"] }),
-			resumedAgent: sessionAgentLease.resumed,
-			activeToolNames: activeToolNames ? [...activeToolNames] : [],
-			sessionAgentScopeKey,
-			bridgeRunId: bridgeRun?.id,
-			...(customSubagentNames ? { customSubagentNames } : {}),
+			settingSources,
+			activeToolNames,
+			sessionAgentScopeKey: localScopeKey,
 		});
 		const nativeReplayId = createCursorNativeReplayId();
 		const textDeltas: string[] = [];
-		const useLiveRun = useNativeToolReplay || bridgeRun !== undefined;
-		liveRun = useLiveRun
-			? cursorLiveRuns.start({
-					id: useNativeToolReplay ? nativeReplayId : (bridgeRun?.id ?? nativeReplayId),
-					agent,
-					seenBackground: backgroundFollowUp?.seen,
-					nativeToolsEnabled,
-					sandboxEnabled: localSafety.sandboxEnabled,
-					teamId: prepareParams.teamId,
-					billingFingerprint: prepareParams.billingFingerprint,
-					bridgeRun,
-					sessionBridgeRun,
-					sessionAgentScopeKey,
-					promptInputTokens,
-					textDeltas,
-					debugRecorder: sdkEventDebug,
-					nativeDisplay: params.nativeDisplay,
-				})
-			: undefined;
-		if (liveRun) {
-			liveRunForBridgeQueue = liveRun;
-			for (const request of queuedBridgeRequestsBeforeLiveRun.splice(0)) {
-				cursorLiveRuns.queueEvent(liveRun, { type: "bridge-tool", request });
-			}
-		}
+		liveRun = startLocalLiveRunIfNeeded({
+			prepareParams,
+			sessionAgentLease,
+			sessionAgentScopeKey: localScopeKey,
+			nativeReplayId,
+			useNativeToolReplay,
+			promptInputTokens,
+			textDeltas,
+			sandboxEnabled: localSafety.sandboxEnabled,
+			queuedBridgeRequestsBeforeLiveRun,
+		});
+		liveRunRef.current = liveRun;
 		const turnCoordinator = new CursorSdkTurnCoordinator({
 			stream: params.stream,
 			partial: params.partial,
@@ -483,35 +600,38 @@ async function prepareCursorLocalProviderTurn(
 			textDeltas,
 			debugRecorder: sdkEventDebug,
 		});
-
+		const resumeNotice = sessionAgentLease.resumeNotice;
 		completed = true;
 		return {
 			runtimeTarget: "local",
 			execution: "conversation",
 			store: sessionAgentLease.store,
 			storeIdentity: sessionAgentLease.storeIdentity,
-			agent,
+			agent: sessionAgentLease.agent,
 			cwd,
-			payload: sendPayload,
+			payload: {
+				text: prompt.text,
+				...(prompt.images.length > 0 ? { images: prompt.images } : {}),
+			},
 			meta: {
 				sendPlan,
 				prompt,
-				bootstrap,
+				bootstrap: sendPlan.mode === "bootstrap",
 				promptInputTokens,
 				useNativeToolReplay,
-				bridgeEnabled: bridgeRun !== undefined,
+				bridgeEnabled: sessionAgentLease.bridgeRun !== undefined,
 				nativeReplayId,
 				agentMode,
 				modelSelection: selection,
-				...(sessionAgentLease.resumeNotice ? { resumeNotice: sessionAgentLease.resumeNotice } : {}),
+				...(resumeNotice !== undefined && resumeNotice.length > 0 ? { resumeNotice } : {}),
 			},
-			contextWindowAgentId: agent.agentId,
+			contextWindowAgentId: sessionAgentLease.agent.agentId,
 			textDeltas,
-			sessionAgentScopeKey,
+			sessionAgentScopeKey: localScopeKey,
 			sessionAgentLease,
 			localForce: resolvedConfig.local.force,
 			restoreCursorSdkOutputFilter,
-			lifecycle: buildLocalCursorProviderTurnLifecycle(sessionAgentLease, sessionAgentScopeKey),
+			lifecycle: buildLocalCursorProviderTurnLifecycle(sessionAgentLease, localScopeKey),
 			runtime: liveRun ? { kind: "live", liveRun, turnCoordinator } : { kind: "direct", turnCoordinator },
 		};
 	} finally {

@@ -124,24 +124,29 @@ describe("native Cursor occupancy", () => {
 		);
 	});
 
-	it.each([undefined, 100000])(
-		"uses only a supplied trusted floor and never borrows context usage: %s",
-		(occupancyFloor) => {
-			const prior = assistant();
-			prior.usage.totalTokens = 110000;
-			const context = makeContext();
-			context.messages.push(prior);
-			const message = assistant();
-			applyCursorApproximateUsage(message, makeModel(), context, 7, occupancyFloor);
-			if (occupancyFloor) {
-				expect(message.usage.totalTokens).toBe(occupancyFloor);
-			} else {
-				expect(message.usage.totalTokens).toBeLessThan(1000);
-			}
-			expect(message.usage.cacheRead).toBe(0);
-			expectCoherent(message);
-		},
-	);
+	it("never borrows context usage when no occupancy floor is supplied", () => {
+		const prior = assistant();
+		prior.usage.totalTokens = 110000;
+		const context = makeContext();
+		context.messages.push(prior);
+		const message = assistant();
+		applyCursorApproximateUsage(message, makeModel(), context, 7, undefined);
+		expect(message.usage.totalTokens).toBeLessThan(1000);
+		expect(message.usage.cacheRead).toBe(0);
+		expectCoherent(message);
+	});
+
+	it("uses a supplied trusted floor and never borrows context usage", () => {
+		const prior = assistant();
+		prior.usage.totalTokens = 110000;
+		const context = makeContext();
+		context.messages.push(prior);
+		const message = assistant();
+		applyCursorApproximateUsage(message, makeModel(), context, 7, 100000);
+		expect(message.usage.totalTokens).toBe(100000);
+		expect(message.usage.cacheRead).toBe(0);
+		expectCoherent(message);
+	});
 
 	it.each([NaN, Infinity, -1, 1000000])("rejects an invalid supplied floor: %s", (occupancyFloor) => {
 		const message = assistant();

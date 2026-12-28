@@ -1,16 +1,21 @@
+import { required } from "./helpers/required.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CombinedAutocompleteProvider, type AutocompleteItem, type SlashCommand } from "@earendil-works/pi-tui";
 import { createExtensionPi, resetIndexExtensionTestState } from "./helpers/index-extension-test-kit.js";
 
 vi.mock("../src/model-discovery.js", () => ({
-	discoverModels: vi.fn(),
+	discoverModels: vi.fn<typeof discoverModels>(),
 	getBundledCursorRouterModels: () => [],
-	getCursorModelMetadata: vi.fn(),
-	replaceCursorModelMetadata: vi.fn(),
+	getCursorModelMetadata: vi.fn<typeof getCursorModelMetadata>(),
+	replaceCursorModelMetadata: vi.fn<typeof replaceCursorModelMetadata>(),
 }));
 
 import extensionFactory from "../src/index.js";
-import { discoverModels } from "../src/model-discovery.js";
+import {
+	discoverModels,
+	type getCursorModelMetadata,
+	type replaceCursorModelMetadata,
+} from "../src/model-discovery.js";
 
 const mockedDiscover = vi.mocked(discoverModels);
 const SAMPLE_CLOUD_AGENT_ID = "bc-00000000-0000-0000-0000-000000000001";
@@ -181,11 +186,16 @@ describe("Cursor slash-command argument completions", () => {
 
 	it("applies completions cleanly through Pi CombinedAutocompleteProvider", async () => {
 		const commands = await registerExtensionCommands();
-		const slashCommands: SlashCommand[] = [...commands.entries()].map(([name, cmd]) => ({
-			name,
-			...(cmd.description !== undefined && { description: cmd.description }),
-			...(cmd.getArgumentCompletions && { getArgumentCompletions: cmd.getArgumentCompletions }),
-		}));
+		const slashCommands: SlashCommand[] = Array.from(commands, ([name, cmd]) => {
+			const command: SlashCommand = { name };
+			if (cmd.description !== undefined) {
+				command.description = cmd.description;
+			}
+			if (cmd.getArgumentCompletions) {
+				command.getArgumentCompletions = cmd.getArgumentCompletions;
+			}
+			return command;
+		});
 		const provider = new CombinedAutocompleteProvider(slashCommands, process.cwd());
 		const signal = new AbortController().signal;
 
@@ -207,8 +217,8 @@ describe("Cursor slash-command argument completions", () => {
 				[testCase.line],
 				0,
 				testCase.line.length,
-				suggestions!.items[0]!,
-				suggestions!.prefix,
+				required(required(suggestions).items[0]),
+				required(suggestions).prefix,
 			);
 			expect(applied.lines[0]).toBe(testCase.expectedLine);
 			expect(applied.cursorCol).toBe(testCase.expectedLine.length);

@@ -76,7 +76,7 @@ describe("cursor-sdk-agent-lineage SessionManager persistence contract", () => {
 				},
 			});
 
-			const failSend = vi.fn().mockRejectedValue(new Error("send failed after initiate"));
+			const failSend = vi.fn<() => Promise<never>>().mockRejectedValue(new Error("send failed after initiate"));
 			mockedCreate.mockResolvedValueOnce(asMockSdkAgent({ agentId: "agent-fail-1", send: failSend }));
 
 			await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
@@ -87,11 +87,24 @@ describe("cursor-sdk-agent-lineage SessionManager persistence contract", () => {
 			manager.appendMessage(makeAssistantMessage("persist"));
 			const sessionFile = manager.getSessionFile();
 			expect(sessionFile).toBeTruthy();
+			if (sessionFile === undefined || sessionFile.length === 0) {
+				throw new Error("expected persisted session file");
+			}
 
-			const customLines = readFileSync(sessionFile!, "utf8")
+			const customLines = readFileSync(sessionFile, "utf8")
 				.split(/\r?\n/)
 				.filter(Boolean)
-				.map((line) => JSON.parse(line) as { type?: string; customType?: string; data?: unknown })
+				.map((line): { type?: unknown; customType?: unknown; data?: unknown } => {
+					const parsed: unknown = JSON.parse(line);
+					if (typeof parsed !== "object" || parsed === null) {
+						return {};
+					}
+					return {
+						type: Reflect.get(parsed, "type"),
+						customType: Reflect.get(parsed, "customType"),
+						data: Reflect.get(parsed, "data"),
+					};
+				})
 				.filter((entry) => entry.type === "custom" && entry.customType === CURSOR_SESSION_AGENT_LINEAGE_ENTRY_TYPE);
 			expect(customLines).toHaveLength(1);
 			expect(parseCursorSessionAgentLineageEntryData(customLines[0]?.data)).toMatchObject({
@@ -101,7 +114,7 @@ describe("cursor-sdk-agent-lineage SessionManager persistence contract", () => {
 			});
 
 			lineageTestUtils.reset();
-			const reopened = SessionManager.open(sessionFile!);
+			const reopened = SessionManager.open(sessionFile);
 			const reopenedEntry = reopened
 				.getEntries()
 				.find((entry) => entry.type === "custom" && entry.customType === CURSOR_SESSION_AGENT_LINEAGE_ENTRY_TYPE);

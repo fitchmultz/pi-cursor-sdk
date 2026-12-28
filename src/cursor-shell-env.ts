@@ -25,15 +25,19 @@ export function cursorShellEnvValue(piShellExecutable: string): string | undefin
  * default, which is what Pi itself would run.
  */
 function resolvePiShell(shellPath: string | undefined): string | undefined {
-	if (!shellPath) {
+	if (shellPath === undefined || shellPath.length === 0) {
 		try {
 			return getShellConfig(undefined).shell;
 		} catch {
 			return undefined;
 		}
 	}
-	const expanded =
-		shellPath === "~" ? homedir() : shellPath.startsWith("~/") ? join(homedir(), shellPath.slice(2)) : shellPath;
+	let expanded = shellPath;
+	if (shellPath === "~") {
+		expanded = homedir();
+	} else if (shellPath.startsWith("~/")) {
+		expanded = join(homedir(), shellPath.slice(2));
+	}
 	try {
 		return getShellConfig(expanded).shell;
 	} catch {
@@ -48,7 +52,7 @@ export function applyPiShellToCursorProcess(shellPath: string | undefined, env: 
 		return;
 	}
 	const next = cursorShellEnvValue(resolvePiShell(shellPath) ?? "");
-	if (next) {
+	if (next !== undefined && next.length > 0) {
 		env.SHELL = next;
 	}
 }

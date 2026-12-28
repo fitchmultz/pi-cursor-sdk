@@ -1,3 +1,5 @@
+import type * as FsModule from "node:fs";
+import type { ModelListItem } from "@cursor/sdk";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,33 +14,33 @@ import {
 import { saveCachedContextWindow } from "../src/context-window-cache.js";
 import { FALLBACK_MODEL_ITEMS } from "../src/cursor-fallback-models.generated.js";
 
+type WireModelListItem = Omit<ModelListItem, "displayName"> & { displayName?: string };
+
+const { mockedList } = vi.hoisted(() => ({
+	mockedList: vi.fn<() => Promise<WireModelListItem[]>>(),
+}));
+
 vi.mock("node:fs", async (importOriginal) => {
-	const fs = await importOriginal<typeof import("node:fs")>();
-	return { ...fs, readFileSync: vi.fn(fs.readFileSync) };
+	const fs = await importOriginal<typeof FsModule>();
+	return { ...fs, readFileSync: vi.fn<typeof FsModule.readFileSync>(fs.readFileSync) };
 });
 
 vi.mock("@cursor/sdk", () => ({
 	Cursor: {
 		models: {
-			list: vi.fn(),
+			list: mockedList,
 		},
 	},
 }));
-
-import { Cursor } from "@cursor/sdk";
-import type { ModelListItem } from "@cursor/sdk";
-
-const mockedList = vi.mocked(Cursor.models.list);
 
 function register(items: ModelListItem[]) {
 	return __testUtils.registerModelItems(items);
 }
 
 function writeStoredCursorApiKey(apiKey: string): void {
-	writeFileSync(
-		join(process.env.PI_CODING_AGENT_DIR!, "auth.json"),
-		JSON.stringify({ cursor: { type: "api_key", key: apiKey } }, null, 2),
-	);
+	const agentDir = process.env.PI_CODING_AGENT_DIR;
+	assert.isDefined(agentDir);
+	writeFileSync(join(agentDir, "auth.json"), JSON.stringify({ cursor: { type: "api_key", key: apiKey } }, null, 2));
 }
 
 describe("discoverModels", () => {
@@ -74,13 +76,10 @@ describe("discoverModels", () => {
 			},
 		});
 		expect(models.length).toBeGreaterThan(0);
-		expect(issues).toEqual([
-			expect.objectContaining({
-				reason: "missing-api-key",
-				message: expect.stringContaining("CURSOR_API_KEY"),
-			}),
-		]);
+		expect(issues).toHaveLength(1);
 		assert.isDefined(issues[0]);
+		expect(issues[0].reason).toBe("missing-api-key");
+		expect(issues[0].message).toContain("CURSOR_API_KEY");
 		expect(issues[0].message).toContain("/login");
 		expect(issues[0].message).toContain("startup discovery does not parse Pi CLI arguments");
 		expect(issues[0].message).toContain("fallback models can run once auth exists");
@@ -761,7 +760,7 @@ describe("discoverModels", () => {
 	it("uses id as name when displayName is missing", async () => {
 		process.env.CURSOR_API_KEY = "test-key-123";
 		mockedList.mockResolvedValueOnce([
-			{ id: "raw-id", variants: [{ params: [], displayName: "raw-id", isDefault: true }] } as unknown as ModelListItem,
+			{ id: "raw-id", variants: [{ params: [], displayName: "raw-id", isDefault: true }] },
 		]);
 		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
 		expect(models[0]?.name).toBe("raw-id");

@@ -5,7 +5,7 @@ import { isCursorReplayActivitySourceName, type CursorReplayActivitySourceName }
  * Sentinel source tool name for activity cards whose SDK name is not a known registry entry.
  * Display identity lives in `title` and replay args.
  */
-export const CURSOR_REPLAY_UNREGISTERED_ACTIVITY_TOOL_NAME = "unregisteredActivity" as const;
+export const CURSOR_REPLAY_UNREGISTERED_ACTIVITY_TOOL_NAME = "unregisteredActivity";
 
 /** SDK source tool names carried on neutral activity replay cards. */
 export type CursorReplayActivitySourceToolName =
@@ -105,13 +105,13 @@ export type CursorReplayGenerateImageDetailFields = Pick<
 >;
 
 function readSourceToolName(record: Record<string, unknown>): string | undefined {
-	const sourceToolName = getString(record, "sourceToolName");
-	return sourceToolName?.trim() ? sourceToolName.trim() : undefined;
+	const trimmed = getString(record, "sourceToolName")?.trim();
+	return trimmed !== undefined && trimmed.length > 0 ? trimmed : undefined;
 }
 
 function readVariant(record: Record<string, unknown>): string | undefined {
-	const variant = getString(record, "variant");
-	return variant?.trim() ? variant.trim() : undefined;
+	const trimmed = getString(record, "variant")?.trim();
+	return trimmed !== undefined && trimmed.length > 0 ? trimmed : undefined;
 }
 
 function parseCursorReplayNativeEditDetails(record: Record<string, unknown>): CursorReplayNativeEditDetails {
@@ -175,8 +175,17 @@ function parseCursorReplayActivityDetails(
 	};
 }
 
+function isCursorReplayUnknownSourceToolName(
+	sourceToolName: string,
+): sourceToolName is CursorReplayUnknownSourceToolName {
+	return sourceToolName.length > 0;
+}
+
 function brandCursorReplayUnknownSourceToolName(sourceToolName: string): CursorReplayUnknownSourceToolName {
-	return sourceToolName as CursorReplayUnknownSourceToolName;
+	if (isCursorReplayUnknownSourceToolName(sourceToolName)) {
+		return sourceToolName;
+	}
+	throw new Error("Cursor replay generic fallback source tool name must be non-empty.");
 }
 
 function parseCursorReplayGenericFallbackDetails(
@@ -219,7 +228,7 @@ export function resolveIncompleteReplayActivitySourceToolName(
 
 function parseActivityVariantDetails(record: Record<string, unknown>): CursorReplayActivityDetails | undefined {
 	const title = getString(record, "title")?.trim();
-	if (!title) {
+	if (title === undefined || title.length === 0) {
 		return undefined;
 	}
 	return parseCursorReplayActivityDetails(
@@ -245,6 +254,8 @@ export function parseCursorReplayToolDetails(value: unknown): CursorReplayToolDe
 			return parseActivityVariantDetails(record);
 		case "genericFallback":
 			return parseCursorReplayGenericFallbackDetails(record, readSourceToolName(record) ?? "tool");
+		case undefined:
+			return undefined;
 		default:
 			return undefined;
 	}
@@ -278,7 +289,7 @@ export function assembleCursorReplayActivityDetails(
 	};
 }
 
-export const CURSOR_REPLAY_GENERATE_IMAGE_RESULT_TITLE = "Cursor image generation" as const;
+export const CURSOR_REPLAY_GENERATE_IMAGE_RESULT_TITLE = "Cursor image generation";
 
 export function assembleCursorReplayGenerateImageDetails(
 	fields: CursorReplayGenerateImageDetailFields,

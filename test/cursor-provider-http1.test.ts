@@ -1,9 +1,6 @@
 // Install the external SDK transport mock before the static provider dependency graph evaluates.
-import "./helpers/cursor-provider-harness.js";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CURSOR_HTTP1_ENV } from "../src/cursor-config.js";
-import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 import {
+	asMockCursorRun,
 	collectEvents,
 	makeContext,
 	makeModel,
@@ -13,17 +10,23 @@ import {
 	mockedCreate,
 	resetCursorProviderTestState,
 } from "./helpers/cursor-provider-harness.js";
+import type { Run, RunResult } from "@cursor/sdk";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CURSOR_HTTP1_ENV } from "../src/cursor-config.js";
+import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 
 function mockSuccessfulAgent(agentId = "agent-1") {
-	const send = vi.fn().mockResolvedValue({
-		id: "run-1",
-		agentId,
-		status: "finished",
-		wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-		cancel: vi.fn(),
-		supports: () => true,
-		unsupportedReason: () => undefined,
-	});
+	const send = vi.fn<() => Promise<Run>>().mockResolvedValue(
+		asMockCursorRun({
+			id: "run-1",
+			agentId,
+			status: "finished",
+			wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished" }),
+			cancel: vi.fn<() => Promise<void>>(),
+			supports: () => true,
+			unsupportedReason: () => undefined,
+		}),
+	);
 	mockCreatedAgent({
 		agentId,
 		send,
@@ -58,11 +61,12 @@ describe("Cursor provider HTTP/1.1 transport", () => {
 		await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
 
 		expect(mockedConfigureCursor).not.toHaveBeenCalled();
-		expect(getCreatedAgentOptions().local).toMatchObject({
+		const localOptions = getCreatedAgentOptions().local;
+		expect(localOptions).toMatchObject({
 			cwd: process.cwd(),
 			settingSources: ["all"],
-			store: expect.any(Object),
 		});
+		expect(Boolean(localOptions?.store) && typeof localOptions?.store === "object").toBe(true);
 	});
 
 	it("does not configure the local transport for cloud agents", async () => {

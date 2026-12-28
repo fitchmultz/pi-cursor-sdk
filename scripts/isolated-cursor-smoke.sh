@@ -14,7 +14,6 @@ PI_AGENT_DIR="${PI_AGENT_DIR:-$REAL_HOME/.pi/agent}"
 AUTH_JSON="${AUTH_JSON:-$PI_AGENT_DIR/auth.json}"
 REPO="${REPO:-$ROOT}"
 ISOLATED="${ISOLATED:-}"
-ISOLATED_CREATED=0
 PI_LIVE_TIMEOUT="${PI_LIVE_TIMEOUT:-45}"
 SKIP_LIVE="${SKIP_LIVE:-0}"
 SKIP_UNIT="${SKIP_UNIT:-0}"
@@ -86,30 +85,17 @@ has_auth_provider() { smoke_has_auth_provider "$1" "$HOME_DIR/.pi/agent/auth.jso
 run_with_timeout() { smoke_run_with_timeout_or_fail "$@"; }
 
 cleanup_smoke() {
+	smoke_stop_children
 	if [[ -n "${seeded_auth:-}" ]]; then
 		rm -f -- "$seeded_auth"
 	fi
-	if (( ISOLATED_CREATED )) && [[ -n "${ISOLATED:-}" ]]; then
-		rm -rf -- "$ISOLATED"
+	if [[ -n "$SELF_TEST_TEMP_DIR" ]]; then
+		rm -rf -- "$SELF_TEST_TEMP_DIR"
 	fi
 }
-
-interrupt_smoke() {
-	local pid
-	trap '' INT TERM
-	# The timeout helper owns both PIDs while its wait is interruptible.
-	for pid in "${smoke_watcher_pid:-}" "${smoke_child_pid:-}"; do
-		[[ -n "$pid" ]] || continue
-		kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
-	done
-	sleep 0.2
-	for pid in "${smoke_watcher_pid:-}" "${smoke_child_pid:-}"; do
-		[[ -n "$pid" ]] || continue
-		kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
-		wait "$pid" 2>/dev/null || true
-	done
-	exit "$1"
-}
+trap cleanup_smoke EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 build_smoke_env_arrays() {
 	smoke_build_cursor_sdk_event_debug_unsets
@@ -160,12 +146,9 @@ validate_replay_jsonl() {
 run_self_test() {
 	local temp_dir bin_dir fake_pi fake_node fake_node_marker env_capture hostile_path captured_path node_dir name
 	local old_path old_pi_bin old_pi_bin_was_set
-	local no_pi_bin fake_npm fake_npm_marker no_pi_repo no_pi_isolated no_pi_path no_pi_output_file no_pi_status
+	local no_pi_bin fake_npm fake_npm_marker no_pi_repo no_pi_isolated no_pi_path no_pi_output_file
 	temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/pi-cursor-sdk-isolated-smoke-self-test.XXXXXX")"
 	SELF_TEST_TEMP_DIR="$temp_dir"
-	trap '[[ -z "${SELF_TEST_TEMP_DIR:-}" ]] || rm -rf -- "$SELF_TEST_TEMP_DIR"' EXIT
-	trap 'interrupt_smoke 130' INT
-	trap 'interrupt_smoke 143' TERM
 	bin_dir="$temp_dir/bin"
 	mkdir -p "$bin_dir"
 	fake_pi="$bin_dir/pi"
@@ -297,11 +280,7 @@ EOF_SELFTEST_NPM
 	chmod +x "$fake_npm"
 	no_pi_path="$no_pi_bin:/usr/bin:/bin"
 	no_pi_output_file="$temp_dir/no-pi-output.txt"
-	set +e
-	env -i PATH="$no_pi_path" REAL_HOME="$temp_dir/no-auth" PI_BIN=pi-must-not-exist REPO="$no_pi_repo" ISOLATED="$no_pi_isolated" SKIP_LIVE=1 SKIP_UNIT=1 "$SHELL_BIN" "$ROOT/scripts/isolated-cursor-smoke.sh" >"$no_pi_output_file" 2>&1
-	no_pi_status=$?
-	set -e
-	if [[ "$no_pi_status" != "0" ]]; then
+	if ! env -i PATH="$no_pi_path" REAL_HOME="$temp_dir/no-auth" PI_BIN=pi-must-not-exist REPO="$no_pi_repo" ISOLATED="$no_pi_isolated" SKIP_LIVE=1 SKIP_UNIT=1 "$SHELL_BIN" "$ROOT/scripts/isolated-cursor-smoke.sh" >"$no_pi_output_file" 2>&1; then
 		cat "$no_pi_output_file" >&2 || true
 		fail "self-test failed: SKIP_LIVE=1 required pi or another live-only prerequisite"
 	fi
@@ -345,17 +324,12 @@ build_smoke_env_arrays
 
 if [[ -z "$ISOLATED" ]]; then
 	ISOLATED="$(mktemp -d "${TMPDIR:-/tmp}/pi-cursor-sdk-isolated.XXXXXX")"
-	ISOLATED_CREATED=1
 fi
 PACK_DIR="$ISOLATED/pack"
 EXTRACT_DIR="$ISOLATED/extract"
 PROJECT_DIR="$ISOLATED/project"
 SESSION_ROOT="$ISOLATED/sessions"
 HOME_DIR="$ISOLATED/home"
-
-trap cleanup_smoke EXIT
-trap 'interrupt_smoke 130' INT
-trap 'interrupt_smoke 143' TERM
 
 mkdir -p "$PACK_DIR" "$EXTRACT_DIR" "$PROJECT_DIR" "$SESSION_ROOT" "$HOME_DIR"
 if [[ -f "$AUTH_JSON" ]]; then

@@ -71,13 +71,17 @@ Cost:
   is visible. The offline unit tests cover the override without a Pi process.`);
 }
 
+/**
+ * @param {readonly string[]} argv
+ * @returns {{ timeoutMs: number; help: boolean }}
+ */
 function parseArgs(argv) {
 	return parseArgv(argv, {
 		defaults: { timeoutMs: DEFAULT_TIMEOUT_MS },
 		flags: {
 			timeoutMs: {
 				names: ["--timeout-ms"],
-				assign: (value) => {
+				assign: (/** @type {string} */ value) => {
 					const parsed = Number(value);
 					if (!Number.isFinite(parsed) || parsed <= 0) {
 						fail(`--timeout-ms must be a positive number: ${value}`);
@@ -90,7 +94,11 @@ function parseArgs(argv) {
 	});
 }
 
-/** Prefer the repo's own Pi, then the installed shim, then PATH. */
+/**
+ * Prefer the repo's own Pi, then the installed shim, then PATH.
+ *
+ * @returns {{ command: string; argsPrefix: string[] }}
+ */
 function findPiCommand() {
 	const cli = join(root, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli.js");
 	if (existsSync(cli)) {
@@ -100,6 +108,9 @@ function findPiCommand() {
 	return { command: existsSync(local) ? local : "pi", argsPrefix: [] };
 }
 
+/**
+ * @returns {string}
+ */
 function findHostBash() {
 	for (const candidate of HOST_BASH_CANDIDATES) {
 		try {
@@ -116,12 +127,22 @@ function findHostBash() {
  * The SHELL a block must observe. Derived from the setting and platform, not
  * from `applyPiShellToCursorProcess`, so a no-op override fails this check.
  * `shellPath` null means Pi's unset default (`piDefaultShell`).
+ *
+ * @param {string | null} shellPath
+ * @param {string} piDefaultShell
+ * @returns {string}
  */
 export function expectedAppliedShell(shellPath, piDefaultShell) {
 	return shellPath ?? piDefaultShell;
 }
 
-/** One JSON object, so a missing shellPath is `null` rather than the token `undefined`. */
+/**
+ * One JSON object, so a missing shellPath is `null` rather than the token `undefined`.
+ *
+ * @param {string | null | undefined} shell
+ * @param {string | null | undefined} shellPath
+ * @returns {string}
+ */
 export function formatShellPathProbe(shell, shellPath) {
 	return `${PROBE_PREFIX}${JSON.stringify({
 		shell: shell ?? null,
@@ -129,15 +150,21 @@ export function formatShellPathProbe(shell, shellPath) {
 	})}`;
 }
 
-/** Read the probe line, or undefined when no complete line is present. */
+/**
+ * Read the probe line, or undefined when no complete line is present.
+ *
+ * @param {readonly string[]} lines
+ * @returns {{ shell: unknown; shellPath: unknown } | undefined}
+ */
 export function parseShellPathEvidence(lines) {
 	for (const line of lines) {
 		if (!line.startsWith(PROBE_PREFIX)) {
 			continue;
 		}
 		try {
+			/** @type {unknown} */
 			const parsed = JSON.parse(line.slice(PROBE_PREFIX.length));
-			if (!parsed || typeof parsed !== "object" || !("shell" in parsed) || !("shellPath" in parsed)) {
+			if (parsed === null || typeof parsed !== "object" || !("shell" in parsed) || !("shellPath" in parsed)) {
 				continue;
 			}
 			return { shell: parsed.shell, shellPath: parsed.shellPath };
@@ -145,73 +172,101 @@ export function parseShellPathEvidence(lines) {
 			// A truncated or foreign line can share the prefix. Keep scanning.
 		}
 	}
-	return undefined;
+	return;
 }
 
+/**
+ * @param {unknown} value
+ * @returns {string}
+ */
+function formatEvidenceValue(value) {
+	return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+/**
+ * @param {string} dir
+ * @param {string | undefined} shellPath
+ * @returns {void}
+ */
 function seedAgentDir(dir, shellPath) {
 	mkdirSync(dir, { recursive: true });
+	/** @type {{ quietStartup: boolean; shellPath?: string }} */
 	const settings = {
 		quietStartup: true,
 	};
-	if (shellPath) {
+	if (shellPath !== undefined && shellPath !== "") {
 		settings.shellPath = shellPath;
 	}
 	writeFileSync(join(dir, "settings.json"), `${JSON.stringify(settings)}\n`);
 }
 
-function runPi(args, { startingShell, agentDir, timeoutMs }) {
-	return new Promise((resolvePromise) => {
-		const pi = findPiCommand();
-		const child = spawn(pi.command, [...pi.argsPrefix, ...args], {
-			cwd: root,
-			// Pin the starting shell: Pi exports its own bash, so an inherited
-			// value would make the control look like the override working.
-			env: {
-				...process.env,
-				SHELL: startingShell,
-				PI_CODING_AGENT_DIR: agentDir,
-				PI_SKIP_VERSION_CHECK: "1",
-			},
-			stdio: ["ignore", "pipe", "pipe"],
-			...CHILD_PROCESS_TREE_SPAWN_OPTIONS,
-		});
-		let stdout = "";
-		let stderr = "";
-		let timedOut = false;
-		child.stdout.setEncoding("utf8");
-		child.stderr.setEncoding("utf8");
-		child.stdout.on("data", (chunk) => {
-			stdout += chunk;
-		});
-		child.stderr.on("data", (chunk) => {
-			stderr += chunk;
-		});
-		const timer = setTimeout(() => {
-			timedOut = true;
-			terminateChild(child).catch(() => undefined);
-		}, timeoutMs);
-
-		void waitForChildClose(child).then(async (code) => {
-			clearTimeout(timer);
-			// A descendant can outlive the child; finish group teardown so a
-			// leftover Pi cannot keep this probe from returning.
-			if (timedOut) {
-				await terminateChild(child).catch(() => undefined);
-			}
-			const evidence = [...stdout.split("\n"), ...stderr.split("\n")].filter(
-				(line) => line.startsWith(PROBE_PREFIX) || line.includes("Failed to load"),
-			);
-			resolvePromise({
-				evidence,
-				timedOut,
-				detail: timedOut
-					? `timed out after ${timeoutMs}ms`
-					: `exited with ${describeProcessExit(code, child.signalCode)}`,
-			});
-		});
+/**
+ * @param {readonly string[]} args
+ * @param {{ startingShell: string; agentDir: string; timeoutMs: number }} options
+ * @returns {Promise<{ evidence: string[]; timedOut: boolean; detail: string }>}
+ */
+async function runPi(args, { startingShell, agentDir, timeoutMs }) {
+	const pi = findPiCommand();
+	const child = spawn(pi.command, [...pi.argsPrefix, ...args], {
+		cwd: root,
+		// Pin the starting shell: Pi exports its own bash, so an inherited
+		// value would make the control look like the override working.
+		env: {
+			...process.env,
+			SHELL: startingShell,
+			PI_CODING_AGENT_DIR: agentDir,
+			PI_SKIP_VERSION_CHECK: "1",
+		},
+		stdio: ["ignore", "pipe", "pipe"],
+		...CHILD_PROCESS_TREE_SPAWN_OPTIONS,
 	});
+	let stdout = "";
+	let stderr = "";
+	const timeoutState = { timedOut: false };
+	/** @type {Promise<void> | undefined} */
+	let timeoutTermination;
+	child.stdout.setEncoding("utf8");
+	child.stderr.setEncoding("utf8");
+	child.stdout.on("data", (/** @type {string} */ chunk) => {
+		stdout += chunk;
+	});
+	child.stderr.on("data", (/** @type {string} */ chunk) => {
+		stderr += chunk;
+	});
+	const timer = setTimeout(() => {
+		timeoutState.timedOut = true;
+		timeoutTermination = terminateChild(child).catch(() => undefined);
+	}, timeoutMs);
+
+	/** @type {number} */
+	let code;
+	try {
+		code = await waitForChildClose(child);
+	} finally {
+		clearTimeout(timer);
+		await timeoutTermination;
+		// A descendant can outlive the child; finish group teardown so a
+		// leftover Pi cannot keep this probe from returning.
+		if (timeoutState.timedOut) {
+			await terminateChild(child).catch(() => undefined);
+		}
+	}
+	const evidence = [...stdout.split("\n"), ...stderr.split("\n")].filter(
+		(line) => line.startsWith(PROBE_PREFIX) || line.includes("Failed to load"),
+	);
+	return {
+		evidence,
+		timedOut: timeoutState.timedOut,
+		detail: timeoutState.timedOut
+			? `timed out after ${timeoutMs}ms`
+			: `exited with ${describeProcessExit(code, child.signalCode)}`,
+	};
 }
 
+/**
+ * @param {readonly string[]} [argv]
+ * @returns {Promise<void>}
+ */
 async function main(argv = process.argv.slice(2)) {
 	const args = parseArgs(argv);
 	if (args.help) {
@@ -230,6 +285,7 @@ async function main(argv = process.argv.slice(2)) {
 	const startingShell = existsSync("/bin/zsh") ? "/bin/zsh" : "/bin/sh";
 	const piDefaultShell = getShellConfig(undefined).shell;
 	const workDir = mkdtempSync(join(tmpdir(), "pi-cursor-shell-path-"));
+	/** @type {string[]} */
 	const problems = [];
 	try {
 		const probePath = join(workDir, "shell-path-probe.ts");
@@ -242,6 +298,7 @@ async function main(argv = process.argv.slice(2)) {
 		seedAgentDir(configuredDir, bashPath);
 		seedAgentDir(unsetDir, undefined);
 
+		/** @type {readonly { label: string; extensionPaths: readonly string[]; agentDir: string; shellPath: string | null; control?: boolean }[]} */
 		const blocks = [
 			{
 				label: "with pi-cursor-sdk loaded and an explicit bash shellPath",
@@ -266,7 +323,8 @@ async function main(argv = process.argv.slice(2)) {
 		console.log(`starting SHELL: ${startingShell}`);
 		for (const block of blocks) {
 			console.log(`--- ${block.label} ---`);
-			const expectedShell = block.control ? startingShell : expectedAppliedShell(block.shellPath, piDefaultShell);
+			const expectedShell =
+				block.control === true ? startingShell : expectedAppliedShell(block.shellPath, piDefaultShell);
 			const result = await runPi(
 				[
 					// -ne keeps extension discovery out of every block, so an install
@@ -297,10 +355,13 @@ async function main(argv = process.argv.slice(2)) {
 			}
 			const shellMatches = observed.shell === expectedShell;
 			const settingMatches = observed.shellPath === block.shellPath;
-			console.log(`(observed SHELL=${observed.shell} shellPath=${observed.shellPath}; expect SHELL=${expectedShell})`);
+			const observedShell = formatEvidenceValue(observed.shell);
+			const observedShellPath = formatEvidenceValue(observed.shellPath);
+			const expectedShellPath = block.shellPath ?? "null";
+			console.log(`(observed SHELL=${observedShell} shellPath=${observedShellPath}; expect SHELL=${expectedShell})`);
 			if (!shellMatches || !settingMatches) {
 				problems.push(
-					`${block.label}: SHELL=${observed.shell} shellPath=${observed.shellPath}; expected SHELL=${expectedShell} shellPath=${block.shellPath}`,
+					`${block.label}: SHELL=${observedShell} shellPath=${observedShellPath}; expected SHELL=${expectedShell} shellPath=${expectedShellPath}`,
 				);
 			}
 		}
@@ -315,7 +376,7 @@ async function main(argv = process.argv.slice(2)) {
 }
 
 if (import.meta.main) {
-	main().catch((error) => {
+	main().catch((/** @type {unknown} */ error) => {
 		fail(error instanceof Error ? error.message : String(error));
 	});
 }

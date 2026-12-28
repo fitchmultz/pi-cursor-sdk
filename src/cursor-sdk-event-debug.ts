@@ -3,8 +3,10 @@ import { copyFileSync, existsSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AssistantMessageEventStream } from "@earendil-works/pi-ai";
 import type { AgentModeOption, InteractionUpdate, Run } from "@cursor/sdk";
-import type { CursorPiToolBridgeDiagnosticEvent } from "./cursor-pi-tool-bridge-diagnostics.js";
-import { serializeCursorPiToolBridgeDiagnostic } from "./cursor-pi-tool-bridge-diagnostics.js";
+import {
+	serializeCursorPiToolBridgeDiagnostic,
+	type CursorPiToolBridgeDiagnosticEvent,
+} from "./cursor-pi-tool-bridge-diagnostics.js";
 import type { CursorPiBridgeToolRequest } from "./cursor-pi-tool-bridge-types.js";
 import type { CursorLiveQueuedEvent } from "./cursor-live-run-coordinator.js";
 import { asRecord } from "./cursor-record-utils.js";
@@ -123,20 +125,19 @@ function snapshotCursorSdkEventDebugRecord(record: unknown): unknown {
 function serializeCursorSdkEventDebugRecord(record: unknown): string {
 	try {
 		const seen = new WeakSet<object>();
-		return (
-			JSON.stringify(snapshotCursorSdkEventDebugRecord(record), (_key, value: unknown) => {
-				if (typeof value === "bigint") {
-					return value.toString();
+		const serialized: unknown = JSON.stringify(snapshotCursorSdkEventDebugRecord(record), (_key, value: unknown) => {
+			if (typeof value === "bigint") {
+				return value.toString();
+			}
+			if (value !== null && value !== undefined && typeof value === "object") {
+				if (seen.has(value)) {
+					return "[Circular]";
 				}
-				if (value && typeof value === "object") {
-					if (seen.has(value)) {
-						return "[Circular]";
-					}
-					seen.add(value);
-				}
-				return value;
-			}) ?? JSON.stringify({ type: "artifact_serialization_error" })
-		);
+				seen.add(value);
+			}
+			return value;
+		});
+		return typeof serialized === "string" ? serialized : JSON.stringify({ type: "artifact_serialization_error" });
 	} catch {
 		return JSON.stringify({ type: "artifact_serialization_error" });
 	}
@@ -147,20 +148,20 @@ export function resolveCursorSdkEventDebugEnabled(env: Record<string, string | u
 }
 
 export interface CursorSdkEventDebugRecorder {
-	recordLiveRunEvent(event: CursorLiveQueuedEvent): void;
-	recordBridgeDiagnostic(event: CursorPiToolBridgeDiagnosticEvent): void;
-	recordBridgeRaw(payload: {
+	recordLiveRunEvent: (event: CursorLiveQueuedEvent) => void;
+	recordBridgeDiagnostic: (event: CursorPiToolBridgeDiagnosticEvent) => void;
+	recordBridgeRaw: (payload: {
 		kind: "queued" | "resolved" | "rejected";
 		request: CursorPiBridgeToolRequest;
 		result?: unknown;
 		error?: unknown;
 		rejectionKind?: string;
-	}): void;
-	recordDisplayDecision(decision: CursorSdkDisplayDecisionRecord): void;
-	recordCoordinatorEvent(phase: string, payload: unknown): void;
-	recordDrainEvent(phase: string, payload: unknown): void;
-	recordFinalPartial(partial: unknown): void;
-	finalize(): Promise<void>;
+	}) => void;
+	recordDisplayDecision: (decision: CursorSdkDisplayDecisionRecord) => void;
+	recordCoordinatorEvent: (phase: string, payload: unknown) => void;
+	recordDrainEvent: (phase: string, payload: unknown) => void;
+	recordFinalPartial: (partial: unknown) => void;
+	finalize: () => Promise<void>;
 }
 
 export const DISCARDED_INCOMPLETE_TOOL_CALL_REASON = "no-completion-at-run-end";
@@ -228,7 +229,7 @@ export function attachCursorSdkEventDebugPiStreamTap(
 		} catch {
 			// Debug capture must never block the underlying stream.
 		}
-		return originalPush(event);
+		originalPush(event);
 	};
 }
 
@@ -250,19 +251,33 @@ export class CursorSdkEventDebugSink {
 	readonly pinnedRun: boolean;
 	private readonly env: Record<string, string | undefined>;
 	private readonly startedAt = Date.now();
-	private readonly counts = {
-		onDelta: {} as Record<string, number>,
-		onStep: {} as Record<string, number>,
-		stream: {} as Record<string, number>,
-		piStream: {} as Record<string, number>,
-		provider: {} as Record<string, number>,
-		liveRun: {} as Record<string, number>,
-		bridge: {} as Record<string, number>,
-		bridgeRaw: {} as Record<string, number>,
-		displayDecisions: {} as Record<string, number>,
-		coordinator: {} as Record<string, number>,
-		drain: {} as Record<string, number>,
-		timeline: {} as Record<string, number>,
+	private readonly counts: {
+		onDelta: Record<string, number>;
+		onStep: Record<string, number>;
+		stream: Record<string, number>;
+		piStream: Record<string, number>;
+		provider: Record<string, number>;
+		liveRun: Record<string, number>;
+		bridge: Record<string, number>;
+		bridgeRaw: Record<string, number>;
+		displayDecisions: Record<string, number>;
+		coordinator: Record<string, number>;
+		drain: Record<string, number>;
+		timeline: Record<string, number>;
+		errors: number;
+	} = {
+		onDelta: {},
+		onStep: {},
+		stream: {},
+		piStream: {},
+		provider: {},
+		liveRun: {},
+		bridge: {},
+		bridgeRaw: {},
+		displayDecisions: {},
+		coordinator: {},
+		drain: {},
+		timeline: {},
 		errors: 0,
 	};
 	private readonly sessionFile: string | undefined;
@@ -418,7 +433,7 @@ export class CursorSdkEventDebugSink {
 		this.appendJsonl(ARTIFACTS.errors, "error", payload, undefined, label);
 	}
 
-	attachRunStream(sdkRun: { stream(): AsyncIterable<unknown> }): void {
+	attachRunStream(sdkRun: { stream: () => AsyncIterable<unknown> }): void {
 		this.streamCapturePromise = (async () => {
 			try {
 				for await (const event of sdkRun.stream()) {
@@ -467,7 +482,7 @@ export class CursorSdkEventDebugSink {
 
 	private capturePiSessionSnapshot(): { copied: boolean; sessionFile?: string; reason?: string } {
 		const sessionFile = this.sessionFile;
-		if (!sessionFile) {
+		if (sessionFile === undefined || sessionFile.length === 0) {
 			return { copied: false, reason: "session file unknown" };
 		}
 		if (!existsSync(sessionFile)) {
@@ -475,7 +490,7 @@ export class CursorSdkEventDebugSink {
 		}
 		try {
 			copyFileSync(sessionFile, join(this.artifactDir, ARTIFACTS.piSessionSnapshot));
-			if (this.sessionDir) {
+			if (this.sessionDir !== undefined && this.sessionDir.length > 0) {
 				copyFileSync(sessionFile, join(this.sessionDir, SESSION_PI_SESSION_SNAPSHOT));
 			}
 			this.recordTimeline("piSession", "snapshot", { sessionFile, artifact: ARTIFACTS.piSessionSnapshot });
@@ -494,7 +509,7 @@ export class CursorSdkEventDebugSink {
 	}
 
 	private updateSessionManifest(summary: Record<string, unknown>): void {
-		if (this.pinnedRun || !this.sessionDir || this.turn === undefined) {
+		if (this.pinnedRun || this.sessionDir === undefined || this.sessionDir.length === 0 || this.turn === undefined) {
 			return;
 		}
 		updateCursorSdkEventDebugSessionManifest(this.sessionDir, this.artifactDir, summary);
@@ -514,7 +529,8 @@ export class CursorSdkEventDebugSink {
 		switch (this.finalization.kind) {
 			case "open": {
 				const ownedStreamCapture = this.streamCapturePromise?.catch(() => undefined);
-				const promise = Promise.resolve(ownedStreamCapture).then(() => {
+				const promise = (async () => {
+					await ownedStreamCapture;
 					try {
 						this.writeFinalArtifacts();
 					} catch (error) {
@@ -522,7 +538,7 @@ export class CursorSdkEventDebugSink {
 						throw error;
 					}
 					this.finalization = { kind: "finalized" };
-				});
+				})();
 				this.finalization = { kind: "finalizing", promise };
 				return promise;
 			}

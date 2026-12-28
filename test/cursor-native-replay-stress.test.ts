@@ -1,3 +1,4 @@
+import type { Run } from "@cursor/sdk";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { Type } from "typebox";
 import { installCursorProviderVirtualTime } from "./helpers/cursor-provider-virtual-time.js";
@@ -21,18 +22,20 @@ import { __testUtils as cursorProviderTestUtils } from "../src/cursor-provider.j
 const CURSOR_MODEL = makeModel();
 
 function mockFinishedToolSend(toolCall: unknown, callId: string) {
-	return vi.fn(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-		opts.onDelta({ update: { type: "tool-call-completed", toolCall, callId } });
-		return asMockCursorRun({
-			id: "run-1",
-			agentId: "agent-1",
-			status: "finished",
-			wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		});
-	});
+	return vi.fn<(message: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>(
+		async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+			opts.onDelta({ update: { type: "tool-call-completed", toolCall, callId } });
+			return asMockCursorRun({
+				id: "run-1",
+				agentId: "agent-1",
+				status: "finished",
+				wait: vi.fn<Run["wait"]>().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
+				cancel: vi.fn<() => Promise<void>>(),
+				supports: () => true,
+				unsupportedReason: () => undefined,
+			});
+		},
+	);
 }
 
 describe("native replay stress", () => {
@@ -74,12 +77,15 @@ describe("native replay stress", () => {
 		mockCreatedAgent({
 			agentId: "agent-1",
 			send: mockFinishedToolSend({ name, args, result: { status: "success", value: result } }, `${name}-1`),
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const context = makeContext();
-		context.tools = pi.getActiveTools().map((name) => ({ name, description: name, parameters: Type.Object({}) }));
+		context.tools = pi
+			.getActiveTools()
+			.map((toolName) => ({ name: toolName, description: toolName, parameters: Type.Object({}) }));
 		const events = await collectEvents(streamCursor(CURSOR_MODEL, context, { apiKey: "test-key" }));
+		expect(events.filter((event) => event.type === "error")).toEqual([]);
 		const done = getDoneEvent(events);
 		expect(done.reason).toBe("toolUse");
 		expect(hasEventType(events, "toolcall_start")).toBe(true);
@@ -98,7 +104,7 @@ describe("native replay stress", () => {
 			mockCreatedAgent({
 				agentId: "agent-1",
 				send: mockFinishedToolSend({ name, args, result: { status: "success", value: result } }, `${name}-1`),
-				[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+				[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 			});
 
 			const context = makeContext();
@@ -115,34 +121,36 @@ describe("native replay stress", () => {
 		const secret = "super-secret-key-12345";
 		mockCreatedAgent({
 			agentId: "agent-1",
-			send: vi.fn(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-				opts.onDelta({
-					update: {
-						type: "tool-call-completed",
-						toolCall: {
-							name: "mcp",
-							args: { toolName: "auth" },
-							result: {
-								status: "success",
-								value: {
-									content: [{ text: { text: `apiKey=${secret}\nBearer bearer-token-value` } }],
+			send: vi.fn<(message: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>(
+				async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+					opts.onDelta({
+						update: {
+							type: "tool-call-completed",
+							toolCall: {
+								name: "mcp",
+								args: { toolName: "auth" },
+								result: {
+									status: "success",
+									value: {
+										content: [{ text: { text: `apiKey=${secret}\nBearer bearer-token-value` } }],
+									},
 								},
 							},
+							callId: "mcp-1",
 						},
-						callId: "mcp-1",
-					},
-				});
-				return asMockCursorRun({
-					id: "run-1",
-					agentId: "agent-1",
-					status: "finished",
-					wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
-					cancel: vi.fn(),
-					supports: () => true,
-					unsupportedReason: () => undefined,
-				});
-			}),
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+					});
+					return asMockCursorRun({
+						id: "run-1",
+						agentId: "agent-1",
+						status: "finished",
+						wait: vi.fn<Run["wait"]>().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
+						cancel: vi.fn<() => Promise<void>>(),
+						supports: () => true,
+						unsupportedReason: () => undefined,
+					});
+				},
+			),
+			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const context = makeContext();
@@ -162,25 +170,27 @@ describe("native replay stress", () => {
 		await createNativeToolDisplayPiForTest();
 		mockCreatedAgent({
 			agentId: "agent-1",
-			send: vi.fn(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-				opts.onDelta({
-					update: {
-						type: "tool-call-started",
-						toolCall: { name: "mcp", args: { toolName: "demo" } },
-						callId: "mcp-incomplete-1",
-					},
-				});
-				return asMockCursorRun({
-					id: "run-1",
-					agentId: "agent-1",
-					status: "finished",
-					wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
-					cancel: vi.fn(),
-					supports: () => true,
-					unsupportedReason: () => undefined,
-				});
-			}),
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			send: vi.fn<(message: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>(
+				async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+					opts.onDelta({
+						update: {
+							type: "tool-call-started",
+							toolCall: { name: "mcp", args: { toolName: "demo" } },
+							callId: "mcp-incomplete-1",
+						},
+					});
+					return asMockCursorRun({
+						id: "run-1",
+						agentId: "agent-1",
+						status: "finished",
+						wait: vi.fn<Run["wait"]>().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
+						cancel: vi.fn<() => Promise<void>>(),
+						supports: () => true,
+						unsupportedReason: () => undefined,
+					});
+				},
+			),
+			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const context = makeContext();
@@ -198,25 +208,27 @@ describe("native replay stress", () => {
 		process.env.PI_CURSOR_REGISTER_NATIVE_TOOLS = "0";
 		mockCreatedAgent({
 			agentId: "agent-1",
-			send: vi.fn(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-				opts.onDelta({
-					update: {
-						type: "tool-call-started",
-						toolCall: { name: "mcp", args: { toolName: "demo" } },
-						callId: "mcp-incomplete-2",
-					},
-				});
-				return asMockCursorRun({
-					id: "run-1",
-					agentId: "agent-1",
-					status: "finished",
-					wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
-					cancel: vi.fn(),
-					supports: () => true,
-					unsupportedReason: () => undefined,
-				});
-			}),
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			send: vi.fn<(message: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>(
+				async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+					opts.onDelta({
+						update: {
+							type: "tool-call-started",
+							toolCall: { name: "mcp", args: { toolName: "demo" } },
+							callId: "mcp-incomplete-2",
+						},
+					});
+					return asMockCursorRun({
+						id: "run-1",
+						agentId: "agent-1",
+						status: "finished",
+						wait: vi.fn<Run["wait"]>().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
+						cancel: vi.fn<() => Promise<void>>(),
+						supports: () => true,
+						unsupportedReason: () => undefined,
+					});
+				},
+			),
+			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));

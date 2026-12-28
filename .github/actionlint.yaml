@@ -1,3 +1,9 @@
 self-hosted-runner:
   labels:
     - ubuntu-26.04
+paths:
+  .github/workflows/npm-version.yml:
+    # GitHub queues all release reconciliations. Remove when actionlint recognizes
+    # https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'

@@ -10,7 +10,7 @@ import {
 	parseCursorReplayToolDetails,
 	resolveIncompleteReplayActivitySourceToolName,
 } from "./cursor-replay-tool-details.js";
-import { asRecord } from "./cursor-record-utils.js";
+import { asRecord, firstNonEmptyString, getString } from "./cursor-record-utils.js";
 import type { CursorPiToolDisplay } from "./cursor-transcript-utils.js";
 import { classifyCursorToolVisibility } from "./cursor-tool-visibility.js";
 
@@ -33,14 +33,9 @@ export type IncompleteCursorToolVisibilityDecision = "emit" | "suppress" | "debu
 export function buildIncompleteCursorToolRunOutcome(
 	outcome: IncompleteCursorToolRunOutcomeInput = {},
 ): IncompleteCursorToolRunOutcome {
+	const fallback = outcome.status === "error" ? "sdk-failure" : DISCARDED_INCOMPLETE_TOOL_CALL_REASON;
 	return {
-		reason:
-			outcome.reason ??
-			(outcome.status === "cancelled" || outcome.signalAborted
-				? "abort"
-				: outcome.status === "error"
-					? "sdk-failure"
-					: DISCARDED_INCOMPLETE_TOOL_CALL_REASON),
+		reason: outcome.reason ?? (outcome.status === "cancelled" || outcome.signalAborted === true ? "abort" : fallback),
 		assistantTextProduced: outcome.assistantTextProduced ?? false,
 	};
 }
@@ -115,21 +110,19 @@ export function formatIncompleteCursorToolTrace(display: CursorPiToolDisplay): s
 	const parsed = parseCursorReplayToolDetails(display.result.details);
 	if (parsed?.variant === "activity") {
 		const summary =
-			parsed.summary?.trim() ||
-			(typeof display.args.activitySummary === "string" && display.args.activitySummary.trim()) ||
+			firstNonEmptyString(parsed.summary, getString(display.args, "activitySummary")) ??
 			formatIncompleteCursorToolReasonText(DISCARDED_INCOMPLETE_TOOL_CALL_REASON);
 		return `${truncateCursorDisplayLine(parsed.title)}: ${truncateCursorDisplayLine(summary)}\n`;
 	}
 	const detailRecord = asRecord(display.result.details);
 	const argsRecord = display.args;
 	const title =
-		(typeof detailRecord?.title === "string" && detailRecord.title.trim()) ||
-		(typeof argsRecord.activityTitle === "string" && argsRecord.activityTitle.trim()
+		firstNonEmptyString(getString(detailRecord, "title")) ??
+		(typeof argsRecord.activityTitle === "string" && argsRecord.activityTitle.trim() !== ""
 			? `${argsRecord.activityTitle} did not complete`
 			: "Cursor tool did not complete");
 	const summary =
-		(typeof detailRecord?.summary === "string" && detailRecord.summary.trim()) ||
-		(typeof argsRecord.activitySummary === "string" && argsRecord.activitySummary.trim()) ||
+		firstNonEmptyString(getString(detailRecord, "summary"), getString(argsRecord, "activitySummary")) ??
 		formatIncompleteCursorToolReasonText(DISCARDED_INCOMPLETE_TOOL_CALL_REASON);
 	return `${truncateCursorDisplayLine(title)}: ${truncateCursorDisplayLine(summary)}\n`;
 }

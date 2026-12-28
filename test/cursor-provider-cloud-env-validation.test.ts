@@ -1,15 +1,6 @@
 // Install the external SDK transport mock before the static provider dependency graph evaluates.
-import "./helpers/cursor-provider-harness.js";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { inspectCursorCloudLocalState } from "../src/cursor-cloud-local-state.js";
-import { registerCursorRuntimeControls } from "../src/cursor-state.js";
-import { registerCursorSessionScope } from "../src/cursor-session-scope.js";
-import { streamCursor } from "./helpers/cursor-provider-ownership.js";
-import { __testUtils as cursorSessionScopeTestUtils } from "../src/cursor-session-scope.js";
 import {
+	asMockCursorRun,
 	collectEvents,
 	collectThinkingDeltas,
 	createPiHarness,
@@ -23,11 +14,26 @@ import {
 	mockedResume,
 	resetCursorProviderTestState,
 } from "./helpers/cursor-provider-harness.js";
+import type { Run, RunResult } from "@cursor/sdk";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type * as CloudLocalStateModule from "../src/cursor-cloud-local-state.js";
+import { inspectCursorCloudLocalState } from "../src/cursor-cloud-local-state.js";
+import { registerCursorRuntimeControls } from "../src/cursor-state.js";
+import { registerCursorSessionScope, __testUtils as cursorSessionScopeTestUtils } from "../src/cursor-session-scope.js";
+import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 import { initTrackedGitRepo } from "./helpers/git-repo.js";
 
 vi.mock("../src/cursor-cloud-local-state.js", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("../src/cursor-cloud-local-state.js")>();
-	return { ...actual, inspectCursorCloudLocalState: vi.fn(actual.inspectCursorCloudLocalState) };
+	const actual = await importOriginal<typeof CloudLocalStateModule>();
+	return {
+		...actual,
+		inspectCursorCloudLocalState: vi.fn<typeof CloudLocalStateModule.inspectCursorCloudLocalState>(
+			actual.inspectCursorCloudLocalState,
+		),
+	};
 });
 
 const mockedInspectCursorCloudLocalState = vi.mocked(inspectCursorCloudLocalState);
@@ -40,7 +46,7 @@ describe("streamCursor cloud request validation", () => {
 
 	it("rejects an all-invalid PI_CURSOR_CLOUD_ENV request before SDK calls", async () => {
 		process.env.PI_CURSOR_CLOUD_ENV = "bad-name,CURSOR_SECRET,9INVALID";
-		const send = vi.fn();
+		const send = vi.fn<() => Promise<Run>>();
 		mockCreatedAgent({ send });
 
 		const events = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
@@ -155,15 +161,21 @@ describe("streamCursor cloud request validation", () => {
 		process.env.PI_CURSOR_RUNTIME = "cloud";
 		process.env.PI_CURSOR_CLOUD_ACK = "1";
 		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
-		const send = vi.fn().mockResolvedValue({
-			id: "run-1",
-			agentId: "bc-00000000-0000-0000-0000-000000000001",
-			status: "finished",
-			wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "cloud done" }),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		});
+		const send = vi.fn<() => Promise<Run>>().mockResolvedValue(
+			asMockCursorRun({
+				id: "run-1",
+				agentId: "bc-00000000-0000-0000-0000-000000000001",
+				status: "finished",
+				wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({
+					id: "run-1",
+					status: "finished",
+					result: "cloud done",
+				}),
+				cancel: vi.fn<() => Promise<void>>(),
+				supports: () => true,
+				unsupportedReason: () => undefined,
+			}),
+		);
 		mockCreatedAgent({ agentId: "bc-00000000-0000-0000-0000-000000000001", send });
 
 		const events = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
@@ -209,7 +221,7 @@ describe("streamCursor cloud request validation", () => {
 		registerCursorSessionScope(pi);
 		registerCursorRuntimeControls(pi);
 		await pi.runSessionStart({ model: makeModel("gpt-5.5@1m") });
-		const send = vi.fn();
+		const send = vi.fn<() => Promise<Run>>();
 		mockCreatedAgent({ send });
 
 		const events = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));

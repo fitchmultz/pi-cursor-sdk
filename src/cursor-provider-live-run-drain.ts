@@ -3,6 +3,7 @@ import type {
 	AssistantMessage,
 	AssistantMessageEventStream,
 	Context,
+	JsonObject,
 	Model,
 	StopReason,
 	ToolResultMessage,
@@ -35,11 +36,16 @@ import { formatInactiveCursorReplayTrace } from "./cursor-native-replay-trace.js
 import { partitionNativeToolsByActiveContext } from "./cursor-native-replay-routing.js";
 import type { CursorSdkEventDebugRecorder } from "./cursor-sdk-event-debug.js";
 import type { CursorRequestProvenance } from "./cursor-request-provenance.js";
+import { asRecord } from "./cursor-record-utils.js";
 import type { CursorBackgroundFollowUp } from "./cursor-live-run-steering.js";
+
+function isAbortSignaled(signal: AbortSignal | undefined): boolean {
+	return signal?.aborted === true;
+}
 
 const DEFAULT_CURSOR_NATIVE_REPLAY_IDLE_DISPOSE_MS = 5 * 60 * 1000;
 function parseCursorNativeReplayIdleDisposeMs(raw: string | undefined): number {
-	if (!raw || /[^0-9]/.test(raw)) {
+	if (raw === undefined || raw.length === 0 || /[^0-9]/.test(raw)) {
 		return DEFAULT_CURSOR_NATIVE_REPLAY_IDLE_DISPOSE_MS;
 	}
 	const value = Number(raw);
@@ -77,7 +83,7 @@ type CursorLiveRunTurnStopReason = Extract<StopReason, "toolUse" | "stop" | "err
 let cursorNativeReplayCounter = 0;
 
 export async function abandonSessionCursorAgent(scopeKey: string | undefined): Promise<void> {
-	if (!scopeKey) {
+	if (scopeKey === undefined || scopeKey.length === 0) {
 		return;
 	}
 	await resetSessionCursorAgent(scopeKey);
@@ -149,8 +155,13 @@ function splitTextIntoReplayDeltas(text: string): string[] {
 	return deltas;
 }
 
-async function emitTextDeltas(emitter: CursorPartialContentEmitter, deltas: string[]): Promise<string> {
+async function emitTextDeltas(
+	emitter: CursorPartialContentEmitter,
+	deltas: string[],
+	onDelta?: (delta: string) => void,
+): Promise<string> {
 	for (const delta of deltas) {
+		onDelta?.(delta);
 		emitter.appendTextDelta(delta);
 		await Promise.resolve();
 	}
@@ -177,7 +188,7 @@ async function waitForCursorLiveChangeBeforeDeadline(
 	remainingMs: number,
 	signal?: AbortSignal,
 ): Promise<boolean> {
-	if (signal?.aborted) {
+	if (signal?.aborted === true) {
 		throw new CursorLiveRunAbortError();
 	}
 	if (run.resources.kind !== "open" || cursorLiveRuns.getChangeVersion(run) !== version) {
@@ -191,7 +202,7 @@ async function waitForCursorLiveChangeBeforeDeadline(
 		await cursorLiveRuns.waitForChange(run, version, signal ? AbortSignal.any([signal, deadline]) : deadline);
 		return true;
 	} catch (error) {
-		if (signal?.aborted || !deadline.aborted) {
+		if (isAbortSignaled(signal) || !deadline.aborted) {
 			throw error;
 		}
 		return false;
@@ -201,7 +212,7 @@ async function waitForCursorLiveChangeBeforeDeadline(
 async function waitForCursorLiveSdkTurnEnded(run: CursorLiveRun, signal?: AbortSignal): Promise<void> {
 	const deadline = Date.now() + CURSOR_LIVE_USAGE_WAIT_MS;
 	while (true) {
-		if (signal?.aborted) {
+		if (signal?.aborted === true) {
 			throw new CursorLiveRunAbortError();
 		}
 		const version = cursorLiveRuns.getChangeVersion(run);
@@ -216,6 +227,41 @@ async function waitForCursorLiveSdkTurnEnded(run: CursorLiveRun, signal?: AbortS
 			return;
 		}
 	}
+}
+
+function consumeContiguousTraceEvents(pendingEvents: readonly CursorLiveQueuedEvent[], startIndex: number): number {
+	let index = startIndex;
+	while (
+		index < pendingEvents.length &&
+		(pendingEvents[index]?.type === "thinking-delta" || pendingEvents[index]?.type === "thinking-completed")
+	) {
+		index += 1;
+	}
+	return index;
+}
+
+function emitBufferedTraceEvents(
+	turn: CursorLiveTurnState,
+	run: CursorLiveRun,
+	pendingEvents: readonly CursorLiveQueuedEvent[],
+	start: number,
+	end: number,
+): void {
+	for (let traceIndex = start; traceIndex < end; traceIndex += 1) {
+		const traceEvent = pendingEvents[traceIndex];
+		if (traceEvent && traceEvent.type !== "tool" && traceEvent.type !== "bridge-tool") {
+			emitCursorLiveQueuedEvent(turn, traceEvent, run);
+		}
+	}
+}
+
+function isSiblingNativeToolEvent(event: CursorLiveQueuedEvent | undefined, modelCallId: string | undefined): boolean {
+	return (
+		modelCallId !== undefined &&
+		modelCallId.length > 0 &&
+		event?.type === "tool" &&
+		event.tool.modelCall?.id === modelCallId
+	);
 }
 
 /** Flush sibling traces and report whether the last call can still extend this batch. */
@@ -233,31 +279,20 @@ function flushEligibleNativeBatchTraces(turn: CursorLiveTurnState, run: CursorLi
 		index += 1;
 		const modelCallId = event.tool.modelCall?.id;
 		const traceStart = index;
-		while (
-			index < pendingEvents.length &&
-			(pendingEvents[index]?.type === "thinking-delta" || pendingEvents[index]?.type === "thinking-completed")
-		) {
-			index += 1;
-		}
+		index = consumeContiguousTraceEvents(pendingEvents, index);
 		const next = pendingEvents[index];
-		if (!next && modelCallId) {
+		if (!next && modelCallId !== undefined && modelCallId.length > 0) {
 			siblingInFlight = cursorLiveRuns.hasPendingSiblingNativeTools(run, modelCallId);
 		}
 		if (traceStart === index) {
 			continue;
 		}
 		// Contiguous tools can span calls, but only siblings may straddle a trace.
-		const nextIsSibling = modelCallId && next?.type === "tool" && next.tool.modelCall?.id === modelCallId;
-		if (!siblingInFlight && !nextIsSibling) {
+		if (!siblingInFlight && !isSiblingNativeToolEvent(next, modelCallId)) {
 			index = traceStart;
 			break;
 		}
-		for (let traceIndex = traceStart; traceIndex < index; traceIndex += 1) {
-			const traceEvent = pendingEvents[traceIndex];
-			if (traceEvent && traceEvent.type !== "tool" && traceEvent.type !== "bridge-tool") {
-				emitCursorLiveQueuedEvent(turn, traceEvent, run);
-			}
-		}
+		emitBufferedTraceEvents(turn, run, pendingEvents, traceStart, index);
 	}
 	if (index > reordered.length) {
 		run.pendingEvents.replace([...reordered, ...pendingEvents.slice(index)]);
@@ -272,7 +307,7 @@ async function coalesceAndAwaitNativeToolBatch(
 ): Promise<void> {
 	let usageDeadline: number | undefined;
 	while (true) {
-		if (signal?.aborted) {
+		if (signal?.aborted === true) {
 			throw new CursorLiveRunAbortError();
 		}
 		const version = cursorLiveRuns.getChangeVersion(run);
@@ -331,13 +366,13 @@ function emitCursorLiveQueuedEvent(
 		turn.emitter.completeTextMessage();
 		// Logical separators also keep suffix/prefix dedup aware of SDK messages,
 		// including boundaries queued across Pi tool-use turns.
-		if (turn.emittedText) {
+		if (turn.emittedText.length > 0) {
 			turn.emittedText += CURSOR_TEXT_MESSAGE_SEPARATOR;
 		}
-		if (run?.emittedText) {
+		if (run !== undefined && run.emittedText.length > 0) {
 			run.emittedText += CURSOR_TEXT_MESSAGE_SEPARATOR;
 		}
-	} else if (event.type === "text-delta") {
+	} else {
 		turn.emittedText += event.text;
 		if (run) {
 			run.emittedText += event.text;
@@ -359,7 +394,7 @@ function isSettledWithoutFinalText(outcome: CursorLiveRunOutcome): boolean {
 		case "running":
 			return false;
 		case "finished":
-			return !outcome.finalText.trim();
+			return outcome.finalText.trim().length === 0;
 		case "cancelled":
 		case "error":
 			return true;
@@ -370,7 +405,7 @@ function isSettledWithoutFinalText(outcome: CursorLiveRunOutcome): boolean {
  * comes from the latest send, while both sends contribute to its cost. */
 function applyLiveUsage(...args: Parameters<typeof applyCursorUsage>): void {
 	const { usage } = args[0];
-	const previous = usage.cost.total ? { ...usage.cost } : undefined;
+	const previous = usage.cost.total !== 0 ? { ...usage.cost } : undefined;
 	applyCursorUsage(...args);
 	if (previous) {
 		for (const key of ["input", "output", "cacheRead", "cacheWrite", "total"] as const) {
@@ -379,17 +414,28 @@ function applyLiveUsage(...args: Parameters<typeof applyCursorUsage>): void {
 	}
 }
 
-function emitCursorNativeToolUseTurn(
-	stream: AssistantMessageEventStream,
-	partial: AssistantMessage,
-	model: Model<Api>,
-	context: Context,
-	run: CursorLiveRun,
-	toolResultInputTokens: number,
-	tools: CursorLiveNativeTool[],
-	occupancyFloor: number | undefined,
-	debugRecorder?: CursorSdkEventDebugRecorder,
-): void {
+// Only call on JSON.parse output; ECMAScript guarantees nested values are JSON.
+function isParsedJsonObject(value: unknown): value is JsonObject {
+	return asRecord(value) !== undefined;
+}
+
+function parseSerializedToolArgs(serializedArgs: string): JsonObject {
+	const parsed: unknown = JSON.parse(serializedArgs);
+	return isParsedJsonObject(parsed) ? parsed : {};
+}
+
+function emitCursorNativeToolUseTurn(input: {
+	stream: AssistantMessageEventStream;
+	partial: AssistantMessage;
+	model: Model<Api>;
+	context: Context;
+	run: CursorLiveRun;
+	toolResultInputTokens: number;
+	tools: CursorLiveNativeTool[];
+	occupancyFloor: number | undefined;
+	debugRecorder?: CursorSdkEventDebugRecorder | undefined;
+}): void {
+	const { stream, partial, model, context, run, toolResultInputTokens, tools, occupancyFloor, debugRecorder } = input;
 	const shouldTerminate =
 		!run.steering.followUp && isSettledWithoutFinalText(run.outcome) && !cursorLiveRuns.peekEvent(run);
 	const modelCallIds: string[] = [];
@@ -404,7 +450,7 @@ function emitCursorNativeToolUseTurn(
 			type: "toolCall",
 			id: tool.id,
 			name: tool.toolName,
-			arguments: JSON.parse(serializedArgs),
+			arguments: parseSerializedToolArgs(serializedArgs),
 		});
 		stream.push({ type: "toolcall_start", contentIndex, partial });
 		stream.push({ type: "toolcall_delta", contentIndex, delta: serializedArgs, partial });
@@ -458,16 +504,17 @@ function emitInactiveCursorReplayTrace(
 	}
 }
 
-function emitCursorBridgeToolUseTurn(
-	stream: AssistantMessageEventStream,
-	partial: AssistantMessage,
-	model: Model<Api>,
-	context: Context,
-	run: CursorLiveRun,
-	toolResultInputTokens: number,
-	requests: CursorPiBridgeToolRequest[],
-	occupancyFloor: number | undefined,
-): void {
+function emitCursorBridgeToolUseTurn(input: {
+	stream: AssistantMessageEventStream;
+	partial: AssistantMessage;
+	model: Model<Api>;
+	context: Context;
+	run: CursorLiveRun;
+	toolResultInputTokens: number;
+	requests: CursorPiBridgeToolRequest[];
+	occupancyFloor: number | undefined;
+}): void {
+	const { stream, partial, model, context, run, toolResultInputTokens, requests, occupancyFloor } = input;
 	for (const request of requests) {
 		const contentIndex = partial.content.length;
 		const serializedArgs = JSON.stringify(request.args);
@@ -475,7 +522,7 @@ function emitCursorBridgeToolUseTurn(
 			type: "toolCall",
 			id: request.piToolCallId,
 			name: request.piToolName,
-			arguments: JSON.parse(serializedArgs),
+			arguments: parseSerializedToolArgs(serializedArgs),
 		});
 		stream.push({ type: "toolcall_start", contentIndex, partial });
 		stream.push({ type: "toolcall_delta", contentIndex, delta: serializedArgs, partial });
@@ -494,34 +541,35 @@ function emitCursorBridgeToolUseTurn(
 	cursorLiveRuns.requestIdleDispose(run);
 }
 
-async function emitCursorLiveRunPendingToolUseTurn(
-	turn: CursorLiveTurnState,
-	stream: AssistantMessageEventStream,
-	partial: AssistantMessage,
-	model: Model<Api>,
-	context: Context,
-	run: CursorLiveRun,
-	toolResultInputTokens: number,
+async function emitCursorLiveRunPendingToolUseTurn(input: {
+	turn: CursorLiveTurnState;
+	stream: AssistantMessageEventStream;
+	partial: AssistantMessage;
+	model: Model<Api>;
+	context: Context;
+	run: CursorLiveRun;
+	toolResultInputTokens: number;
 	options: {
 		signal?: AbortSignal | undefined;
 		debugRecorder?: CursorSdkEventDebugRecorder | undefined;
 		occupancyFloor?: number | undefined;
-	},
-): Promise<"toolUse" | "handled" | undefined> {
+	};
+}): Promise<"toolUse" | "handled" | undefined> {
+	const { turn, stream, partial, model, context, run, toolResultInputTokens, options } = input;
 	const debugRecorder = options.debugRecorder ?? run.debugRecorder;
 	const eventType = cursorLiveRuns.peekEvent(run)?.type;
 	if (eventType !== "tool" && eventType !== "bridge-tool") {
 		return undefined;
 	}
 	await settleCursorLiveToolBatch(run);
-	if (options.signal?.aborted) {
+	if (isAbortSignaled(options.signal)) {
 		throw new CursorLiveRunAbortError();
 	}
 	// A native split emitted before its SDK turn ends can use its own model-call-completed usage
 	// (falling back to estimated occupancy). A late aggregate is only used to reconcile spend.
 	if (eventType === "tool") {
 		await coalesceAndAwaitNativeToolBatch(turn, run, options.signal);
-		if (options.signal?.aborted) {
+		if (isAbortSignaled(options.signal)) {
 			throw new CursorLiveRunAbortError();
 		}
 		const { active, inactive } = partitionNativeToolsByActiveContext(
@@ -534,20 +582,20 @@ async function emitCursorLiveRunPendingToolUseTurn(
 			return "handled";
 		}
 		turn.emitter.closeAll();
-		emitCursorNativeToolUseTurn(
+		emitCursorNativeToolUseTurn({
 			stream,
 			partial,
 			model,
 			context,
 			run,
 			toolResultInputTokens,
-			active,
-			options.occupancyFloor,
+			tools: active,
+			occupancyFloor: options.occupancyFloor,
 			debugRecorder,
-		);
+		});
 	} else {
 		await waitForCursorLiveSdkTurnEnded(run, options.signal);
-		if (options.signal?.aborted) {
+		if (isAbortSignaled(options.signal)) {
 			throw new CursorLiveRunAbortError();
 		}
 		const requests = cursorLiveRuns.collectBridgeToolBatch(run);
@@ -555,7 +603,7 @@ async function emitCursorLiveRunPendingToolUseTurn(
 			return "handled";
 		}
 		turn.emitter.closeAll();
-		emitCursorBridgeToolUseTurn(
+		emitCursorBridgeToolUseTurn({
 			stream,
 			partial,
 			model,
@@ -563,10 +611,234 @@ async function emitCursorLiveRunPendingToolUseTurn(
 			run,
 			toolResultInputTokens,
 			requests,
-			options.occupancyFloor,
-		);
+			occupancyFloor: options.occupancyFloor,
+		});
 	}
 	return "toolUse";
+}
+
+async function finishLiveRunDrainTurn(input: {
+	stream: AssistantMessageEventStream;
+	partial: AssistantMessage;
+	model: Model<Api>;
+	context: Context;
+	run: CursorLiveRun;
+	toolResultInputTokens: number;
+	turn: CursorLiveTurnState;
+	sdkOutcome: Extract<CursorLiveRunOutcome, { kind: "finished" }>;
+	options: {
+		signal?: AbortSignal | undefined;
+		occupancyFloor?: number | undefined;
+	};
+}): Promise<{ result: "terminal" | CursorBackgroundFollowUp; finalTextLength?: number } | undefined> {
+	const { stream, partial, model, context, run, toolResultInputTokens, turn, sdkOutcome, options } = input;
+	// A replay turn can enqueue more input after the SDK finalizer's
+	// snapshot. Do not publish stop until delivery ownership is known.
+	await run.steering.waitForIdle(options.signal);
+	if (options.signal?.aborted === true) {
+		throw new CursorLiveRunAbortError();
+	}
+	if (!isRunOpen(run) || cursorLiveRuns.peekEvent(run)) {
+		return undefined;
+	}
+	turn.emitter.closeAll();
+	const finalText = trimCurrentTurnAlreadyEmittedCursorText(sdkOutcome.finalText, turn.emittedText, run.emittedText);
+	if (finalText.length > 0) {
+		await emitTextDeltas(turn.emitter, splitTextIntoReplayDeltas(finalText), (delta) => {
+			turn.emittedText += delta;
+			run.emittedText += delta;
+		});
+	}
+	if (!isRunOpen(run) || cursorLiveRuns.peekEvent(run)) {
+		return undefined;
+	}
+	applyLiveUsage(partial, model, context, cursorLiveRuns.takeTurnInputTokens(run, toolResultInputTokens), {
+		runtime: "local",
+		...cursorLiveRuns.takeSdkTurnUsage(run, { terminal: true, estimateMissingSpend: true }),
+		occupancyFloor: options.occupancyFloor,
+	});
+	if (run.resumeNotice !== undefined && run.resumeNotice.length > 0) {
+		emitDisplayOnlyTraceBlock(stream, partial, run.resumeNotice);
+		run.resumeNotice = undefined;
+	}
+	if (run.steering.followUp) {
+		await cursorLiveRuns.release(run);
+		return { result: run.steering.followUp };
+	}
+	run.resumePublication?.publish();
+	partial.stopReason = "stop";
+	stream.push({ type: "done", reason: "stop", message: partial });
+	await cursorLiveRuns.release(run);
+	return { result: "terminal", finalTextLength: finalText.length };
+}
+
+function isRunOpen(run: CursorLiveRun): boolean {
+	return run.resources.kind === "open";
+}
+
+function assertPendingRunPolicyMatches(run: CursorLiveRun, policy: CursorLocalRunPolicy): void {
+	const nativeToolsEnabled = policy.nativeToolsEnabled ?? true;
+	if (run.teamId !== policy.teamId) {
+		throw new Error(
+			"Cursor billing team changed while a local run is pending; restore the prior team to finish it or run /cursor-abort before retrying.",
+		);
+	}
+	// A replay can omit credentials; if supplied, they must identify the original account.
+	if (policy.billingFingerprint !== undefined && run.billingFingerprint !== policy.billingFingerprint) {
+		throw new Error(
+			"Cursor API key changed while a local run is pending; restore the prior key to finish it or run /cursor-abort before retrying.",
+		);
+	}
+	if ((run.nativeToolsEnabled !== false) !== nativeToolsEnabled) {
+		throw new Error(
+			"Cursor native tool policy changed while a local run is pending; restore the prior policy to finish it or run /cursor-abort before retrying. Already-executed work is not undone.",
+		);
+	}
+	if (run.sandboxEnabled !== policy.sandboxEnabled && run.outcome.kind === "running") {
+		throw new Error(
+			"Cursor sandbox policy changed while a local run is pending; run /cursor-abort before retrying. Already-executed work is not undone.",
+		);
+	}
+}
+
+function isSettledErrorOutcome(
+	outcome: CursorLiveRunOutcome,
+): outcome is Extract<CursorLiveRunOutcome, { kind: "cancelled" | "error" }> {
+	return outcome.kind === "cancelled" || outcome.kind === "error";
+}
+
+async function emitSettledErrorOutcome(
+	stream: AssistantMessageEventStream,
+	partial: AssistantMessage,
+	run: CursorLiveRun,
+	turn: CursorLiveTurnState,
+	sdkOutcome: Extract<CursorLiveRunOutcome, { kind: "cancelled" | "error" }>,
+): Promise<CursorLiveRunTurnStopReason> {
+	turn.emitter.closeAll();
+	const reason = sdkOutcome.kind === "cancelled" ? "aborted" : "error";
+	partial.stopReason = reason;
+	partial.errorMessage = sdkOutcome.kind === "cancelled" ? sdkOutcome.abortMessage : sdkOutcome.errorMessage;
+	stream.push({ type: "error", reason, error: partial });
+	await cursorLiveRuns.release(run);
+	return reason;
+}
+
+function recordDrainCatchOutcome(error: unknown): {
+	outcome: CursorLiveRunTurnStopReason;
+	details: Record<string, unknown>;
+} {
+	if (error instanceof CursorLiveRunAbortError) {
+		return { outcome: "aborted", details: { reason: "signal_aborted" } };
+	}
+	return {
+		outcome: "error",
+		details: {
+			reason: "drain_error",
+			errorMessage: error instanceof Error ? error.message : String(error),
+		},
+	};
+}
+
+async function drainQueuedEventsForTurn(input: {
+	turn: CursorLiveTurnState;
+	stream: AssistantMessageEventStream;
+	partial: AssistantMessage;
+	model: Model<Api>;
+	context: Context;
+	run: CursorLiveRun;
+	toolResultInputTokens: number;
+	options: {
+		signal?: AbortSignal | undefined;
+		debugRecorder?: CursorSdkEventDebugRecorder | undefined;
+		emitter?: CursorPartialContentEmitter;
+		occupancyFloor?: number | undefined;
+	};
+}): Promise<boolean> {
+	const { run, turn } = input;
+	while (cursorLiveRuns.peekEvent(run)) {
+		const batch = await emitCursorLiveRunPendingToolUseTurn(input);
+		if (batch === "toolUse") {
+			return true;
+		}
+		if (batch === "handled") {
+			continue;
+		}
+		const event = cursorLiveRuns.shiftEvent(run);
+		if (event && event.type !== "tool" && event.type !== "bridge-tool") {
+			emitCursorLiveQueuedEvent(turn, event, run);
+		}
+	}
+	return false;
+}
+
+async function runDrainLoopIteration(input: {
+	turn: CursorLiveTurnState;
+	stream: AssistantMessageEventStream;
+	partial: AssistantMessage;
+	model: Model<Api>;
+	context: Context;
+	run: CursorLiveRun;
+	toolResultInputTokens: number;
+	options: {
+		signal?: AbortSignal | undefined;
+		debugRecorder?: CursorSdkEventDebugRecorder | undefined;
+		emitter?: CursorPartialContentEmitter;
+		occupancyFloor?: number | undefined;
+	};
+}): Promise<
+	| {
+			done: true;
+			result: Exclude<CursorLiveRunDrainResult, "continueSend">;
+			outcome: CursorLiveRunTurnStopReason;
+			details: Record<string, unknown>;
+	  }
+	| { done: false }
+> {
+	const { turn, stream, partial, model, context, run, toolResultInputTokens, options } = input;
+	while (cursorLiveRuns.peekEvent(run)) {
+		if (await drainQueuedEventsForTurn(input)) {
+			return { done: true, result: "toolUse", outcome: "toolUse", details: {} };
+		}
+	}
+	if (!isRunOpen(run)) {
+		turn.emitter.closeAll();
+		emitReleasedCursorLiveRunTurn(stream, partial);
+		return { done: true, result: "terminal", outcome: "aborted", details: { reason: "disposed" } };
+	}
+	const sdkOutcome = run.outcome;
+	if (sdkOutcome.kind === "running") {
+		await cursorLiveRuns.waitForProgress(run, options.signal);
+		return { done: false };
+	}
+	if (isSettledErrorOutcome(sdkOutcome)) {
+		const outcome = await emitSettledErrorOutcome(stream, partial, run, turn, sdkOutcome);
+		return {
+			done: true,
+			result: "terminal",
+			outcome,
+			details: sdkOutcome.kind === "cancelled" ? { reason: "cancelled" } : {},
+		};
+	}
+	const finished = await finishLiveRunDrainTurn({
+		stream,
+		partial,
+		model,
+		context,
+		run,
+		toolResultInputTokens,
+		turn,
+		sdkOutcome,
+		options,
+	});
+	if (!finished) {
+		return { done: false };
+	}
+	return {
+		done: true,
+		result: finished.result,
+		outcome: "stop",
+		details: finished.finalTextLength !== undefined ? { finalTextLength: finished.finalTextLength } : {},
+	};
 }
 
 /** Replays a run's queued output as this provider turn, ending on its next tool batch or terminal event. */
@@ -599,102 +871,20 @@ export async function drainCursorLiveRunTurn(
 
 	try {
 		while (true) {
-			while (cursorLiveRuns.peekEvent(run)) {
-				const batch = await emitCursorLiveRunPendingToolUseTurn(
-					turn,
-					stream,
-					partial,
-					model,
-					context,
-					run,
-					toolResultInputTokens,
-					options,
-				);
-				if (batch === "toolUse") {
-					outcome = "toolUse";
-					return "toolUse";
-				}
-				if (batch === "handled") {
-					continue;
-				}
-				const event = cursorLiveRuns.shiftEvent(run);
-				if (!event || event.type === "tool" || event.type === "bridge-tool") {
-					continue;
-				}
-				emitCursorLiveQueuedEvent(turn, event, run);
-			}
-
-			if (run.resources.kind !== "open") {
-				turn.emitter.closeAll();
-				emitReleasedCursorLiveRunTurn(stream, partial);
-				outcome = "aborted";
-				outcomeDetails = { reason: "disposed" };
-				return "terminal";
-			}
-			const sdkOutcome = run.outcome;
-			switch (sdkOutcome.kind) {
-				case "running":
-					await cursorLiveRuns.waitForProgress(run, options.signal);
-					continue;
-				case "cancelled":
-				case "error": {
-					turn.emitter.closeAll();
-					const reason = sdkOutcome.kind === "cancelled" ? "aborted" : "error";
-					partial.stopReason = reason;
-					partial.errorMessage = sdkOutcome.kind === "cancelled" ? sdkOutcome.abortMessage : sdkOutcome.errorMessage;
-					stream.push({ type: "error", reason, error: partial });
-					await cursorLiveRuns.release(run);
-					outcome = reason;
-					if (sdkOutcome.kind === "cancelled") {
-						outcomeDetails = { reason: "cancelled" };
-					}
-					return "terminal";
-				}
-				case "finished": {
-					// A replay turn can enqueue more input after the SDK finalizer's
-					// snapshot. Do not publish stop until delivery ownership is known.
-					await run.steering.waitForIdle(options.signal);
-					if (options.signal?.aborted) {
-						throw new CursorLiveRunAbortError();
-					}
-					if (run.resources.kind !== "open") {
-						continue;
-					}
-					turn.emitter.closeAll();
-					const finalText = trimCurrentTurnAlreadyEmittedCursorText(
-						sdkOutcome.finalText,
-						turn.emittedText,
-						run.emittedText,
-					);
-					if (finalText) {
-						await emitTextDeltas(turn.emitter, splitTextIntoReplayDeltas(finalText));
-					}
-					applyLiveUsage(partial, model, context, cursorLiveRuns.takeTurnInputTokens(run, toolResultInputTokens), {
-						runtime: "local",
-						...cursorLiveRuns.takeSdkTurnUsage(run, { terminal: true, estimateMissingSpend: true }),
-						occupancyFloor: options.occupancyFloor,
-					});
-					if (run.resumeNotice) {
-						emitDisplayOnlyTraceBlock(stream, partial, run.resumeNotice);
-						run.resumeNotice = undefined;
-					}
-					if (run.steering.followUp) {
-						await cursorLiveRuns.release(run);
-						outcome = "stop";
-						return run.steering.followUp;
-					}
-					run.resumePublication?.publish();
-					partial.stopReason = "stop";
-					stream.push({ type: "done", reason: "stop", message: partial });
-					await cursorLiveRuns.release(run);
-					outcome = "stop";
-					outcomeDetails = { finalTextLength: finalText.length };
-					return "terminal";
-				}
-				default: {
-					const _exhaustive: never = sdkOutcome;
-					return _exhaustive;
-				}
+			const step = await runDrainLoopIteration({
+				turn,
+				stream,
+				partial,
+				model,
+				context,
+				run,
+				toolResultInputTokens,
+				options,
+			});
+			if (step.done) {
+				outcome = step.outcome;
+				outcomeDetails = step.details;
+				return step.result;
 			}
 		}
 	} catch (error) {
@@ -703,17 +893,10 @@ export async function drainCursorLiveRunTurn(
 		if (!options.emitter) {
 			turn.emitter.closeAll();
 		}
-		if (!outcome) {
-			if (error instanceof CursorLiveRunAbortError) {
-				outcome = "aborted";
-				outcomeDetails = { reason: "signal_aborted" };
-			} else {
-				outcome = "error";
-				outcomeDetails = {
-					reason: "drain_error",
-					errorMessage: error instanceof Error ? error.message : String(error),
-				};
-			}
+		if (outcome === undefined) {
+			const recorded = recordDrainCatchOutcome(error);
+			outcome = recorded.outcome;
+			outcomeDetails = recorded.details;
 		}
 		throw error;
 	} finally {
@@ -727,18 +910,31 @@ export async function drainCursorLiveRunTurn(
 	}
 }
 
-export async function drainExistingCursorLiveRunBeforeSend(
-	stream: AssistantMessageEventStream,
-	partial: AssistantMessage,
-	model: Model<Api>,
-	context: Context,
-	signal: AbortSignal | undefined,
-	turnDebugRecorder: CursorSdkEventDebugRecorder | undefined,
-	scopeKey: string,
-	occupancyFloor?: number,
-	{ teamId, billingFingerprint, nativeToolsEnabled = true, sandboxEnabled }: CursorLocalRunPolicy = {},
-	request?: CursorRequestProvenance,
-): Promise<CursorLiveRunDrainResult> {
+interface CursorPreSendDrainOptions {
+	stream: AssistantMessageEventStream;
+	partial: AssistantMessage;
+	model: Model<Api>;
+	context: Context;
+	scopeKey: string;
+	signal?: AbortSignal | undefined;
+	debugRecorder?: CursorSdkEventDebugRecorder | undefined;
+	occupancyFloor?: number | undefined;
+	policy?: CursorLocalRunPolicy;
+	request?: CursorRequestProvenance;
+}
+
+export async function drainExistingCursorLiveRunBeforeSend({
+	stream,
+	partial,
+	model,
+	context,
+	scopeKey,
+	signal,
+	debugRecorder: turnDebugRecorder,
+	occupancyFloor,
+	policy: { teamId, billingFingerprint, nativeToolsEnabled = true, sandboxEnabled } = {},
+	request,
+}: CursorPreSendDrainOptions): Promise<CursorLiveRunDrainResult> {
 	turnDebugRecorder?.recordDrainEvent("pre_send_start", {});
 	const run = getPendingCursorLiveRun(context, scopeKey) ?? getActiveCursorLiveRunForCurrentScope(scopeKey);
 	if (!run) {
@@ -750,35 +946,16 @@ export async function drainExistingCursorLiveRunBeforeSend(
 		const lease = await cursorLiveRuns.withRunLease(run, signal, async (): Promise<CursorLiveRunDrainResult> => {
 			// Check under the drain lease, before consuming/delivering Pi results:
 			// resolving a bridge waiter can resume the SDK's old tool surface.
-			if (run.teamId !== teamId) {
-				throw new Error(
-					"Cursor billing team changed while a local run is pending; restore the prior team to finish it or run /cursor-abort before retrying.",
-				);
-			}
-			// A replay can omit credentials; if supplied, they must identify the original account.
-			if (billingFingerprint !== undefined && run.billingFingerprint !== billingFingerprint) {
-				throw new Error(
-					"Cursor API key changed while a local run is pending; restore the prior key to finish it or run /cursor-abort before retrying.",
-				);
-			}
-			if ((run.nativeToolsEnabled !== false) !== nativeToolsEnabled) {
-				throw new Error(
-					"Cursor native tool policy changed while a local run is pending; restore the prior policy to finish it or run /cursor-abort before retrying. Already-executed work is not undone.",
-				);
-			}
-			if (run.sandboxEnabled !== sandboxEnabled && run.outcome.kind === "running") {
-				throw new Error(
-					"Cursor sandbox policy changed while a local run is pending; run /cursor-abort before retrying. Already-executed work is not undone.",
-				);
-			}
+			assertPendingRunPolicyMatches(run, { teamId, billingFingerprint, nativeToolsEnabled, sandboxEnabled });
 			const consumed = cursorLiveRuns.consumeToolResults(run, context, getCursorNativeReplayIdFromToolCallId);
 			await run.bridgeRun?.resolveToolResults(consumed.toolResults);
-			if (run.resources.kind !== "open") {
+			if (!isRunOpen(run)) {
 				return "continueSend";
 			}
-			const background = request?.background && run.accounting.consumedToolResultIds.has(request.background.toolCallId);
+			const background =
+				request?.background !== undefined && run.accounting.consumedToolResultIds.has(request.background.toolCallId);
 			if (background) {
-				if (signal?.aborted) {
+				if (isAbortSignaled(signal)) {
 					throw new CursorLiveRunAbortError();
 				}
 				run.steering.enqueue(run.sdkRun, context, request);
@@ -786,7 +963,7 @@ export async function drainExistingCursorLiveRunBeforeSend(
 			while (!cursorLiveRuns.isReady(run)) {
 				await cursorLiveRuns.waitForProgress(run, signal);
 			}
-			if (run.resources.kind !== "open") {
+			if (!isRunOpen(run)) {
 				return "continueSend";
 			}
 			// Pi appends steering and follow-up input after the tool results it delivers.

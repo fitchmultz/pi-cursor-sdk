@@ -162,7 +162,7 @@ function isPiHostPeer(specifier: string): boolean {
 
 // With verbatimModuleSyntax, inline type specifiers still emit an empty import or export.
 function isRuntimeImport(node: ts.ImportDeclaration): boolean {
-	return node.importClause?.isTypeOnly !== true;
+	return node.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword;
 }
 
 function isCursorSdkSpecifier(specifier: string): boolean {
@@ -195,42 +195,61 @@ function isAllowedMcpRuntimeImport(relativePath: string, specifier: string): boo
 	);
 }
 
+function checkRuntimeImportNode(
+	node: ts.ImportDeclaration,
+	relativePath: string,
+	source: ts.SourceFile,
+	offenders: string[],
+): void {
+	if (!isRuntimeImport(node)) {
+		return;
+	}
+	const specifier = moduleText(node);
+	if (specifier === undefined) {
+		return;
+	}
+	const line = source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+	if (isCursorSdkSpecifier(specifier) && !isAllowedCursorSdkStaticImport(relativePath, specifier)) {
+		offenders.push(`${relativePath}:${line}: runtime import ${specifier}`);
+	}
+	if (isMcpRuntimeSpecifier(specifier) && !isAllowedMcpRuntimeImport(relativePath, specifier)) {
+		offenders.push(`${relativePath}:${line}: runtime import ${specifier}`);
+	}
+	if (specifier === "./cursor-pi-tool-bridge-run.js" && !isAllowedBridgeRunStaticImport(relativePath)) {
+		offenders.push(`${relativePath}:${line}: runtime import bridge run implementation`);
+	}
+}
+
+function checkRuntimeExportNode(
+	node: ts.ExportDeclaration,
+	relativePath: string,
+	source: ts.SourceFile,
+	offenders: string[],
+): void {
+	if (node.isTypeOnly) {
+		return;
+	}
+	const specifier = moduleText(node);
+	if (specifier === undefined) {
+		return;
+	}
+	const line = source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+	if (isCursorSdkSpecifier(specifier) || isMcpRuntimeSpecifier(specifier)) {
+		offenders.push(`${relativePath}:${line}: runtime export ${specifier}`);
+	}
+}
+
 function collectRuntimeSdkEdges(paths: string[] = sourceFiles(join(process.cwd(), "src"))): string[] {
 	const offenders: string[] = [];
 	for (const path of paths) {
 		const relativePath = relative(process.cwd(), path).replace(/\\/g, "/");
 		const source = sourceFile(path);
 		const visit = (node: ts.Node): void => {
-			if (ts.isImportDeclaration(node) && isRuntimeImport(node)) {
-				const specifier = moduleText(node);
-				if (specifier && isCursorSdkSpecifier(specifier) && !isAllowedCursorSdkStaticImport(relativePath, specifier)) {
-					offenders.push(
-						`${relativePath}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: runtime import ${specifier}`,
-					);
-				}
-				if (specifier && isMcpRuntimeSpecifier(specifier) && !isAllowedMcpRuntimeImport(relativePath, specifier)) {
-					offenders.push(
-						`${relativePath}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: runtime import ${specifier}`,
-					);
-				}
-				if (specifier === "./cursor-pi-tool-bridge-run.js" && !isAllowedBridgeRunStaticImport(relativePath)) {
-					offenders.push(
-						`${relativePath}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: runtime import bridge run implementation`,
-					);
-				}
+			if (ts.isImportDeclaration(node)) {
+				checkRuntimeImportNode(node, relativePath, source, offenders);
 			}
-			if (ts.isExportDeclaration(node) && !node.isTypeOnly) {
-				const specifier = moduleText(node);
-				if (specifier && isCursorSdkSpecifier(specifier)) {
-					offenders.push(
-						`${relativePath}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: runtime export ${specifier}`,
-					);
-				}
-				if (specifier && isMcpRuntimeSpecifier(specifier)) {
-					offenders.push(
-						`${relativePath}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: runtime export ${specifier}`,
-					);
-				}
+			if (ts.isExportDeclaration(node)) {
+				checkRuntimeExportNode(node, relativePath, source, offenders);
 			}
 			if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
 				const argument = node.arguments[0];
@@ -293,13 +312,14 @@ function resolveSourceSpecifier(
 		return undefined;
 	}
 	const resolved = resolve(dirname(importerPath), specifier);
-	const emittedSource = resolved.endsWith(".mjs")
-		? [resolved.replace(/\.mjs$/, ".mts")]
-		: resolved.endsWith(".cjs")
-			? [resolved.replace(/\.cjs$/, ".cts")]
-			: resolved.endsWith(".js")
-				? [resolved.replace(/\.js$/, ".ts"), resolved.replace(/\.js$/, ".tsx")]
-				: [];
+	let emittedSource: string[] = [];
+	if (resolved.endsWith(".mjs")) {
+		emittedSource = [resolved.replace(/\.mjs$/, ".mts")];
+	} else if (resolved.endsWith(".cjs")) {
+		emittedSource = [resolved.replace(/\.cjs$/, ".cts")];
+	} else if (resolved.endsWith(".js")) {
+		emittedSource = [resolved.replace(/\.js$/, ".ts"), resolved.replace(/\.js$/, ".tsx")];
+	}
 	const candidates = [
 		...emittedSource,
 		resolved,
@@ -350,7 +370,7 @@ function isCanonicalCreateRequireImport(node: ts.StringLiteralLike): boolean {
 	const bindings = clause?.namedBindings;
 	return Boolean(
 		clause &&
-		!clause.isTypeOnly &&
+		clause.phaseModifier !== ts.SyntaxKind.TypeKeyword &&
 		!clause.name &&
 		!parent.attributes &&
 		bindings &&
@@ -400,112 +420,10 @@ function collectUnsafeHostPeerLoads(
 			nativeHostPeerSpecifiers: [],
 			nativeLoaderOffenses: [],
 			runtimeImportEquals: [],
-			unsupportedRuntimeReason: path.endsWith(".cts")
-				? "CommonJS .cts source is unsupported by the host-peer guard"
-				: path.endsWith(".cjs")
-					? "CommonJS .cjs shared runtime is unsupported by the host-peer guard"
-					: undefined,
+			unsupportedRuntimeReason: getUnsupportedRuntimeReason(path),
 		};
 		const visit = (node: ts.Node): void => {
-			if (ts.isImportDeclaration(node) && isRuntimeImport(node)) {
-				const specifier = moduleText(node);
-				if (specifier && isPiHostPeer(specifier)) {
-					info.runtimeHostPeers.push(specifier);
-				}
-				if (specifier?.startsWith(".")) {
-					info.staticRelativeSpecifiers.push(specifier);
-				}
-			}
-			if (ts.isExportDeclaration(node) && !node.isTypeOnly) {
-				const specifier = moduleText(node);
-				if (specifier && isPiHostPeer(specifier)) {
-					info.runtimeHostPeers.push(specifier);
-				}
-				if (specifier?.startsWith(".")) {
-					info.staticRelativeSpecifiers.push(specifier);
-				}
-			}
-			if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-				const argument = node.arguments[0];
-				info.dynamicImports.push({
-					line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
-					specifier: argument && ts.isStringLiteralLike(argument) ? argument.text : undefined,
-				});
-			}
-			if (
-				ts.isImportEqualsDeclaration(node) &&
-				!node.isTypeOnly &&
-				ts.isExternalModuleReference(node.moduleReference)
-			) {
-				const expression = node.moduleReference.expression;
-				info.runtimeImportEquals.push({
-					line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
-					specifier: expression && ts.isStringLiteralLike(expression) ? expression.text : "<non-literal>",
-				});
-			}
-			if (
-				ts.isStringLiteralLike(node) &&
-				isPiHostPeer(node.text) &&
-				!isStaticOrErasedModuleSpecifier(node) &&
-				!isAmbientModuleName(node)
-			) {
-				info.nativeHostPeerSpecifiers.push({
-					line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
-					specifier: node.text,
-				});
-			}
-			if (
-				ts.isStringLiteralLike(node) &&
-				(node.text === "node:module" || node.text === "module") &&
-				!isErasedStringLiteral(node) &&
-				!isAmbientModuleName(node)
-			) {
-				const message = !isCanonicalNativeModule
-					? `native module loader ${node.text} outside src/cursor-ripgrep-path.ts`
-					: !isCanonicalCreateRequireImport(node)
-						? 'src/cursor-ripgrep-path.ts must use import { createRequire } from "node:module"'
-						: undefined;
-				if (message) {
-					info.nativeLoaderOffenses.push({
-						line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
-						message,
-					});
-				}
-			}
-			if (
-				isCanonicalNativeModule &&
-				ts.isIdentifier(node) &&
-				nativeRequireNames.has(node.text) &&
-				!isInTypeQuery(node)
-			) {
-				const parent = node.parent;
-				const isDeclaration = ts.isVariableDeclaration(parent) && parent.name === node;
-				const isResolveReceiver =
-					ts.isPropertyAccessExpression(parent) && parent.expression === node && parent.name.text === "resolve";
-				if (!isDeclaration && !isResolveReceiver) {
-					info.nativeLoaderOffenses.push({
-						line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
-						message: `${node.text} created by createRequire may only be used via ${node.text}.resolve`,
-					});
-				}
-			}
-			if (isCanonicalNativeModule && ts.isIdentifier(node) && node.text === "createRequire" && !isInTypeQuery(node)) {
-				const parent = node.parent;
-				const call = ts.isCallExpression(parent) && parent.expression === node ? parent : undefined;
-				const declaration = call?.parent;
-				const isImportBinding = ts.isImportSpecifier(parent);
-				const initializesNamedLoader =
-					declaration &&
-					ts.isVariableDeclaration(declaration) &&
-					declaration.initializer === call &&
-					ts.isIdentifier(declaration.name);
-				if (!isImportBinding && !initializesNamedLoader) {
-					info.nativeLoaderOffenses.push({
-						line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
-						message: "createRequire may only initialize a named resolve-only loader",
-					});
-				}
-			}
+			inspectHostPeerNode(node, source, isCanonicalNativeModule, nativeRequireNames, info);
 			ts.forEachChild(node, visit);
 		};
 		visit(source);
@@ -516,8 +434,8 @@ function collectUnsafeHostPeerLoads(
 		const pending = [startPath];
 		const visited = new Set<string>();
 		while (pending.length > 0) {
-			const path = pending.pop()!;
-			if (visited.has(path)) {
+			const path = pending.pop();
+			if (path === undefined || visited.has(path)) {
 				continue;
 			}
 			visited.add(path);
@@ -525,12 +443,13 @@ function collectUnsafeHostPeerLoads(
 			if (!info) {
 				continue;
 			}
-			if (info.runtimeHostPeers.length > 0) {
-				return `${info.relativePath} -> ${info.runtimeHostPeers[0]}`;
+			const firstHostPeer = info.runtimeHostPeers[0];
+			if (firstHostPeer !== undefined) {
+				return `${info.relativePath} -> ${firstHostPeer}`;
 			}
 			for (const specifier of info.staticRelativeSpecifiers) {
 				const target = resolveSourceSpecifier(path, specifier, sourcePaths);
-				if (!target) {
+				if (target === undefined) {
 					return `${info.relativePath} -> unresolved static import ${specifier}`;
 				}
 				pending.push(target);
@@ -541,7 +460,7 @@ function collectUnsafeHostPeerLoads(
 
 	const offenders: string[] = [];
 	for (const info of modules.values()) {
-		if (info.unsupportedRuntimeReason) {
+		if (info.unsupportedRuntimeReason !== undefined) {
 			offenders.push(`${info.relativePath}:1: ${info.unsupportedRuntimeReason}`);
 		}
 		for (const load of info.nativeHostPeerSpecifiers) {
@@ -554,12 +473,12 @@ function collectUnsafeHostPeerLoads(
 			offenders.push(`${info.relativePath}:${load.line}: runtime import-equals ${load.specifier}`);
 		}
 		for (const dynamicImport of info.dynamicImports) {
-			if (!dynamicImport.specifier) {
+			if (dynamicImport.specifier === undefined || dynamicImport.specifier.length === 0) {
 				offenders.push(`${info.relativePath}:${dynamicImport.line}: non-literal dynamic import`);
 				continue;
 			}
 			const target = resolveSourceSpecifier(info.path, dynamicImport.specifier, sourcePaths);
-			if (!target) {
+			if (target === undefined) {
 				if (dynamicImport.specifier.startsWith(".")) {
 					offenders.push(
 						`${info.relativePath}:${dynamicImport.line}: unresolved relative dynamic import ${dynamicImport.specifier}`,
@@ -568,7 +487,7 @@ function collectUnsafeHostPeerLoads(
 				continue;
 			}
 			const hostPeer = findHostPeer(target);
-			if (hostPeer) {
+			if (hostPeer !== undefined) {
 				offenders.push(`${info.relativePath}:${dynamicImport.line}: ${dynamicImport.specifier} reaches ${hostPeer}`);
 			}
 		}
@@ -576,11 +495,171 @@ function collectUnsafeHostPeerLoads(
 	return offenders.sort();
 }
 
+function getUnsupportedRuntimeReason(path: string): string | undefined {
+	if (path.endsWith(".cts")) {
+		return "CommonJS .cts source is unsupported by the host-peer guard";
+	}
+	if (path.endsWith(".cjs")) {
+		return "CommonJS .cjs shared runtime is unsupported by the host-peer guard";
+	}
+	return undefined;
+}
+
+interface HostPeerModuleInfo {
+	path: string;
+	relativePath: string;
+	runtimeHostPeers: string[];
+	staticRelativeSpecifiers: string[];
+	dynamicImports: Array<{ line: number; specifier: string | undefined }>;
+	nativeHostPeerSpecifiers: Array<{ line: number; specifier: string }>;
+	nativeLoaderOffenses: Array<{ line: number; message: string }>;
+	runtimeImportEquals: Array<{ line: number; specifier: string }>;
+	unsupportedRuntimeReason: string | undefined;
+}
+
+function recordStaticEdge(specifier: string | undefined, info: HostPeerModuleInfo): void {
+	if (specifier === undefined) {
+		return;
+	}
+	if (isPiHostPeer(specifier)) {
+		info.runtimeHostPeers.push(specifier);
+	}
+	if (specifier.startsWith(".")) {
+		info.staticRelativeSpecifiers.push(specifier);
+	}
+}
+
+function inspectCanonicalNativeIdentifier(
+	node: ts.Identifier,
+	source: ts.SourceFile,
+	nativeRequireNames: ReadonlySet<string>,
+	info: HostPeerModuleInfo,
+): void {
+	if (isInTypeQuery(node)) {
+		return;
+	}
+	const parent = node.parent;
+	if (nativeRequireNames.has(node.text)) {
+		const isDeclaration = ts.isVariableDeclaration(parent) && parent.name === node;
+		const isResolveReceiver =
+			ts.isPropertyAccessExpression(parent) && parent.expression === node && parent.name.text === "resolve";
+		if (!isDeclaration && !isResolveReceiver) {
+			info.nativeLoaderOffenses.push({
+				line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+				message: `${node.text} created by createRequire may only be used via ${node.text}.resolve`,
+			});
+		}
+	}
+	if (node.text === "createRequire") {
+		const call = ts.isCallExpression(parent) && parent.expression === node ? parent : undefined;
+		const declaration = call?.parent;
+		const isImportBinding = ts.isImportSpecifier(parent);
+		const initializesNamedLoader =
+			declaration !== undefined &&
+			ts.isVariableDeclaration(declaration) &&
+			declaration.initializer === call &&
+			ts.isIdentifier(declaration.name);
+		if (!isImportBinding && !initializesNamedLoader) {
+			info.nativeLoaderOffenses.push({
+				line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+				message: "createRequire may only initialize a named resolve-only loader",
+			});
+		}
+	}
+}
+
+function inspectHostPeerStringLiteral(
+	node: ts.StringLiteralLike,
+	source: ts.SourceFile,
+	isCanonicalNativeModule: boolean,
+	info: HostPeerModuleInfo,
+): void {
+	if (isPiHostPeer(node.text) && !isStaticOrErasedModuleSpecifier(node) && !isAmbientModuleName(node)) {
+		info.nativeHostPeerSpecifiers.push({
+			line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+			specifier: node.text,
+		});
+	}
+	if (
+		(node.text === "node:module" || node.text === "module") &&
+		!isErasedStringLiteral(node) &&
+		!isAmbientModuleName(node)
+	) {
+		let message: string | undefined;
+		if (!isCanonicalNativeModule) {
+			message = `native module loader ${node.text} outside src/cursor-ripgrep-path.ts`;
+		} else if (!isCanonicalCreateRequireImport(node)) {
+			message = 'src/cursor-ripgrep-path.ts must use import { createRequire } from "node:module"';
+		}
+		if (message !== undefined) {
+			info.nativeLoaderOffenses.push({
+				line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+				message,
+			});
+		}
+	}
+}
+
+function inspectHostPeerNode(
+	node: ts.Node,
+	source: ts.SourceFile,
+	isCanonicalNativeModule: boolean,
+	nativeRequireNames: ReadonlySet<string>,
+	info: HostPeerModuleInfo,
+): void {
+	if (ts.isImportDeclaration(node) && isRuntimeImport(node)) {
+		recordStaticEdge(moduleText(node), info);
+	}
+	if (ts.isExportDeclaration(node) && !node.isTypeOnly) {
+		recordStaticEdge(moduleText(node), info);
+	}
+	if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+		const argument = node.arguments[0];
+		info.dynamicImports.push({
+			line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+			specifier: argument && ts.isStringLiteralLike(argument) ? argument.text : undefined,
+		});
+	}
+	if (ts.isImportEqualsDeclaration(node) && !node.isTypeOnly && ts.isExternalModuleReference(node.moduleReference)) {
+		const expression = node.moduleReference.expression;
+		info.runtimeImportEquals.push({
+			line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+			specifier: ts.isStringLiteralLike(expression) ? expression.text : "<non-literal>",
+		});
+	}
+	if (ts.isStringLiteralLike(node)) {
+		inspectHostPeerStringLiteral(node, source, isCanonicalNativeModule, info);
+	}
+	if (isCanonicalNativeModule && ts.isIdentifier(node)) {
+		inspectCanonicalNativeIdentifier(node, source, nativeRequireNames, info);
+	}
+}
+
+function readRecordField(value: unknown, key: string): unknown {
+	if (typeof value !== "object" || value === null || !(key in value)) {
+		return undefined;
+	}
+	return Object.getOwnPropertyDescriptor(value, key)?.value;
+}
+
+function isErrorWithMessage(value: unknown, substring: string): boolean {
+	const message = readRecordField(value, "message");
+	return typeof message === "string" && message.includes(substring);
+}
+
+function readOutcomeErrorMessage(value: unknown): string | undefined {
+	if (readRecordField(value, "status") !== "error") {
+		return undefined;
+	}
+	const message = readRecordField(readRecordField(value, "error"), "message");
+	return typeof message === "string" ? message : undefined;
+}
+
 describe("Cursor SDK lazy runtime imports", () => {
 	let tmpAgentDir: string | undefined;
 
 	afterEach(() => {
-		if (tmpAgentDir) {
+		if (tmpAgentDir !== undefined) {
 			rmSync(tmpAgentDir, { recursive: true, force: true });
 		}
 		tmpAgentDir = undefined;
@@ -704,7 +783,10 @@ describe("Cursor SDK lazy runtime imports", () => {
 			const sdkRoot = resolveInstalledPackageRoot("@cursor/sdk");
 			const sdkPlatformPackage = resolveCursorSdkPlatformPackageDirectory();
 			expect(sdkPlatformPackage).toBeDefined();
-			const sdkNativeVendorRoot = join(sdkPlatformPackage!, "vendor");
+			if (sdkPlatformPackage === undefined) {
+				throw new Error("Expected installed Cursor SDK platform package directory");
+			}
+			const sdkNativeVendorRoot = join(sdkPlatformPackage, "vendor");
 			const env: NodeJS.ProcessEnv = {
 				HOME: tmpAgentDir,
 				XDG_CONFIG_HOME: tmpAgentDir,
@@ -739,32 +821,38 @@ describe("Cursor SDK lazy runtime imports", () => {
 			expect(child.status, child.stderr).toBe(0);
 			const receipt = child.stdout.split(/\r?\n/).find((line) => line.startsWith("SDK_FIRST_SEND_CONTRACT="));
 			expect(receipt, child.stdout).toBeDefined();
-			const evidence = JSON.parse(receipt!.slice("SDK_FIRST_SEND_CONTRACT=".length));
+			if (receipt === undefined) {
+				throw new Error("Expected SDK_FIRST_SEND_CONTRACT receipt line");
+			}
+			const rawEvidence: unknown = JSON.parse(receipt.slice("SDK_FIRST_SEND_CONTRACT=".length));
+			if (typeof rawEvidence !== "object" || rawEvidence === null) {
+				throw new Error("Expected JSON object in SDK_FIRST_SEND_CONTRACT receipt");
+			}
+			const evidence: Record<string, unknown> = Object.fromEntries(Object.entries(rawEvidence));
 			expect(evidence).toMatchObject({ created: true, disposed: true, denied: denyLazyImport });
 			expect(evidence.cleanupError).toBeUndefined();
-			if (denyLazyImport) {
-				// A request-time graph failure cannot pass by reaching an unrelated blocked catalog call.
-				expect(evidence.sent).toBe(false);
-				expect(evidence.blocked).toEqual([]);
-				expect(evidence.nativeAddons).toEqual([]);
-				expect(evidence.failure.message).toContain("SDK_CONTRACT_LAZY_MODULE_MISSING");
-			} else {
-				expect(evidence.failure).toBeUndefined();
-				expect(evidence.sent).toBe(true);
-				expect(evidence.nativeAddons).toEqual(["tree-sitter/binding.node", "tree-sitter-bash/binding.node"]);
-				expect(evidence.outcome).toMatchObject({
-					status: "error",
-					error: { message: expect.stringContaining("SDK_CONTRACT_NETWORK_BLOCKED") },
-				});
-				// The installed SDK reaches this exchange before authenticated inference.
-				expect(evidence.blocked).toEqual([
-					{
-						api: "fetch",
-						afterCreate: true,
-						url: "https://api2.cursor.sh/auth/exchange_user_api_key",
-					},
-				]);
-			}
+			expect(evidence.sent).toBe(!denyLazyImport);
+			expect(evidence.nativeAddons).toEqual(
+				denyLazyImport ? [] : ["tree-sitter/binding.node", "tree-sitter-bash/binding.node"],
+			);
+			expect(evidence.blocked).toEqual(
+				denyLazyImport
+					? []
+					: [
+							{
+								api: "fetch",
+								afterCreate: true,
+								url: "https://api2.cursor.sh/auth/exchange_user_api_key",
+							},
+						],
+			);
+			const failureMatches = denyLazyImport
+				? isErrorWithMessage(evidence.failure, "SDK_CONTRACT_LAZY_MODULE_MISSING")
+				: evidence.failure === undefined;
+			expect(failureMatches, JSON.stringify(evidence.failure)).toBe(true);
+			const outcomeError = readOutcomeErrorMessage(evidence.outcome);
+			const outcomeMatches = denyLazyImport || outcomeError?.includes("SDK_CONTRACT_NETWORK_BLOCKED") === true;
+			expect(outcomeMatches, JSON.stringify(evidence.outcome)).toBe(true);
 		},
 		20_000,
 	);

@@ -1,7 +1,7 @@
 import { runInNewContext } from "node:vm";
 import ts from "@typescript/typescript6";
 import { assert, describe, expect, it } from "vitest";
-import { installedCursorModules } from "./helpers/cursor-sdk-installed-modules.js";
+import { installedCursorModules, requireFunction } from "./helpers/cursor-sdk-installed-modules.js";
 
 // This is the installed SDK's allowlist/header boundary, not a simulated
 // inference server or proof of OS isolation. No production SDK code is patched.
@@ -9,7 +9,7 @@ describe("installed SDK MCP-only main-loop contract", () => {
 	it("expands only the MCP family, excludes task and all other main tools, and transmits the restriction", async () => {
 		const modules = await installedCursorModules();
 		const tools = modules("./src/agent/tools-option.ts");
-		const resolveAllowed = tools.TX as (names?: string[]) => string[] | undefined;
+		const resolveAllowed = requireFunction(tools.TX);
 		expect(resolveAllowed(undefined)).toBeUndefined();
 		const none = resolveAllowed([]);
 		const mcp = resolveAllowed(["mcp"]);
@@ -38,8 +38,9 @@ describe("installed SDK MCP-only main-loop contract", () => {
 		}
 		function visit(node: ts.Node): void {
 			if (ts.isFunctionExpression(node) && node.parameters.length === 1 && node.body.statements.length === 1) {
-				const statement = node.body.statements[0]!;
+				const statement = node.body.statements[0];
 				if (
+					statement &&
 					ts.isReturnStatement(statement) &&
 					statement.expression &&
 					ts.isObjectLiteralExpression(statement.expression) &&
@@ -54,7 +55,8 @@ describe("installed SDK MCP-only main-loop contract", () => {
 		}
 		visit(ast);
 		expect(builders).toHaveLength(1);
-		const builder = builders[0]!;
+		const builder = builders[0];
+		assert.isDefined(builder);
 		const dependencies = new Set<string>();
 		function headerBindings(node: ts.Node): void {
 			if (
@@ -68,10 +70,9 @@ describe("installed SDK MCP-only main-loop contract", () => {
 		}
 		headerBindings(builder);
 		expect(dependencies.size).toBe(1);
-		const headers = runInNewContext(
-			`(${builder.getText(ast)})`,
-			Object.fromEntries([...dependencies].map((name) => [name, tools])),
-		) as (options: { allowedTools?: string[] }) => Record<string, string>;
+		const headers = requireFunction(
+			runInNewContext(`(${builder.getText(ast)})`, Object.fromEntries([...dependencies].map((name) => [name, tools]))),
+		);
 		assert.isDefined(mcp);
 		assert.isDefined(none);
 		expect(headers({ allowedTools: mcp })).toEqual({

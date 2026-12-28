@@ -20,25 +20,43 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
 import { describeProcessExit } from "../lib/cursor-child-process.mjs";
 import { redactSecrets, writePlatformArtifactBundle } from "./artifacts.mjs";
-import { extractContentText, jsonlHasAssistantFinalTextMarker } from "./jsonl-text.mjs";
+import {
+	collectJsonlToolResults,
+	matchesJsonlResult,
+	loadJsonRecord,
+	nonEmpty,
+	jsonlHasAssistantFinalTextMarker,
+} from "./jsonl-text.mjs";
 import { getScenario, renderPrompt } from "./scenarios.mjs";
 
+/** @typedef {NonNullable<ReturnType<typeof getScenario>>} Scenario */
+/** @typedef {Scenario["finalMarker"]} Marker */
+/** @typedef {{quit:number,interrupt:number}} Grace */
+/** @typedef {{kind:"exited",exitCode:number,signal:number|null}|{kind:"not-observed"}} PtyExit */
+/** @typedef {{type:string,elapsedMs:number,[field:string]:unknown}} PtyEvent */
 const DEFAULT_MODEL = "cursor/grok-4.6";
 const DEFAULT_WAIT_MS = 240_000;
 const SESSION_JSONL_WAIT_MS = 60_000;
 const COLS = 150;
 const ROWS = 45;
 
+/**
+ * @param {string} path
+ * @param {string|null|undefined} text
+ */
 function writeRedactedTextFile(path, text) {
 	writeFileSync(path, redactSecrets(text ?? ""));
 }
 
+/** @param {{stderr:string|null,error?:Error | undefined}} result */
+function loggedStderr(result) {
+	return result.stderr ?? result.error?.message ?? "";
+}
 function usage() {
 	console.log(`Run one live platform-smoke suite inside a Crabbox target.
 
@@ -58,22 +76,29 @@ Options:
 `);
 }
 
+/**
+ * @param {string} message
+ * @param {number} [code]
+ * @returns {never}
+ */
 function fail(message, code = 2) {
 	console.error(`[platform-live] ${message}`);
 	process.exit(code);
 }
 
-function parseArgs(argv) {
+/** @param {string[]} argv */
+function parseFlags(argv) {
+	/** @type {{model:string,packageName:string,waitMs:number,suite?:string,target?:string,outDir?:string,prepDir?:string,help?:boolean,prepareOnly?:boolean}} */
 	const out = { model: DEFAULT_MODEL, packageName: "pi-cursor-sdk", waitMs: DEFAULT_WAIT_MS };
 	for (let i = 0; i < argv.length; i++) {
-		const arg = argv[i];
+		const arg = argv[i] ?? "";
 		if (arg === "-h" || arg === "--help") {
 			out.help = true;
 			continue;
 		}
 		const next = () => {
 			const value = argv[++i];
-			if (!value) {
+			if (value === undefined || value.length === 0) {
 				fail(`${arg} requires a value`);
 			}
 			return value;
@@ -107,25 +132,50 @@ function parseArgs(argv) {
 				fail(`unknown argument: ${arg}`);
 		}
 	}
-	if (out.help) {
-		return out;
+	return out;
+}
+/** @param {string[]} argv
+ * @returns {{kind:"help"} | {kind:"prepare",prepDir:string,packageName:string} | {kind:"run",suite:string,target:string,model:string,packageName:string,outDir:string,waitMs:number,prepDir?:string}}
+ */
+function parseArgs(argv) {
+	const out = parseFlags(argv);
+	if (out.help === true) {
+		return { kind: "help" };
 	}
-	if (!out.prepareOnly && !out.suite) {
+	if (out.prepareOnly !== true && out.suite === undefined) {
 		fail("--suite is required");
 	}
-	if (!out.target) {
+	if (out.target === undefined) {
 		fail("--target is required");
 	}
-	if (out.prepareOnly && !out.prepDir) {
+	if (out.prepareOnly === true && out.prepDir === undefined) {
 		fail("--prepare-only requires --prep-dir");
 	}
 	if (!Number.isSafeInteger(out.waitMs) || out.waitMs <= 0) {
 		fail("--wait-ms must be a positive integer");
 	}
-	out.outDir ??= resolve(".platform-smoke-runs", `live-${out.suite}-${Date.now()}`);
-	return out;
+	if (out.prepareOnly === true && out.prepDir !== undefined) {
+		return { kind: "prepare", prepDir: out.prepDir, packageName: out.packageName };
+	}
+	if (out.suite === undefined) {
+		fail("--suite is required");
+	}
+	return {
+		kind: "run",
+		...out,
+		suite: out.suite,
+		target: out.target,
+		outDir: out.outDir ?? resolve(".platform-smoke-runs", `live-${out.suite}-${Date.now()}`),
+	};
 }
 
+/**
+ * @param {string} logDir
+ * @param {string} label
+ * @param {string} command
+ * @param {string[]} args
+ * @param {{cwd?:string,env?:NodeJS.ProcessEnv,timeout?:number}} [options]
+ */
 function runLogged(logDir, label, command, args, options = {}) {
 	const startedAt = Date.now();
 	const result = spawnSync(command, args, {
@@ -136,8 +186,8 @@ function runLogged(logDir, label, command, args, options = {}) {
 		timeout: options.timeout ?? 300_000,
 	});
 	const safeLabel = label.replace(/[^A-Za-z0-9_.-]+/g, "-");
-	writeRedactedTextFile(join(logDir, `${safeLabel}.stdout.txt`), result.stdout ?? "");
-	writeRedactedTextFile(join(logDir, `${safeLabel}.stderr.txt`), result.stderr ?? result.error?.message ?? "");
+	writeRedactedTextFile(join(logDir, `${safeLabel}.stdout.txt`), result.stdout);
+	writeRedactedTextFile(join(logDir, `${safeLabel}.stderr.txt`), loggedStderr(result));
 	writeFileSync(
 		join(logDir, `${safeLabel}.json`),
 		JSON.stringify(
@@ -158,10 +208,14 @@ function runLogged(logDir, label, command, args, options = {}) {
 	return result;
 }
 
+/**
+ * @param {{status:number|null,stdout?:string|null,stderr?:string|null,error?:Error|undefined}} result
+ * @param {string} label
+ */
 function requireOk(result, label) {
 	if (result.status !== 0) {
 		throw new Error(
-			`${label} exited ${result.status ?? "null"}: ${(result.stderr || result.stdout || result.error?.message || "").slice(-1000)}`,
+			`${label} exited ${result.status ?? "null"}: ${([result.stderr, result.stdout, result.error?.message].find(nonEmpty) ?? "").slice(-1000)}`,
 		);
 	}
 }
@@ -178,6 +232,7 @@ function hasInstalledDependencies() {
 	);
 }
 
+/** @param {string} logDir */
 function ensureNodePtySpawnHelperExecutable(logDir) {
 	const candidates = [
 		resolve(process.cwd(), "node_modules", "node-pty", "build", "Release", "spawn-helper"),
@@ -190,6 +245,7 @@ function ensureNodePtySpawnHelperExecutable(logDir) {
 			"spawn-helper",
 		),
 	];
+	/** @type {string[]} */
 	const repaired = [];
 	for (const candidate of candidates) {
 		if (!existsSync(candidate)) {
@@ -201,6 +257,7 @@ function ensureNodePtySpawnHelperExecutable(logDir) {
 	writeFileSync(join(logDir, "node-pty-spawn-helper.json"), JSON.stringify({ repaired }, null, 2));
 }
 
+/** @param {string} workspaceDir */
 function copyFixtureWorkspace(workspaceDir) {
 	mkdirSync(workspaceDir, { recursive: true });
 	for (const file of ["package.json", "README.md"]) {
@@ -210,6 +267,10 @@ function copyFixtureWorkspace(workspaceDir) {
 	mkdirSync(join(workspaceDir, ".debug", "platform-smoke"), { recursive: true });
 }
 
+/**
+ * @param {string} src
+ * @param {string} dest
+ */
 function copyDir(src, dest) {
 	mkdirSync(dest, { recursive: true });
 	for (const entry of readdirSync(src, { withFileTypes: true })) {
@@ -223,14 +284,12 @@ function copyDir(src, dest) {
 	}
 }
 
-function readJsonFile(path) {
-	try {
-		return JSON.parse(readFileSync(path, "utf8"));
-	} catch {
-		return undefined;
-	}
-}
-
+/**
+ * @param {string} logDir
+ * @param {string} label
+ * @param {string} reason
+ * @param {object} [extra]
+ */
 function writeSkippedLog(logDir, label, reason, extra = {}) {
 	const safeLabel = label.replace(/[^A-Za-z0-9_.-]+/g, "-");
 	writeFileSync(join(logDir, `${safeLabel}.stdout.txt`), `skipped: ${reason}\n`);
@@ -238,6 +297,7 @@ function writeSkippedLog(logDir, label, reason, extra = {}) {
 	writeFileSync(join(logDir, `${safeLabel}.json`), JSON.stringify({ label, skipped: true, reason, ...extra }, null, 2));
 }
 
+/** @param {string} logDir */
 function ensureTargetDependencies(logDir) {
 	if (hasInstalledDependencies()) {
 		writeSkippedLog(logDir, "npm-ci", "node_modules already prepared by target session");
@@ -247,16 +307,46 @@ function ensureTargetDependencies(logDir) {
 	requireOk(npmCi, "npm ci");
 }
 
+/**
+ * @param {string} logDir
+ * @param {string} artifactDir
+ * @param {string} packDir
+ */
+function packExtension(logDir, artifactDir, packDir) {
+	const pack = runLogged(logDir, "npm-pack", "npm", ["pack", "--silent"], { timeout: 120_000 });
+	requireOk(pack, "npm pack");
+	const tarball = pack.stdout
+		.trim()
+		.split(/\r?\n/)
+		.findLast((line) => line.length > 0);
+	if (tarball === undefined || !existsSync(resolve(process.cwd(), tarball))) {
+		throw new Error("npm pack did not produce a tarball");
+	}
+	const tarballPath = resolve(packDir, tarball);
+	writeFileSync(tarballPath, readFileSync(resolve(process.cwd(), tarball)));
+	rmSync(resolve(process.cwd(), tarball), { force: true });
+	writeFileSync(join(artifactDir, "packed-tarball.txt"), `${tarball}\n`);
+	return { tarball, tarballPath };
+}
+/**
+ * @param {string} prepDir
+ * @param {string} logDir
+ * @param {string} artifactDir
+ * @param {string} packageName
+ */
 function prepareSharedPackedInstall(prepDir, logDir, artifactDir, packageName) {
 	const readyPath = join(prepDir, "ready.json");
-	const ready = readJsonFile(readyPath);
+	const ready = loadJsonRecord(readyPath);
 	if (ready?.packageName === packageName && typeof ready.packagePath === "string" && existsSync(ready.packagePath)) {
 		writeSkippedLog(logDir, "shared-prep", "reusing target shared packed install", {
 			prepDir,
 			packagePath: ready.packagePath,
 		});
-		writeFileSync(join(artifactDir, "packed-tarball.txt"), `${ready.tarball ?? ""}\n`);
-		return ready;
+		writeFileSync(
+			join(artifactDir, "packed-tarball.txt"),
+			`${typeof ready.tarball === "string" ? ready.tarball : ""}\n`,
+		);
+		return { ...ready, packagePath: ready.packagePath };
 	}
 
 	rmSync(prepDir, { recursive: true, force: true });
@@ -269,16 +359,7 @@ function prepareSharedPackedInstall(prepDir, logDir, artifactDir, packageName) {
 	ensureTargetDependencies(logDir);
 	ensureNodePtySpawnHelperExecutable(logDir);
 
-	const pack = runLogged(logDir, "npm-pack", "npm", ["pack", "--silent"], { timeout: 120_000 });
-	requireOk(pack, "npm pack");
-	const tarball = pack.stdout.trim().split(/\r?\n/).filter(Boolean).at(-1);
-	if (!tarball || !existsSync(resolve(process.cwd(), tarball))) {
-		throw new Error("npm pack did not produce a tarball");
-	}
-	const tarballPath = resolve(prepPackDir, tarball);
-	writeFileSync(tarballPath, readFileSync(resolve(process.cwd(), tarball)));
-	rmSync(resolve(process.cwd(), tarball), { force: true });
-	writeFileSync(join(artifactDir, "packed-tarball.txt"), `${tarball}\n`);
+	const { tarball, tarballPath } = packExtension(logDir, artifactDir, prepPackDir);
 
 	copyFixtureWorkspace(prepWorkspaceDir);
 	const npmInit = runLogged(logDir, "shared-workspace-npm-init", "npm", ["init", "-y"], {
@@ -310,6 +391,7 @@ function prepareSharedPackedInstall(prepDir, logDir, artifactDir, packageName) {
 	return prepared;
 }
 
+/** @param {string[]} args */
 function ptySpawnCommand(args) {
 	const cliEntry = resolve(process.cwd(), "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli.js");
 	if (!existsSync(cliEntry)) {
@@ -318,8 +400,15 @@ function ptySpawnCommand(args) {
 	return { file: process.execPath, args: [cliEntry, ...args] };
 }
 
+/**
+ * @param {string} sessionDir
+ * @param {Marker} finalMarker
+ * @param {number} startedAt
+ * @param {PtyEvent[]} events
+ */
 async function waitForSessionJsonl(sessionDir, finalMarker, startedAt, events) {
 	const waitStartedAt = Date.now();
+	/** @type {string[]} */
 	let files = [];
 	while (Date.now() - waitStartedAt < SESSION_JSONL_WAIT_MS) {
 		files = findJsonlFiles(sessionDir);
@@ -327,7 +416,7 @@ async function waitForSessionJsonl(sessionDir, finalMarker, startedAt, events) {
 			await delay(500);
 			continue;
 		}
-		if (!finalMarker) {
+		if (!nonEmpty(finalMarker)) {
 			break;
 		}
 		for (const file of files) {
@@ -341,7 +430,9 @@ async function waitForSessionJsonl(sessionDir, finalMarker, startedAt, events) {
 					});
 					return files;
 				}
-			} catch {}
+			} catch {
+				// Session writes can overlap the read; retry on the next tick.
+			}
 		}
 		await delay(500);
 	}
@@ -354,6 +445,41 @@ async function waitForSessionJsonl(sessionDir, finalMarker, startedAt, events) {
 	return files;
 }
 
+async function loadPty() {
+	try {
+		return await import("node-pty");
+	} catch (error) {
+		throw new Error(
+			`node-pty is required for live visual suites: ${error instanceof Error ? error.message : String(error)}`,
+			{ cause: error },
+		);
+	}
+}
+/**
+ * @param {typeof import("node-pty")} pty
+ * @param {ReturnType<typeof ptySpawnCommand>} ptyCommand
+ * @param {string} cwd
+ * @param {NodeJS.ProcessEnv} env
+ */
+function startPty(pty, ptyCommand, cwd, env) {
+	const { file, args } = ptyCommand;
+
+	try {
+		return pty.spawn(file, args, {
+			name: "xterm-256color",
+			cols: COLS,
+			rows: ROWS,
+			cwd,
+			env,
+		});
+	} catch (error) {
+		throw new Error(
+			`PTY spawn failed for ${file} (exists=${String(existsSync(file))}) cwd=${cwd} (exists=${String(existsSync(cwd))}): ${error instanceof Error ? error.message : String(error)}`,
+			{ cause: error },
+		);
+	}
+}
+/** @param {{artifactDir:string,ptyCommand:ReturnType<typeof ptySpawnCommand>,env:NodeJS.ProcessEnv,cwd:string,sessionDir:string,finalMarker:Marker,waitMs:number,abortMode:boolean,scenario:Scenario,exitGraceMs:Grace}} options */
 async function runPtyPi({
 	artifactDir,
 	ptyCommand,
@@ -366,34 +492,15 @@ async function runPtyPi({
 	scenario,
 	exitGraceMs,
 }) {
-	let pty;
-	try {
-		pty = await import("node-pty");
-	} catch (error) {
-		throw new Error(
-			`node-pty is required for live visual suites: ${error instanceof Error ? error.message : String(error)}`,
-		);
-	}
-
+	const pty = await loadPty();
 	let ansi = "";
+	/** @type {PtyEvent[]} */
 	const events = [];
 	const startedAt = Date.now();
-	const { file, args } = ptyCommand;
-	let child;
-	try {
-		child = pty.spawn(file, args, {
-			name: "xterm-256color",
-			cols: COLS,
-			rows: ROWS,
-			cwd,
-			env,
-		});
-	} catch (error) {
-		throw new Error(
-			`PTY spawn failed for ${file} (exists=${existsSync(file)}) cwd=${cwd} (exists=${existsSync(cwd)}): ${error instanceof Error ? error.message : String(error)}`,
-		);
-	}
+	const child = startPty(pty, ptyCommand, cwd, env);
+	/** @type {{exitCode:number,signal?:number}|undefined} */
 	let exitEvent;
+	const hasExited = () => exitEvent !== undefined;
 	child.onData((data) => {
 		ansi += data;
 		events.push({ type: "output", elapsedMs: Date.now() - startedAt, bytes: data.length });
@@ -416,7 +523,7 @@ async function runPtyPi({
 		// not individual chunks, and preserve the label between open/close links.
 		const currentPlain = stripVTControlCharacters(ansi);
 		const responsePlain = currentPlain.slice(responseStartOffset);
-		if (finalMarker && responsePlain.includes(finalMarker)) {
+		if (nonEmpty(finalMarker) && responsePlain.includes(finalMarker)) {
 			finalMarkerSeen = true;
 		}
 		if (
@@ -447,32 +554,13 @@ async function runPtyPi({
 		await delay(500);
 	}
 
-	for (const [input, type, graceMs] of [
-		["/quit\r", "quit_command_sent", exitGraceMs.quit],
-		["\x04", "eof_sent", exitGraceMs.interrupt],
-		["\x03", "interrupt_exit_sent", exitGraceMs.interrupt],
-	]) {
-		if (exitEvent) {
-			break;
-		}
-		child.write(input);
-		events.push({ type, elapsedMs: Date.now() - startedAt });
-		const deadline = Date.now() + graceMs;
-		while (!exitEvent && Date.now() < deadline) {
-			await delay(Math.min(500, deadline - Date.now()));
-		}
-	}
-	if (!exitEvent) {
-		try {
-			child.kill();
-		} catch {}
-		events.push({ type: "kill_sent", elapsedMs: Date.now() - startedAt });
-	}
+	await shutdownPty(child, hasExited, exitGraceMs, events, startedAt);
 	// Only a live pi can still persist its session; after node-pty reports exit nothing more will appear.
 	if (!exitEvent) {
 		await waitForSessionJsonl(sessionDir, null, startedAt, events);
 	}
 	await delay(1_000);
+	/** @type {PtyExit} */
 	const ptyExit = exitEvent
 		? { kind: "exited", exitCode: exitEvent.exitCode, signal: exitEvent.signal ?? null }
 		: { kind: "not-observed" };
@@ -486,23 +574,62 @@ async function runPtyPi({
 }
 
 // The raw receipt (live-status.json ptyExit, pty.exit.json) keeps both exitCode and signal.
+/**
+ * @param {import("node-pty").IPty} child
+ * @param {()=>boolean} hasExited
+ * @param {Grace} exitGraceMs
+ * @param {PtyEvent[]} events
+ * @param {number} startedAt
+ */
+async function shutdownPty(child, hasExited, exitGraceMs, events, startedAt) {
+	/** @type {[string,string,number][]} */
+	const requests = [
+		["/quit\r", "quit_command_sent", exitGraceMs.quit],
+		["\x04", "eof_sent", exitGraceMs.interrupt],
+		["\x03", "interrupt_exit_sent", exitGraceMs.interrupt],
+	];
+	for (const [input, type, graceMs] of requests) {
+		if (hasExited()) {
+			break;
+		}
+		child.write(input);
+		events.push({ type, elapsedMs: Date.now() - startedAt });
+		const deadline = Date.now() + graceMs;
+		while (!hasExited() && Date.now() < deadline) {
+			await delay(Math.min(500, deadline - Date.now()));
+		}
+	}
+	if (!hasExited()) {
+		try {
+			child.kill();
+		} catch {
+			// Only the exit event confirms termination.
+		}
+		events.push({ type: "kill_sent", elapsedMs: Date.now() - startedAt });
+	}
+}
+/** @param {PtyExit} ptyExit */
 function describePtyExit(ptyExit) {
 	return ptyExit.kind === "exited" ? describeProcessExit(ptyExit.exitCode, ptyExit.signal) : "exit not observed";
 }
 
 // The suite's behavior requirement, reported by the state observation actually ended in.
+/**
+ * @param {{scenario:Scenario,abortMode:boolean,waitMs:number}} options
+ * @param {{observation:string,ptyExit:PtyExit}} result
+ */
 function observationFailure({ scenario, abortMode, waitMs }, { observation, ptyExit }) {
 	const exited = `pi exited (${describePtyExit(ptyExit)})`;
 	if (abortMode) {
 		if (observation === "interrupt-sent") {
-			return undefined;
+			return;
 		}
 		return observation === "pi-exited"
 			? `${exited} before the abort work-start marker appeared; no interrupt was sent`
 			: `abort work-start marker did not appear within ${waitMs}ms; no interrupt was sent`;
 	}
-	if (!scenario.finalMarker || observation === "evidence-observed") {
-		return undefined;
+	if (!nonEmpty(scenario.finalMarker) || observation === "evidence-observed") {
+		return;
 	}
 	const evidence = `final marker ${scenario.finalMarker} and its persisted session JSONL evidence`;
 	return observation === "pi-exited"
@@ -510,11 +637,16 @@ function observationFailure({ scenario, abortMode, waitMs }, { observation, ptyE
 		: `${evidence} were not observed within ${waitMs}ms`;
 }
 
+/**
+ * @param {string} sessionDir
+ * @param {Marker} finalMarker
+ */
 function sessionJsonlHasAssistantMarker(sessionDir, finalMarker) {
-	if (!finalMarker) {
+	if (!nonEmpty(finalMarker)) {
 		return true;
 	}
 	for (const file of findJsonlFiles(sessionDir)) {
+		/** @type {string} */
 		let raw;
 		try {
 			raw = readFileSync(file, "utf8");
@@ -528,8 +660,12 @@ function sessionJsonlHasAssistantMarker(sessionDir, finalMarker) {
 	return false;
 }
 
+/**
+ * @param {string} sessionDir
+ * @param {Scenario} scenario
+ */
 function sessionJsonlMeetsRequirements(sessionDir, scenario) {
-	const required = scenario?.requiredJSONLResults ?? [];
+	const required = scenario.requiredJSONLResults ?? [];
 	if (required.length === 0) {
 		return true;
 	}
@@ -542,63 +678,20 @@ function sessionJsonlMeetsRequirements(sessionDir, scenario) {
 			}
 		})
 		.join("\n");
-	if (!raw.trim()) {
+	if (raw.trim() === "") {
 		return false;
 	}
 	const results = collectJsonlToolResults(raw);
 	return required.every((requirement) => results.some((result) => matchesJsonlResult(result, requirement)));
 }
 
-function collectJsonlToolResults(jsonlRaw) {
-	const results = [];
-	for (const line of jsonlRaw.split(/\r?\n/)) {
-		if (!line.trim()) {
-			continue;
-		}
-		let event;
-		try {
-			event = JSON.parse(line);
-		} catch {
-			continue;
-		}
-		const message = event?.message;
-		if (message?.role !== "toolResult" || typeof message.toolName !== "string") {
-			continue;
-		}
-		results.push({
-			toolName: message.toolName,
-			isError: message.isError === true,
-			sourceToolName: message.details?.sourceToolName,
-			path: message.details?.path,
-			contentText: extractContentText(message.content),
-		});
-	}
-	return results;
-}
-
-function matchesJsonlResult(result, requirement) {
-	if (requirement.toolName && result.toolName !== requirement.toolName) {
-		return false;
-	}
-	if (requirement.sourceToolName && result.sourceToolName !== requirement.sourceToolName) {
-		return false;
-	}
-	if (typeof requirement.isError === "boolean" && result.isError !== requirement.isError) {
-		return false;
-	}
-	const haystack = `${result.contentText}\n${result.path ?? ""}`;
-	if (requirement.contains && !haystack.includes(requirement.contains)) {
-		return false;
-	}
-	if (requirement.pattern && !new RegExp(requirement.pattern, requirement.flags ?? "i").test(haystack)) {
-		return false;
-	}
-	return true;
-}
-
+/** @param {string} root */
 function findJsonlFiles(root) {
+	/** @type {string[]} */
 	const out = [];
+	/** @param {string} dir */
 	function visit(dir) {
+		/** @type {import("node:fs").Dirent[]} */
 		let entries;
 		try {
 			entries = readdirSync(dir, { withFileTypes: true });
@@ -619,13 +712,17 @@ function findJsonlFiles(root) {
 	return out;
 }
 
+/**
+ * @param {string} artifactDir
+ * @param {string} sessionDir
+ */
 function writeJsonlArtifacts(artifactDir, sessionDir) {
 	const jsonlFiles = findJsonlFiles(sessionDir);
 	writeRedactedTextFile(
 		join(artifactDir, "session-jsonl-files.txt"),
-		jsonlFiles.join("\n") + (jsonlFiles.length ? "\n" : ""),
+		jsonlFiles.join("\n") + (jsonlFiles.length > 0 ? "\n" : ""),
 	);
-	if (jsonlFiles[0]) {
+	if (jsonlFiles[0] !== undefined) {
 		// The bundle boundary secret-scans structured evidence before transport.
 		// Text redaction here corrupts JSON escaping and numeric fields.
 		copyFileSync(jsonlFiles[0], join(artifactDir, "session.jsonl"));
@@ -633,11 +730,15 @@ function writeJsonlArtifacts(artifactDir, sessionDir) {
 	return jsonlFiles;
 }
 
+/**
+ * @param {string} logDir
+ * @param {string} name
+ */
 function writeProcessSnapshot(logDir, name) {
 	const startedAt = Date.now();
 	const result = spawnSync("sh", ["-lc", "ps -axo pid,ppid,comm,args"], { encoding: "utf8", timeout: 30_000 });
-	writeRedactedTextFile(join(logDir, `${name}.stdout.txt`), result.stdout ?? "");
-	writeRedactedTextFile(join(logDir, `${name}.stderr.txt`), result.stderr ?? "");
+	writeRedactedTextFile(join(logDir, `${name}.stdout.txt`), result.stdout);
+	writeRedactedTextFile(join(logDir, `${name}.stderr.txt`), result.stderr);
 	writeFileSync(
 		join(logDir, `${name}.json`),
 		JSON.stringify(
@@ -655,6 +756,7 @@ function writeProcessSnapshot(logDir, name) {
 	requireOk({ status: result.status, stderr: result.stderr, error: result.error }, `${name} snapshot`);
 }
 
+/** @param {string} logDir */
 function assertNoAbortLeftover(logDir) {
 	const result = runLogged(
 		logDir,
@@ -666,13 +768,38 @@ function assertNoAbortLeftover(logDir) {
 	requireOk(result, "leftover process check");
 }
 
+/**
+ * @param {{scenario:Scenario,abortMode:boolean,waitMs:number}} options
+ * @param {Awaited<ReturnType<typeof runPtyPi>>} ptyResult
+ * @param {string[]} jsonlFiles
+ * @param {string} logDir
+ */
+function verifyObservation(options, ptyResult, jsonlFiles, logDir) {
+	const behaviorFailure = observationFailure(options, ptyResult);
+	if (behaviorFailure !== undefined) {
+		throw new Error(behaviorFailure);
+	}
+	if (options.abortMode) {
+		if (ptyResult.plain.includes("SHOULD_NOT_PRINT")) {
+			throw new Error("abort suite printed SHOULD_NOT_PRINT, so cancellation did not happen in time");
+		}
+		writeProcessSnapshot(logDir, "process-after");
+		assertNoAbortLeftover(logDir);
+	}
+	if (ptyResult.ptyExit.kind !== "exited") {
+		throw new Error("pi PTY exit was not observed after /quit, EOF, Ctrl+C and kill; pi may still be running");
+	}
+	if (jsonlFiles.length === 0) {
+		throw new Error("no pi session JSONL artifact was written");
+	}
+}
 export async function main(exitGraceMs = { quit: 10_000, interrupt: 5_000 }) {
 	const args = parseArgs(process.argv.slice(2));
-	if (args.help) {
+	if (args.kind === "help") {
 		usage();
 		return;
 	}
-	if (args.prepareOnly) {
+	if (args.kind === "prepare") {
 		const bootstrapDir = `${args.prepDir}-bootstrap`;
 		const logDir = join(bootstrapDir, "logs");
 		const artifactDir = join(bootstrapDir, "artifacts");
@@ -683,7 +810,7 @@ export async function main(exitGraceMs = { quit: 10_000, interrupt: 5_000 }) {
 		return;
 	}
 	const scenario = getScenario(args.suite);
-	if (!scenario) {
+	if (!scenario || scenario.promptTemplate === undefined) {
 		fail(`unknown suite: ${args.suite}`);
 	}
 	const abortMode = args.suite === "cursor-abort-cleanup";
@@ -702,7 +829,9 @@ export async function main(exitGraceMs = { quit: 10_000, interrupt: 5_000 }) {
 	}
 
 	let ok = false;
+	/** @type {string|undefined} */
 	let error;
+	/** @type {{suite:string,target:string,model:string,cursorNoFast:boolean,startedAt:string,platform:string,jsonlCount?:number,observation?:string,ptyExit?:PtyExit,ok?:boolean,error?:string|undefined,finishedAt?:string}} */
 	const status = {
 		suite: args.suite,
 		target: args.target,
@@ -716,22 +845,13 @@ export async function main(exitGraceMs = { quit: 10_000, interrupt: 5_000 }) {
 		copyFixtureWorkspace(workspaceDir);
 		const piEnv = { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1" };
 		let installPath = `./node_modules/${packageName}`;
-		if (args.prepDir) {
+		if (args.prepDir !== undefined) {
 			const prep = prepareSharedPackedInstall(args.prepDir, logDir, artifactDir, packageName);
 			installPath = prep.packagePath;
 		} else {
 			ensureTargetDependencies(logDir);
 			ensureNodePtySpawnHelperExecutable(logDir);
-			const pack = runLogged(logDir, "npm-pack", "npm", ["pack", "--silent"], { timeout: 120_000 });
-			requireOk(pack, "npm pack");
-			const tarball = pack.stdout.trim().split(/\r?\n/).filter(Boolean).at(-1);
-			if (!tarball || !existsSync(resolve(process.cwd(), tarball))) {
-				throw new Error("npm pack did not produce a tarball");
-			}
-			const tarballPath = resolve(packDir, tarball);
-			writeFileSync(tarballPath, readFileSync(resolve(process.cwd(), tarball)));
-			rmSync(resolve(process.cwd(), tarball), { force: true });
-			writeFileSync(join(artifactDir, "packed-tarball.txt"), `${tarball}\n`);
+			const { tarballPath } = packExtension(logDir, artifactDir, packDir);
 			const npmInit = runLogged(logDir, "workspace-npm-init", "npm", ["init", "-y"], {
 				cwd: workspaceDir,
 				timeout: 60_000,
@@ -773,11 +893,9 @@ export async function main(exitGraceMs = { quit: 10_000, interrupt: 5_000 }) {
 		if (abortMode) {
 			writeProcessSnapshot(logDir, "process-before");
 		}
-		const prompt = renderPrompt(scenario);
+		const prompt = renderPrompt({ ...scenario, promptTemplate: scenario.promptTemplate });
 		writeFileSync(join(artifactDir, "prompt.txt"), prompt);
-		// Keep the positional prompt contract checked by smoke-tooling.test.ts on one line.
-		// oxfmt-ignore
-		const piArgs = [
+		const piOptions = [
 			"--approve",
 			"--cursor-no-fast",
 			"--cursor-mode",
@@ -787,7 +905,8 @@ export async function main(exitGraceMs = { quit: 10_000, interrupt: 5_000 }) {
 			"--session-dir",
 			sessionDir,
 			"--session-id",
-			`platform-${args.suite}-${Date.now()}`, prompt];
+		];
+		const piArgs = [...piOptions, `platform-${args.suite}-${Date.now()}`, prompt];
 		const ptyCommand = ptySpawnCommand(piArgs);
 		writeFileSync(
 			join(artifactDir, "pi-command.json"),
@@ -828,23 +947,7 @@ export async function main(exitGraceMs = { quit: 10_000, interrupt: 5_000 }) {
 		if (abortMode && existsSync(abortStartedPath)) {
 			copyFileSync(abortStartedPath, join(artifactDir, "abort-started.txt"));
 		}
-		const behaviorFailure = observationFailure({ scenario, abortMode, waitMs: args.waitMs }, ptyResult);
-		if (behaviorFailure) {
-			throw new Error(behaviorFailure);
-		}
-		if (abortMode) {
-			if (ptyResult.plain.includes("SHOULD_NOT_PRINT")) {
-				throw new Error("abort suite printed SHOULD_NOT_PRINT, so cancellation did not happen in time");
-			}
-			writeProcessSnapshot(logDir, "process-after");
-			assertNoAbortLeftover(logDir);
-		}
-		if (ptyResult.ptyExit.kind !== "exited") {
-			throw new Error("pi PTY exit was not observed after /quit, EOF, Ctrl+C and kill; pi may still be running");
-		}
-		if (jsonlFiles.length === 0) {
-			throw new Error("no pi session JSONL artifact was written");
-		}
+		verifyObservation({ scenario, abortMode, waitMs: args.waitMs }, ptyResult, jsonlFiles, logDir);
 		ok = true;
 	} catch (caught) {
 		error = caught instanceof Error ? caught.message : String(caught);
@@ -866,7 +969,7 @@ if (import.meta.main) {
 		.then(() => {
 			process.exit(process.exitCode ?? 0);
 		})
-		.catch((error) => {
+		.catch((/** @type {unknown} */ error) => {
 			console.error(error instanceof Error ? error.message : String(error));
 			process.exit(1);
 		});

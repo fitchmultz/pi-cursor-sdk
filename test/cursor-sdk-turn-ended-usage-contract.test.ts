@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ModelCallCompletedUpdateSchema, TurnEndedUpdateSchema } from "@cursor/sdk";
-import type { InteractionUpdate } from "@cursor/sdk";
+import { ModelCallCompletedUpdateSchema, TurnEndedUpdateSchema, type InteractionUpdate } from "@cursor/sdk";
 import type { AssistantMessage, Context } from "@earendil-works/pi-ai";
 import { calculateContextTokens } from "@earendil-works/pi-coding-agent";
 import {
@@ -11,7 +10,7 @@ import {
 	readCursorSdkModelCallUsageFromUpdate,
 	readCursorSdkTurnUsageFromUpdate,
 } from "../src/cursor-usage-accounting.js";
-import { installedCursorModules } from "./helpers/cursor-sdk-installed-modules.js";
+import { installedCursorModules, requireRecord } from "./helpers/cursor-sdk-installed-modules.js";
 import { readInstalledPackageVersion, resolveInstalledPackageRoot } from "./helpers/installed-package.js";
 import { makeModel } from "./helpers/pi-harness.js";
 
@@ -77,36 +76,131 @@ function makeAssistantMessage(): AssistantMessage {
 	};
 }
 
-const fixture = JSON.parse(
-	readFileSync(new URL("./fixtures/cursor-sdk-turn-ended-usage-1.0.23.json", import.meta.url), "utf8"),
-) as TurnEndedUsageContractFixture;
+function readNumberField(rec: Record<string, unknown>, key: string): number {
+	const value = rec[key];
+	if (typeof value !== "number") {
+		throw new Error(`Expected number field ${key}`);
+	}
+	return value;
+}
+
+function readStringField(rec: Record<string, unknown>, key: string): string {
+	const value = rec[key];
+	if (typeof value !== "string") {
+		throw new Error(`Expected string field ${key}`);
+	}
+	return value;
+}
+
+function parseTurnEndedUsageFixture(raw: unknown): TurnEndedUsageContractFixture {
+	const rec = requireRecord(raw);
+	const provenance = requireRecord(rec.provenance);
+	const transform = requireRecord(rec.installedSdkPublishedTransform);
+	const divergence = requireRecord(rec.runtimeDivergenceEvidence);
+	if (
+		!Array.isArray(provenance.notes) ||
+		!provenance.notes.every((item) => typeof item === "string") ||
+		!Array.isArray(rec.observedRawTurnEnded) ||
+		!Array.isArray(rec.expectedPiMappingFromRawTurnEnded)
+	) {
+		throw new Error("Invalid turn-ended usage fixture arrays");
+	}
+	return {
+		provenance: {
+			sdkPackage: readStringField(provenance, "sdkPackage"),
+			sdkVersion: readStringField(provenance, "sdkVersion"),
+			verified: readStringField(provenance, "verified"),
+			issue: readStringField(provenance, "issue"),
+			capture: readStringField(provenance, "capture"),
+			notes: provenance.notes,
+		},
+		installedSdkPublishedTransform: {
+			sdkVersion: readStringField(transform, "sdkVersion"),
+			declaration: readStringField(transform, "declaration"),
+			implementationModule: readStringField(transform, "implementationModule"),
+			totalTokensFormula: readStringField(transform, "totalTokensFormula"),
+			inputTokensDeclaration: readStringField(transform, "inputTokensDeclaration"),
+			docsUrl: readStringField(transform, "docsUrl"),
+		},
+		observedRawTurnEnded: rec.observedRawTurnEnded.map((entry: unknown) => {
+			const row = requireRecord(entry);
+			const usage = requireRecord(row.usage);
+			return {
+				label: readStringField(row, "label"),
+				model: readStringField(row, "model"),
+				usage: {
+					inputTokens: readNumberField(usage, "inputTokens"),
+					outputTokens: readNumberField(usage, "outputTokens"),
+					cacheReadTokens: readNumberField(usage, "cacheReadTokens"),
+					cacheWriteTokens: readNumberField(usage, "cacheWriteTokens"),
+				},
+			};
+		}),
+		expectedPiMappingFromRawTurnEnded: rec.expectedPiMappingFromRawTurnEnded.map((entry: unknown) => {
+			const row = requireRecord(entry);
+			return {
+				input: readNumberField(row, "input"),
+				output: readNumberField(row, "output"),
+				cacheRead: readNumberField(row, "cacheRead"),
+				cacheWrite: readNumberField(row, "cacheWrite"),
+				totalTokens: readNumberField(row, "totalTokens"),
+			};
+		}),
+		runtimeDivergenceEvidence: {
+			inputTokensDeltaTurn1ToTurn2: readNumberField(divergence, "inputTokensDeltaTurn1ToTurn2"),
+			cacheReadDeltaTurn1ToTurn2: readNumberField(divergence, "cacheReadDeltaTurn1ToTurn2"),
+			interpretation: readStringField(divergence, "interpretation"),
+		},
+	};
+}
+
+const fixture = parseTurnEndedUsageFixture(
+	JSON.parse(readFileSync(new URL("./fixtures/cursor-sdk-turn-ended-usage-1.0.23.json", import.meta.url), "utf8")),
+);
 
 describe("installed Cursor SDK turn-ended usage contract", () => {
 	it("passes the same tool object to onStep before the matching model-call ID arrives in onDelta", async () => {
 		const modules = (await installedCursorModules())("./src/agent/run-interaction-accumulator.ts");
-		const Accumulator = Object.values(modules).find(
-			(value) =>
-				typeof value === "function" &&
-				typeof value.prototype?.apply === "function" &&
-				typeof value.prototype?.flushPendingStep === "function",
-		) as new (options: {
-			onStep(event: { step: { message: unknown } }): void;
-			onDelta(event: { update: InteractionUpdate }): void;
-		}) => { apply(update: InteractionUpdate): Promise<void> };
+		const Accumulator = Object.values(modules).find((value) => {
+			if (typeof value !== "function") {
+				return false;
+			}
+			const proto: unknown = Reflect.get(value, "prototype");
+			return (
+				typeof proto === "object" &&
+				proto !== null &&
+				"apply" in proto &&
+				typeof proto.apply === "function" &&
+				"flushPendingStep" in proto &&
+				typeof proto.flushPendingStep === "function"
+			);
+		});
+		if (typeof Accumulator !== "function") {
+			throw new Error("Expected installed RunInteractionAccumulator constructor");
+		}
 		const seen: string[] = [];
 		const toolCall = { type: "read" as const, args: { path: "README.md" } };
-		const accumulator = new Accumulator({
-			onStep({ step }) {
-				expect(step.message).toBe(toolCall);
-				seen.push("step");
-			},
-			onDelta({ update }) {
-				expect(update).toMatchObject({ type: "tool-call-completed", modelCallId: "model-call-1" });
-				expect(update.type === "tool-call-completed" && update.toolCall).toBe(toolCall);
-				seen.push("delta");
-			},
-		});
-		await accumulator.apply({ type: "tool-call-completed", callId: "tool-1", modelCallId: "model-call-1", toolCall });
+		const accumulator = requireRecord(
+			Reflect.construct(Accumulator, [
+				{
+					onStep({ step }: { step: { message: unknown } }) {
+						expect(step.message).toBe(toolCall);
+						seen.push("step");
+					},
+					onDelta({ update }: { update: InteractionUpdate }) {
+						expect(update).toMatchObject({ type: "tool-call-completed", modelCallId: "model-call-1" });
+						expect(update.type === "tool-call-completed" && update.toolCall).toBe(toolCall);
+						seen.push("delta");
+					},
+				},
+			]),
+		);
+		const applyFn = accumulator.apply;
+		if (typeof applyFn !== "function") {
+			throw new Error("Expected apply method on installed accumulator");
+		}
+		const applyUpdate = (update: InteractionUpdate) => Promise.resolve(Reflect.apply(applyFn, accumulator, [update]));
+		await applyUpdate({ type: "tool-call-completed", callId: "tool-1", modelCallId: "model-call-1", toolCall });
 		expect(seen).toEqual(["step", "delta"]);
 	});
 
@@ -138,6 +232,9 @@ describe("installed Cursor SDK turn-ended usage contract", () => {
 		];
 		expect(totals).toHaveLength(2);
 		for (const [, input, output, total] of totals) {
+			if (input === undefined || output === undefined) {
+				throw new Error("Expected input and output token capture groups");
+			}
 			expect(total).toBe(`${input}+${output}`);
 		}
 		expect(fixture.installedSdkPublishedTransform.totalTokensFormula).toBe("inputTokens + outputTokens");
@@ -145,10 +242,13 @@ describe("installed Cursor SDK turn-ended usage contract", () => {
 		const [first, second] = fixture.observedRawTurnEnded;
 		expect(first).toBeDefined();
 		expect(second).toBeDefined();
-		expect(second!.usage.inputTokens - first!.usage.inputTokens).toBe(
+		if (!first || !second) {
+			throw new Error("Expected two observed raw turn-ended samples");
+		}
+		expect(second.usage.inputTokens - first.usage.inputTokens).toBe(
 			fixture.runtimeDivergenceEvidence.inputTokensDeltaTurn1ToTurn2,
 		);
-		expect(second!.usage.cacheReadTokens - first!.usage.cacheReadTokens).toBe(
+		expect(second.usage.cacheReadTokens - first.usage.cacheReadTokens).toBe(
 			fixture.runtimeDivergenceEvidence.cacheReadDeltaTurn1ToTurn2,
 		);
 		// Partition proof: cache fields fit inside raw inputTokens; input does not collapse when cacheRead appears.
@@ -156,7 +256,7 @@ describe("installed Cursor SDK turn-ended usage contract", () => {
 			const { inputTokens, cacheReadTokens, cacheWriteTokens } = sample.usage;
 			expect(cacheReadTokens + cacheWriteTokens).toBeLessThanOrEqual(inputTokens);
 		}
-		expect(second!.usage.inputTokens).toBeGreaterThan(second!.usage.cacheWriteTokens);
+		expect(second.usage.inputTokens).toBeGreaterThan(second.usage.cacheWriteTokens);
 	});
 
 	it("maps observed raw turn-ended.usage with full-prompt partition semantics, not an additive four-field totalTokens", () => {
@@ -168,16 +268,23 @@ describe("installed Cursor SDK turn-ended usage contract", () => {
 
 		expect(fixture.observedRawTurnEnded).toHaveLength(fixture.expectedPiMappingFromRawTurnEnded.length);
 		for (const [index, sample] of fixture.observedRawTurnEnded.entries()) {
+			const expectedMapping = fixture.expectedPiMappingFromRawTurnEnded[index];
+			if (!expectedMapping) {
+				throw new Error(`Expected mapping at index ${index}`);
+			}
 			const update = { type: "turn-ended", usage: sample.usage };
 			expect(TurnEndedUpdateSchema.safeParse(update).success).toBe(true);
 			const turn = readCursorSdkTurnUsageFromUpdate(update);
 			expect(turn).toEqual(sample.usage);
-			expect(isCursorSdkUsageSafeForPiMessage(turn!, model)).toBe(true);
+			if (!turn) {
+				throw new Error("Expected parsed turn-ended usage");
+			}
+			expect(isCursorSdkUsageSafeForPiMessage(turn, model)).toBe(true);
 
 			const partial = makeAssistantMessage();
 			// The stale trusted occupancy floor must not override fresh LOCAL turn counts.
-			applyCursorUsage(partial, model, context, 7, { runtime: "local", turn: turn!, occupancyFloor: 100000 });
-			expect(partial.usage).toMatchObject(fixture.expectedPiMappingFromRawTurnEnded[index]!);
+			applyCursorUsage(partial, model, context, 7, { runtime: "local", turn, occupancyFloor: 100000 });
+			expect(partial.usage).toMatchObject(expectedMapping);
 			expect(partial.usage.input + partial.usage.cacheRead + partial.usage.cacheWrite + partial.usage.output).toBe(
 				partial.usage.totalTokens,
 			);
@@ -195,13 +302,16 @@ describe("installed Cursor SDK turn-ended usage contract", () => {
 			expect(ModelCallCompletedUpdateSchema.safeParse(modelCallUpdate).success).toBe(true);
 			const modelCallUsage = readCursorSdkModelCallUsageFromUpdate(modelCallUpdate);
 			expect(modelCallUsage).toEqual(sample.usage);
+			if (!modelCallUsage) {
+				throw new Error("Expected parsed model-call usage");
+			}
 			const modelCallPartial = makeAssistantMessage();
 			applyCursorUsage(modelCallPartial, model, context, 7, {
 				runtime: "local",
-				turn: modelCallUsage!,
+				turn: modelCallUsage,
 				occupancyFloor: 100000,
 			});
-			expect(modelCallPartial.usage).toMatchObject(fixture.expectedPiMappingFromRawTurnEnded[index]!);
+			expect(modelCallPartial.usage).toMatchObject(expectedMapping);
 		}
 	});
 });

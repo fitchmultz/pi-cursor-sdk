@@ -53,7 +53,7 @@ export function formatCursorShellOutputProgressText(
 	apiKey?: string,
 ): string | undefined {
 	const preview = getCursorShellOutputProgressPreview(progress.data);
-	if (!preview) {
+	if (preview === undefined || preview.length === 0) {
 		return undefined;
 	}
 	return `Cursor shell ${progress.stream}: ${truncateCursorDisplayLine(scrubSensitiveText(preview, apiKey), 160)}\n`;
@@ -68,7 +68,7 @@ export function mergeShellOutputDeltasIntoCursorToolCall(
 	}
 	const stdout = deltas.stdout.join("");
 	const stderr = deltas.stderr.join("");
-	if (!hasUsableText(stdout) && !hasUsableText(stderr)) {
+	if (stdout.trim().length === 0 && stderr.trim().length === 0) {
 		return toolCall;
 	}
 
@@ -132,7 +132,7 @@ export class CursorShellOutputTracker {
 			return undefined;
 		}
 		const [callId] = this.activeShellCallIds;
-		if (!callId) {
+		if (callId === undefined || callId.length === 0) {
 			return undefined;
 		}
 		let output = this.shellCallOutputs.get(callId);
@@ -145,7 +145,8 @@ export class CursorShellOutputTracker {
 		}
 		output.deltas[delta.stream].push(delta.data);
 
-		if (!getCursorShellOutputProgressPreview(delta.data)) {
+		const preview = getCursorShellOutputProgressPreview(delta.data);
+		if (preview === undefined || preview.length === 0) {
 			return undefined;
 		}
 		if (output.progressCount >= SHELL_OUTPUT_PROGRESS_MAX_DELTAS_PER_CALL) {

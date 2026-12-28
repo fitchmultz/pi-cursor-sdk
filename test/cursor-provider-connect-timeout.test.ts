@@ -14,12 +14,10 @@ import {
 	mockCreatedAgent,
 	type CursorDeltaHandler,
 } from "./helpers/cursor-provider-harness.js";
+import type { Run, RunResult } from "@cursor/sdk";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 import { __testUtils as cursorSdkProcessGuardTestUtils } from "../src/cursor-sdk-process-error-guard.js";
 import { makeCursorSdkStallCutConnectError } from "./helpers/cursor-sdk-stall-error.js";
-
-const emitProcessEvent = (event: string | symbol, ...args: unknown[]): boolean =>
-	(process.emit as (event: string | symbol, ...args: unknown[]) => boolean).call(process, event, ...args);
 
 function trackUnhandledRejections(): { rejections: unknown[]; restore: () => void } {
 	const rejections: unknown[] = [];
@@ -46,18 +44,15 @@ function makeCursorBackendUnavailableConnectError(): Error & {
 	code: number;
 	details: Array<{ type: string }>;
 } {
-	const error = new Error("[unavailable] Error") as Error & {
-		rawMessage: string;
-		code: number;
-		details: Array<{ type: string }>;
-	};
-	error.name = "ConnectError";
-	error.rawMessage = "Error";
-	error.code = 14;
+	const error = Object.assign(new Error("[unavailable] Error"), {
+		name: "ConnectError",
+		rawMessage: "Error",
+		code: 14,
+		details: [{ type: "aiserver.v1.ErrorDetails" }],
+	});
 	error.stack =
 		"ConnectError: [unavailable] Error\n" +
 		"    at file:///repo/node_modules/@connectrpc/connect/dist/esm/protocol-connect/error-json.js:53:19";
-	error.details = [{ type: "aiserver.v1.ErrorDetails" }];
 	return error;
 }
 
@@ -66,17 +61,15 @@ function makeGenericConnectNodeNetworkConnectError(): Error & {
 	code: number;
 	cause: NodeJS.ErrnoException;
 } {
-	const error = new Error("[aborted] read ECONNRESET") as Error & {
-		rawMessage: string;
-		code: number;
-		cause: NodeJS.ErrnoException;
-	};
-	error.name = "ConnectError";
-	error.rawMessage = "read ECONNRESET";
-	error.code = 10;
-	error.cause = Object.assign(new Error("read ECONNRESET"), {
+	const cause: NodeJS.ErrnoException = Object.assign(new Error("read ECONNRESET"), {
 		code: "ECONNRESET",
 		syscall: "read",
+	});
+	const error = Object.assign(new Error("[aborted] read ECONNRESET"), {
+		name: "ConnectError",
+		rawMessage: "read ECONNRESET",
+		code: 10,
+		cause,
 	});
 	error.stack =
 		"ConnectError: [aborted] read ECONNRESET\n" +
@@ -103,19 +96,21 @@ describe("streamCursor connect timeout boundary", () => {
 			process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
 			await registerNativeToolDisplayForTest([]);
 		}
-		const send = vi.fn().mockImplementation(async (_message: unknown, { onDelta }: { onDelta: CursorDeltaHandler }) =>
-			asMockCursorRun({
-				id: "run-partial-stall",
-				agentId: "agent-1",
-				status: "running",
-				wait: async () => {
-					onDelta({ update: { type: "thinking-delta", text: "Working." } });
-					onDelta({ update: { type: "text-delta", text: "Partial answer." } });
-					throw makeCursorSdkStallCutConnectError();
-				},
-				cancel: vi.fn(),
-			}),
-		);
+		const send = vi
+			.fn<(_message: unknown, options: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_message, { onDelta }) =>
+				asMockCursorRun({
+					id: "run-partial-stall",
+					agentId: "agent-1",
+					status: "running",
+					wait: async () => {
+						onDelta({ update: { type: "thinking-delta", text: "Working." } });
+						onDelta({ update: { type: "text-delta", text: "Partial answer." } });
+						throw makeCursorSdkStallCutConnectError();
+					},
+					cancel: vi.fn<() => Promise<void>>(),
+				}),
+			);
 		mockCreatedAgent({ send });
 
 		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
@@ -130,7 +125,7 @@ describe("streamCursor connect timeout boundary", () => {
 	});
 
 	it("does not retry a rejected send with no run handle or output", async () => {
-		const send = vi.fn().mockRejectedValue(makeConnectTimeoutError());
+		const send = vi.fn<() => Promise<Run>>().mockRejectedValue(makeConnectTimeoutError());
 		mockCreatedAgent({ send });
 		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 		const { error } = getErrorEvent(events);
@@ -141,15 +136,17 @@ describe("streamCursor connect timeout boundary", () => {
 	it("surfaces ConnectError from run.wait on the text-only path without unhandled rejections", async () => {
 		const { rejections, restore } = trackUnhandledRejections();
 		const connectError = makeConnectTimeoutError();
-		const mockSend = vi.fn().mockResolvedValue({
-			id: "run-timeout",
-			agentId: "agent-1",
-			status: "running",
-			wait: vi.fn().mockRejectedValue(connectError),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		});
+		const mockSend = vi.fn<() => Promise<Run>>().mockResolvedValue(
+			asMockCursorRun({
+				id: "run-timeout",
+				agentId: "agent-1",
+				status: "running",
+				wait: vi.fn<() => Promise<RunResult>>().mockRejectedValue(connectError),
+				cancel: vi.fn<() => Promise<void>>(),
+				supports: () => true,
+				unsupportedReason: () => undefined,
+			}),
+		);
 		mockCreatedAgent({ send: mockSend });
 
 		try {
@@ -169,15 +166,17 @@ describe("streamCursor connect timeout boundary", () => {
 		await registerNativeToolDisplayForTest([]);
 		const { rejections, restore } = trackUnhandledRejections();
 		const connectError = makeConnectTimeoutError();
-		const mockSend = vi.fn().mockResolvedValue({
-			id: "run-live-timeout",
-			agentId: "agent-1",
-			status: "running",
-			wait: vi.fn().mockRejectedValue(connectError),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		});
+		const mockSend = vi.fn<() => Promise<Run>>().mockResolvedValue(
+			asMockCursorRun({
+				id: "run-live-timeout",
+				agentId: "agent-1",
+				status: "running",
+				wait: vi.fn<() => Promise<RunResult>>().mockRejectedValue(connectError),
+				cancel: vi.fn<() => Promise<void>>(),
+				supports: () => true,
+				unsupportedReason: () => undefined,
+			}),
+		);
 		mockCreatedAgent({ send: mockSend });
 
 		try {
@@ -202,19 +201,22 @@ describe("streamCursor connect timeout boundary", () => {
 			processListenerCalled = true;
 		};
 		process.once("uncaughtException", processListener);
-		const mockSend = vi.fn().mockResolvedValue({
-			id: "run-network-reset",
-			agentId: "agent-1",
-			status: "running",
-			wait: vi.fn().mockImplementation(async () => {
-				expect(cursorSdkProcessGuardTestUtils.activeProviderTurnCount()).toBeGreaterThan(0);
-				emitProcessEvent("uncaughtException", connectError, "uncaughtException");
-				throw connectError;
+		const mockSend = vi.fn<() => Promise<Run>>().mockResolvedValue(
+			asMockCursorRun({
+				id: "run-network-reset",
+				agentId: "agent-1",
+				status: "running",
+				wait: vi.fn<() => Promise<RunResult>>().mockImplementation(async () => {
+					expect(cursorSdkProcessGuardTestUtils.activeProviderTurnCount()).toBeGreaterThan(0);
+					const processEvents: NodeJS.EventEmitter = process;
+					processEvents.emit("uncaughtException", connectError, "uncaughtException");
+					throw connectError;
+				}),
+				cancel: vi.fn<() => Promise<void>>(),
+				supports: () => true,
+				unsupportedReason: () => undefined,
 			}),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		});
+		);
 		mockCreatedAgent({ send: mockSend });
 
 		try {
@@ -240,18 +242,21 @@ describe("streamCursor connect timeout boundary", () => {
 			processListenerCalled = true;
 		};
 		process.once("uncaughtException", processListener);
-		const mockSend = vi.fn().mockResolvedValue({
-			id: "run-backend-unavailable",
-			agentId: "agent-1",
-			status: "running",
-			wait: vi.fn().mockImplementation(async () => {
-				emitProcessEvent("uncaughtException", connectError, "uncaughtException");
-				throw connectError;
+		const mockSend = vi.fn<() => Promise<Run>>().mockResolvedValue(
+			asMockCursorRun({
+				id: "run-backend-unavailable",
+				agentId: "agent-1",
+				status: "running",
+				wait: vi.fn<() => Promise<RunResult>>().mockImplementation(async () => {
+					const processEvents: NodeJS.EventEmitter = process;
+					processEvents.emit("uncaughtException", connectError, "uncaughtException");
+					throw connectError;
+				}),
+				cancel: vi.fn<() => Promise<void>>(),
+				supports: () => true,
+				unsupportedReason: () => undefined,
 			}),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		});
+		);
 		mockCreatedAgent({ send: mockSend });
 
 		try {

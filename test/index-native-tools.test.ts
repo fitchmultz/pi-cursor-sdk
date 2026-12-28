@@ -14,6 +14,8 @@ import {
 	createReadToolDefinition,
 	createWriteToolDefinition,
 } from "@earendil-works/pi-coding-agent";
+import type * as ModelDiscoveryModule from "../src/model-discovery.js";
+import type * as CursorProviderModule from "../src/cursor-provider.js";
 import {
 	createBuiltinToolInfo,
 	createTestToolInfo,
@@ -27,16 +29,21 @@ import {
 	nativeToolDisplayTestUtils,
 	resetIndexExtensionTestState,
 } from "./helpers/index-extension-test-kit.js";
-import { createRenderContext, createRenderOptions, createRenderTheme } from "./helpers/render-fixtures.js";
+import {
+	createRenderContext,
+	createRenderOptions,
+	createRenderTheme,
+	type HarnessRenderContext,
+} from "./helpers/render-fixtures.js";
 
 vi.mock("../src/model-discovery.js", () => ({
-	discoverModels: vi.fn(),
+	discoverModels: vi.fn<typeof ModelDiscoveryModule.discoverModels>(),
 	getBundledCursorRouterModels: () => [],
-	getCursorModelMetadata: vi.fn(),
+	getCursorModelMetadata: vi.fn<typeof ModelDiscoveryModule.getCursorModelMetadata>(),
 }));
 
 vi.mock("../src/cursor-provider.js", () => ({
-	streamCursor: vi.fn(),
+	streamCursor: vi.fn<typeof CursorProviderModule.streamCursor>(),
 }));
 
 import extensionFactory from "../src/index.js";
@@ -99,7 +106,7 @@ describe("extension native Cursor tool replay", () => {
 
 			const readTool = getHarnessRegisteredTool(pi._tools, "read");
 			expect(readTool).toBeDefined();
-			const result = await readTool!.execute(
+			const result = await readTool.execute(
 				"ordinary-read",
 				{ path: "session-file.txt" },
 				undefined,
@@ -132,7 +139,7 @@ describe("extension native Cursor tool replay", () => {
 
 		const readTool = getHarnessRegisteredTool(pi._tools, "read");
 		expect(readTool).toBeDefined();
-		const result = await readTool!.execute(
+		const result = await readTool.execute(
 			"cursor-tool-1",
 			{ path: "README.md" },
 			undefined,
@@ -222,12 +229,12 @@ describe("extension native Cursor tool replay", () => {
 			const options = createRenderOptions();
 
 			const callRendered =
-				readTool!
+				readTool
 					.renderCall?.({ path: "README.md", localReadPreview: true }, theme, replayContext)
-					?.render(120)
+					.render(120)
 					.join("\n") ?? "";
 			const resultRendered =
-				readTool!
+				readTool
 					.renderResult?.(
 						{
 							content: [{ type: "text", text: `${notice}\n# Local preview body\n` }],
@@ -237,7 +244,7 @@ describe("extension native Cursor tool replay", () => {
 						theme,
 						replayContext,
 					)
-					?.render(120)
+					.render(120)
 					.join("\n") ?? "";
 
 			const callRenderedText = stripTerminalSequences(callRendered);
@@ -286,7 +293,7 @@ describe("extension native Cursor tool replay", () => {
 				createRenderContext({ isError: false, showImages: true }),
 			);
 
-			const rendered = component?.render(120).join("\n") ?? "";
+			const rendered = component ? component.render(120).join("\n") : "";
 			expect(rendered.replace(/\s+/g, "")).toContain(`Cursor image generation saved ${imagePath}`.replace(/\s+/g, ""));
 			expect(rendered).toContain("[Image: badge.png [image/png] 1x1]");
 		} finally {
@@ -322,16 +329,16 @@ describe("extension native Cursor tool replay", () => {
 		};
 
 		const collapsed =
-			cursorTool!
+			cursorTool
 				.renderResult?.(result, createRenderOptions(), theme, context)
-				?.render(120)
+				.render(120)
 				.map(stripTerminalSequences)
 				.join("\n")
 				.trimEnd() ?? "";
 		const expanded =
-			cursorTool!
+			cursorTool
 				.renderResult?.(result, createRenderOptions({ expanded: true }), theme, context)
-				?.render(120)
+				.render(120)
 				.join("\n") ?? "";
 
 		expect(collapsed).toBe("Cursor web search web search azure-functions python");
@@ -364,7 +371,7 @@ describe("extension native Cursor tool replay", () => {
 					theme,
 					createRenderContext({ isPartial: true }),
 				)
-				?.render(120)
+				.render(120)
 				.join("\n"),
 			cursorTool
 				.renderResult?.(
@@ -382,7 +389,7 @@ describe("extension native Cursor tool replay", () => {
 					theme,
 					context,
 				)
-				?.render(120)
+				.render(120)
 				.join("\n"),
 		]
 			.filter((entry): entry is string => Boolean(entry))
@@ -420,7 +427,7 @@ describe("extension native Cursor tool replay", () => {
 					theme,
 					createRenderContext({ isPartial: true, toolCallId: "cursor-replay-1-1-tool-1" }),
 				)
-				?.render(120)
+				.render(120)
 				.join("\n"),
 			editTool
 				.renderResult?.(
@@ -438,17 +445,17 @@ describe("extension native Cursor tool replay", () => {
 					theme,
 					replayContext,
 				)
-				?.render(120)
+				.render(120)
 				.join("\n"),
-			writeTool!
+			writeTool
 				.renderCall?.(
 					{ path: "new.txt", content: "hello\n" },
 					theme,
 					createRenderContext({ isPartial: true, toolCallId: "cursor-replay-1-1-tool-2" }),
 				)
-				?.render(120)
+				.render(120)
 				.join("\n"),
-			writeTool!
+			writeTool
 				.renderResult?.(
 					{
 						content: [{ type: "text", text: "write new.txt\n\nCreated 3 lines\n\n# Title\n\nBody" }],
@@ -464,7 +471,7 @@ describe("extension native Cursor tool replay", () => {
 					theme,
 					replayContext,
 				)
-				?.render(120)
+				.render(120)
 				.join("\n"),
 		]
 			.filter((entry): entry is string => Boolean(entry))
@@ -521,7 +528,7 @@ describe("extension native Cursor tool replay", () => {
 					theme,
 					context,
 				)
-				?.render(120)
+				.render(120)
 				.join("\n") ?? "";
 		expect(todosRendered).toContain("Demo TodoWrite tool output");
 		expect(todosRendered).toContain("Run remaining Cursor tools once");
@@ -543,7 +550,7 @@ describe("extension native Cursor tool replay", () => {
 					theme,
 					context,
 				)
-				?.render(120)
+				.render(120)
 				.join("\n") ?? "";
 		expect(taskRendered).toContain("Cursor subagent Quick repo file count: 20");
 
@@ -565,7 +572,7 @@ describe("extension native Cursor tool replay", () => {
 					theme,
 					context,
 				)
-				?.render(120)
+				.render(120)
 				.join("\n") ?? "";
 		expect(editRendered).toContain("edit src/index.ts added 1 line, removed 1 line");
 		expect(editRendered).not.toContain("Cursor updated");
@@ -576,7 +583,7 @@ describe("extension native Cursor tool replay", () => {
 		expect(editRendered).not.toContain("expand for diff");
 
 		const createRendered =
-			editTool!
+			editTool
 				.renderResult?.(
 					{
 						content: [{ type: "text", text: "edit new.txt\n\n+2 -1" }],
@@ -592,7 +599,7 @@ describe("extension native Cursor tool replay", () => {
 					theme,
 					context,
 				)
-				?.render(120)
+				.render(120)
 				.join("\n") ?? "";
 		expect(createRendered).toContain("edit new.txt created 2 lines");
 		expect(createRendered).not.toContain("Cursor created");
@@ -619,7 +626,7 @@ describe("extension native Cursor tool replay", () => {
 					theme,
 					context,
 				)
-				?.render(120)
+				.render(120)
 				.join("\n") ?? "";
 		expect(neutralPathOnlyEditRendered).toContain("Cursor edit .tool-demo/ux-demo.ts added 1 line, removed 1 line");
 		expect(neutralPathOnlyEditRendered).not.toContain("<toolDiffRemoved>");
@@ -745,15 +752,30 @@ describe("extension native Cursor tool replay", () => {
 			expect(readFileSync(join(dir, "input.txt"), "utf8")).toBe("after\n");
 
 			const theme = createRenderTheme({ bg: (_style: string, text: string) => text });
-			const renderCall = (tool: { renderCall?: (...args: any[]) => Component }, args: Record<string, unknown>) =>
+			const emptyState: Record<string, never> = {};
+			const renderCall = <TArgs extends Record<string, unknown>>(
+				tool: {
+					renderCall?:
+						| ((
+								args: TArgs,
+								theme: ReturnType<typeof createRenderTheme>,
+								context: Omit<HarnessRenderContext, "args" | "state"> & {
+									args: TArgs;
+									state: Record<string, never>;
+								},
+						  ) => Component)
+						| undefined;
+				},
+				args: TArgs,
+			) =>
 				stripTerminalSequences(
 					tool
-						.renderCall?.(
+						.renderCall?.(args, theme, {
+							...createRenderContext({ isPartial: false, toolCallId: "ordinary-tool-call" }),
+							state: emptyState,
 							args,
-							theme,
-							createRenderContext({ isPartial: false, toolCallId: "ordinary-tool-call", state: {}, args }),
-						)
-						?.render(120)
+						})
+						.render(120)
 						.join("\n") ?? "",
 				);
 			expect(renderCall(readTool, { path: "input.txt" })).toBe(
@@ -772,8 +794,8 @@ describe("extension native Cursor tool replay", () => {
 	it("warns once for conflicting native Cursor tool wrappers across turn lifecycle hooks", async () => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
 		mockedDiscover.mockResolvedValueOnce([]);
-		const notify = vi.fn();
-		const ui = { notify, setStatus: vi.fn() };
+		const notify = vi.fn<(message: string, level?: "info" | "warning" | "error") => void>();
+		const ui = { notify, setStatus: vi.fn<(key: string, text: string | undefined) => void>() };
 		const pi = createExtensionPi([
 			{
 				...createTestToolInfo("read", Type.Object({}), "hashline read"),

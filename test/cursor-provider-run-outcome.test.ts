@@ -40,9 +40,10 @@ describe("cursor-provider-run-outcome", () => {
 		});
 		expect(isCursorRunFinishedSuccessfully(outcome)).toBe(true);
 		expect(outcome.kind).toBe("finished");
-		if (outcome.kind === "finished") {
-			expect(outcome.finalText).toBe("final answer");
-			expect(outcome.assistantTextProduced).toBe(true);
+		if (outcome.kind !== "finished") {
+			throw new Error(`Expected finished outcome, got ${outcome.kind}`);
 		}
+		expect(outcome.finalText).toBe("final answer");
+		expect(outcome.assistantTextProduced).toBe(true);
 	});
 });

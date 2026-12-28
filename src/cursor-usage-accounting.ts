@@ -1,5 +1,4 @@
-import { calculateCost } from "@earendil-works/pi-ai";
-import type { Api, AssistantMessage, Context, Model } from "@earendil-works/pi-ai";
+import { calculateCost, type Api, type AssistantMessage, type Context, type Model } from "@earendil-works/pi-ai";
 import {
 	CURSOR_APPROX_CHARS_PER_TOKEN,
 	CURSOR_IMAGE_TOKEN_ESTIMATE,
@@ -92,7 +91,8 @@ export function readCursorSdkModelCallUsageFromUpdate(update: unknown): CursorSd
 
 function stringifyUsageValue(value: unknown): string {
 	try {
-		return JSON.stringify(value) ?? "";
+		const serialized: unknown = JSON.stringify(value);
+		return typeof serialized === "string" ? serialized : "";
 	} catch {
 		return String(value);
 	}
@@ -101,16 +101,16 @@ function stringifyUsageValue(value: unknown): string {
 export function estimateCursorAssistantSessionOutputTokens(message: AssistantMessage): number {
 	const parts = message.content
 		.map((block) => {
-			if (block.type === "text") {
-				return block.text;
+			switch (block.type) {
+				case "text":
+					return block.text;
+				case "thinking":
+					return block.thinking;
+				case "toolCall":
+					return `Tool call (${block.name}, call ${block.id}): ${stringifyUsageValue(block.arguments)}`;
+				default:
+					return "";
 			}
-			if (block.type === "thinking") {
-				return block.thinking;
-			}
-			if (block.type === "toolCall") {
-				return `Tool call (${block.name}, call ${block.id}): ${stringifyUsageValue(block.arguments)}`;
-			}
-			return "";
 		})
 		.filter(Boolean);
 	return estimateCursorTextTokens(parts.join("\n"), { charsPerToken: CURSOR_APPROX_CHARS_PER_TOKEN });

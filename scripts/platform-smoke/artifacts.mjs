@@ -53,6 +53,14 @@ export {
 export { openRegularFileNoFollow };
 export { isBinaryArtifactContent, redactSecrets, scanForSecrets };
 
+import { isRecord, isList, parseJson } from "./jsonl-text.mjs";
+/** @typedef {{name:string,path:string,timestampMs:number}} RunDir */
+/** @typedef {{enabled?:boolean,maxRunDirs?:number,maxAgeDays?:number,preserveRecentHours?:number}} Retention */
+/** @typedef {{file:string,violation:string}} Finding */
+/** @typedef {{path:string,size:number,contentBase64:string}} BundleFile */
+/** @typedef {{ok:boolean,suiteDir?:string,error?:string}} SuiteResult */
+/** @typedef {SuiteResult & {results?:SuiteResult[]}} TargetResult */
+/** @typedef {{targetName:string,result:TargetResult}} RunResult */
 const PLATFORM_SMOKE_RUN_DIR_PATTERN = /^run-(\d+)-[a-z0-9]+$/i;
 const HOURS_TO_MS = 60 * 60 * 1000;
 const DAYS_TO_MS = 24 * HOURS_TO_MS;
@@ -73,28 +81,48 @@ const PLATFORM_ARTIFACT_TEXT_EXTENSIONS = new Set([
 	"yml",
 ]);
 
+/** @param {string} path */
 function isTransportableTextPath(path) {
-	const extension = path.toLowerCase().match(/\.([^.\/]+)$/)?.[1];
+	const extension = path.toLowerCase().match(/\.([^./]+)$/)?.[1];
 	return extension !== undefined && PLATFORM_ARTIFACT_TEXT_EXTENSIONS.has(extension);
 }
 
+/**
+ * @param {unknown} value
+ * @returns {value is number}
+ */
 function finiteNonNegativeNumber(value) {
 	return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
+/**
+ * @param {unknown} value
+ * @returns {value is number}
+ */
 function finiteNonNegativeInteger(value) {
-	return Number.isInteger(value) && value >= 0;
+	return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }
 
-/** Prune old top-level platform-smoke run artifact directories. */
-export function prunePlatformSmokeArtifacts(artifactRoot, retention = {}, options = {}) {
-	const root = resolve(process.cwd(), artifactRoot);
+/** @param {Retention} retention */
+function retentionLimits(retention) {
 	const maxRunDirs = finiteNonNegativeInteger(retention.maxRunDirs) ? retention.maxRunDirs : undefined;
 	const maxAgeDays = finiteNonNegativeNumber(retention.maxAgeDays) ? retention.maxAgeDays : undefined;
 	const preserveRecentHours = finiteNonNegativeNumber(retention.preserveRecentHours)
 		? retention.preserveRecentHours
 		: 24;
 	const enabled = retention.enabled !== false && (maxRunDirs !== undefined || maxAgeDays !== undefined);
+	return { maxRunDirs, maxAgeDays, preserveRecentHours, enabled };
+}
+/** Prune old top-level platform-smoke run artifact directories. */
+/**
+ * @param {string} artifactRoot
+ * @param {Retention} [retention]
+ * @param {{nowMs?:number}} [options]
+ */
+export function prunePlatformSmokeArtifacts(artifactRoot, retention = {}, options = {}) {
+	const root = resolve(process.cwd(), artifactRoot);
+	const { maxRunDirs, maxAgeDays, preserveRecentHours, enabled } = retentionLimits(retention);
+	/** @type {{root:string,enabled:boolean,removed:string[],kept:string[],ignored:string[]}} */
 	const result = { root, enabled, removed: [], kept: [], ignored: [] };
 	if (!enabled || !existsSync(root)) {
 		return result;
@@ -103,6 +131,7 @@ export function prunePlatformSmokeArtifacts(artifactRoot, retention = {}, option
 	const nowMs = finiteNonNegativeNumber(options.nowMs) ? options.nowMs : Date.now();
 	const preserveRecentMs = preserveRecentHours * HOURS_TO_MS;
 	const maxAgeMs = maxAgeDays === undefined ? undefined : maxAgeDays * DAYS_TO_MS;
+	/** @type {RunDir[]} */
 	const runDirs = [];
 
 	for (const entry of readdirSync(root, { withFileTypes: true })) {
@@ -118,8 +147,33 @@ export function prunePlatformSmokeArtifacts(artifactRoot, retention = {}, option
 		runDirs.push({ name: entry.name, path: resolve(root, entry.name), timestampMs: Number(match[1]) });
 	}
 
+	const removeNames = removalCandidates(runDirs, nowMs, preserveRecentMs, maxAgeMs, maxRunDirs);
+
+	for (const dir of runDirs) {
+		if (!removeNames.has(dir.name)) {
+			result.kept.push(dir.name);
+			continue;
+		}
+		rmSync(dir.path, { recursive: true, force: true });
+		result.removed.push(dir.name);
+	}
+	result.kept.sort();
+	result.removed.sort();
+	result.ignored.sort();
+	return result;
+}
+
+/**
+ * @param {RunDir[]} runDirs
+ * @param {number} nowMs
+ * @param {number} preserveRecentMs
+ * @param {number|undefined} maxAgeMs
+ * @param {number|undefined} maxRunDirs
+ */
+function removalCandidates(runDirs, nowMs, preserveRecentMs, maxAgeMs, maxRunDirs) {
 	const recentCutoffMs = nowMs - preserveRecentMs;
 	const protectedRecent = new Set(runDirs.filter((dir) => dir.timestampMs > recentCutoffMs).map((dir) => dir.name));
+	/** @type {Set<string>} */
 	const removeNames = new Set();
 
 	if (maxAgeMs !== undefined) {
@@ -146,21 +200,15 @@ export function prunePlatformSmokeArtifacts(artifactRoot, retention = {}, option
 		}
 	}
 
-	for (const dir of runDirs) {
-		if (!removeNames.has(dir.name)) {
-			result.kept.push(dir.name);
-			continue;
-		}
-		rmSync(dir.path, { recursive: true, force: true });
-		result.removed.push(dir.name);
-	}
-	result.kept.sort();
-	result.removed.sort();
-	result.ignored.sort();
-	return result;
+	return removeNames;
 }
-
 /** Create a suite artifact directory. */
+/**
+ * @param {string} artifactRoot
+ * @param {string} runId
+ * @param {string} targetName
+ * @param {string} suiteName
+ */
 export function createSuiteDir(artifactRoot, runId, targetName, suiteName) {
 	const dir = resolve(process.cwd(), artifactRoot, runId, targetName, suiteName);
 	mkdirSync(dir, { recursive: true });
@@ -168,8 +216,14 @@ export function createSuiteDir(artifactRoot, runId, targetName, suiteName) {
 }
 
 /** Write artifact-manifest.json. */
+/**
+ * @param {string} dir
+ * @param {string[]} [expectedFiles]
+ */
 export function writeManifest(dir, expectedFiles) {
+	/** @type {string[]} */
 	const actual = [];
+	/** @param {string} d */
 	function walk(d) {
 		for (const entry of readdirSync(d, { withFileTypes: true })) {
 			const fp = resolve(d, entry.name);
@@ -194,14 +248,23 @@ export function writeManifest(dir, expectedFiles) {
 	return manifest;
 }
 
+/**
+ * @param {string} root
+ * @param {string} path
+ */
 function artifactRelativePath(root, path) {
 	return relative(root, path).replace(/\\/g, "/");
 }
 
+/** @param {string} path */
 function safeArtifactPath(path) {
-	return redactSecrets(path || ".");
+	return redactSecrets(path.length > 0 ? path : ".");
 }
 
+/**
+ * @param {string} root
+ * @param {string} path
+ */
 function isSensitiveTransportPath(root, path) {
 	return artifactRelativePath(root, path)
 		.split("/")
@@ -212,11 +275,19 @@ function isSensitiveTransportPath(root, path) {
 }
 
 /** Binary-safe scan of every bounded artifact file except non-artifact infrastructure. */
+/** @param {string} dir */
 export function scanArtifacts(dir) {
+	/** @type {Finding[]} */
 	const findings = [];
+	/** @type {Finding[]} */
 	const failures = [];
+	/**
+	 * @param {string} root
+	 * @param {string} path
+	 */
 	function relativeDetails(root, path) {
-		const relativePath = artifactRelativePath(root, path) || ".";
+		const rel = artifactRelativePath(root, path);
+		const relativePath = rel.length > 0 ? rel : ".";
 		const file = safeArtifactPath(relativePath);
 		for (const violation of scanForSecrets(relativePath)) {
 			findings.push({ file, violation });
@@ -249,6 +320,10 @@ export function scanArtifacts(dir) {
 }
 
 /** Write summary.json for a suite. */
+/**
+ * @param {string} dir
+ * @param {object} data
+ */
 export function writeSummary(dir, data) {
 	writeFileSync(
 		resolve(dir, "summary.json"),
@@ -263,23 +338,30 @@ export function writeSummary(dir, data) {
 	);
 }
 
+/** @param {string} path */
 function readJsonFile(path) {
 	const snapshot = boundedFileSnapshot(path);
 	if (!snapshot.ok) {
-		return undefined;
+		return;
 	}
 	try {
-		return JSON.parse(snapshot.content.toString("utf8"));
+		const data = parseJson(snapshot.content.toString("utf8"));
+		return isRecord(data) ? data : undefined;
 	} catch {
-		return undefined;
+		return;
 	}
 }
 
+/**
+ * @param {string} root
+ * @param {string} path
+ * @param {string} pathPrefix
+ */
 function shouldTransportBundleFile(root, path, pathPrefix) {
 	if (isSensitiveTransportPath(root, path) || !isTransportableTextPath(path)) {
 		return false;
 	}
-	if (pathPrefix) {
+	if (pathPrefix.length > 0) {
 		return true;
 	}
 	const rel = relative(root, path).replace(/\\/g, "/");
@@ -288,12 +370,17 @@ function shouldTransportBundleFile(root, path, pathPrefix) {
 	);
 }
 
+/**
+ * @param {string} pathPrefix
+ * @param {string} name
+ * @param {unknown} value
+ */
 function singleFilePlatformArtifactBundle(pathPrefix, name, value) {
 	const content = `${JSON.stringify(value, null, 2)}\n`;
 	return {
 		files: [
 			{
-				path: [pathPrefix || "artifacts", name].join("/"),
+				path: [pathPrefix.length > 0 ? pathPrefix : "artifacts", name].join("/"),
 				contentBase64: Buffer.from(content).toString("base64"),
 				size: Buffer.byteLength(content),
 			},
@@ -301,6 +388,10 @@ function singleFilePlatformArtifactBundle(pathPrefix, name, value) {
 	};
 }
 
+/**
+ * @param {string} pathPrefix
+ * @param {string[]} reasons
+ */
 function bundleLimitArtifact(pathPrefix, reasons) {
 	return singleFilePlatformArtifactBundle(pathPrefix, "bundle-limit-exceeded.json", {
 		status: "failed",
@@ -317,6 +408,7 @@ function bundleLimitArtifact(pathPrefix, reasons) {
 	});
 }
 
+/** @param {string} root */
 export function buildPlatformArtifactBundle(root, pathPrefix = "") {
 	const prefixViolations = scanForSecrets(pathPrefix);
 	if (prefixViolations.length > 0) {
@@ -326,8 +418,11 @@ export function buildPlatformArtifactBundle(root, pathPrefix = "") {
 			prefixViolations.map((violation) => ({ file: "[artifact-path-prefix]", violation })),
 		);
 	}
+	/** @type {BundleFile[]} */
 	const files = [];
+	/** @type {Finding[]} */
 	const findings = [];
+	/** @type {string[]} */
 	const limitReasons = [];
 	let aggregateBytes = 0;
 	walkArtifactTree(root, {
@@ -378,51 +473,82 @@ export function buildPlatformArtifactBundle(root, pathPrefix = "") {
 	return { files };
 }
 
-function validatePlatformArtifactBundle(bundle) {
+/**
+ * @param {unknown} file
+ * @returns {file is BundleFile}
+ */
+function isFileEntry(file) {
 	if (
-		!bundle ||
-		typeof bundle !== "object" ||
-		Array.isArray(bundle) ||
+		!isRecord(file) ||
+		Object.keys(file).length !== 3 ||
+		!Object.hasOwn(file, "path") ||
+		!Object.hasOwn(file, "contentBase64") ||
+		!Object.hasOwn(file, "size") ||
+		typeof file.path !== "string" ||
+		!isCanonicalPlatformBundlePath(file.path) ||
+		scanForSecrets(file.path).length > 0 ||
+		!isTransportableTextPath(file.path) ||
+		typeof file.size !== "number" ||
+		typeof file.contentBase64 !== "string" ||
+		!Number.isSafeInteger(file.size) ||
+		file.size < 0 ||
+		file.size > MAX_BUNDLE_FILE_BYTES
+	) {
+		return false;
+	}
+	return true;
+}
+/** @param {Set<string>} paths */
+function hasParentConflict(paths) {
+	for (const path of paths) {
+		const segments = path.split("/");
+		for (let index = 1; index < segments.length; index++) {
+			if (paths.has(segments.slice(0, index).join("/"))) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+/**
+ * @param {unknown} bundle
+ * @returns {bundle is {files: unknown[]}}
+ */
+function validBundleHeader(bundle) {
+	return !(
+		!isRecord(bundle) ||
 		Object.keys(bundle).length !== 1 ||
 		!Object.hasOwn(bundle, "files") ||
-		!Array.isArray(bundle.files) ||
+		!isList(bundle.files) ||
 		bundle.files.length > MAX_BUNDLE_FILE_COUNT
-	) {
-		return undefined;
+	);
+}
+/** @param {unknown} bundle */
+function validatePlatformArtifactBundle(bundle) {
+	if (!validBundleHeader(bundle)) {
+		return;
 	}
+	/** @type {Array<{path:string,content:Buffer}>} */
 	const files = [];
+	/** @type {Set<string>} */
 	const paths = new Set();
 	let aggregateBytes = 0;
 	let pathComponents = 0;
 	for (const file of bundle.files) {
-		if (
-			!file ||
-			typeof file !== "object" ||
-			Array.isArray(file) ||
-			Object.keys(file).length !== 3 ||
-			!Object.hasOwn(file, "path") ||
-			!Object.hasOwn(file, "contentBase64") ||
-			!Object.hasOwn(file, "size") ||
-			!isCanonicalPlatformBundlePath(file.path) ||
-			scanForSecrets(file.path).length > 0 ||
-			!isTransportableTextPath(file.path) ||
-			!Number.isSafeInteger(file.size) ||
-			file.size < 0 ||
-			file.size > MAX_BUNDLE_FILE_BYTES
-		) {
-			return undefined;
+		if (!isFileEntry(file)) {
+			return;
 		}
 		if (paths.has(file.path)) {
-			return undefined;
+			return;
 		}
 		paths.add(file.path);
 		pathComponents += file.path.split("/").length;
 		if (pathComponents > MAX_BUNDLE_PATH_COMPONENTS) {
-			return undefined;
+			return;
 		}
 		aggregateBytes += file.size;
 		if (aggregateBytes > MAX_BUNDLE_AGGREGATE_BYTES) {
-			return undefined;
+			return;
 		}
 		const content = decodeCanonicalBase64(file.contentBase64, file.size);
 		if (
@@ -431,21 +557,14 @@ function validatePlatformArtifactBundle(bundle) {
 			isBinaryArtifactContent(content) ||
 			scanArtifactSecrets(file.path, content).length > 0
 		) {
-			return undefined;
+			return;
 		}
 		files.push({ path: file.path, content });
 	}
-	for (const path of paths) {
-		const segments = path.split("/");
-		for (let index = 1; index < segments.length; index++) {
-			if (paths.has(segments.slice(0, index).join("/"))) {
-				return undefined;
-			}
-		}
-	}
-	return files;
+	return hasParentConflict(paths) ? undefined : files;
 }
 
+/** @param {unknown} bundle */
 function compressPlatformArtifactBundle(bundle) {
 	if (!validatePlatformArtifactBundle(bundle)) {
 		throw new Error("platform artifact bundle exceeds decoded limits");
@@ -454,12 +573,13 @@ function compressPlatformArtifactBundle(bundle) {
 	if (serialized.length > MAX_INFLATED_BUNDLE_JSON_BYTES) {
 		throw new Error("platform artifact bundle exceeds inflated JSON limit");
 	}
+	/** @type {Buffer} */
 	let compressed;
 	try {
 		compressed = gzipSync(serialized, { level: 9, maxOutputLength: MAX_COMPRESSED_BUNDLE_BYTES });
 	} catch (error) {
-		if (error?.code === "ERR_BUFFER_TOO_LARGE") {
-			throw new Error("platform artifact bundle exceeds compressed limit");
+		if (error instanceof Error && "code" in error && error.code === "ERR_BUFFER_TOO_LARGE") {
+			throw new Error("platform artifact bundle exceeds compressed limit", { cause: error });
 		}
 		throw error;
 	}
@@ -469,6 +589,7 @@ function compressPlatformArtifactBundle(bundle) {
 	return compressed;
 }
 
+/** @param {Buffer} compressed */
 function platformArtifactBundleEnvelope(compressed) {
 	return {
 		encoding: "gzip-base64",
@@ -478,19 +599,25 @@ function platformArtifactBundleEnvelope(compressed) {
 	};
 }
 
+/** @param {Buffer} compressed */
 function formatCompressedPlatformArtifactBundle(compressed) {
 	return `${PLATFORM_ARTIFACT_BUNDLE_START}\n${JSON.stringify(platformArtifactBundleEnvelope(compressed))}\n${PLATFORM_ARTIFACT_BUNDLE_END}\n`;
 }
 
+/** @param {unknown} bundle */
 export function formatPlatformArtifactBundle(bundle) {
 	return formatCompressedPlatformArtifactBundle(compressPlatformArtifactBundle(bundle));
 }
 
+/** @param {string} root
+ * @param {string} [pathPrefix]
+ */
 export function writePlatformArtifactBundle(root, pathPrefix = "") {
 	rmSync(PLATFORM_ARTIFACT_BUNDLE_PATH, { force: true });
 	const validPrefix =
 		pathPrefix === "" || (isCanonicalPlatformBundlePath(pathPrefix) && scanForSecrets(pathPrefix).length === 0);
 	let bundle = validPrefix ? buildPlatformArtifactBundle(root, pathPrefix) : undefined;
+	/** @type {Buffer} */
 	let compressed;
 	if (!bundle || !validatePlatformArtifactBundle(bundle)) {
 		bundle = bundleLimitArtifact("artifacts", [validPrefix ? "invalid-bundle" : "invalid-path-prefix"]);
@@ -520,8 +647,12 @@ export function writePlatformArtifactBundle(root, pathPrefix = "") {
 	return bundle;
 }
 
+/**
+ * @param {string} outputDir
+ * @param {unknown} bundlePath
+ */
 export function isSafePlatformBundlePath(outputDir, bundlePath) {
-	if (!isCanonicalPlatformBundlePath(bundlePath)) {
+	if (typeof bundlePath !== "string" || !isCanonicalPlatformBundlePath(bundlePath)) {
 		return false;
 	}
 	const outPath = resolve(outputDir, bundlePath);
@@ -529,33 +660,28 @@ export function isSafePlatformBundlePath(outputDir, bundlePath) {
 	return rel === bundlePath && !isAbsolute(rel);
 }
 
-/** Extract a transported bundle into `outputDir`. `extraction` is the `writeExtractedFiles` outcome, or
- * `rejected` for an invalid envelope or bundle. `ok` requires a committed extraction of well-formed
- * structured evidence; malformed structured files are still written verbatim with `ok: false`. */
-export function extractPlatformArtifactBundle(outputDir, stdout) {
-	const failed = { ok: false, violations: [], extraction: "rejected" };
-	const start = stdout.indexOf(PLATFORM_ARTIFACT_BUNDLE_START);
-	const end = stdout.indexOf(PLATFORM_ARTIFACT_BUNDLE_END, start);
-	if (start === -1 || end === -1) {
-		return failed;
-	}
-	let bundle;
-	const payload = stdout.slice(start + PLATFORM_ARTIFACT_BUNDLE_START.length, end).trim();
+/**
+ * @param {string} payload
+ * @returns {unknown}
+ */
+function decodeEnvelope(payload) {
 	if (Buffer.byteLength(payload) > MAX_INFLATED_BUNDLE_JSON_BYTES) {
-		return failed;
+		return;
 	}
 	try {
-		const parsed = JSON.parse(payload);
+		const parsed = parseJson(payload);
 		if (
-			parsed?.encoding !== "gzip-base64" ||
+			!isRecord(parsed) ||
+			parsed.encoding !== "gzip-base64" ||
 			typeof parsed.contentBase64 !== "string" ||
+			typeof parsed.size !== "number" ||
 			!Number.isSafeInteger(parsed.size) ||
 			parsed.size < 1 ||
 			parsed.size > MAX_COMPRESSED_BUNDLE_BYTES ||
 			typeof parsed.sha256 !== "string" ||
 			!/^[0-9a-f]{64}$/.test(parsed.sha256)
 		) {
-			return failed;
+			return;
 		}
 		const compressed = decodeCanonicalBase64(parsed.contentBase64, parsed.size);
 		if (
@@ -563,18 +689,58 @@ export function extractPlatformArtifactBundle(outputDir, stdout) {
 			compressed.length !== parsed.size ||
 			createHash("sha256").update(compressed).digest("hex") !== parsed.sha256
 		) {
-			return failed;
+			return;
 		}
-		bundle = JSON.parse(gunzipSync(compressed, { maxOutputLength: MAX_INFLATED_BUNDLE_JSON_BYTES }).toString("utf8"));
+		return parseJson(gunzipSync(compressed, { maxOutputLength: MAX_INFLATED_BUNDLE_JSON_BYTES }).toString("utf8"));
 	} catch {
+		return;
+	}
+}
+/**
+ * @param {string} text
+ * @param {string} path
+ * @returns {Finding[]}
+ */
+function redactionFindings(text, path) {
+	/** @type {Finding[]} */
+	const violations = [];
+	try {
+		const parsed = parseJson(text);
+		if (isList(parsed)) {
+			for (const item of parsed) {
+				if (isRecord(item) && typeof item.violation === "string") {
+					violations.push({ file: typeof item.file === "string" ? item.file : path, violation: item.violation });
+				}
+			}
+		}
+	} catch {
+		// Invalid structured evidence was already reported above.
+	}
+	return violations;
+}
+/** Extract a transported bundle into `outputDir`. `extraction` is the `writeExtractedFiles` outcome, or
+ * `rejected` for an invalid envelope or bundle. `ok` requires a committed extraction of well-formed
+ * structured evidence; malformed structured files are still written verbatim with `ok: false`. */
+/**
+ * @param {string} outputDir
+ * @param {string} stdout
+ */
+export function extractPlatformArtifactBundle(outputDir, stdout) {
+	const failed = { ok: false, violations: [], extraction: "rejected" };
+	const start = stdout.indexOf(PLATFORM_ARTIFACT_BUNDLE_START);
+	const end = stdout.indexOf(PLATFORM_ARTIFACT_BUNDLE_END, start);
+	if (start === -1 || end === -1) {
 		return failed;
 	}
+	const bundle = decodeEnvelope(stdout.slice(start + PLATFORM_ARTIFACT_BUNDLE_START.length, end).trim());
 	const decodedFiles = validatePlatformArtifactBundle(bundle);
 	if (!decodedFiles || decodedFiles.some((file) => !isSafePlatformBundlePath(outputDir, file.path))) {
 		return failed;
 	}
 
+	/** @type {Array<{path:string,content:Buffer}>} */
 	const files = [];
+	/** @type {Finding[]} */
 	const violations = [];
 	let structuredValid = true;
 	for (const file of decodedFiles) {
@@ -583,19 +749,7 @@ export function extractPlatformArtifactBundle(outputDir, stdout) {
 		structuredValid &&= malformed.length === 0;
 		violations.push(...malformed.map((violation) => ({ file: file.path, violation })));
 		if (file.path.endsWith("redaction-violations.json")) {
-			try {
-				const parsed = JSON.parse(text);
-				if (Array.isArray(parsed)) {
-					violations.push(
-						...parsed
-							.filter((item) => typeof item?.violation === "string")
-							.map((item) => ({
-								file: typeof item.file === "string" ? item.file : file.path,
-								violation: item.violation,
-							})),
-					);
-				}
-			} catch {}
+			violations.push(...redactionFindings(text, file.path));
 		}
 		// validatePlatformArtifactBundle already secret-scanned these bytes.
 		// Keep even malformed evidence verbatim for diagnosis; never repair it.
@@ -609,9 +763,13 @@ export function extractPlatformArtifactBundle(outputDir, stdout) {
 	return extraction === "committed" ? { ok: structuredValid, violations, extraction } : { ...failed, extraction };
 }
 
+/** @param {string} root */
 function collectFiles(root) {
+	/** @type {string[]} */
 	const files = [];
+	/** @param {string} dir */
 	function walk(dir) {
+		/** @type {import("node:fs").Dirent[]} */
 		let entries;
 		try {
 			entries = readdirSync(dir, { withFileTypes: true });
@@ -634,10 +792,14 @@ function collectFiles(root) {
 	return files;
 }
 
+/** @param {string} path */
 function existingPath(path) {
 	return existsSync(path) ? path : undefined;
 }
 
+/** @param {string} debugRoot
+ * @returns {{providerDebugRoot?:string,providerDebugArtifactCount?:number,providerDebugArtifacts?:string[],providerDebugArtifactsTruncated?:boolean}}
+ */
 function providerDebugPathFields(debugRoot) {
 	if (!existsSync(debugRoot)) {
 		return {};
@@ -655,6 +817,7 @@ function providerDebugPathFields(debugRoot) {
 	};
 }
 
+/** @param {string} suiteDir */
 function pathFields(suiteDir) {
 	const artifactsDir = resolve(suiteDir, "artifacts");
 	const debugRoot = resolve(suiteDir, "cursor-sdk-events");
@@ -677,15 +840,23 @@ function pathFields(suiteDir) {
 	};
 	for (const [key, value] of Object.entries(paths)) {
 		if (value === undefined) {
-			delete paths[key];
+			Reflect.deleteProperty(paths, key);
 		}
 	}
 	return paths;
 }
 
+/** @param {unknown} value */
+function stringField(value) {
+	return typeof value === "string" ? value : undefined;
+}
+/**
+ * @param {SuiteResult|undefined} result
+ * @param {string} artifactRoot
+ */
 function suiteIndexFromResult(result, artifactRoot) {
-	if (!result?.suiteDir) {
-		return undefined;
+	if (result?.suiteDir === undefined || result.suiteDir.length === 0) {
+		return;
 	}
 	const suiteDir = resolve(result.suiteDir);
 	const summary = readJsonFile(resolve(suiteDir, "summary.json"));
@@ -693,23 +864,37 @@ function suiteIndexFromResult(result, artifactRoot) {
 	const suite = readJsonFile(resolve(suiteDir, "suite.json"));
 	const rel = relative(resolve(process.cwd(), artifactRoot), suiteDir).split(/[\\/]/);
 	return {
-		target: summary?.target ?? target?.targetName ?? rel.at(-2),
-		suite: summary?.suite ?? suite?.suiteName ?? rel.at(-1),
-		runId: target?.runId ?? rel.at(-3),
-		ok: result.ok === true,
+		target: stringField(summary?.target) ?? stringField(target?.targetName) ?? rel.at(-2),
+		suite: stringField(summary?.suite) ?? stringField(suite?.suiteName) ?? rel.at(-1),
+		runId: stringField(target?.runId) ?? rel.at(-3),
+		ok: result.ok,
 		artifactDir: suiteDir,
 		paths: pathFields(suiteDir),
 	};
 }
 
+/**
+ * @param {string} targetName
+ * @param {TargetResult|undefined} result
+ * @param {string} artifactRoot
+ */
 function targetIndexesFromRun(targetName, result, artifactRoot) {
 	const suiteResults = Array.isArray(result?.results) ? result.results : [result];
-	const suites = suiteResults.map((suiteResult) => suiteIndexFromResult(suiteResult, artifactRoot)).filter(Boolean);
-	const runIds = [...new Set(suites.map((suite) => suite.runId).filter(Boolean))];
+	const suites = suiteResults
+		.map((suiteResult) => suiteIndexFromResult(suiteResult, artifactRoot))
+		.filter((suite) => suite !== undefined);
+	const runIds = [
+		...new Set(
+			suites
+				.map((suite) => suite.runId)
+				.filter((id) => id !== undefined)
+				.filter((id) => id.length > 0),
+		),
+	];
 	return {
 		target: targetName,
 		ok: result?.ok === true,
-		...(result?.error ? { error: redactSecrets(result.error) } : {}),
+		...(result?.error !== undefined && result.error.length > 0 ? { error: redactSecrets(result.error) } : {}),
 		runId: runIds.length === 1 ? runIds[0] : undefined,
 		runIds,
 		suites,
@@ -717,6 +902,11 @@ function targetIndexesFromRun(targetName, result, artifactRoot) {
 }
 
 /** Build a stable, agent-readable platform-smoke latest index from target run results. */
+/**
+ * @param {{artifactRoot?:string}|undefined} config
+ * @param {RunResult[]} runResults
+ * @param {{startedAt?:string,finishedAt?:string,command?:unknown}} [metadata]
+ */
 export function buildLatestPlatformSmokeIndex(config, runResults, metadata = {}) {
 	const artifactRoot = resolve(process.cwd(), config?.artifactRoot ?? ".artifacts/platform-smoke");
 	const targets = runResults.map(({ targetName, result }) => targetIndexesFromRun(targetName, result, artifactRoot));
@@ -724,8 +914,8 @@ export function buildLatestPlatformSmokeIndex(config, runResults, metadata = {})
 	const newestRunId =
 		runIds
 			.map((runId) => ({ runId, match: PLATFORM_SMOKE_RUN_DIR_PATTERN.exec(runId) }))
-			.filter((entry) => entry.match)
-			.sort((a, b) => Number(b.match[1]) - Number(a.match[1]))[0]?.runId ?? runIds.at(-1);
+			.filter((entry) => entry.match !== null)
+			.sort((a, b) => Number(b.match?.[1]) - Number(a.match?.[1]))[0]?.runId ?? runIds.at(-1);
 	return {
 		schemaVersion: 1,
 		kind: "platform-smoke-latest",
@@ -742,6 +932,11 @@ export function buildLatestPlatformSmokeIndex(config, runResults, metadata = {})
 }
 
 /** Atomically write .artifacts/platform-smoke/latest.json. */
+/**
+ * @param {{artifactRoot?:string}|undefined} config
+ * @param {RunResult[]} runResults
+ * @param {Parameters<typeof buildLatestPlatformSmokeIndex>[2]} [metadata]
+ */
 export function writeLatestPlatformSmokeIndex(config, runResults, metadata = {}) {
 	const index = buildLatestPlatformSmokeIndex(config, runResults, metadata);
 	mkdirSync(index.artifactRoot, { recursive: true });
@@ -753,10 +948,14 @@ export function writeLatestPlatformSmokeIndex(config, runResults, metadata = {})
 }
 
 /** Return concise existing evidence paths for a failed suite result. */
+/**
+ * @param {SuiteResult} result
+ * @param {string} [artifactRoot]
+ */
 export function platformSmokeSuiteEvidence(result, artifactRoot) {
 	const suite = suiteIndexFromResult(result, artifactRoot ?? ".artifacts/platform-smoke");
 	if (!suite) {
-		return undefined;
+		return;
 	}
 	return {
 		suite: suite.suite,
@@ -766,11 +965,20 @@ export function platformSmokeSuiteEvidence(result, artifactRoot) {
 }
 
 /** Write command.txt recording the command that was executed. */
+/**
+ * @param {string} dir
+ * @param {string|string[]} cmd
+ */
 export function writeCommand(dir, cmd) {
 	writeFileSync(resolve(dir, "command.txt"), Array.isArray(cmd) ? cmd.join(" ") + "\n" : cmd + "\n");
 }
 
 /** Write exit-code.txt. */
+/**
+ * @param {string} dir
+ * @param {number|null} code
+ * @param {string|number|null} [signal]
+ */
 export function writeExitCode(dir, code, signal) {
-	writeFileSync(resolve(dir, "exit-code.txt"), `code=${code}\nsignal=${signal ?? "none"}\n`);
+	writeFileSync(resolve(dir, "exit-code.txt"), `code=${String(code)}\nsignal=${signal ?? "none"}\n`);
 }

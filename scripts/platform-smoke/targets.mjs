@@ -24,7 +24,20 @@ import { warmupLease, runOnLease } from "./crabbox-runner.mjs";
 import { renderAll } from "./render-ansi.mjs";
 import { assertRequiredCards } from "./card-detect.mjs";
 import { collectVisualEvidence } from "./visual-evidence.mjs";
-import { extractContentText, extractFinalTextContent } from "./jsonl-text.mjs";
+/** @import {SmokeConfig,CommandResult} from "./crabbox-runner.mjs" */
+/** @import {LeaseSession} from "./target-runtime.mjs" */
+/** @typedef {NonNullable<ReturnType<typeof getScenario>>} Scenario */
+import {
+	collectJsonlToolResults,
+	matchesJsonlResult,
+	extractFinalTextContent,
+	isList,
+	isRecord,
+	jsonlMessages,
+	jsonlRecords,
+	loadJsonRecord,
+	nonEmpty,
+} from "./jsonl-text.mjs";
 import { executeLocalResumeSuite } from "./local-resume-runner.mjs";
 import { LOCAL_RESUME_SUITE_BY_NAME } from "./local-resume-suites.mjs";
 import {
@@ -49,6 +62,12 @@ function makeRunId() {
 	return `run-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/**
+ * @param {SmokeConfig} config
+ * @param {string} targetName
+ * @param {string} leaseId
+ * @param {CommandResult} stopResult
+ */
 export function createLeaseCleanupResult(config, targetName, leaseId, stopResult, runId = makeRunId()) {
 	const suiteName = "lease-cleanup";
 	const suiteDir = createSuiteDir(config.artifactRoot, runId, targetName, suiteName);
@@ -104,6 +123,12 @@ export function createLeaseCleanupResult(config, targetName, leaseId, stopResult
  * Execute a single suite on a target.
  * Returns { ok, suiteDir, assertions }.
  * Unexpected command or artifact errors propagate after owned-lease cleanup.
+ */
+/**
+ * @param {SmokeConfig} config
+ * @param {string} targetName
+ * @param {string} suiteName
+ * @param {LeaseSession} [leaseSession]
  */
 export async function runTargetSuite(config, targetName, suiteName, leaseSession) {
 	const scenario = getScenario(suiteName);
@@ -174,6 +199,11 @@ export async function runTargetSuite(config, targetName, suiteName, leaseSession
  * The stop is recorded in a lease-cleanup result, also when a suite throws; the suite error then
  * propagates, combined with any stop or recording failure (see stopAfterSuiteError).
  */
+/**
+ * @param {SmokeConfig} config
+ * @param {string} targetName
+ * @param {string[]} suiteNames
+ */
 export async function runTargetSuites(config, targetName, suiteNames) {
 	const slug = `${config.packageName ?? "pi-cursor-sdk"}-${targetName}`;
 	const runId = makeRunId();
@@ -211,6 +241,7 @@ export async function runTargetSuites(config, targetName, suiteNames) {
 		return { ok: false, results: [failWarmup(suiteDir, targetName, suiteName, warmup)] };
 	}
 
+	/** @type {ReturnType<typeof failSuite>[]} */
 	const results = [];
 	let sync = true;
 	const livePrepDir = `.platform-smoke-runs/live-prep-${Date.now()}-${targetName}`;
@@ -230,7 +261,11 @@ export async function runTargetSuites(config, targetName, suiteNames) {
 			}
 		}
 	} catch (suiteError) {
-		throw await stopAfterSuiteError(suiteError, warmup.leaseId, stop);
+		const failure = await stopAfterSuiteError(suiteError, warmup.leaseId, stop);
+		if (failure instanceof SuppressedError) {
+			throw failure;
+		}
+		throw suiteError;
 	}
 	await stop();
 	return { ok: results.every((result) => result.ok), results };
@@ -245,6 +280,13 @@ export async function runTargetSuites(config, targetName, suiteNames) {
  * 3. Stop an owned lease, even when the run or its artifact writes throw
  * 4. Run separate asserts on output
  * 5. Write failure artifacts on any failure
+ */
+/**
+ * @param {SmokeConfig} config
+ * @param {string} targetName
+ * @param {string} suiteDir
+ * @param {string} slug
+ * @param {LeaseSession} [leaseSession]
  */
 async function executePlatformBuild(config, targetName, suiteDir, slug, leaseSession) {
 	const startedAt = Date.now();
@@ -283,49 +325,7 @@ async function executePlatformBuild(config, targetName, suiteDir, slug, leaseSes
 		writeFileSync(resolve(suiteDir, "redaction-violations.json"), JSON.stringify(violations, null, 2));
 	}
 
-	// Build assertions
-	const stdout = result.stdout;
-	const exitOk = result.code === 0;
-	const markerOk = stdout.includes("PLATFORM_BUILD_OK");
-	const nodeMajor = Number(stdout.match(/PLATFORM_NODE_VERSION=v?(\d+)\./)?.[1] ?? 0);
-	const nodeVersionOk = nodeMajor >= (config.nodeValidationMajor ?? 24);
-	const npmCiOk = /PLATFORM_NPM_CI_EXIT=0/.test(stdout);
-	const checkPlatformSmokeOk = /PLATFORM_CHECK_PLATFORM_SMOKE_EXIT=0/.test(stdout);
-	const npmTestOk = /PLATFORM_NPM_TEST_EXIT=0/.test(stdout);
-	const typecheckOk = /PLATFORM_TYPECHECK_EXIT=0/.test(stdout);
-	const npmPackOk = /PLATFORM_NPM_PACK_EXIT=0/.test(stdout) && /PLATFORM_PACKED_TARBALL=\S+/.test(stdout);
-	const fixtureOk = /PLATFORM_FIXTURE_EXIT=0/.test(stdout);
-	const packedNodeInstallOk = /PLATFORM_PACKED_NODE_INSTALL_EXIT=0/.test(stdout);
-	const installOk = /PLATFORM_PI_INSTALL_EXIT=0/.test(stdout);
-	const listOutput = section(stdout, "PI_LIST_STDOUT");
-	const packageInstallSegment = `node_modules/${packageName}`;
-	const listOk =
-		/PLATFORM_PI_LIST_EXIT=0/.test(stdout) &&
-		listOutput.includes(packageName) &&
-		listOutput.includes(packageInstallSegment);
-	const noPiEDot = !/\bpi\s+-e\s+\./.test(stdout) && !/\bpi\s+--extension\s+\./.test(stdout);
-	const noSecrets = violations.length === 0;
-
-	const checks = [
-		{ id: "build-exit-zero", fn: () => exitOk },
-		{ id: "build-marker", fn: () => markerOk },
-		{ id: "node-version", fn: () => nodeVersionOk },
-		{ id: "npm-ci", fn: () => npmCiOk },
-		{ id: "check-platform-smoke", fn: () => checkPlatformSmokeOk },
-		{ id: "npm-test", fn: () => npmTestOk },
-		{ id: "typecheck", fn: () => typecheckOk },
-		{ id: "npm-pack", fn: () => npmPackOk },
-		{ id: "fixture-workspace", fn: () => fixtureOk },
-		{ id: "packed-node-install", fn: () => packedNodeInstallOk },
-		{ id: "packed-install", fn: () => installOk },
-		{ id: "pi-list", fn: () => listOk },
-		{ id: "no-pi-e-dot", fn: () => noPiEDot },
-		{ id: "no-secrets", fn: () => noSecrets },
-	];
-
-	if (result.code !== 0 && !markerOk) {
-		checks.push({ id: "build-stderr", fn: () => false, error: `exit ${result.code}, check crabbox.stderr.txt` });
-	}
+	const checks = buildChecks(result, packageName, config.nodeValidationMajor ?? 24, violations);
 	if (stopResult) {
 		checks.push(stopLeaseCheck(stopResult));
 	}
@@ -385,6 +385,63 @@ async function executePlatformBuild(config, targetName, suiteDir, slug, leaseSes
  * Build a POSIX shell command that runs the full platform-build pipeline
  * and prints a success/failure marker.
  */
+/**
+ * @param {CommandResult} result
+ * @param {string} packageName
+ * @param {number} nodeValidationMajor
+ * @param {string[]} violations
+ */
+function buildChecks(result, packageName, nodeValidationMajor, violations) {
+	// Build assertions
+	const stdout = result.stdout;
+	const exitOk = result.code === 0;
+	const markerOk = stdout.includes("PLATFORM_BUILD_OK");
+	const nodeMajor = Number(stdout.match(/PLATFORM_NODE_VERSION=v?(\d+)\./)?.[1] ?? 0);
+	const nodeVersionOk = nodeMajor >= nodeValidationMajor;
+	const npmCiOk = /PLATFORM_NPM_CI_EXIT=0/.test(stdout);
+	const checkPlatformSmokeOk = /PLATFORM_CHECK_PLATFORM_SMOKE_EXIT=0/.test(stdout);
+	const npmTestOk = /PLATFORM_NPM_TEST_EXIT=0/.test(stdout);
+	const typecheckOk = /PLATFORM_TYPECHECK_EXIT=0/.test(stdout);
+	const npmPackOk = /PLATFORM_NPM_PACK_EXIT=0/.test(stdout) && /PLATFORM_PACKED_TARBALL=\S+/.test(stdout);
+	const fixtureOk = /PLATFORM_FIXTURE_EXIT=0/.test(stdout);
+	const packedNodeInstallOk = /PLATFORM_PACKED_NODE_INSTALL_EXIT=0/.test(stdout);
+	const installOk = /PLATFORM_PI_INSTALL_EXIT=0/.test(stdout);
+	const listOutput = section(stdout, "PI_LIST_STDOUT");
+	const packageInstallSegment = `node_modules/${packageName}`;
+	const listOk =
+		/PLATFORM_PI_LIST_EXIT=0/.test(stdout) &&
+		listOutput.includes(packageName) &&
+		listOutput.includes(packageInstallSegment);
+	const noPiEDot = !/\bpi\s+-e\s+\./.test(stdout) && !/\bpi\s+--extension\s+\./.test(stdout);
+	const noSecrets = violations.length === 0;
+
+	/** @type {import("./assertions.mjs").Check[]} */
+	const checks = [
+		{ id: "build-exit-zero", fn: () => exitOk },
+		{ id: "build-marker", fn: () => markerOk },
+		{ id: "node-version", fn: () => nodeVersionOk },
+		{ id: "npm-ci", fn: () => npmCiOk },
+		{ id: "check-platform-smoke", fn: () => checkPlatformSmokeOk },
+		{ id: "npm-test", fn: () => npmTestOk },
+		{ id: "typecheck", fn: () => typecheckOk },
+		{ id: "npm-pack", fn: () => npmPackOk },
+		{ id: "fixture-workspace", fn: () => fixtureOk },
+		{ id: "packed-node-install", fn: () => packedNodeInstallOk },
+		{ id: "packed-install", fn: () => installOk },
+		{ id: "pi-list", fn: () => listOk },
+		{ id: "no-pi-e-dot", fn: () => noPiEDot },
+		{ id: "no-secrets", fn: () => noSecrets },
+	];
+
+	if (result.code !== 0 && !markerOk) {
+		checks.push({ id: "build-stderr", fn: () => false, error: `exit ${result.code}, check crabbox.stderr.txt` });
+	}
+	return checks;
+}
+/**
+ * @param {string} text
+ * @param {string} name
+ */
 function section(text, name) {
 	const start = `--- ${name} START ---`;
 	const end = `--- ${name} END ---`;
@@ -398,11 +455,19 @@ function section(text, name) {
 	return raw.replace(/^\r?\n/, "").replace(/\r?\n$/, "");
 }
 
+/**
+ * @param {string} text
+ * @param {string} name
+ */
 function markerValue(text, name) {
 	const match = text.match(new RegExp(`^${name}=(.*)$`, "m"));
 	return match?.[1]?.trim() ?? "";
 }
 
+/**
+ * @param {string} suiteDir
+ * @param {string} stdout
+ */
 function writePlatformBuildExtracts(suiteDir, stdout) {
 	writeRedactedFile(resolve(suiteDir, "node-version.txt"), `${markerValue(stdout, "PLATFORM_NODE_VERSION")}\n`);
 	writeRedactedFile(resolve(suiteDir, "npm-version.txt"), `${markerValue(stdout, "PLATFORM_NPM_VERSION")}\n`);
@@ -431,6 +496,10 @@ function writePlatformBuildExtracts(suiteDir, stdout) {
 	writeRedactedFile(resolve(suiteDir, "pi-list.stderr.txt"), section(stdout, "PI_LIST_STDERR"));
 }
 
+/**
+ * @param {string} name
+ * @param {string} command
+ */
 function posixSection(name, command) {
 	return [`echo "--- ${name} START ---"`, command, `echo "--- ${name} END ---"`];
 }
@@ -439,6 +508,7 @@ function posixSection(name, command) {
  * Build a shell command that runs the full platform-build pipeline and packed-install contract.
  */
 export function buildPlatformBuildCommand(packageName = "pi-cursor-sdk", nodeValidationMajor = 24) {
+	/** @type {string[]} */
 	const lines = [];
 	lines.push("set -o pipefail");
 	lines.push('echo "Starting platform-build in $(pwd) at $(date -u +%Y-%m-%dT%H:%M:%SZ)"');
@@ -574,8 +644,19 @@ export function buildPlatformBuildCommand(packageName = "pi-cursor-sdk", nodeVal
 	return lines.join("\n");
 }
 
+/**
+ * @param {SmokeConfig} config
+ * @param {string} targetName
+ * @param {string} suiteName
+ * @param {string} suiteDir
+ * @param {string} slug
+ * @param {LeaseSession} [leaseSession]
+ */
 async function executeLiveSuite(config, targetName, suiteName, suiteDir, slug, leaseSession) {
 	const scenario = getScenario(suiteName);
+	if (!scenario) {
+		return failSuite(suiteDir, targetName, suiteName, `unknown suite: ${suiteName}`);
+	}
 	const startedAt = Date.now();
 	const command = buildLiveSuiteCommand(config, targetName, suiteName, leaseSession?.livePrepDir);
 	writeCommand(suiteDir, command);
@@ -610,121 +691,29 @@ async function executeLiveSuite(config, targetName, suiteName, suiteDir, slug, l
 	const bundle = extractPlatformArtifactBundle(suiteDir, bundleTransport.stdout);
 	const liveArtifactDir = resolve(suiteDir, "artifacts");
 	mkdirSync(liveArtifactDir, { recursive: true });
-	const terminalAnsi = resolve(liveArtifactDir, "terminal.ansi");
-	const terminalTxt = resolve(liveArtifactDir, "terminal.txt");
-	let renderResult = { pngOk: false };
-	if (existsSync(terminalAnsi)) {
-		renderResult = await renderAll(terminalAnsi, liveArtifactDir, {
-			label: `${targetName}-${suiteName}`,
-			model: config.cursorModel,
-			mode: "agent",
-			sessionId: `${targetName}-${suiteName}`,
-		});
-	}
-
-	const statusPath = resolve(liveArtifactDir, "live-status.json");
-	const status = readJson(statusPath);
-	const terminalText = existsSync(terminalTxt) ? readFileSync(terminalTxt, "utf8") : "";
-	const jsonlPath = resolve(liveArtifactDir, "session.jsonl");
-	const jsonlRaw = existsSync(jsonlPath) ? readFileSync(jsonlPath, "utf8") : "";
+	const { terminalAnsi, terminalText, jsonlPath, jsonlRaw, renderResult, status, commandArgs } = await liveInputs(
+		liveArtifactDir,
+		targetName,
+		suiteName,
+		config,
+	);
 	const jsonlToolNames = collectJsonlToolNames(jsonlRaw);
 	const jsonlResults = collectJsonlToolResults(jsonlRaw);
 	const usageChecks = collectUsageChecks(jsonlRaw);
 	writeFileSync(resolve(liveArtifactDir, "jsonl-tool-names.json"), JSON.stringify([...jsonlToolNames].sort(), null, 2));
 	writeFileSync(resolve(liveArtifactDir, "jsonl-tool-results.json"), JSON.stringify(jsonlResults, null, 2));
-	const jsonlToolChecks = (scenario?.requiredJSONLTools ?? []).map(({ name }) => ({
-		id: `jsonl-tool-${name}`,
-		fn: () => jsonlToolNames.has(name),
-	}));
-	const jsonlResultChecks = (scenario?.requiredJSONLResults ?? []).map((requirement) => ({
-		id: `jsonl-result-${requirement.id}`,
-		fn: () => jsonlResults.some((result) => matchesJsonlResult(result, requirement)),
-	}));
-	const expectedJSONLResultToolOrder = scenario?.expectedJSONLResultToolOrder;
-	const jsonlResultOrderChecks = Array.isArray(expectedJSONLResultToolOrder)
-		? [
-				{
-					id: "jsonl-result-tool-order",
-					fn: () =>
-						jsonlResults.map((result) => result.toolName).join("\n") === expectedJSONLResultToolOrder.join("\n"),
-				},
-			]
-		: [];
+	const sessionChecks = jsonlChecks(scenario, jsonlToolNames, jsonlResults);
 	const bridgeDiagnostics = [
 		...collectBridgeDiagnostics(terminalText),
 		...collectBridgeDiagnosticFile(resolve(liveArtifactDir, "bridge-diagnostics.jsonl")),
 	];
 	writeFileSync(resolve(liveArtifactDir, "bridge-diagnostics.json"), JSON.stringify(bridgeDiagnostics, null, 2));
-	const bridgeDiagnosticChecks =
-		scenario?.requiredBridgeDiagnostics === "abort"
-			? [
-					{
-						id: "bridge-diagnostic-run-created",
-						fn: () => bridgeDiagnostics.some((event) => event.event === "run_created"),
-					},
-					{
-						id: "bridge-diagnostic-tools-exposed",
-						fn: () => bridgeDiagnostics.some((event) => event.event === "tools_exposed"),
-					},
-					{
-						id: "bridge-diagnostic-request-queued",
-						fn: () =>
-							bridgeDiagnostics.some((event) => event.event === "request_queued" && event.piToolName === "bash"),
-					},
-					{
-						id: "bridge-diagnostic-run-cancelled",
-						fn: () => bridgeDiagnostics.some((event) => event.event === "run_cancelled"),
-					},
-					{
-						id: "bridge-diagnostic-request-rejected",
-						fn: () =>
-							bridgeDiagnostics.some(
-								(event) =>
-									event.event === "request_rejected" &&
-									event.piToolName === "bash" &&
-									event.rejectionKind === "cancelled",
-							),
-					},
-				]
-			: scenario?.requiredBridgeDiagnostics
-				? [
-						{
-							id: "bridge-diagnostic-run-created",
-							fn: () => bridgeDiagnostics.some((event) => event.event === "run_created"),
-						},
-						{
-							id: "bridge-diagnostic-tools-exposed",
-							fn: () => bridgeDiagnostics.some((event) => event.event === "tools_exposed"),
-						},
-						{
-							id: "bridge-diagnostic-request-resolved",
-							fn: () => bridgeDiagnostics.some((event) => event.event === "request_resolved"),
-						},
-					]
-				: [];
-	const visualEvidenceSpecs = scenario?.visualEvidence ?? [];
-	const visualEvidence = await collectVisualEvidence({
-		htmlPath: resolve(liveArtifactDir, "terminal.html"),
-		pngPath: resolve(liveArtifactDir, "terminal.full.png"),
-		outDir: liveArtifactDir,
-		specs: visualEvidenceSpecs,
-	});
-	const cardChecks = assertRequiredCards(liveArtifactDir, visualEvidence.cards, scenario?.requiredCards ?? []);
-	const visualEvidenceResultChecks = visualEvidenceSpecs
-		.filter((spec) => spec.jsonlResultId)
-		.map((spec) => ({
-			id: `visual-jsonl-state-${spec.id}`,
-			fn: () => {
-				const visualItem = visualEvidence.items?.find((item) => item.id === spec.id);
-				const resultRequirement = scenario?.requiredJSONLResults?.find(
-					(requirement) => requirement.id === spec.jsonlResultId,
-				);
-				return (
-					visualItem?.ok === true &&
-					Boolean(resultRequirement && jsonlResults.some((result) => matchesJsonlResult(result, resultRequirement)))
-				);
-			},
-		}));
+	const bridgeDiagnosticChecks = bridgeChecks(bridgeDiagnostics, scenario.requiredBridgeDiagnostics);
+	const { visualEvidence, cardChecks, visualEvidenceResultChecks } = await visualChecks(
+		scenario,
+		liveArtifactDir,
+		jsonlResults,
+	);
 	const violations = [
 		...scanForSecrets(result.stdout + result.stderr + terminalText).map((violation) => ({
 			file: "process-output",
@@ -739,17 +728,18 @@ async function executeLiveSuite(config, targetName, suiteName, suiteDir, slug, l
 	}
 	const providerDebugFiles = findFiles(resolve(suiteDir, "cursor-sdk-events"));
 
+	/** @type {import("./assertions.mjs").Check[]} */
 	const checks = [
 		{ id: "live-exit-zero", fn: () => result.code === 0 },
 		bundleExtractedCheck("bundle-extracted", bundle),
 		{ id: "live-status-ok", fn: () => status?.ok === true },
 		{
 			id: "cursor-no-fast",
-			fn: () => readJson(resolve(liveArtifactDir, "pi-command.json"))?.args?.includes("--cursor-no-fast") === true,
+			fn: () => commandArgs.includes("--cursor-no-fast"),
 		},
 		{
 			id: "cursor-model",
-			fn: () => readJson(resolve(liveArtifactDir, "pi-command.json"))?.args?.includes(config.cursorModel) === true,
+			fn: () => commandArgs.includes(config.cursorModel),
 		},
 		{ id: "terminal-ansi", fn: () => existsSync(terminalAnsi) && readFileSync(terminalAnsi).length > 0 },
 		{ id: "terminal-text", fn: () => terminalText.length > 0 },
@@ -768,12 +758,12 @@ async function executeLiveSuite(config, targetName, suiteName, suiteDir, slug, l
 			: []),
 		{
 			id: "final-marker",
-			fn: () => (scenario?.finalMarker ? status?.observation === "evidence-observed" : status?.ok === true),
-			error: `live-status.json observation: ${status?.observation ?? "not recorded"}`,
+			fn: () => (nonEmpty(scenario.finalMarker) ? status?.observation === "evidence-observed" : status?.ok === true),
+			error: `live-status.json observation: ${nonEmpty(status?.observation) ? status.observation : "not recorded"}`,
 		},
 		{
 			id: "pi-exit",
-			fn: () => status?.ptyExit?.kind === "exited",
+			fn: () => isRecord(status?.ptyExit) && status.ptyExit.kind === "exited",
 			error: `live-status.json ptyExit: ${JSON.stringify(status?.ptyExit ?? null)}`,
 		},
 		...(suiteName === "cursor-abort-cleanup"
@@ -781,13 +771,11 @@ async function executeLiveSuite(config, targetName, suiteName, suiteDir, slug, l
 			: []),
 		{ id: "no-secrets", fn: () => violations.length === 0 },
 		...cardChecks.map((check) => ({ id: check.id, fn: () => check.ok })),
-		...jsonlToolChecks,
-		...jsonlResultChecks,
-		...jsonlResultOrderChecks,
+		...sessionChecks,
 		...bridgeDiagnosticChecks,
-		...(visualEvidence.checks ?? []).map((check) => ({
+		...visualEvidence.checks.map((check) => ({
 			id: check.id,
-			fn: () => check.ok === true,
+			fn: () => check.ok,
 			error: check.error,
 		})),
 		...visualEvidenceResultChecks,
@@ -846,25 +834,148 @@ async function executeLiveSuite(config, targetName, suiteName, suiteDir, slug, l
 	return { ok: assertions.ok, suiteDir, assertions };
 }
 
+/**
+ * @param {string} liveArtifactDir
+ * @param {string} targetName
+ * @param {string} suiteName
+ * @param {SmokeConfig} config
+ */
+async function liveInputs(liveArtifactDir, targetName, suiteName, config) {
+	const terminalAnsi = resolve(liveArtifactDir, "terminal.ansi");
+	const terminalTxt = resolve(liveArtifactDir, "terminal.txt");
+	let renderResult = { pngOk: false };
+	if (existsSync(terminalAnsi)) {
+		renderResult = await renderAll(terminalAnsi, liveArtifactDir, {
+			label: `${targetName}-${suiteName}`,
+			model: config.cursorModel ?? "cursor/grok-4.6",
+			mode: "agent",
+			sessionId: `${targetName}-${suiteName}`,
+		});
+	}
+
+	const statusPath = resolve(liveArtifactDir, "live-status.json");
+	const status = loadJsonRecord(statusPath);
+	const args = loadJsonRecord(resolve(liveArtifactDir, "pi-command.json"))?.args;
+	const commandArgs = isList(args) ? args : [];
+	const terminalText = existsSync(terminalTxt) ? readFileSync(terminalTxt, "utf8") : "";
+	const jsonlPath = resolve(liveArtifactDir, "session.jsonl");
+	const jsonlRaw = existsSync(jsonlPath) ? readFileSync(jsonlPath, "utf8") : "";
+	return { terminalAnsi, terminalText, jsonlPath, jsonlRaw, renderResult, status, commandArgs };
+}
+/**
+ * @param {SmokeConfig} config
+ * @param {string} targetName
+ * @param {string} suiteName
+ * @param {string} [prepDir]
+ */
 function buildLiveSuiteCommand(config, targetName, suiteName, prepDir) {
 	const model = config.cursorModel ?? "cursor/grok-4.6";
 	const packageName = config.packageName ?? "pi-cursor-sdk";
-	const prepArgs = prepDir ? ` --prep-dir ${shellQuote(prepDir)}` : "";
+	const prepArgs = prepDir !== undefined && prepDir.length > 0 ? ` --prep-dir ${shellQuote(prepDir)}` : "";
 
 	return `node scripts/platform-smoke/live-suite-runner.mjs --suite ${shellQuote(suiteName)} --target ${shellQuote(targetName)} --model ${shellQuote(model)} --package-name ${shellQuote(packageName)}${prepArgs}`;
 }
 
-function readJson(path) {
-	try {
-		return JSON.parse(readFileSync(path, "utf8"));
-	} catch {
-		return undefined;
+/**
+ * @param {Record<string,unknown>[]} events
+ * @param {Scenario["requiredBridgeDiagnostics"]} required
+ */
+function bridgeChecks(events, required) {
+	if (required !== true && required !== "abort") {
+		return [];
 	}
+	const checks = [
+		{ id: "bridge-diagnostic-run-created", fn: () => events.some((event) => event.event === "run_created") },
+		{ id: "bridge-diagnostic-tools-exposed", fn: () => events.some((event) => event.event === "tools_exposed") },
+	];
+	if (required === "abort") {
+		checks.push(
+			{
+				id: "bridge-diagnostic-request-queued",
+				fn: () => events.some((event) => event.event === "request_queued" && event.piToolName === "bash"),
+			},
+			{ id: "bridge-diagnostic-run-cancelled", fn: () => events.some((event) => event.event === "run_cancelled") },
+			{
+				id: "bridge-diagnostic-request-rejected",
+				fn: () =>
+					events.some(
+						(event) =>
+							event.event === "request_rejected" && event.piToolName === "bash" && event.rejectionKind === "cancelled",
+					),
+			},
+		);
+	} else {
+		checks.push({
+			id: "bridge-diagnostic-request-resolved",
+			fn: () => events.some((event) => event.event === "request_resolved"),
+		});
+	}
+	return checks;
 }
-
+/**
+ * @param {Scenario} scenario
+ * @param {Set<string>} jsonlToolNames
+ * @param {ReturnType<typeof collectJsonlToolResults>} jsonlResults
+ */
+function jsonlChecks(scenario, jsonlToolNames, jsonlResults) {
+	const jsonlToolChecks = (scenario.requiredJSONLTools ?? []).map(({ name }) => ({
+		id: `jsonl-tool-${name}`,
+		fn: () => jsonlToolNames.has(name),
+	}));
+	const jsonlResultChecks = (scenario.requiredJSONLResults ?? []).map((requirement) => ({
+		id: `jsonl-result-${String(requirement.id)}`,
+		fn: () => jsonlResults.some((result) => matchesJsonlResult(result, requirement)),
+	}));
+	const expectedJSONLResultToolOrder = scenario.expectedJSONLResultToolOrder;
+	const jsonlResultOrderChecks = Array.isArray(expectedJSONLResultToolOrder)
+		? [
+				{
+					id: "jsonl-result-tool-order",
+					fn: () =>
+						jsonlResults.map((result) => result.toolName).join("\n") === expectedJSONLResultToolOrder.join("\n"),
+				},
+			]
+		: [];
+	return [...jsonlToolChecks, ...jsonlResultChecks, ...jsonlResultOrderChecks];
+}
+/**
+ * @param {Scenario} scenario
+ * @param {string} liveArtifactDir
+ * @param {ReturnType<typeof collectJsonlToolResults>} jsonlResults
+ */
+async function visualChecks(scenario, liveArtifactDir, jsonlResults) {
+	const visualEvidenceSpecs = scenario.visualEvidence ?? [];
+	const visualEvidence = await collectVisualEvidence({
+		htmlPath: resolve(liveArtifactDir, "terminal.html"),
+		pngPath: resolve(liveArtifactDir, "terminal.full.png"),
+		outDir: liveArtifactDir,
+		specs: visualEvidenceSpecs,
+	});
+	const cardChecks = assertRequiredCards(liveArtifactDir, visualEvidence.cards, scenario.requiredCards ?? []);
+	const visualEvidenceResultChecks = visualEvidenceSpecs
+		.filter((spec) => Boolean(spec.jsonlResultId))
+		.map((spec) => ({
+			id: `visual-jsonl-state-${String(spec.id)}`,
+			fn: () => {
+				const visualItem = visualEvidence.items.find((item) => item.id === spec.id);
+				const resultRequirement = scenario.requiredJSONLResults?.find(
+					(requirement) => requirement.id === spec.jsonlResultId,
+				);
+				return (
+					visualItem?.ok === true &&
+					Boolean(resultRequirement && jsonlResults.some((result) => matchesJsonlResult(result, resultRequirement)))
+				);
+			},
+		}));
+	return { visualEvidence, cardChecks, visualEvidenceResultChecks };
+}
+/** @param {string} root */
 function findFiles(root) {
+	/** @type {string[]} */
 	const files = [];
+	/** @param {string} dir */
 	function visit(dir) {
+		/** @type {import("node:fs").Dirent[]} */
 		let entries;
 		try {
 			entries = readdirSync(dir, { withFileTypes: true });
@@ -884,27 +995,22 @@ function findFiles(root) {
 	return files;
 }
 
+/** @param {string} path */
 function collectBridgeDiagnosticFile(path) {
+	/** @type {string} */
 	let raw;
 	try {
 		raw = readFileSync(path, "utf8");
 	} catch {
 		return [];
 	}
-	const events = [];
-	for (const line of raw.split(/\r?\n/)) {
-		if (!line.trim()) {
-			continue;
-		}
-		try {
-			events.push(JSON.parse(line));
-		} catch {}
-	}
-	return events;
+	return [...jsonlRecords(raw)];
 }
 
+/** @param {string} terminalText */
 function collectBridgeDiagnostics(terminalText) {
 	const prefix = "[pi-cursor-sdk:bridge] ";
+	/** @type {Record<string,unknown>[]} */
 	const events = [];
 	for (const line of terminalText.split(/\r?\n/)) {
 		const index = line.indexOf(prefix);
@@ -912,28 +1018,18 @@ function collectBridgeDiagnostics(terminalText) {
 			continue;
 		}
 		const jsonText = line.slice(index + prefix.length).trim();
-		try {
-			events.push(JSON.parse(jsonText));
-		} catch {}
+		events.push(...jsonlRecords(jsonText));
 	}
 	return events;
 }
 
+/** @param {string} jsonlRaw */
 function collectUsageChecks(jsonlRaw) {
 	let seen = false;
 	let nonNegative = true;
-	for (const line of jsonlRaw.split(/\r?\n/)) {
-		if (!line.trim()) {
-			continue;
-		}
-		let event;
-		try {
-			event = JSON.parse(line);
-		} catch {
-			continue;
-		}
-		const usage = event?.message?.usage;
-		if (!usage || typeof usage !== "object") {
+	for (const message of jsonlMessages(jsonlRaw)) {
+		const usage = message.usage;
+		if (!isRecord(usage)) {
 			continue;
 		}
 		seen = true;
@@ -942,29 +1038,14 @@ function collectUsageChecks(jsonlRaw) {
 				nonNegative = false;
 			}
 		}
-		if (typeof usage.cacheRead === "number" && usage.cacheRead < 0) {
-			nonNegative = false;
-		}
-		if (typeof usage.cacheWrite === "number" && usage.cacheWrite < 0) {
-			nonNegative = false;
-		}
 	}
 	return { seen, nonNegative };
 }
 
+/** @param {string} jsonlRaw */
 export function hasAbortSuccessClaim(jsonlRaw) {
-	for (const line of jsonlRaw.split(/\r?\n/)) {
-		if (!line.trim()) {
-			continue;
-		}
-		let event;
-		try {
-			event = JSON.parse(line);
-		} catch {
-			continue;
-		}
-		const message = event?.message;
-		if (message?.role !== "assistant") {
+	for (const message of jsonlMessages(jsonlRaw)) {
+		if (message.role !== "assistant") {
 			continue;
 		}
 		const text = extractFinalTextContent(message.content);
@@ -975,85 +1056,37 @@ export function hasAbortSuccessClaim(jsonlRaw) {
 	return false;
 }
 
+/** @param {string} jsonlRaw */
 function collectJsonlToolNames(jsonlRaw) {
+	/** @type {Set<string>} */
 	const names = new Set();
-	for (const line of jsonlRaw.split(/\r?\n/)) {
-		if (!line.trim()) {
-			continue;
-		}
-		let event;
-		try {
-			event = JSON.parse(line);
-		} catch {
-			continue;
-		}
-		const message = event?.message;
-		if (typeof message?.toolName === "string") {
+	for (const message of jsonlMessages(jsonlRaw)) {
+		if (typeof message.toolName === "string") {
 			names.add(message.toolName);
 		}
-		for (const block of message?.content ?? []) {
-			if (typeof block?.name === "string") {
+		for (const block of isList(message.content) ? message.content : []) {
+			if (!isRecord(block)) {
+				continue;
+			}
+			if (typeof block.name === "string") {
 				names.add(block.name);
 			}
-			if (typeof block?.details?.sourceToolName === "string") {
-				names.add(block.details.sourceToolName);
-			}
+			addSourceTool(names, block);
 		}
-		if (typeof message?.details?.sourceToolName === "string") {
-			names.add(message.details.sourceToolName);
-		}
+		addSourceTool(names, message);
 	}
 	return names;
 }
-
-function collectJsonlToolResults(jsonlRaw) {
-	const results = [];
-	for (const line of jsonlRaw.split(/\r?\n/)) {
-		if (!line.trim()) {
-			continue;
-		}
-		let event;
-		try {
-			event = JSON.parse(line);
-		} catch {
-			continue;
-		}
-		const message = event?.message;
-		if (message?.role !== "toolResult" || typeof message.toolName !== "string") {
-			continue;
-		}
-		const contentText = extractContentText(message.content);
-		results.push({
-			toolName: message.toolName,
-			isError: message.isError === true,
-			sourceToolName: message.details?.sourceToolName,
-			path: message.details?.path,
-			contentText,
-		});
+/**
+ * @param {Set<string>} names
+ * @param {Record<string,unknown>} entry
+ */
+function addSourceTool(names, entry) {
+	if (isRecord(entry.details) && typeof entry.details.sourceToolName === "string") {
+		names.add(entry.details.sourceToolName);
 	}
-	return results;
 }
-
-function matchesJsonlResult(result, requirement) {
-	if (requirement.toolName && result.toolName !== requirement.toolName) {
-		return false;
-	}
-	if (requirement.sourceToolName && result.sourceToolName !== requirement.sourceToolName) {
-		return false;
-	}
-	if (typeof requirement.isError === "boolean" && result.isError !== requirement.isError) {
-		return false;
-	}
-	const haystack = `${result.contentText}\n${result.path ?? ""}`;
-	if (requirement.contains && !haystack.includes(requirement.contains)) {
-		return false;
-	}
-	if (requirement.pattern && !new RegExp(requirement.pattern, requirement.flags ?? "i").test(haystack)) {
-		return false;
-	}
-	return true;
-}
-
+/** @param {string} value */
 function shellQuote(value) {
-	return `'${String(value).replace(/'/g, `'\\''`)}'`;
+	return `'${value.replace(/'/g, `'\\''`)}'`;
 }

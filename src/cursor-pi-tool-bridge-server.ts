@@ -58,7 +58,7 @@ async function closeServers(servers: readonly HttpServer[]): Promise<void> {
 					}
 				};
 				const closeTimer = setTimeout(() => settle(), HTTP_SERVER_CLOSE_GRACE_MS);
-				closeTimer.unref?.();
+				closeTimer.unref();
 				server.close((error) => settle(error ?? undefined));
 				server.closeIdleConnections();
 				server.closeAllConnections();
@@ -227,22 +227,27 @@ export class CursorPiToolBridgeRegistry implements CursorPiToolBridge {
 		]);
 		const app = createMcpHonoApp({ host: LOOPBACK_HOST });
 		app.all("*", (context) => {
-			const parsedBody = (context as typeof context & { get(key: "parsedBody"): unknown }).get("parsedBody");
+			const parsedBody = asRecord(context.var)?.parsedBody;
 			return this.handleHttpRequest(context.req.raw, parsedBody);
 		});
 		const listener = getRequestListener(app.fetch, { overrideGlobalObjects: false });
-		const attempts = range
-			? range.last - range.first + 1
-			: advertisedHost === "localhost"
-				? EPHEMERAL_BIND_ATTEMPTS
-				: 1;
+		const createListener = (): HttpServer =>
+			createServer((request, response) => {
+				listener(request, response).catch(() => response.destroy());
+			});
+		const ephemeralAttempts = advertisedHost === "localhost" ? EPHEMERAL_BIND_ATTEMPTS : 1;
+		const attempts = range ? range.last - range.first + 1 : ephemeralAttempts;
 		for (let attempt = 0; attempt < attempts; attempt += 1) {
-			const servers: [HttpServer, ...HttpServer[]] = [createServer(listener)];
+			const servers: [HttpServer, ...HttpServer[]] = [createListener()];
 			try {
 				await listenOnce(servers[0], range ? range.first + attempt : 0);
 				if (advertisedHost === "localhost") {
-					const port = (servers[0].address() as AddressInfo).port;
-					const ipv6 = createServer(listener);
+					const address = servers[0].address();
+					if (address === null || typeof address === "string") {
+						throw new Error("Cursor pi tool bridge HTTP server is not listening");
+					}
+					const { port } = address;
+					const ipv6 = createListener();
 					servers.push(ipv6);
 					// Own both explicit loopbacks before publishing any tokenized URL.
 					await listenOnce(ipv6, port, "::1");

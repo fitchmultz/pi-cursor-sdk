@@ -1,16 +1,16 @@
 import { hash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Context, ToolResultMessage } from "@earendil-works/pi-ai";
-import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
+import { isSpecType, type CallToolResult, type Tool } from "@modelcontextprotocol/server";
 import { buildCursorPiBridgeMcpToolDescription, CURSOR_PI_BRIDGE_MCP_TOOL_PREFIX } from "./cursor-bridge-contract.js";
 import { isNonImageMediaType } from "./cursor-pi-context.js";
 import type { CursorPiBridgeToolDefinition, CursorPiMcpInputSchema } from "./cursor-pi-tool-bridge-types.js";
 import { asRecord, getString, stringifyUnknown } from "./cursor-record-utils.js";
 
 export function normalizeMcpInputSchema(schema: unknown): CursorPiMcpInputSchema {
-	const record = asRecord(schema);
-	if (record?.type === "object") {
-		return record as CursorPiMcpInputSchema;
+	const tool = { name: "pi", inputSchema: schema };
+	if (isSpecType.Tool(tool)) {
+		return tool.inputSchema;
 	}
 	return { type: "object", properties: {} };
 }
@@ -29,7 +29,7 @@ function sanitizeMcpToolNameStem(toolName: string): string {
 		.trim()
 		.replace(/[^A-Za-z0-9_-]+/g, "_")
 		.replace(/^_+|_+$/g, "");
-	return stem || "tool";
+	return stem === "" ? "tool" : stem;
 }
 
 export function stableNameHash(value: string): string {
@@ -89,12 +89,12 @@ export function convertPiContentToMcpContent(content: unknown): CallToolResult["
 			mcpContent.push({ type: "image", data: record.data, mimeType: record.mimeType });
 			continue;
 		}
-		if (record && isNonImageMediaType(record.type)) {
+		if (typeof record?.type === "string" && isNonImageMediaType(record.type)) {
 			const metadata = ["mimeType", "filename", "note"]
 				.map((key) => getString(record, key))
 				.filter(Boolean)
 				.join(", ");
-			mcpContent.push({ type: "text", text: `[${record.type} omitted${metadata ? `: ${metadata}` : ""}]` });
+			mcpContent.push({ type: "text", text: `[${record.type} omitted${metadata !== "" ? `: ${metadata}` : ""}]` });
 			continue;
 		}
 		mcpContent.push({ type: "text", text: stringifyUnknown(block) });

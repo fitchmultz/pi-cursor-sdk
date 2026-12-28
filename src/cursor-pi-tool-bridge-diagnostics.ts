@@ -12,7 +12,9 @@ export function resolveCursorPiToolBridgeDebugEnabled(env: Record<string, string
 }
 
 function createCursorMcpCallDiagnosticId(cursorMcpCallId: string | undefined): string | undefined {
-	return cursorMcpCallId ? `cursor-mcp-call-${stableNameHash(cursorMcpCallId)}` : undefined;
+	return cursorMcpCallId !== undefined && cursorMcpCallId !== ""
+		? `cursor-mcp-call-${stableNameHash(cursorMcpCallId)}`
+		: undefined;
 }
 
 type CursorPiToolBridgeSkippedReason = "disabled" | "no_exposed_tools";
@@ -203,7 +205,7 @@ export function writeCursorPiToolBridgeDiagnostic(
 	}
 	const serialized = serializeCursorPiToolBridgeDiagnostic(event);
 	const debugFile = env[CURSOR_PI_TOOL_BRIDGE_DEBUG_FILE_ENV];
-	if (debugFile) {
+	if (debugFile !== undefined && debugFile !== "") {
 		try {
 			appendFileSync(debugFile, `${JSON.stringify(serialized)}\n`);
 		} catch {

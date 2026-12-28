@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
 	__testUtils,
 	installCursorSdkOutputFilter,
@@ -9,6 +9,11 @@ import {
 import { prepareInstalledBootstrapEmitters } from "./helpers/cursor-sdk-bootstrap.js";
 import { collectOutput } from "./helpers/process-output.js";
 
+import type * as OutputFilterModule from "../shared/cursor-sdk-output-filter.mjs";
+
+function ownWriteMethod(stream: NodeJS.WriteStream): unknown {
+	return Object.getOwnPropertyDescriptor(stream, "write")?.value;
+}
 describe("Cursor SDK process output filter lifetime", () => {
 	it.each([false, true])("shares published v1 leases and Bun cleanup across versions (mirrored=%s)", (mirrored) => {
 		const moduleUrl = new URL("../shared/cursor-sdk-output-filter.mjs", import.meta.url).href;
@@ -28,6 +33,12 @@ describe("Cursor SDK process output filter lifetime", () => {
 			const log = console.log = console.warn = message => calls.push(message);
 			const noise = "18:05:57.959 INFO  CursorPluginsAgentSkillsService load completed";
 			const stdoutWrite = process.stdout.write, stderrWrite = process.stderr.write;
+			let currentWrite = stdoutWrite;
+			Object.defineProperty(process.stdout, "write", {
+				configurable: false,
+				get: () => currentWrite,
+				set: value => { currentWrite = value; },
+			});
 
 			// A published process lease already owns both writes. Its sinks have no console API.
 			v1.installs = 1;
@@ -59,6 +70,12 @@ describe("Cursor SDK process output filter lifetime", () => {
 			assert.equal(process.stderr.write, stderrWrite);
 			assert.equal(console.log, log);
 			assert.deepEqual(calls.slice(-2), ["restore", "restore"]);
+
+			// Restoring the accessor descriptor alone would leave its backing value filtered.
+			const releaseAccessor = filter.installCursorSdkOutputFilter();
+			assert.notEqual(process.stdout.write, stdoutWrite);
+			releaseAccessor();
+			assert.equal(process.stdout.write, stdoutWrite);
 
 			// Now the current copy installs first, and the published copy releases last.
 			const releaseCurrent = filter.installCursorSdkOutputFilter();
@@ -132,37 +149,42 @@ describe("Cursor SDK process output filter lifetime", () => {
 	it("shares one sink and async ownership across reevaluation, temporary leases and reload gaps", async () => {
 		const bindSdk = await prepareInstalledBootstrapEmitters();
 		const output = collectOutput();
-		const original = { stdout: process.stdout.write, stderr: process.stderr.write };
+		const original = { stdout: ownWriteMethod(process.stdout), stderr: ownWriteMethod(process.stderr) };
 		const listeners = { beforeExit: process.listenerCount("beforeExit"), exit: process.listenerCount("exit") };
 		let releaseTurn: (() => void) | undefined;
 		try {
 			const sdk = await bindSdk(false);
 			installCursorSdkProcessOutputFilter(); // extension initialization, before any turn
-			const filtered = process.stdout.write;
+			const filtered = ownWriteMethod(process.stdout);
 			installCursorSdkProcessOutputFilter(); // another extension/session
-			expect(process.stdout.write).toBe(filtered);
+			expect(ownWriteMethod(process.stdout)).toBe(filtered);
 			expect(process.listenerCount("beforeExit")).toBe(listeners.beforeExit + 1);
 			expect(process.listenerCount("exit")).toBe(listeners.exit + 1);
 			// A distinct native module evaluation must reuse the full process state,
 			// including ALS scopes, not just a flag pointing at old stream wrappers.
-			const fresh = (await import(
-				/* @vite-ignore */ new URL("../shared/cursor-sdk-output-filter.mjs?lifetime-contract", import.meta.url).href
-			)) as typeof import("../shared/cursor-sdk-output-filter.mjs");
+			const fresh = await vi.importActual<typeof OutputFilterModule>(
+				new URL("../shared/cursor-sdk-output-filter.mjs?lifetime-contract", import.meta.url).href,
+			);
 			expect(fresh.installCursorSdkProcessOutputFilter).not.toBe(installCursorSdkProcessOutputFilter);
 			fresh.installCursorSdkProcessOutputFilter();
-			expect(process.stdout.write).toBe(filtered);
+			expect(ownWriteMethod(process.stdout)).toBe(filtered);
 			expect(process.listenerCount("beforeExit")).toBe(listeners.beforeExit + 1);
 			releaseTurn = fresh.installCursorSdkOutputFilter();
-			sdk.completion(sdk.completions[0]!);
+			const firstCompletion = sdk.completions[0];
+			const secondCompletion = sdk.completions[1];
+			if (firstCompletion === undefined || secondCompletion === undefined) {
+				throw new Error("Expected two installed SDK bootstrap completions");
+			}
+			sdk.completion(firstCompletion);
 			releaseTurn();
 			// No active provider/session lease: this is the asynchronous interval
 			// between old shutdown and replacement initialization, or failed reload.
-			await new Promise<void>((resolve) =>
+			await new Promise<void>((resolve) => {
 				setImmediate(() => {
-					sdk.completion(sdk.completions[1]!);
+					sdk.completion(secondCompletion);
 					resolve();
-				}),
-			);
+				});
+			});
 			expect(output.stdout).toEqual([]);
 			const notices: string[] = [];
 			await fresh.withCursorSdkOutputNoticeHandler(
@@ -181,13 +203,13 @@ describe("Cursor SDK process output filter lifetime", () => {
 				process.stdout.write("creation-only mute\n");
 			});
 			expect(output.stdout).toEqual([]);
-			const detached = Promise.withResolvers<void>();
+			const detached = Promise.withResolvers<undefined>();
 			const detachedSuppression: boolean[] = [];
 			await fresh.suppressCursorSdkOutput(async () => {
 				setImmediate(() => {
 					detachedSuppression.push(isCursorSdkOutputSuppressed());
 					process.stdout.write("VISIBLE detached warning after creation\n");
-					detached.resolve();
+					detached.resolve(undefined);
 				});
 				process.stdout.write("still inside creation\n");
 				await Promise.resolve();
@@ -204,14 +226,17 @@ describe("Cursor SDK process output filter lifetime", () => {
 			releaseTurn = installCursorSdkOutputFilter();
 			process.stdout.write("18:05:");
 			fresh.__testUtils.resetProcessOutputFilter();
-			expect(process.stdout.write).toBe(filtered); // temporary owner still active
+			expect(ownWriteMethod(process.stdout)).toBe(filtered); // temporary owner still active
 			releaseTurn();
-			expect(process.stdout.write).toBe(original.stdout);
-			expect(process.stderr.write).toBe(original.stderr);
+			expect(ownWriteMethod(process.stdout)).toBe(original.stdout);
+			expect(ownWriteMethod(process.stderr)).toBe(original.stderr);
 			expect(Buffer.concat(output.stdout).toString()).toBe("18:05:");
 			expect(process.listenerCount("beforeExit")).toBe(listeners.beforeExit);
 			expect(process.listenerCount("exit")).toBe(listeners.exit);
-			filtered.call(process.stdout, "VISIBLE retained delegate\n");
+			if (typeof filtered !== "function") {
+				throw new Error("Expected filtered stdout.write function");
+			}
+			Reflect.apply(filtered, process.stdout, ["VISIBLE retained delegate\n"]);
 			expect(Buffer.concat(output.stdout).toString()).toBe("18:05:VISIBLE retained delegate\n");
 		} finally {
 			releaseTurn?.();

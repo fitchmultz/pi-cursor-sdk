@@ -13,22 +13,16 @@ export function registerCursorAgentsContextDedup(pi: CursorAgentsContextExtensio
 	registerCursorModelLifecycle(pi, {
 		beforeAgentStart: (event, ctx) => {
 			if (!isCursorModel(ctx.model)) {
-				return undefined;
+				return;
 			}
 			const runtime = resolveEffectiveCursorConfigForContext(ctx).runtime.value;
 			const options = event.systemPromptOptions;
 			if (canEditSystemPromptOptions(options)) {
-				const filtered = filterCursorAgentsContextFiles(
-					ctx.model,
-					options.contextFiles ?? [],
-					ctx.cwd,
-					undefined,
-					runtime,
-				);
+				const filtered = filterCursorAgentsContextFiles(ctx.model, options.contextFiles, ctx.cwd, undefined, runtime);
 				if (filtered) {
 					options.contextFiles = filtered;
 				}
-				return undefined;
+				return;
 			}
 			const resolved = resolveCursorFacingSystemPrompt(
 				event.systemPrompt,
@@ -39,7 +33,7 @@ export function registerCursorAgentsContextDedup(pi: CursorAgentsContextExtensio
 				ctx.cwd,
 			);
 			if (resolved === event.systemPrompt) {
-				return undefined;
+				return;
 			}
 			return { systemPrompt: resolved };
 		},

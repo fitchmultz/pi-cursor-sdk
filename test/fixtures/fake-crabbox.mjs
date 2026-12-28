@@ -4,7 +4,7 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync, wr
 import { basename, dirname, join } from "node:path";
 
 // Node has already resolved the subcommand into the main-module path argv[1].
-const subcommand = basename(process.argv[1]);
+const subcommand = basename(process.argv[1] ?? "");
 const args = process.argv.slice(2);
 const id = args.includes("--id") ? args[args.indexOf("--id") + 1] : undefined;
 const {
@@ -17,14 +17,18 @@ const {
 	FAKE_CRABBOX_SUITE_STDOUT,
 } = process.env;
 // A directory at `name` (relative to each suite directory under root) makes the host's next write of that artifact fail.
+/**
+ * @param {string} root
+ * @param {string} name
+ */
 function breakSuiteArtifact(root, name) {
-	for (const entry of readdirSync(root, { recursive: true })) {
+	for (const entry of readdirSync(root, { recursive: true, encoding: "utf8" })) {
 		if (basename(entry) === "command.txt") {
 			mkdirSync(join(root, dirname(entry), name), { recursive: true });
 		}
 	}
 }
-if (FAKE_CRABBOX_CALLS) {
+if (FAKE_CRABBOX_CALLS !== undefined && FAKE_CRABBOX_CALLS !== "") {
 	appendFileSync(FAKE_CRABBOX_CALLS, `${JSON.stringify({ subcommand, id })}\n`);
 }
 if (subcommand === "warmup") {
@@ -38,24 +42,30 @@ if (subcommand === "warmup") {
 }
 if (subcommand === "stop") {
 	// The stop's recorder is the owning suite's directory or its target session's sibling lease-cleanup directory.
-	if (FAKE_CRABBOX_BREAK_STOP_STDOUT_IN) {
+	if (FAKE_CRABBOX_BREAK_STOP_STDOUT_IN !== undefined && FAKE_CRABBOX_BREAK_STOP_STDOUT_IN !== "") {
 		breakSuiteArtifact(
 			FAKE_CRABBOX_BREAK_STOP_STDOUT_IN,
-			join("..", FAKE_CRABBOX_BREAK_STOP_STDOUT_OF, "crabbox.stop.stdout.txt"),
+			join("..", FAKE_CRABBOX_BREAK_STOP_STDOUT_OF ?? "", "crabbox.stop.stdout.txt"),
 		);
 	}
 	process.exit(Number(FAKE_CRABBOX_STOP_EXIT ?? 0));
 }
 
-if (FAKE_CRABBOX_BREAK_SUITE_STDOUT_IN) {
+if (FAKE_CRABBOX_BREAK_SUITE_STDOUT_IN !== undefined && FAKE_CRABBOX_BREAK_SUITE_STDOUT_IN !== "") {
 	breakSuiteArtifact(FAKE_CRABBOX_BREAK_SUITE_STDOUT_IN, "crabbox.stdout.txt");
 }
 const capture = args.indexOf("--capture-stdout");
 // FAKE_CRABBOX_SUITE_STDOUT names a file holding the remote suite's full stdout, such as its artifact bundle.
 if (capture !== -1) {
+	const capturePath = args[capture + 1];
+	if (capturePath === undefined || capturePath === "") {
+		throw new Error("Missing --capture-stdout target path");
+	}
 	writeFileSync(
-		args[capture + 1],
-		FAKE_CRABBOX_SUITE_STDOUT ? readFileSync(FAKE_CRABBOX_SUITE_STDOUT) : `FAKE_CRABBOX_ARGS=${JSON.stringify(args)}\n`,
+		capturePath,
+		FAKE_CRABBOX_SUITE_STDOUT !== undefined && FAKE_CRABBOX_SUITE_STDOUT !== ""
+			? readFileSync(FAKE_CRABBOX_SUITE_STDOUT)
+			: `FAKE_CRABBOX_ARGS=${JSON.stringify(args)}\n`,
 	);
 }
 writeSync(1, "terminal output truncated by Crabbox\n");

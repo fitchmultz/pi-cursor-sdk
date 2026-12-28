@@ -21,29 +21,105 @@ import { parse } from "yaml";
 import { FALLBACK_MODEL_ITEMS } from "../src/cursor-fallback-models.generated.js";
 import { resolveInstalledPackageRoot } from "./helpers/installed-package.js";
 
-const require = createRequire(import.meta.url);
-const packageJson = require("../package.json") as {
+interface PackageJsonShape {
 	version: string;
 	files: string[];
 	dependencies: Record<string, string>;
 	devDependencies: Record<string, string>;
 	peerDependencies: Record<string, string>;
 	bundledDependencies?: string[];
-	overrides?: Record<string, string | Record<string, string>>;
-};
-const packageLock = require("../package-lock.json") as {
+}
+
+interface PackageLockEntry {
+	version?: string;
+	resolved?: unknown;
+	dev?: boolean;
+	dependencies?: Record<string, string>;
+}
+
+interface PackageLockShape {
 	version: string;
-	packages: Record<
-		string,
-		{
-			version?: string;
-			resolved?: string;
-			dev?: boolean;
-			dependencies?: Record<string, string>;
-			bundleDependencies?: boolean | string[];
+	packages: Record<string, PackageLockEntry>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null;
+}
+
+function asStringRecord(value: unknown, label: string): Record<string, string> {
+	if (!isRecord(value)) {
+		throw new Error(`Expected record for ${label}`);
+	}
+	const out: Record<string, string> = {};
+	for (const [k, v] of Object.entries(value)) {
+		if (typeof v !== "string") {
+			throw new Error(`Expected string for ${label}.${k}`);
 		}
-	>;
-};
+		out[k] = v;
+	}
+	return out;
+}
+
+function asOptionalStringRecord(value: unknown, label: string): Record<string, string> | undefined {
+	return value === undefined ? undefined : asStringRecord(value, label);
+}
+
+function asStringArray(value: unknown, label: string): string[] {
+	if (!Array.isArray(value) || !value.every((item): item is string => typeof item === "string")) {
+		throw new Error(`Expected string array for ${label}`);
+	}
+	return value;
+}
+
+function readJsonRecord(filePath: string): Record<string, unknown> {
+	const parsed: unknown = JSON.parse(readFileSync(filePath, "utf8"));
+	if (!isRecord(parsed)) {
+		throw new Error(`Expected JSON object in ${filePath}`);
+	}
+	return parsed;
+}
+
+function readPackageJson(): PackageJsonShape {
+	const raw = readJsonRecord(join(process.cwd(), "package.json"));
+	if (typeof raw.version !== "string") {
+		throw new Error("Expected package.json version string");
+	}
+	return {
+		version: raw.version,
+		files: asStringArray(raw.files, "package.json files"),
+		dependencies: asStringRecord(raw.dependencies, "package.json dependencies"),
+		devDependencies: asStringRecord(raw.devDependencies, "package.json devDependencies"),
+		peerDependencies: asStringRecord(raw.peerDependencies, "package.json peerDependencies"),
+		...(raw.bundledDependencies !== undefined
+			? { bundledDependencies: asStringArray(raw.bundledDependencies, "package.json bundledDependencies") }
+			: {}),
+	};
+}
+
+function readPackageLock(): PackageLockShape {
+	const raw = readJsonRecord(join(process.cwd(), "package-lock.json"));
+	if (typeof raw.version !== "string" || !isRecord(raw.packages)) {
+		throw new Error("Expected package-lock.json version and packages");
+	}
+	const packages: Record<string, PackageLockEntry> = {};
+	for (const [key, entry] of Object.entries(raw.packages)) {
+		if (!isRecord(entry)) {
+			continue;
+		}
+		const dependencies = asOptionalStringRecord(entry.dependencies, `package-lock ${key}.dependencies`);
+		packages[key] = {
+			...(typeof entry.version === "string" ? { version: entry.version } : {}),
+			resolved: entry.resolved,
+			...(typeof entry.dev === "boolean" ? { dev: entry.dev } : {}),
+			...(dependencies !== undefined ? { dependencies } : {}),
+		};
+	}
+	return { version: raw.version, packages };
+}
+
+const require = createRequire(import.meta.url);
+const packageJson = readPackageJson();
+const packageLock = readPackageLock();
 
 const PI_PACKAGES = ["@earendil-works/pi-ai", "@earendil-works/pi-coding-agent", "@earendil-works/pi-tui"] as const;
 
@@ -69,8 +145,9 @@ function packageIdentitiesFromTarListing(listing: string): Set<string> {
 	const identities = new Set<string>();
 	for (const line of listing.split(/\r?\n/)) {
 		const match = line.match(/(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\/package\.json$/);
-		if (match?.[1]) {
-			identities.add(match[1]);
+		const identity = match?.[1];
+		if (identity !== undefined && identity.length > 0) {
+			identities.add(identity);
 		}
 	}
 	return identities;
@@ -78,7 +155,7 @@ function packageIdentitiesFromTarListing(listing: string): Set<string> {
 
 function npmPack(args: string[], cwd: string): string {
 	const npmCli = process.env.npm_execpath;
-	return npmCli
+	return npmCli !== undefined && npmCli.length > 0
 		? execFileSync(process.execPath, [npmCli, ...args], {
 				cwd,
 				encoding: "utf8",
@@ -89,6 +166,60 @@ function npmPack(args: string[], cwd: string): string {
 				encoding: "utf8",
 				stdio: ["ignore", "pipe", "pipe"],
 			});
+}
+
+function auditWorkflowInvocation(
+	file: string,
+	invocation: unknown,
+	counts: { sharedCalls: number; automationCheckouts: number },
+	violations: string[],
+): void {
+	if (!isRecord(invocation)) {
+		return;
+	}
+	const uses = typeof invocation.uses === "string" ? invocation.uses : undefined;
+	const withBlock = isRecord(invocation.with) ? invocation.with : undefined;
+	if (uses !== undefined && uses.startsWith("fitchmultz/.github/")) {
+		counts.sharedCalls += 1;
+		if (uses.split("@")[1] !== "main") {
+			violations.push(`${file}: shared workflow should track @main (${uses})`);
+		}
+		const automationRef = withBlock?.["automation-ref"];
+		if (
+			automationRef !== undefined &&
+			(typeof automationRef !== "string" ||
+				!/^\$\{\{\s*(needs\.plan\.outputs|inputs)\.automation-ref\s*\}\}$/.test(automationRef))
+		) {
+			violations.push(`${file}: invalid automation-ref ${JSON.stringify(automationRef)}`);
+		}
+	}
+	if (withBlock?.repository === "fitchmultz/.github") {
+		counts.automationCheckouts += 1;
+		const ref = withBlock.ref;
+		if (
+			typeof ref !== "string" ||
+			!/^\$\{\{\s*(needs\.(resolve|plan)\.outputs|inputs)\.automation-ref\s*\}\}$/.test(ref)
+		) {
+			violations.push(`${file}: automation checkout should use a resolved automation-ref (${JSON.stringify(ref)})`);
+		}
+	}
+}
+
+function safeParseIssueCodes(schema: unknown, input: unknown): { success: boolean; codes?: string[] } {
+	if (!isRecord(schema) || typeof schema.safeParse !== "function") {
+		throw new Error("Expected schema with safeParse method");
+	}
+	const result: unknown = Reflect.apply(schema.safeParse, schema, [input]);
+	if (!isRecord(result) || typeof result.success !== "boolean") {
+		throw new Error("Expected safeParse result object");
+	}
+	if (result.success) {
+		return { success: true };
+	}
+	const error = isRecord(result.error) ? result.error : undefined;
+	const issues: unknown[] = Array.isArray(error?.issues) ? error.issues : [];
+	const codes = issues.map((issue) => (isRecord(issue) && typeof issue.code === "string" ? issue.code : ""));
+	return { success: false, codes };
 }
 
 describe("package metadata cutover baselines", () => {
@@ -103,36 +234,29 @@ describe("package metadata cutover baselines", () => {
 	});
 
 	it("calls shared CI/release workflows at @main and resolves automation checkouts dynamically", () => {
-		type Invocation = { uses?: string; with?: Record<string, string> };
 		const workflowDir = join(process.cwd(), ".github", "workflows");
-		let sharedCalls = 0;
-		let automationCheckouts = 0;
-		for (const file of readdirSync(workflowDir).filter((file) => /\.ya?ml$/.test(file))) {
-			const workflow = parse(readFileSync(join(workflowDir, file), "utf8")) as {
-				jobs: Record<string, Invocation & { steps?: Invocation[] }>;
-			};
-			for (const job of Object.values(workflow.jobs)) {
-				for (const invocation of [job, ...(job.steps ?? [])]) {
-					if (invocation.uses?.startsWith("fitchmultz/.github/")) {
-						sharedCalls += 1;
-						expect(invocation.uses.split("@")[1], `${file}: shared workflow should track @main`).toBe("main");
-						if (invocation.with?.["automation-ref"] !== undefined) {
-							expect(invocation.with["automation-ref"], file).toMatch(
-								/^\$\{\{\s*(needs\.plan\.outputs|inputs)\.automation-ref\s*\}\}$/,
-							);
-						}
-					}
-					if (invocation.with?.repository === "fitchmultz/.github") {
-						automationCheckouts += 1;
-						expect(invocation.with.ref, `${file}: automation checkout should use a resolved automation-ref`).toMatch(
-							/^\$\{\{\s*(needs\.(resolve|plan)\.outputs|inputs)\.automation-ref\s*\}\}$/,
-						);
-					}
+		const counts = { sharedCalls: 0, automationCheckouts: 0 };
+		const violations: string[] = [];
+		for (const file of readdirSync(workflowDir).filter((entry) => /\.ya?ml$/.test(entry))) {
+			const parsed: unknown = parse(readFileSync(join(workflowDir, file), "utf8"));
+			if (!isRecord(parsed) || !isRecord(parsed.jobs) || Array.isArray(parsed.jobs)) {
+				throw new Error(`Expected workflow jobs mapping in ${file}`);
+			}
+			const jobs = parsed.jobs;
+			for (const jobValue of Object.values(jobs)) {
+				if (!isRecord(jobValue)) {
+					continue;
+				}
+				const steps: unknown[] = Array.isArray(jobValue.steps) ? jobValue.steps : [];
+				auditWorkflowInvocation(file, jobValue, counts, violations);
+				for (const step of steps) {
+					auditWorkflowInvocation(file, step, counts, violations);
 				}
 			}
 		}
-		expect(sharedCalls).toBeGreaterThan(0);
-		expect(automationCheckouts).toBeGreaterThan(0);
+		expect(violations).toEqual([]);
+		expect(counts.sharedCalls).toBeGreaterThan(0);
+		expect(counts.automationCheckouts).toBeGreaterThan(0);
 	});
 
 	it("pins SDK, MCP/Hono, Pi, and TypeBox validation dependencies", () => {
@@ -157,12 +281,12 @@ describe("package metadata cutover baselines", () => {
 
 	it("supplies the SDK's required Zod peer without peer auto-installation", () => {
 		const sdkRoot = resolveInstalledPackageRoot("@cursor/sdk");
-		const sdk = JSON.parse(readFileSync(join(sdkRoot, "package.json"), "utf8")) as {
-			peerDependencies?: Record<string, string>;
-			peerDependenciesMeta?: Record<string, { optional?: boolean }>;
-		};
-		expect(sdk.peerDependencies?.zod).toBe("^3.25.0 || ^4.0.0");
-		expect(sdk.peerDependenciesMeta?.zod?.optional).not.toBe(true);
+		const sdk = readJsonRecord(join(sdkRoot, "package.json"));
+		const peerDeps = isRecord(sdk.peerDependencies) ? sdk.peerDependencies : undefined;
+		const peerDepsMeta = isRecord(sdk.peerDependenciesMeta) ? sdk.peerDependenciesMeta : undefined;
+		const zodMeta = isRecord(peerDepsMeta?.zod) ? peerDepsMeta.zod : undefined;
+		expect(peerDeps?.zod).toBe("^3.25.0 || ^4.0.0");
+		expect(zodMeta?.optional).not.toBe(true);
 		// The patched SDK peer must stay external to the bridge's newer bundle.
 		expect(packageJson.dependencies.zod).toBe("4.6.6");
 		expect(packageLock.packages[""]?.dependencies?.zod).toBe(packageJson.dependencies.zod);
@@ -182,13 +306,26 @@ describe("package metadata cutover baselines", () => {
 		const packageRoot = resolveInstalledPackageRoot(packageName);
 		const zodEntry = createRequire(join(packageRoot, "package.json")).resolve(specifier);
 		// Both entrypoints expose this functional API.
-		const z = (await import(pathToFileURL(zodEntry).href)) as typeof import("zod/v4-mini");
-		const unbounded = z.array(z.number());
-		const bounded = z.array(z.number()).check(z.maxLength(2));
-		expect(bounded.safeParse([1, "a", "b", "c"]).error?.issues.map((issue) => issue.code)).toEqual(["too_big"]);
-		expect(bounded.safeParse([1, 2]).success).toBe(true);
-		expect(bounded.safeParse([1, "a"]).error?.issues.map((issue) => issue.code)).toEqual(["invalid_type"]);
-		expect(unbounded.safeParse([1, "a", "b", "c"]).error?.issues.map((issue) => issue.code)).toEqual([
+		const mod: unknown = await import(pathToFileURL(zodEntry).href);
+		if (
+			!isRecord(mod) ||
+			typeof mod.array !== "function" ||
+			typeof mod.number !== "function" ||
+			typeof mod.maxLength !== "function"
+		) {
+			throw new Error(`Expected zod array/number/maxLength exports from ${specifier}`);
+		}
+		const numberSchema: unknown = Reflect.apply(mod.number, mod, []);
+		const unbounded: unknown = Reflect.apply(mod.array, mod, [numberSchema]);
+		const maxLengthCheck: unknown = Reflect.apply(mod.maxLength, mod, [2]);
+		if (!isRecord(unbounded) || typeof unbounded.check !== "function") {
+			throw new Error(`Expected array schema with check() from ${specifier}`);
+		}
+		const bounded: unknown = Reflect.apply(unbounded.check, unbounded, [maxLengthCheck]);
+		expect(safeParseIssueCodes(bounded, [1, "a", "b", "c"]).codes).toEqual(["too_big"]);
+		expect(safeParseIssueCodes(bounded, [1, 2]).success).toBe(true);
+		expect(safeParseIssueCodes(bounded, [1, "a"]).codes).toEqual(["invalid_type"]);
+		expect(safeParseIssueCodes(unbounded, [1, "a", "b", "c"]).codes).toEqual([
 			"invalid_type",
 			"invalid_type",
 			"invalid_type",
@@ -197,8 +334,11 @@ describe("package metadata cutover baselines", () => {
 
 	it("keeps registry dependencies public", () => {
 		for (const entry of Object.values(packageLock.packages)) {
-			if (!entry.resolved) {
+			if (entry.resolved === undefined || entry.resolved === null || entry.resolved === "") {
 				continue;
+			}
+			if (typeof entry.resolved !== "string") {
+				throw new Error(`Expected string resolved URL, got ${JSON.stringify(entry.resolved)}`);
 			}
 			const url = new URL(entry.resolved);
 			expect(url.protocol).toBe("https:");
@@ -226,8 +366,11 @@ describe("package metadata cutover baselines", () => {
 			const packOutput = npmPack(["pack", "--ignore-scripts", "--pack-destination", tempRoot], process.cwd());
 			const tarballName = packOutput.trim().split(/\r?\n/).at(-1)?.trim();
 			expect(tarballName).toMatch(/^pi-cursor-sdk-.*\.tgz$/);
+			if (tarballName === undefined) {
+				throw new Error("Expected packed tarball name");
+			}
 
-			const listing = execFileSync("tar", ["-tzf", tarballName!], { cwd: tempRoot, encoding: "utf8" });
+			const listing = execFileSync("tar", ["-tzf", tarballName], { cwd: tempRoot, encoding: "utf8" });
 			expect(listing).toContain("package/package.json");
 			const packedIdentities = packageIdentitiesFromTarListing(listing);
 			for (const packageName of BUNDLED_MCP_HONO_CLOSURE) {
@@ -244,7 +387,7 @@ describe("package metadata cutover baselines", () => {
 			const hostNodeModules = join(hostRoot, "node_modules");
 			const packageDir = join(hostNodeModules, "pi-cursor-sdk");
 			mkdirSync(hostNodeModules, { recursive: true });
-			execFileSync("tar", ["-xzf", tarballName!, "-C", "host/node_modules"], { cwd: tempRoot });
+			execFileSync("tar", ["-xzf", tarballName, "-C", "host/node_modules"], { cwd: tempRoot });
 			renameSync(join(hostNodeModules, "package"), packageDir);
 			const paths = new Set(
 				listing
@@ -252,15 +395,11 @@ describe("package metadata cutover baselines", () => {
 					.split(/\r?\n/)
 					.map((path) => path.replace(/^package\//, "")),
 			);
-			for (const path of paths) {
-				if (!path.endsWith(".mjs")) {
-					continue;
-				}
-				const declarationPath = path.replace(/\.mjs$/, ".d.mts");
-				if (existsSync(declarationPath)) {
-					expect(paths.has(declarationPath)).toBe(true);
-				}
-			}
+			const missingDeclarations = [...paths]
+				.filter((path) => path.endsWith(".mjs"))
+				.map((path) => path.replace(/\.mjs$/, ".d.mts"))
+				.filter((declarationPath) => existsSync(declarationPath) && !paths.has(declarationPath));
+			expect(missingDeclarations).toEqual([]);
 			expect(paths.has("shared/cursor-setting-sources.mjs")).toBe(true);
 			expect(paths.has("shared/cursor-setting-sources.d.mts")).toBe(true);
 			expect(paths.has("shared/cursor-process-state.mjs")).toBe(true);
@@ -273,10 +412,11 @@ describe("package metadata cutover baselines", () => {
 			expect(paths.has("src/index.ts")).toBe(true);
 			// pi silently drops manifest entries whose file is missing; assert the
 			// manifest target exists inside the actual published tarball.
-			const manifest = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8")) as {
-				pi?: { extensions?: string[] };
-			};
-			for (const entry of manifest.pi?.extensions ?? []) {
+			const manifest = readJsonRecord(join(packageDir, "package.json"));
+			const piSection = isRecord(manifest.pi) ? manifest.pi : undefined;
+			const manifestExtensions =
+				piSection?.extensions === undefined ? [] : asStringArray(piSection.extensions, "manifest pi.extensions");
+			for (const entry of manifestExtensions) {
 				expect(paths.has(entry.replace(/^\.\//, "")), `pi.extensions entry missing from package: ${entry}`).toBe(true);
 			}
 			const declaredDirectoryPrefixes = ["node_modules/"];
@@ -314,20 +454,18 @@ describe("package metadata cutover baselines", () => {
 				}
 				const markdown = readFileSync(join(packageDir, path), "utf8");
 				for (const match of markdown.matchAll(/\]\((?!https?:\/\/|mailto:|#)([^)\s#]+\.md)(?:#[^)\s]*)?\)/g)) {
-					const target = resolve(dirname(join(packageDir, path)), match[1]!);
-					expect(isPathWithin(packageDir, target) && existsSync(target), `${path} -> ${match[1]}`).toBe(true);
+					const linkTarget = match[1] ?? "";
+					const target = resolve(dirname(join(packageDir, path)), linkTarget);
+					expect(isPathWithin(packageDir, target) && existsSync(target), `${path} -> ${linkTarget}`).toBe(true);
 				}
 			}
 
-			const packedPackageJson = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8")) as {
-				name: string;
-				bundledDependencies?: string[];
-				dependencies?: Record<string, string>;
-			};
+			const packedPackageJson = readJsonRecord(join(packageDir, "package.json"));
+			const packedDeps = asOptionalStringRecord(packedPackageJson.dependencies, "packed dependencies");
 			expect(packedPackageJson.name).toBe("pi-cursor-sdk");
 			expect(packedPackageJson.bundledDependencies).toEqual([...BUNDLED_MCP_HONO_CLOSURE]);
 			for (const packageName of BUNDLED_MCP_HONO_CLOSURE) {
-				expect(packedPackageJson.dependencies?.[packageName]).toBe(packageJson.dependencies[packageName]);
+				expect(packedDeps?.[packageName]).toBe(packageJson.dependencies[packageName]);
 			}
 
 			const hostileDir = join(hostNodeModules, "@hono", "node-server");
@@ -344,9 +482,7 @@ describe("package metadata cutover baselines", () => {
 			const hostileHonoRoot = realpathSync(join(hostNodeModules, "@hono", "node-server"));
 			expect(isPathWithin(bundledHonoRoot, resolvedHonoEntry)).toBe(true);
 			expect(isPathWithin(hostileHonoRoot, resolvedHonoEntry)).toBe(false);
-			const resolvedVersion = (
-				JSON.parse(readFileSync(join(bundledHonoRoot, "package.json"), "utf8")) as { version: string }
-			).version;
+			const resolvedVersion = readJsonRecord(join(bundledHonoRoot, "package.json")).version;
 			expect(resolvedVersion).toBe(packageJson.dependencies["@hono/node-server"]);
 		} finally {
 			rmSync(tempRoot, { recursive: true, force: true });
@@ -371,7 +507,7 @@ describe("package metadata cutover baselines", () => {
 		expect(grok45?.parameters?.map((parameter) => parameter.id)).toEqual(["effort", "fast"]);
 		expect(grok46?.parameters?.map((parameter) => parameter.id)).toEqual(["effort", "fast"]);
 		expect(
-			grok46?.parameters?.find((parameter) => parameter.id === "effort")?.values?.map((value) => value.value),
+			grok46?.parameters?.find((parameter) => parameter.id === "effort")?.values.map((value) => value.value),
 		).toEqual(["low", "medium", "high", "xhigh"]);
 		expect(FALLBACK_MODEL_ITEMS.some((item) => item.id === "grok-4.3")).toBe(false);
 		expect(spec).toContain("### `grok-4.5`");
@@ -391,10 +527,13 @@ describe("package metadata cutover baselines", () => {
 			.split(/\r?\n/)
 			.filter(Boolean);
 		const trackedSet = new Set(tracked);
+		const shadowedClaude: string[] = [];
 		for (const file of tracked) {
 			if (file === "CLAUDE.md" || file.endsWith("/CLAUDE.md")) {
 				const prefix = file.slice(0, -"CLAUDE.md".length);
-				expect(trackedSet.has(`${prefix}AGENTS.md`), `shadowed ${file} alongside ${prefix}AGENTS.md`).toBe(false);
+				if (trackedSet.has(`${prefix}AGENTS.md`)) {
+					shadowedClaude.push(`shadowed ${file} alongside ${prefix}AGENTS.md`);
+				}
 			}
 			expect(
 				/^docs\/(?:plans|reviews|investigations)\//.test(file),
@@ -405,9 +544,11 @@ describe("package metadata cutover baselines", () => {
 			}
 			const markdown = readFileSync(join(process.cwd(), file), "utf8");
 			for (const match of markdown.matchAll(/\]\((?!https?:\/\/|mailto:|#)([^)\s#]+\.md)(?:#[^)\s]*)?\)/g)) {
-				const target = resolve(dirname(join(process.cwd(), file)), match[1]!);
-				expect(isPathWithin(process.cwd(), target) && existsSync(target), `${file} -> ${match[1]}`).toBe(true);
+				const linkTarget = match[1] ?? "";
+				const target = resolve(dirname(join(process.cwd(), file)), linkTarget);
+				expect(isPathWithin(process.cwd(), target) && existsSync(target), `${file} -> ${linkTarget}`).toBe(true);
 			}
 		}
+		expect(shadowedClaude).toEqual([]);
 	});
 });

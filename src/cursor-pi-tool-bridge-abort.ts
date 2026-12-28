@@ -26,7 +26,7 @@ class CursorPiToolBridgeToolExecutionAbortTracker {
 			cancelPending: options.cancelPending,
 			signal: options.signal,
 		};
-		if (options.signal?.aborted) {
+		if (options.signal?.aborted === true) {
 			this.cancelExecution(execution, "Cursor pi bridge tool execution was already aborted");
 			this.abortExecution(execution);
 			return false;
@@ -67,8 +67,9 @@ class CursorPiToolBridgeToolExecutionAbortTracker {
 	}
 
 	abortAll(reason: string): void {
-		for (const execution of [...this.activeExecutions.values()]) {
-			this.abort(execution.toolCallId, reason);
+		const ids = Array.from(this.activeExecutions.keys());
+		for (const id of ids) {
+			this.abort(id, reason);
 		}
 	}
 

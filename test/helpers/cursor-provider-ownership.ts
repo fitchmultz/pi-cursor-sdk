@@ -38,7 +38,11 @@ export function captureProviderTestOwnership(
 	};
 }
 
-export function streamCursor(model: Model<Api>, context: Context, options?: SimpleStreamOptions) {
+export function streamCursor(
+	model: Model<Api>,
+	context: Context,
+	options?: SimpleStreamOptions,
+): ReturnType<typeof streamOwnedCursor> {
 	return streamOwnedCursor(model, context, options, captureProviderTestOwnership(model, context));
 }
 

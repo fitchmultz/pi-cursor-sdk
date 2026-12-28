@@ -30,7 +30,7 @@ function requireLocalLivePreparedTurn(prepared: StartedCursorProviderTurn): Loca
 	if (prepared.runtimeTarget !== "local" || prepared.execution !== "conversation" || prepared.runtime.kind !== "live") {
 		throw new Error("Cursor live run requires a local live prepared turn");
 	}
-	return prepared as LocalLivePreparedTurn;
+	return { ...prepared, runtime: prepared.runtime };
 }
 
 export class CursorProviderTurnRunner {
@@ -48,13 +48,167 @@ export class CursorProviderTurnRunner {
 	}
 
 	private throwIfAborted(): void {
-		if (this.options?.signal?.aborted) {
+		if (this.options?.signal?.aborted === true) {
 			throw new CursorLiveRunAbortError();
 		}
 	}
 
+	private async drainBeforePrepare(
+		resolvedConfig: ReturnType<typeof resolveCursorProviderTurnConfig>,
+		teamId: number | undefined,
+		nativeToolsEnabled: boolean,
+	): Promise<{ stop: true } | { stop: false; backgroundFollowUp: CursorBackgroundFollowUp | undefined }> {
+		const { stream, partial, model, context, options, scope } = this.params;
+		const drained = await drainExistingCursorLiveRunBeforeSend({
+			stream,
+			partial,
+			model,
+			context,
+			signal: options?.signal,
+			debugRecorder: this.sdkEventDebug,
+			scopeKey: scope.scopeKey,
+			occupancyFloor: this.params.request.occupancyFloor,
+			policy: {
+				teamId,
+				billingFingerprint:
+					this.resolvedApiKey !== undefined && this.resolvedApiKey.length > 0
+						? fingerprintApiKey(this.resolvedApiKey, teamId)
+						: undefined,
+				nativeToolsEnabled,
+				sandboxEnabled: resolvedConfig.local.sandboxEnabled.value,
+			},
+			request: this.params.request,
+		});
+		if (typeof drained === "object") {
+			return { stop: false, backgroundFollowUp: drained };
+		}
+		if (drained !== "continueSend") {
+			return { stop: true };
+		}
+		return { stop: false, backgroundFollowUp: undefined };
+	}
+
+	private async startTurnUsage(
+		prepared: Awaited<ReturnType<typeof prepareCursorProviderTurn>>,
+		teamId: number | undefined,
+	): Promise<StartedCursorProviderTurn["usage"]> {
+		const { model } = this.params;
+		const isLocalConversation = prepared.runtimeTarget === "local" && prepared.execution === "conversation";
+		return this.params.usageRecorder
+			.start({
+				agent: prepared.agent,
+				...cursorTeamOptions(teamId),
+				runtime: prepared.runtimeTarget,
+				model: { id: model.id, provider: model.provider, cost: { ...model.cost } },
+				modelSelection: prepared.meta.modelSelection,
+				purpose: this.params.request.purpose,
+				...(prepared.runtimeTarget === "local" ? { storeIdentity: prepared.storeIdentity.stateRoot } : {}),
+				resumed: isLocalConversation && prepared.sessionAgentLease.resumed === true,
+				newlyCreated:
+					!isLocalConversation || (prepared.sessionAgentLease.created && prepared.sessionAgentLease.resumed !== true),
+			})
+			.catch((error: unknown) => {
+				this.params.usageRecorder.notePersistenceFailure(error);
+				throw error;
+			});
+	}
+
+	private async executeSentTurn(
+		started: StartedCursorProviderTurn,
+		send: Awaited<ReturnType<typeof sendCursorProviderTurn>>["send"],
+		abortRegistration: Awaited<ReturnType<typeof sendCursorProviderTurn>>["abortRegistration"],
+		runFinalizer: CursorRunFinalizer,
+		setPhase: (next: CursorProviderTurnPhase) => void,
+	): Promise<void> {
+		const { model, options } = this.params;
+		if (started.runtime.kind === "live") {
+			const livePrepared = requireLocalLivePreparedTurn(started);
+			const completion = runFinalizer.startLiveRunCompletion({
+				send,
+				prepared: livePrepared,
+				modelId: model.id,
+				discardIncompleteTools: (outcome) => discardIncompleteToolsFromPrepared(livePrepared, outcome),
+			});
+			// Pi can end this turn (`toolUse`) while the SDK run continues, so cleanup moves to its completion.
+			setPhase({ kind: "liveCompletionOwnsCleanup", prepared: livePrepared, abortRegistration, completion });
+			await emitCursorLiveTurn({
+				params: this.params,
+				prepared: livePrepared,
+				sdkEventDebug: this.sdkEventDebug,
+				discardIncompleteTools: (outcome) => discardIncompleteToolsFromPrepared(livePrepared, outcome),
+			});
+			return;
+		}
+		const outcomePromise = awaitFinalizeCursorRunOutcome({
+			run: send.run,
+			prepared: started,
+			cursorAgentMessageOffset: send.cursorAgentMessageOffset,
+			modelId: model.id,
+			signal: options?.signal,
+			runResultFallback: send.run.result,
+			runErrorFallback: send.run.error,
+			resolvedApiKey: this.resolvedApiKey,
+			optionsApiKey: options?.apiKey,
+			sdkEventDebug: this.sdkEventDebug,
+			contextWindowAgentId: started.contextWindowAgentId,
+		});
+		started.lifecycle.trackRunCompletion(outcomePromise);
+		const finalized = await outcomePromise;
+		await runFinalizer.applyTerminalEvent({
+			kind: "direct",
+			prepared: started,
+			outcome: finalized.outcome,
+			displayOnlyTraceBlock: finalized.displayOnlyTraceBlock,
+		});
+	}
+
+	private shouldDrainBeforePrepare(resolvedConfig: ReturnType<typeof resolveCursorProviderTurnConfig>): boolean {
+		return (
+			resolvedConfig.runtime.value === "local" &&
+			this.params.request.purpose === "normal" &&
+			!this.params.request.receiptless
+		);
+	}
+
+	private prepareSdkEventDebug(cwd: string): void {
+		const { model, context, sdkEventDebugRef, scope } = this.params;
+		this.sdkEventDebug = CursorSdkEventDebugSink.maybeCreate({
+			cwd,
+			modelId: model.id,
+			provider: model.provider,
+			scope,
+		});
+		sdkEventDebugRef.current = this.sdkEventDebug;
+		this.sdkEventDebug?.recordContextSnapshot(context);
+	}
+
+	private async drainOptionalRunBeforePrepare(
+		resolvedConfig: ReturnType<typeof resolveCursorProviderTurnConfig>,
+		teamId: number | undefined,
+		nativeToolsEnabled: boolean,
+	): Promise<{ stop: true } | { stop: false; backgroundFollowUp: CursorBackgroundFollowUp | undefined }> {
+		if (!this.shouldDrainBeforePrepare(resolvedConfig)) {
+			return { stop: false, backgroundFollowUp: undefined };
+		}
+		return this.drainBeforePrepare(resolvedConfig, teamId, nativeToolsEnabled);
+	}
+
+	private attachLiveRunAbandonHandler(started: StartedCursorProviderTurn): void {
+		if (!started.runtime.liveRun) {
+			return;
+		}
+		const { usage } = started;
+		started.runtime.liveRun.onAbandon = async () => {
+			try {
+				await usage.recordTerminal({ status: "abandon" });
+			} catch (error) {
+				usage.notePersistenceFailure(error);
+			}
+		};
+	}
+
 	async run(sdkProcessErrorGuard: ReturnType<typeof installCursorSdkProcessErrorGuard>): Promise<void> {
-		const { stream, partial, model, context, options, sdkEventDebugRef } = this.params;
+		const { options, scope } = this.params;
 		let phase: CursorProviderTurnPhase = { kind: "unprepared" };
 		let continuingRun = false;
 		const runFinalizer = new CursorRunFinalizer({
@@ -67,7 +221,6 @@ export class CursorProviderTurnRunner {
 
 		try {
 			this.throwIfAborted();
-			const { scope } = this.params;
 			const cwd = scope.cwd;
 
 			// Resolved once here, before any drain await, so the drain decision and the
@@ -82,51 +235,20 @@ export class CursorProviderTurnRunner {
 			this.runtimeTarget = resolvedConfig.runtime.value;
 			const nativeToolsEnabled = resolveCursorNativeToolsEnabled();
 			assertCursorNativeToolsRuntime(this.runtimeTarget, nativeToolsEnabled);
-			this.sdkEventDebug = CursorSdkEventDebugSink.maybeCreate({
-				cwd,
-				modelId: model.id,
-				provider: model.provider,
-				scope,
-			});
-			sdkEventDebugRef.current = this.sdkEventDebug;
-			this.sdkEventDebug?.recordContextSnapshot(context);
-			let backgroundFollowUp: CursorBackgroundFollowUp | undefined;
+			this.prepareSdkEventDebug(cwd);
 			// A receiptless side call is prepared as a summary turn, so it never joins or drains
 			// a live conversation run — not even one under its own per-call scope key.
-			if (
-				resolvedConfig.runtime.value === "local" &&
-				this.params.request.purpose === "normal" &&
-				!this.params.request.receiptless
-			) {
-				continuingRun = cursorLiveRuns.getActiveForScope(scope.scopeKey) !== undefined;
-				const drained = await drainExistingCursorLiveRunBeforeSend(
-					stream,
-					partial,
-					model,
-					context,
-					options?.signal,
-					this.sdkEventDebug,
-					scope.scopeKey,
-					this.params.request.occupancyFloor,
-					{
-						teamId,
-						billingFingerprint: this.resolvedApiKey && fingerprintApiKey(this.resolvedApiKey, teamId),
-						nativeToolsEnabled,
-						sandboxEnabled: resolvedConfig.local.sandboxEnabled.value,
-					},
-					this.params.request,
-				);
-				// A toolUse or terminal drain already ended this provider turn.
-				if (typeof drained === "object") {
-					backgroundFollowUp = drained;
-				} else if (drained !== "continueSend") {
-					return;
-				}
-				continuingRun = false;
+			continuingRun =
+				this.shouldDrainBeforePrepare(resolvedConfig) && cursorLiveRuns.getActiveForScope(scope.scopeKey) !== undefined;
+			const drainOutcome = await this.drainOptionalRunBeforePrepare(resolvedConfig, teamId, nativeToolsEnabled);
+			if (drainOutcome.stop) {
+				return;
 			}
+			const backgroundFollowUp = drainOutcome.backgroundFollowUp;
+			continuingRun = false;
 			this.throwIfAborted();
 
-			if (!this.resolvedApiKey) {
+			if (this.resolvedApiKey === undefined || this.resolvedApiKey.length === 0) {
 				throw new Error(MISSING_CURSOR_API_KEY_MESSAGE);
 			}
 			const prepared = await prepareCursorProviderTurn({
@@ -142,39 +264,10 @@ export class CursorProviderTurnRunner {
 			});
 			phase = { kind: "prepared", prepared };
 
-			const usage = await this.params.usageRecorder
-				.start({
-					agent: prepared.agent,
-					...cursorTeamOptions(teamId),
-					runtime: prepared.runtimeTarget,
-					model: { id: model.id, provider: model.provider, cost: { ...model.cost } },
-					modelSelection: prepared.meta.modelSelection,
-					purpose: this.params.request.purpose,
-					...(prepared.runtimeTarget === "local" ? { storeIdentity: prepared.storeIdentity.stateRoot } : {}),
-					resumed:
-						prepared.runtimeTarget === "local" &&
-						prepared.execution === "conversation" &&
-						prepared.sessionAgentLease.resumed === true,
-					newlyCreated:
-						prepared.runtimeTarget !== "local" ||
-						prepared.execution === "summary" ||
-						(prepared.sessionAgentLease.created && !prepared.sessionAgentLease.resumed),
-				})
-				.catch((error) => {
-					this.params.usageRecorder.notePersistenceFailure(error);
-					throw error;
-				});
+			const usage = await this.startTurnUsage(prepared, teamId);
 			const started: StartedCursorProviderTurn = { ...prepared, usage };
 			phase = { kind: "started", prepared: started };
-			if (started.runtime.liveRun) {
-				started.runtime.liveRun.onAbandon = async () => {
-					try {
-						await usage.recordTerminal({ status: "abandon" });
-					} catch (error) {
-						usage.notePersistenceFailure(error);
-					}
-				};
-			}
+			this.attachLiveRunAbandonHandler(started);
 
 			const { send, abortRegistration } = await sendCursorProviderTurn({
 				params: this.params,
@@ -185,51 +278,16 @@ export class CursorProviderTurnRunner {
 				resolvedApiKey: this.resolvedApiKey,
 			});
 			phase = { kind: "sent", prepared: started, abortRegistration };
-
-			if (started.runtime.kind === "live") {
-				const livePrepared = requireLocalLivePreparedTurn(started);
-				const completion = runFinalizer.startLiveRunCompletion({
-					send,
-					prepared: livePrepared,
-					modelId: model.id,
-					discardIncompleteTools: (outcome) => discardIncompleteToolsFromPrepared(livePrepared, outcome),
-				});
-				// Pi can end this turn (`toolUse`) while the SDK run continues, so cleanup moves to its completion.
-				phase = { kind: "liveCompletionOwnsCleanup", prepared: livePrepared, abortRegistration, completion };
-				await emitCursorLiveTurn({
-					params: this.params,
-					prepared: livePrepared,
-					sdkEventDebug: this.sdkEventDebug,
-					discardIncompleteTools: (outcome) => discardIncompleteToolsFromPrepared(livePrepared, outcome),
-				});
-				return;
-			}
-
-			const outcomePromise = awaitFinalizeCursorRunOutcome({
-				run: send.run,
-				prepared: started,
-				cursorAgentMessageOffset: send.cursorAgentMessageOffset,
-				modelId: model.id,
-				signal: options?.signal,
-				runResultFallback: send.run.result,
-				runErrorFallback: send.run.error,
-				resolvedApiKey: this.resolvedApiKey,
-				optionsApiKey: options?.apiKey,
-				sdkEventDebug: this.sdkEventDebug,
-				contextWindowAgentId: started.contextWindowAgentId,
-			});
-			started.lifecycle.trackRunCompletion(outcomePromise);
-			const finalized = await outcomePromise;
-			await runFinalizer.applyTerminalEvent({
-				kind: "direct",
-				prepared: started,
-				outcome: finalized.outcome,
-				displayOnlyTraceBlock: finalized.displayOnlyTraceBlock,
+			await this.executeSentTurn(started, send, abortRegistration, runFinalizer, (next) => {
+				phase = next;
 			});
 		} catch (error) {
 			// This body owns the session turn lease; a queued request aborted before
 			// entry must not release another request's run in handleOuterCatch().
-			if (phase.kind === "unprepared" && (error instanceof CursorLiveRunAbortError || options?.signal?.aborted)) {
+			if (
+				phase.kind === "unprepared" &&
+				(error instanceof CursorLiveRunAbortError || options?.signal?.aborted === true)
+			) {
 				const pending = cursorLiveRuns.getActiveForScope(this.params.scope.scopeKey);
 				if (pending) {
 					await cursorLiveRuns.release(pending);

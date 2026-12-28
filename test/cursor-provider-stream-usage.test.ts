@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import type { RunResult } from "@cursor/sdk";
+import type { Run, RunResult } from "@cursor/sdk";
 import {
 	resetCursorProviderTestState,
 	makeModel,
@@ -24,6 +24,10 @@ import { captureCursorUsageRecorder, readCursorUsageView } from "../src/cursor-u
 import { __testUtils as scopeTestUtils } from "../src/cursor-session-scope.js";
 import { writeRawTestEvidence } from "./helpers/raw-test-evidence.mjs";
 
+function readRecordField(value: unknown, key: string): unknown {
+	return typeof value === "object" && value !== null && key in value ? Reflect.get(value, key) : undefined;
+}
+
 /** Durable public SessionManager origin with the real usage ledger and its warning surface. */
 function createDurableUsageSession(root: string) {
 	const manager = SessionManager.create(root, join(root, "sessions"));
@@ -32,7 +36,7 @@ function createDurableUsageSession(root: string) {
 	const model = makeModel(),
 		context = makeContext(),
 		pi = createPiHarness(),
-		notify = vi.fn();
+		notify = vi.fn<(message: string, level?: "info" | "warning" | "error") => void>();
 	registerCursorNativeToolDisplayState(pi);
 	const ownership = captureProviderTestOwnership(model, context, undefined, pi);
 	pi.appendEntry.mockImplementation((type, data) => {
@@ -47,12 +51,13 @@ function createDurableUsageSession(root: string) {
 		pi,
 		ctx,
 		notify,
-		journal: () =>
-			join(
-				root,
-				"sessions",
-				readdirSync(join(root, "sessions")).find((name) => name.endsWith(".journal"))!,
-			),
+		journal: () => {
+			const file = readdirSync(join(root, "sessions")).find((name) => name.endsWith(".journal"));
+			if (file === undefined) {
+				throw new Error("Expected usage journal file");
+			}
+			return join(root, "sessions", file);
+		},
 		stream: () => streamOwnedCursor(model, context, { apiKey: "test-key" }, ownership),
 	};
 }
@@ -61,8 +66,8 @@ describe("streamCursor usage accounting", () => {
 	beforeEach(resetCursorProviderTestState);
 
 	it("blocks SDK send when the captured usage claim cannot be appended", async () => {
-		const send = vi.fn();
-		const dispose = vi.fn().mockResolvedValue(undefined);
+		const send = vi.fn<() => Promise<Run>>();
+		const dispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 		mockCreatedAgent({ send, [Symbol.asyncDispose]: dispose });
 		const model = makeModel();
 		const context = makeContext();
@@ -87,25 +92,32 @@ describe("streamCursor usage accounting", () => {
 			registerCursorNativeToolDisplayState(pi);
 			const ownership = captureProviderTestOwnership(model, context, undefined, pi);
 			mockCreatedAgent({
-				send: vi.fn(async () => {
+				send: vi.fn<() => Promise<Run>>(async () => {
 					expect(pi.appendEntry).toHaveBeenCalledWith("pi-cursor-sdk:usage-origin-v1", expect.any(Object));
 					return asMockCursorRun({
 						id: "run-accounted",
 						agentId: "agent-1",
 						status,
-						wait: vi.fn().mockResolvedValue({ id: "run-accounted", status, result: "done" }),
+						wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-accounted", status, result: "done" }),
 					});
 				}),
 			});
 			await collectEvents(streamOwnedCursor(model, context, { apiKey: "test-key" }, ownership));
-			expect(pi.appendEntry).toHaveBeenCalledWith(
-				"pi-cursor-sdk:usage-v1",
-				expect.objectContaining({
-					kind: "terminal",
-					status: status === "finished" ? "success" : status === "cancelled" ? "abort" : "error",
-					origin: expect.objectContaining({ sessionFile: undefined }),
-				}),
+			let expectedStatus: "success" | "abort" | "error" = "error";
+			if (status === "finished") {
+				expectedStatus = "success";
+			} else if (status === "cancelled") {
+				expectedStatus = "abort";
+			}
+			const terminalCalls = pi.appendEntry.mock.calls.filter(
+				([type, data]) => type === "pi-cursor-sdk:usage-v1" && readRecordField(data, "kind") === "terminal",
 			);
+			expect(terminalCalls).toHaveLength(1);
+			const terminalData = terminalCalls[0]?.[1];
+			expect(readRecordField(terminalData, "status")).toBe(expectedStatus);
+			const origin = readRecordField(terminalData, "origin");
+			expect(typeof origin === "object" && origin !== null && "sessionFile" in origin).toBe(true);
+			expect(readRecordField(origin, "sessionFile")).toBeUndefined();
 		},
 	);
 
@@ -129,7 +141,7 @@ describe("streamCursor usage accounting", () => {
 			registerCursorNativeToolDisplayState(pi);
 			// Installed before capture so the harness still mirrors every entry into its SessionManager.
 			pi.appendEntry.mockImplementation((type, data) => {
-				const kind = (data as { kind?: string } | undefined)?.kind;
+				const kind = readRecordField(data, "kind");
 				if (boundary === "abort during the origin claim" && type === "pi-cursor-sdk:usage-origin-v1") {
 					controller.abort();
 				}
@@ -144,13 +156,13 @@ describe("streamCursor usage accounting", () => {
 			const ownership = captureProviderTestOwnership(model, context, undefined, pi);
 			// SDK send() takes no signal; a local run's wait() settles cancelled after cancel().
 			const completion = Promise.withResolvers<RunResult>();
-			const cancel = vi.fn(async () => {
+			const cancel = vi.fn<() => Promise<void>>(async () => {
 				completion.resolve({ id: "run-accounted", status: "cancelled" });
 			});
 			const send =
 				boundary === "Agent.send rejection"
-					? vi.fn().mockRejectedValue(new Error("send failed"))
-					: vi.fn().mockResolvedValue(
+					? vi.fn<() => Promise<Run>>().mockRejectedValue(new Error("send failed"))
+					: vi.fn<() => Promise<Run>>().mockResolvedValue(
 							asMockCursorRun({
 								id: "run-accounted",
 								agentId: "agent-1",
@@ -159,7 +171,7 @@ describe("streamCursor usage accounting", () => {
 								cancel,
 							}),
 						);
-			const dispose = vi.fn().mockResolvedValue(undefined);
+			const dispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 			mockCreatedAgent({ send, [Symbol.asyncDispose]: dispose });
 
 			const events = await collectEvents(
@@ -170,8 +182,9 @@ describe("streamCursor usage accounting", () => {
 			expect(send).toHaveBeenCalledTimes(sends);
 			expect(cancel.mock.calls.length > 0).toBe(cancelled);
 			const terminals = pi.appendEntry.mock.calls.flatMap(([type, data]) => {
-				const record = data as { kind?: string; status?: string } | undefined;
-				return type === "pi-cursor-sdk:usage-v1" && record?.kind === "terminal" ? [record.status] : [];
+				return type === "pi-cursor-sdk:usage-v1" && readRecordField(data, "kind") === "terminal"
+					? [readRecordField(data, "status")]
+					: [];
 			});
 			expect(terminals).toEqual([terminal]);
 			expect(dispose).toHaveBeenCalledOnce();
@@ -198,25 +211,34 @@ describe("streamCursor usage accounting", () => {
 				totalTokens: 42,
 			};
 			mockCreatedAgent({
-				send: vi.fn().mockResolvedValue(
+				send: vi.fn<() => Promise<Run>>().mockResolvedValue(
 					asMockCursorRun({
 						id: "run-1",
 						agentId: "agent-1",
 						status: "finished",
 						usage: handleUsage,
-						wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "done", usage }),
+						wait: vi
+							.fn<() => Promise<RunResult>>()
+							.mockResolvedValue({ id: "run-1", status: "finished", result: "done", usage }),
 					}),
 				),
-				[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+				[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 			});
 			const done = getDoneEvent(await collectEvents(stream()));
 			expect(done.message.usage.cacheRead).toBe(0);
 			expect(done.message.usage.cacheWrite).toBe(0);
 			expect(done.message.usage.input).toBeLessThan(model.contextWindow);
 			expect(done.message.usage.totalTokens).toBeLessThan(model.contextWindow);
-			const reopened = SessionManager.open(manager.getSessionFile()!);
+			const sessionFile = manager.getSessionFile();
+			if (sessionFile === undefined) {
+				throw new Error("Expected persisted session file");
+			}
+			const reopened = SessionManager.open(sessionFile);
 			const view = readCursorUsageView(pi, { ...ctx, sessionManager: reopened });
-			const start = view.records.find((record) => record.kind === "start")!;
+			const start = view.records.find((record) => record.kind === "start");
+			if (!start) {
+				throw new Error("Expected start usage record");
+			}
 			const terminals = view.records.filter((record) => record.kind === "terminal");
 			expect(terminals).toHaveLength(1);
 			expect(terminals[0]).toMatchObject({
@@ -237,8 +259,12 @@ describe("streamCursor usage accounting", () => {
 			expect(view.records.filter((record) => record.kind === "raw")).toEqual([]);
 			expect(view.agents[0]?.wholeAgent).toBeUndefined();
 			const evidence = process.env.PI_CURSOR_TEST_EVIDENCE_DIR;
-			if (evidence) {
-				writeRawTestEvidence(evidence, "terminal-only.jsonl", readFileSync(reopened.getSessionFile()!));
+			if (evidence !== undefined && evidence.length > 0) {
+				const reopenedFile = reopened.getSessionFile();
+				if (reopenedFile === undefined) {
+					throw new Error("Expected reopened session file");
+				}
+				writeRawTestEvidence(evidence, "terminal-only.jsonl", readFileSync(reopenedFile));
 				writeRawTestEvidence(
 					evidence,
 					"terminal-only.json",
@@ -256,25 +282,29 @@ describe("streamCursor usage accounting", () => {
 		try {
 			const { manager, pi, ctx, notify, journal, stream } = createDurableUsageSession(root);
 			mockCreatedAgent({
-				send: vi.fn().mockResolvedValue(
+				send: vi.fn<() => Promise<Run>>().mockResolvedValue(
 					asMockCursorRun({
 						id: "run-1",
 						agentId: "agent-1",
 						status: "finished",
-						wait: vi.fn(async () => {
+						wait: vi.fn<() => Promise<RunResult>>(async () => {
 							// An interrupted append leaves an unrecognized tail, so the terminal fact cannot persist.
 							appendFileSync(journal(), '{"version":1');
 							return { id: "run-1", status: "finished" as const, result: "done" };
 						}),
 					}),
 				),
-				[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+				[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 			});
 			const events = await collectEvents(stream());
 			expect(events.filter((event) => event.type === "error")).toEqual([]);
 			expect(getDoneEvent(events).message.content).toMatchObject([{ type: "text", text: "done" }]);
 			expect(notify).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("accounting is incomplete"), "warning");
-			const view = readCursorUsageView(pi, { ...ctx, sessionManager: SessionManager.open(manager.getSessionFile()!) });
+			const sessionFile = manager.getSessionFile();
+			if (sessionFile === undefined) {
+				throw new Error("Expected persisted session file");
+			}
+			const view = readCursorUsageView(pi, { ...ctx, sessionManager: SessionManager.open(sessionFile) });
 			expect(view.records.map((record) => record.kind)).toEqual(["start", "run"]);
 			expect(view.persistenceStatus).toBe("incomplete");
 			expect(view.incompleteJournals).toContain(manager.getSessionId());
@@ -284,42 +314,44 @@ describe("streamCursor usage accounting", () => {
 	});
 
 	it("uses real per-turn SDK usage instead of prompt estimates or RunResult usage", async () => {
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({ update: { type: "text-delta", text: "done" } });
-			opts.onDelta({
-				update: {
-					type: "turn-ended",
-					usage: {
-						inputTokens: 25_432,
-						outputTokens: 612,
-						cacheReadTokens: 24_000,
-						cacheWriteTokens: 123,
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg, opts) => {
+				opts.onDelta({ update: { type: "text-delta", text: "done" } });
+				opts.onDelta({
+					update: {
+						type: "turn-ended",
+						usage: {
+							inputTokens: 25_432,
+							outputTokens: 612,
+							cacheReadTokens: 24_000,
+							cacheWriteTokens: 123,
+						},
 					},
-				},
-			});
-			return asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({
+				});
+				return asMockCursorRun({
 					id: "run-1",
+					agentId: "agent-1",
 					status: "finished",
-					usage: {
-						inputTokens: 6_746_960,
-						outputTokens: 17_701,
-						cacheReadTokens: 6_559_232,
-						cacheWriteTokens: 0,
-						totalTokens: 6_764_661,
-					},
-				}),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
+					wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({
+						id: "run-1",
+						status: "finished",
+						usage: {
+							inputTokens: 6_746_960,
+							outputTokens: 17_701,
+							cacheReadTokens: 6_559_232,
+							cacheWriteTokens: 0,
+							totalTokens: 6_764_661,
+						},
+					}),
+					cancel: vi.fn<() => Promise<void>>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-		});
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const stream = streamCursor(makeModel(), makeContext(), { apiKey: "test-key" });
@@ -334,29 +366,31 @@ describe("streamCursor usage accounting", () => {
 	});
 
 	it("falls back to bounded estimates when SDK turn usage exceeds the model window", async () => {
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({ update: { type: "text-delta", text: "done" } });
-			opts.onDelta({
-				update: {
-					type: "turn-ended",
-					usage: {
-						inputTokens: 1_125_429,
-						outputTokens: 7_049,
-						cacheReadTokens: 1_015_493,
-						cacheWriteTokens: 0,
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg, opts) => {
+				opts.onDelta({ update: { type: "text-delta", text: "done" } });
+				opts.onDelta({
+					update: {
+						type: "turn-ended",
+						usage: {
+							inputTokens: 1_125_429,
+							outputTokens: 7_049,
+							cacheReadTokens: 1_015_493,
+							cacheWriteTokens: 0,
+						},
 					},
-				},
+				});
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "finished",
+					wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished" }),
+				});
 			});
-			return asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-			});
-		});
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const model = makeModel();
@@ -370,12 +404,12 @@ describe("streamCursor usage accounting", () => {
 	});
 
 	it("keeps failed runs with no SDK usage on the current zero-usage error path", async () => {
-		const mockSend = vi.fn().mockResolvedValue(
+		const mockSend = vi.fn<() => Promise<Run>>().mockResolvedValue(
 			asMockCursorRun({
 				id: "run-1",
 				agentId: "agent-1",
 				status: "error",
-				wait: vi.fn().mockResolvedValue({
+				wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({
 					id: "run-1",
 					status: "error",
 					error: { message: "boom" },
@@ -384,7 +418,7 @@ describe("streamCursor usage accounting", () => {
 		);
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const stream = streamCursor(makeModel(), makeContext(), { apiKey: "test-key" });

@@ -10,10 +10,18 @@ import {
 	ModelRuntime,
 	SettingsManager,
 	type AgentSession,
-	type ExtensionContext,
+	type ProviderConfig,
+	ModelRegistry,
 } from "@earendil-works/pi-coding-agent";
-import { createAssistantMessageEventStream, InMemoryCredentialStore, type Context } from "@earendil-works/pi-ai";
+import {
+	createAssistantMessageEventStream,
+	InMemoryCredentialStore,
+	normalizeContext,
+	type Provider,
+} from "@earendil-works/pi-ai";
 import { processState } from "../shared/cursor-process-state.mjs";
+import { required } from "./helpers/required.js";
+import type * as Discovery from "../src/model-discovery.js";
 import type { CursorModelCatalogProvenance } from "../src/model-discovery.js";
 import { fingerprintApiKey } from "../src/model-list-cache.js";
 import {
@@ -31,7 +39,7 @@ import { captureCursorRequestProjection, resolveCursorRequestProvenance } from "
 import { streamCursor } from "../src/cursor-provider.js";
 
 vi.mock("../src/cursor-provider.js", () => ({
-	streamCursor: vi.fn(() => {
+	streamCursor: vi.fn<typeof streamCursor>(() => {
 		const stream = createAssistantMessageEventStream();
 		queueMicrotask(() => {
 			const message = makeAssistantMessage();
@@ -44,6 +52,27 @@ vi.mock("../src/cursor-provider.js", () => ({
 beforeEach(() => vi.mocked(streamCursor).mockClear());
 const liveCatalog = { source: "live", keyFingerprint: fingerprintApiKey("live-key") } as const;
 
+function errorContaining(text: string) {
+	const errorMessage: unknown = expect.stringContaining(text);
+	return { errorMessage };
+}
+
+function refreshProvider(provider: Provider, context: Parameters<NonNullable<Provider["refreshModels"]>>[0]) {
+	if (!provider.refreshModels) {
+		throw new Error("Missing provider refreshModels");
+	}
+	return provider.refreshModels(context);
+}
+
+async function createRegistry(overrides: Partial<ModelRegistry>) {
+	const runtime = await ModelRuntime.create({
+		credentials: new InMemoryCredentialStore(),
+		allowModelNetwork: false,
+		modelsPath: null,
+	});
+	return Object.assign(new ModelRegistry(runtime), overrides);
+}
+
 function fixture() {
 	const manager = SessionManager.inMemory("/tmp/provenance-owner");
 	manager.appendMessage({ role: "user", content: "Hello", timestamp: 1 });
@@ -54,9 +83,10 @@ function fixture() {
 	measured.usage.totalTokens = 100000;
 	measured.timestamp = Date.now() + 86400000;
 	const measuredId = manager.appendMessage(measured);
-	const context = (): Context => ({
-		messages: structuredClone(convertToLlm(manager.buildSessionProjection().messages)),
-	});
+	const context = () =>
+		normalizeContext({
+			messages: structuredClone(convertToLlm(manager.buildSessionProjection().messages)),
+		});
 	return { manager, measured, measuredId, context };
 }
 
@@ -86,7 +116,7 @@ describe("canonical native request provenance", () => {
 		});
 		expect(resolve().occupancyFloor).toBeUndefined();
 		expect(resolve().nativeSourceRoles).toBeUndefined();
-		const tool = wrapped.messages.find((message) => message.role === "toolResult")!;
+		const tool = required(wrapped.messages.find((message) => message.role === "toolResult"));
 		tool.toolCallId = "another-run";
 		expect(resolve().background).toBeUndefined();
 		tool.toolCallId = "bridge-1";
@@ -126,7 +156,7 @@ describe("canonical native request provenance", () => {
 				.occupancyFloor,
 		).toBe(100000);
 		const checkpoint = manager.appendCompaction("Summary", measuredId, 100000);
-		const timestamp = Date.parse(manager.getEntry(checkpoint)!.timestamp);
+		const timestamp = Date.parse(required(manager.getEntry(checkpoint)).timestamp);
 		manager.appendMessage({ ...measured, timestamp, usage: { ...measured.usage, totalTokens: 1234 } });
 		expect(
 			resolveCursorRequestProvenance(captureCursorRequestProjection(manager), makeModel(), context(), "normal")
@@ -140,9 +170,12 @@ describe("canonical native request provenance", () => {
 		const model = makeModel();
 		expect(resolveCursorRequestProvenance(snapshot, model, context(), "normal").occupancyFloor).toBe(100000);
 		const reordered = context();
-		reordered.messages = reordered.messages.map(
-			(message) => Object.fromEntries(Object.entries(message).reverse()) as typeof message,
-		);
+		for (const original of reordered.messages) {
+			for (const [key, value] of Object.entries(original).reverse()) {
+				Reflect.deleteProperty(original, key);
+				Object.defineProperty(original, key, { value, enumerable: true, writable: true, configurable: true });
+			}
+		}
 		expect(resolveCursorRequestProvenance(snapshot, model, reordered, "normal").occupancyFloor).toBe(100000);
 		for (const incompatible of [
 			{ ...model, id: "routed-other" },
@@ -157,24 +190,25 @@ describe("canonical native request provenance", () => {
 		const dropped = context();
 		dropped.messages = dropped.messages.filter((m) => m.role !== "assistant");
 		const replaced = context();
-		const message = replaced.messages.find((m) => m.role === "assistant")!;
+		const message = required(replaced.messages.find((m) => m.role === "assistant"));
 		message.content = [{ type: "text", text: "Transformed." }];
 		for (const changed of [dropped, replaced]) {
 			expect(resolveCursorRequestProvenance(snapshot, model, changed, "normal").occupancyFloor).toBeUndefined();
 		}
-		manager.appendContextEdit(manager.getLeafId()!, null);
+		manager.appendContextEdit(required(manager.getLeafId()), null);
 		expect(resolveCursorRequestProvenance(snapshot, model, context(), "normal").occupancyFloor).toBeUndefined();
 		expect(Object.isFrozen(snapshot.measurements)).toBe(true);
 	});
 
 	it.each(["error", "aborted", "zero", "infinite"])("rejects an unusable canonical measurement: %s", (kind) => {
 		const { manager, measured } = fixture();
-		manager.appendContextEdit(manager.getLeafId()!, null);
-		const invalid = {
+		manager.appendContextEdit(required(manager.getLeafId()), null);
+		const ordinary = kind === "zero" ? 0 : 100000;
+		const invalid: typeof measured = {
 			...measured,
-			usage: { ...measured.usage, totalTokens: kind === "zero" ? 0 : kind === "infinite" ? Infinity : 100000 },
+			usage: { ...measured.usage, totalTokens: kind === "infinite" ? Infinity : ordinary },
 			stopReason: kind === "error" || kind === "aborted" ? kind : "stop",
-		} as typeof measured;
+		};
 		manager.appendMessage(invalid);
 		expect(
 			resolveCursorRequestProvenance(
@@ -208,7 +242,7 @@ describe("provider header receipts and operation membership", () => {
 			},
 		});
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
-		const stream = pi._registered[0]!.config.streamSimple! as ReturnType<typeof createCursorLazyStream>;
+		const stream = required(pi._registered[0]?.config.streamSimple);
 		async function send(signal?: AbortSignal, model = makeModel(), context = f.context()) {
 			const headers = {};
 			await pi.invokeEventWithContext("before_provider_headers", { type: "before_provider_headers", headers }, ctx);
@@ -254,7 +288,7 @@ describe("provider header receipts and operation membership", () => {
 		const repeated = await collectEvents(b.stream(model, context, { headers }));
 		expect(repeated.at(-1)).toMatchObject({
 			type: "error",
-			error: { errorMessage: expect.stringContaining("no native session request receipt") },
+			error: errorContaining("no native session request receipt"),
 		});
 	});
 
@@ -277,8 +311,10 @@ describe("provider header receipts and operation membership", () => {
 		const owners = processState(
 			"pi-cursor-sdk.provider-request-receipts.v1",
 			() => new WeakMap<object, { serve: ReturnType<typeof createCursorLazyStream> }>(),
+			(value): value is WeakMap<object, { serve: ReturnType<typeof createCursorLazyStream> }> =>
+				value instanceof WeakMap,
 		);
-		const owner = owners.get(headers)!;
+		const owner = required(owners.get(headers));
 		owners.delete(headers);
 		const native = await collectEvents(owner.serve(makeModel(), b.context(), { headers }));
 		expect(native.at(-1)?.type).toBe("done");
@@ -288,7 +324,7 @@ describe("provider header receipts and operation membership", () => {
 		);
 		expect(replay.at(-1)).toMatchObject({
 			type: "error",
-			error: { errorMessage: expect.stringContaining("no native session request receipt") },
+			error: errorContaining("no native session request receipt"),
 		});
 		expect(streamCursor).toHaveBeenCalledTimes(1);
 	});
@@ -311,7 +347,7 @@ describe("provider header receipts and operation membership", () => {
 		const replay = await collectEvents(a.stream(makeModel(), a.context(), { headers, sessionId }));
 		expect(replay.at(-1)).toMatchObject({
 			type: "error",
-			error: { errorMessage: expect.stringContaining("no native session request receipt") },
+			error: errorContaining("no native session request receipt"),
 		});
 		expect(streamCursor).toHaveBeenCalledTimes(1);
 	});
@@ -326,7 +362,7 @@ describe("provider header receipts and operation membership", () => {
 			);
 			expect(closed.at(-1)).toMatchObject({
 				type: "error",
-				error: { errorMessage: expect.stringContaining("not active") },
+				error: errorContaining("not active"),
 			});
 		}
 		expect(streamCursor).not.toHaveBeenCalled();
@@ -337,21 +373,21 @@ describe("provider header receipts and operation membership", () => {
 		// No before_provider_headers ran: this is Pi's compaction or another extension's side call.
 		const events = await collectEvents(b.stream(makeModel(), b.context()));
 		expect(events.at(-1)?.type).toBe("done");
-		const ownership = vi.mocked(streamCursor).mock.calls.at(-1)?.[3];
+		const ownership = required(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]);
 		expect(ownership).toMatchObject({
 			request: { purpose: "normal", receiptless: true },
 			scope: { sessionId: b.manager.getSessionId(), cwd: "/tmp/provenance-owner" },
 		});
 		// A unique key per call: the session key would resume its pooled agent mid-turn.
-		expect(ownership!.scope.scopeKey).toContain("\0side-call:");
-		expect(ownership!.request).not.toHaveProperty("occupancyFloor");
+		expect(ownership.scope.scopeKey).toContain("\0side-call:");
+		expect(ownership.request).not.toHaveProperty("occupancyFloor");
 		// Settings and config must still resolve through the session: the unique key is
 		// only for pooled agents and live-run isolation.
-		const sessionScopeKey = ownership!.scope.scopeKey.split("\0side-call:")[0];
-		expect(ownership!.scope.settingsScopeKey).toBe(sessionScopeKey);
-		expect(ownership!.scope.settingsScopeKey).not.toContain("side-call");
+		const sessionScopeKey = ownership.scope.scopeKey.split("\0side-call:")[0];
+		expect(ownership.scope.settingsScopeKey).toBe(sessionScopeKey);
+		expect(ownership.scope.settingsScopeKey).not.toContain("side-call");
 		await collectEvents(b.stream(makeModel(), b.context()));
-		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]?.scope.scopeKey).not.toBe(ownership!.scope.scopeKey);
+		expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]?.scope.scopeKey).not.toBe(ownership.scope.scopeKey);
 	});
 
 	it("allows side calls to reuse headers that never carried a receipt", async () => {
@@ -372,9 +408,9 @@ describe("provider header receipts and operation membership", () => {
 		// Pi compacts through a side call too; that is not a normal turn.
 		await b.pi.runSessionBeforeCompact({ signal });
 		await collectEvents(b.stream(makeModel(), b.context(), { signal }));
-		const ownership = vi.mocked(streamCursor).mock.calls.at(-1)?.[3];
+		const ownership = required(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]);
 		expect(ownership).toMatchObject({ request: { purpose: "compaction", receiptless: true } });
-		expect(ownership!.request).not.toHaveProperty("occupancyFloor");
+		expect(ownership.request).not.toHaveProperty("occupancyFloor");
 	});
 
 	it.each(["", "  "])("treats a blank session id (%j) as an unnamed side call", async (sessionId) => {
@@ -394,7 +430,7 @@ describe("provider header receipts and operation membership", () => {
 			const events = await collectEvents(b.stream(makeModel(), b.context(), { sessionId }));
 			expect(events.at(-1)).toMatchObject({
 				type: "error",
-				error: { errorMessage: expect.stringContaining("no native session request receipt") },
+				error: errorContaining("no native session request receipt"),
 			});
 		}
 		expect(vi.mocked(streamCursor)).not.toHaveBeenCalled();
@@ -406,7 +442,7 @@ describe("provider header receipts and operation membership", () => {
 		const events = await collectEvents(b.stream(makeModel(), b.context()));
 		expect(events.at(-1)).toMatchObject({
 			type: "error",
-			error: { errorMessage: expect.stringContaining("no native session request receipt") },
+			error: errorContaining("no native session request receipt"),
 		});
 		expect(vi.mocked(streamCursor)).not.toHaveBeenCalled();
 	});
@@ -435,7 +471,7 @@ describe("provider header receipts and operation membership", () => {
 		const unknown = await collectEvents(b.stream(makeModel(), b.context(), { sessionId: "not-a-cursor-session" }));
 		expect(unknown.at(-1)).toMatchObject({
 			type: "error",
-			error: { errorMessage: expect.stringContaining("no native session request receipt") },
+			error: errorContaining("no native session request receipt"),
 		});
 	});
 
@@ -453,7 +489,7 @@ describe("provider header receipts and operation membership", () => {
 		await older.runSessionStart({ sessionManager: { getSessionId: () => sessionId } });
 		expect((await sideCall()).at(-1)).toMatchObject({
 			type: "error",
-			error: { errorMessage: expect.stringContaining("reload") },
+			error: errorContaining("reload"),
 		});
 		expect(streamCursor).toHaveBeenCalledTimes(1);
 		expect(await b.send()).toMatchObject({ request: { purpose: "normal", occupancyFloor: 100000 } });
@@ -468,7 +504,7 @@ describe("provider header receipts and operation membership", () => {
 		const ambiguous = await collectEvents(first.stream(makeModel(), first.context(), { sessionId: "shared-session" }));
 		expect(ambiguous.at(-1)).toMatchObject({
 			type: "error",
-			error: { errorMessage: expect.stringContaining("no native session request receipt") },
+			error: errorContaining("no native session request receipt"),
 		});
 		expect(vi.mocked(streamCursor)).not.toHaveBeenCalled();
 		// The survivor becomes addressable again once the other runtime is gone.
@@ -486,7 +522,7 @@ describe("provider header receipts and operation membership", () => {
 		const survivor = await binding(sessionId);
 		const disposed = await binding(sessionId);
 		// AgentSession.dispose() invalidates the API without emitting session_shutdown.
-		const stale = vi.fn(() => {
+		const stale = vi.fn<() => never>(() => {
 			throw new Error("This extension ctx is stale after session replacement or reload.");
 		});
 		Object.assign(disposed.pi, { getSessionName: stale });
@@ -510,13 +546,19 @@ describe("provider header receipts and operation membership", () => {
 	});
 
 	describe("shared ModelRuntime bootstrap registrant", () => {
+		function expectNoBootstrapCall(ownerStream: typeof streamCursor) {
+			if (ownerStream === streamCursor) {
+				return;
+			}
+			expect(vi.mocked(streamCursor)).not.toHaveBeenCalled();
+		}
 		async function sharedRuntime() {
 			const f = fixture();
 			const bootstrap = createPiHarness();
 			registerCursorSessionScope(bootstrap);
 			registerCursorNativeToolDisplayState(bootstrap);
 			registerCursorProviderBinding(bootstrap)([], () => {});
-			const stream = bootstrap._registered[0]!.config.streamSimple! as ReturnType<typeof createCursorLazyStream>;
+			const stream = required(bootstrap._registered[0]?.config.streamSimple);
 			// Pi evaluates every extension instance with its own module graph (jiti moduleCache: false).
 			vi.resetModules();
 			const sessionCopy = {
@@ -566,14 +608,12 @@ describe("provider header receipts and operation membership", () => {
 				scope: { sessionId },
 				request: { receiptless: true },
 			});
-			if (ownerStream !== vi.mocked(streamCursor)) {
-				expect(vi.mocked(streamCursor)).not.toHaveBeenCalled();
-			}
+			expectNoBootstrapCall(ownerStream);
 
 			const unnamed = await collectEvents(s.stream(makeModel(), s.context(), { sessionId: " " }));
 			expect(unnamed.at(-1)).toMatchObject({
 				type: "error",
-				error: { errorMessage: expect.stringContaining("not active") },
+				error: errorContaining("not active"),
 			});
 		});
 
@@ -588,9 +628,7 @@ describe("provider header receipts and operation membership", () => {
 				scope: { sessionId: s.manager.getSessionId(), cwd: "/tmp/provenance-owner" },
 				request: { purpose: "compaction" },
 			});
-			if (ownerStream !== vi.mocked(streamCursor)) {
-				expect(vi.mocked(streamCursor)).not.toHaveBeenCalled();
-			}
+			expectNoBootstrapCall(ownerStream);
 		});
 
 		it("rejects receipts from a shut-down session", async () => {
@@ -599,7 +637,7 @@ describe("provider header receipts and operation membership", () => {
 			await s.session.runSessionShutdown({ reason: "quit" });
 			expect((await s.dispatch(headers)).at(-1)).toMatchObject({
 				type: "error",
-				error: { errorMessage: expect.stringContaining("not active") },
+				error: errorContaining("not active"),
 			});
 			expect(vi.mocked(streamCursor)).not.toHaveBeenCalled();
 		});
@@ -630,23 +668,15 @@ describe("provider header receipts and operation membership", () => {
 				},
 			};
 			vi.doMock("../src/model-discovery.js", async () => {
-				const actual = await vi.importActual<typeof import("../src/model-discovery.js")>("../src/model-discovery.js");
+				const actual = await vi.importActual<typeof Discovery>("../src/model-discovery.js");
 				return {
 					...actual,
-					discoverModels: vi.fn(
-						async (options: {
-							publish?: (
-								definitions: [],
-								provenance: CursorModelCatalogProvenance,
-								update: () => void,
-							) => Promise<unknown>;
-						}) => {
-							await options.publish?.([], next, () => {
-								actual.replaceCursorModelMetadata(next.issue ? [] : [fastMetadata], next);
-							});
-							return [];
-						},
-					),
+					discoverModels: vi.fn<typeof Discovery.discoverModels>(async (options = {}) => {
+						await options.publish?.([], next, () => {
+							actual.replaceCursorModelMetadata(next.issue ? [] : [fastMetadata], next);
+						});
+						return [];
+					}),
 				};
 			});
 			try {
@@ -659,9 +689,9 @@ describe("provider header receipts and operation membership", () => {
 				};
 				const bootstrap = createPiHarness();
 				(await load()).binding.registerCursorProviderBinding(bootstrap)([], () => {});
-				const provider = bootstrap._registered[0]!.provider!;
+				const provider = required(bootstrap._registered[0]?.provider);
 				const refresh = () =>
-					provider.refreshModels!({
+					refreshProvider(provider, {
 						allowNetwork: true,
 						force: true,
 						signal: new AbortController().signal,
@@ -687,11 +717,14 @@ describe("provider header receipts and operation membership", () => {
 						throw new Error("composed stream");
 					},
 				};
-				const modelRegistry = {
+				const modelRegistry = await createRegistry({
 					getProvider: () => wrapped,
 					getRegisteredNativeProvider: () => provider,
-					refresh,
-				} as unknown as ExtensionContext["modelRegistry"];
+					refresh: async () => {
+						await refresh();
+						return { aborted: false, errors: new Map() };
+					},
+				});
 				await session.invokeEventWithContext(
 					"session_start",
 					{ type: "session_start", reason: "startup" },
@@ -746,21 +779,13 @@ describe("provider header receipts and operation membership", () => {
 			};
 			let next: CursorModelCatalogProvenance = ownStartup;
 			vi.doMock("../src/model-discovery.js", async () => {
-				const actual = await vi.importActual<typeof import("../src/model-discovery.js")>("../src/model-discovery.js");
+				const actual = await vi.importActual<typeof Discovery>("../src/model-discovery.js");
 				return {
 					...actual,
-					discoverModels: vi.fn(
-						async (options: {
-							publish?: (
-								definitions: [],
-								provenance: CursorModelCatalogProvenance,
-								update: () => void,
-							) => Promise<unknown>;
-						}) => {
-							await options.publish?.([], next, () => {});
-							return [];
-						},
-					),
+					discoverModels: vi.fn<typeof Discovery.discoverModels>(async (options = {}) => {
+						await options.publish?.([], next, () => {});
+						return [];
+					}),
 				};
 			});
 			try {
@@ -781,11 +806,12 @@ describe("provider header receipts and operation membership", () => {
 							return true;
 						},
 					});
-				const modelRegistry = {
-					getProvider: () => slot.provider && { ...slot.provider, streamSimple: () => undefined },
+				const modelRegistry = await createRegistry({
+					getProvider: () =>
+						slot.provider && { ...slot.provider, streamSimple: () => createAssistantMessageEventStream() },
 					getRegisteredNativeProvider: () => slot.provider,
 					refresh: async () => ({ aborted: false, errors: new Map() }),
-				} as unknown as ExtensionContext["modelRegistry"];
+				});
 				const started = createPiHarness();
 				const seen: CursorServedCatalog[] = [];
 				onTestFinished(async () => {
@@ -794,7 +820,7 @@ describe("provider header receipts and operation membership", () => {
 				(await load()).registerCursorProviderBinding(started)([], (provenance) => {
 					seen.push(provenance);
 				});
-				slot.provider = started._registered[0]!.provider;
+				slot.provider = required(started._registered[0]).provider;
 				await refreshCurrent();
 				await started.invokeEventWithContext(
 					"session_start",
@@ -804,7 +830,7 @@ describe("provider header receipts and operation membership", () => {
 				expect(seen).toEqual([ownStartup]);
 				const replacement = createPiHarness();
 				(await load()).registerCursorProviderBinding(replacement)([], () => {});
-				slot.provider = replacement._registered[0]!.provider;
+				slot.provider = required(replacement._registered[0]).provider;
 				next = liveCatalog;
 				await refreshCurrent();
 				expect(seen).toEqual([ownStartup, liveCatalog]);
@@ -819,7 +845,7 @@ describe("provider header receipts and operation membership", () => {
 				id,
 				name: id,
 				reasoning: false,
-				input: ["text"] as ("text" | "image")[],
+				input: ["text"] satisfies ("text" | "image")[],
 				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 				contextWindow: 128000,
 				maxTokens: 16384,
@@ -847,22 +873,13 @@ describe("provider header receipts and operation membership", () => {
 			let nextMeta = [makeMeta("b-model"), makeMeta("b-alias", "b-model", "b-model:fast")];
 			let next: CursorModelCatalogProvenance = liveCatalog;
 			vi.doMock("../src/model-discovery.js", async () => {
-				const actual = await vi.importActual<typeof import("../src/model-discovery.js")>("../src/model-discovery.js");
+				const actual = await vi.importActual<typeof Discovery>("../src/model-discovery.js");
 				return {
 					...actual,
-					discoverModels: vi.fn(
-						async (options: {
-							publish?: (
-								definitions: typeof nextDefs,
-								provenance: CursorModelCatalogProvenance,
-								update: () => void,
-								metadata?: typeof nextMeta,
-							) => Promise<unknown>;
-						}) => {
-							await options.publish?.(nextDefs, next, () => {}, nextMeta);
-							return nextDefs;
-						},
-					),
+					discoverModels: vi.fn<typeof Discovery.discoverModels>(async (options = {}) => {
+						await options.publish?.(nextDefs, next, () => {}, nextMeta);
+						return nextDefs;
+					}),
 				};
 			});
 			try {
@@ -877,17 +894,21 @@ describe("provider header receipts and operation membership", () => {
 					provider: undefined,
 				};
 				const makeRegistry = (slot: typeof sharedSlot) =>
-					({
+					createRegistry({
 						getProviderAuth: async () => undefined,
 						getRegisteredNativeProvider: () => slot.provider,
 						refresh: async () => ({ aborted: false, errors: new Map() }),
-					}) as unknown as ExtensionContext["modelRegistry"];
+					});
 				const wireRegistration = (harness: ReturnType<typeof createPiHarness>, slot: typeof sharedSlot) => {
 					const original = harness.registerProvider.bind(harness);
-					harness.registerProvider = ((...args: Parameters<typeof harness.registerProvider>) => {
-						original(...args);
+					harness.registerProvider = (provider: Provider | string, config?: ProviderConfig) => {
+						if (typeof provider === "string") {
+							original(provider, required(config));
+						} else {
+							original(provider);
+						}
 						slot.provider = harness._registered.at(-1)?.provider;
-					}) as typeof harness.registerProvider;
+					};
 				};
 				const survivor = createPiHarness();
 				const survivorSeen: CursorServedCatalog[] = [];
@@ -902,11 +923,11 @@ describe("provider header receipts and operation membership", () => {
 					},
 					[makeMeta("a-model")],
 				);
-				const survivorProvider = sharedSlot.provider!;
+				const survivorProvider = required(sharedSlot.provider);
 				await survivor.invokeEventWithContext(
 					"session_start",
 					{ type: "session_start", reason: "startup" },
-					createExtensionTestContext({ modelRegistry: makeRegistry(sharedSlot) }),
+					createExtensionTestContext({ modelRegistry: await makeRegistry(sharedSlot) }),
 				);
 
 				const independent = createPiHarness();
@@ -919,7 +940,7 @@ describe("provider header receipts and operation membership", () => {
 				await independent.invokeEventWithContext(
 					"session_start",
 					{ type: "session_start", reason: "startup" },
-					createExtensionTestContext({ modelRegistry: makeRegistry(independentSlot) }),
+					createExtensionTestContext({ modelRegistry: await makeRegistry(independentSlot) }),
 				);
 
 				const closing = createPiHarness();
@@ -928,10 +949,10 @@ describe("provider header receipts and operation membership", () => {
 				await closing.invokeEventWithContext(
 					"session_start",
 					{ type: "session_start", reason: "startup" },
-					createExtensionTestContext({ modelRegistry: makeRegistry(sharedSlot) }),
+					createExtensionTestContext({ modelRegistry: await makeRegistry(sharedSlot) }),
 				);
 				expect(sharedSlot.provider).not.toBe(survivorProvider);
-				await sharedSlot.provider!.refreshModels!({
+				await refreshProvider(required(sharedSlot.provider), {
 					allowNetwork: true,
 					force: true,
 					signal: new AbortController().signal,
@@ -940,28 +961,32 @@ describe("provider header receipts and operation membership", () => {
 						return true;
 					},
 				});
-				expect(sharedSlot.provider!.getModels().map((m) => m.id)).toContain("b-model");
+				expect(
+					required(sharedSlot.provider)
+						.getModels()
+						.map((m) => m.id),
+				).toContain("b-model");
 
 				// Immediately after B shuts down (before any new refresh), A takes over
 				// with B's last published models and alias filter intact.
 				await closing.runSessionShutdown({ reason: "quit" });
 				expect(sharedSlot.provider).toBe(survivorProvider);
 				expect(independent._registered).toHaveLength(independentRegistrations);
-				const handedOffRows = sharedSlot.provider!.getModels();
+				const handedOffProvider = required(sharedSlot.provider);
+				const handedOffRows = handedOffProvider.getModels();
+				if (!handedOffProvider.filterModels) {
+					throw new Error("Missing provider filterModels");
+				}
 				expect(handedOffRows.map((m) => m.id)).toContain("b-model");
 				expect(handedOffRows.map((m) => m.id)).toContain("b-alias");
 				expect(handedOffRows.map((m) => m.id)).not.toContain("a-model");
-				expect(sharedSlot.provider!.filterModels!(handedOffRows, undefined as never).map((m) => m.id)).toContain(
-					"b-model",
-				);
-				expect(sharedSlot.provider!.filterModels!(handedOffRows, undefined as never).map((m) => m.id)).not.toContain(
-					"b-alias",
-				);
+				expect(handedOffProvider.filterModels(handedOffRows, undefined).map((m) => m.id)).toContain("b-model");
+				expect(handedOffProvider.filterModels(handedOffRows, undefined).map((m) => m.id)).not.toContain("b-alias");
 
 				nextDefs = [makeDef("after-handoff")];
 				nextMeta = [makeMeta("after-handoff")];
 				next = { source: "cache", keyFingerprint: liveCatalog.keyFingerprint };
-				await sharedSlot.provider!.refreshModels!({
+				await refreshProvider(required(sharedSlot.provider), {
 					allowNetwork: true,
 					force: true,
 					signal: new AbortController().signal,
@@ -970,7 +995,11 @@ describe("provider header receipts and operation membership", () => {
 						return true;
 					},
 				});
-				expect(sharedSlot.provider!.getModels().map((m) => m.id)).toContain("after-handoff");
+				expect(
+					required(sharedSlot.provider)
+						.getModels()
+						.map((m) => m.id),
+				).toContain("after-handoff");
 				expect(survivorSeen.at(-1)).toEqual(next);
 			} finally {
 				vi.doUnmock("../src/model-discovery.js");
@@ -984,27 +1013,18 @@ describe("provider header receipts and operation membership", () => {
 				const previousKey = process.env.CURSOR_API_KEY;
 				delete process.env.CURSOR_API_KEY;
 				const { keyFingerprint } = liveCatalog;
-				const discover = vi.fn(
-					async (options: {
-						allowNetwork?: boolean;
-						publish?: (
-							definitions: [],
-							provenance: CursorModelCatalogProvenance,
-							update: () => void,
-						) => Promise<unknown>;
-					}) => {
-						await options.publish?.(
-							[],
-							options.allowNetwork === false
-								? { source: "bundled", issue: { reason: "missing-api-key", message: "no key" } }
-								: { source, keyFingerprint },
-							() => {},
-						);
-						return [];
-					},
-				);
+				const discover = vi.fn<typeof Discovery.discoverModels>(async (options = {}) => {
+					await options.publish?.(
+						[],
+						options.allowNetwork === false
+							? { source: "bundled", issue: { reason: "missing-api-key", message: "no key" } }
+							: { source, keyFingerprint },
+						() => {},
+					);
+					return [];
+				});
 				vi.doMock("../src/model-discovery.js", async () => {
-					const actual = await vi.importActual<typeof import("../src/model-discovery.js")>("../src/model-discovery.js");
+					const actual = await vi.importActual<typeof Discovery>("../src/model-discovery.js");
 					return { ...actual, discoverModels: discover };
 				});
 				try {
@@ -1015,20 +1035,20 @@ describe("provider header receipts and operation membership", () => {
 					register(bootstrap)([], (provenance) => {
 						seen.push(provenance);
 					});
-					const provider = bootstrap._registered[0]!.provider!;
+					const provider = required(bootstrap._registered[0]?.provider);
 					const publish = async (publication: { update?: () => void }) => {
 						publication.update?.();
 						return true;
 					};
 					// A forced refresh fetches live; an ordinary one can serve the fresh matching cache.
-					await provider.refreshModels!({
+					await refreshProvider(provider, {
 						allowNetwork: true,
 						force: source === "live",
 						signal: new AbortController().signal,
 						credential: { type: "api_key", key: "live-key" },
 						publish,
 					});
-					await provider.refreshModels!({ allowNetwork: false, signal: new AbortController().signal, publish });
+					await refreshProvider(provider, { allowNetwork: false, signal: new AbortController().signal, publish });
 					expect(discover).toHaveBeenCalledTimes(1);
 					// The kept catalog is republished, not fetched again.
 					expect(seen).toEqual([
@@ -1036,7 +1056,7 @@ describe("provider header receipts and operation membership", () => {
 						{ source: "cache", keyFingerprint },
 					]);
 					vi.stubEnv("PI_CURSOR_TEAM_ID", "42");
-					await provider.refreshModels!({ allowNetwork: false, signal: new AbortController().signal, publish });
+					await refreshProvider(provider, { allowNetwork: false, signal: new AbortController().signal, publish });
 					expect(discover).toHaveBeenCalledTimes(2);
 					expect(discover.mock.calls.at(-1)?.[0]).toHaveProperty("teamId", 42);
 					expect(seen.at(-1)?.source).toBe("bundled");
@@ -1076,7 +1096,7 @@ describe("provider header receipts and operation membership", () => {
 				id: "test-model",
 				name: "Test",
 				reasoning: false,
-				input: ["text"] as ("text" | "image")[],
+				input: ["text"] satisfies ("text" | "image")[],
 				contextWindow: 128000,
 				maxTokens: 16384,
 				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -1116,7 +1136,7 @@ describe("provider header receipts and operation membership", () => {
 				cwd: root,
 				agentDir,
 				modelRuntime: runtime,
-				model: runtime.getModel("cursor", "test-model")!,
+				model: required(runtime.getModel("cursor", "test-model")),
 				resourceLoader: loader,
 				settingsManager,
 				sessionManager: manager,
@@ -1152,14 +1172,14 @@ describe("provider header receipts and operation membership", () => {
 			await session.navigateTree(target, { summarize: true });
 			expect(vi.mocked(streamCursor).mock.calls.at(-1)?.[3]).toHaveProperty("request", { purpose: "tree" });
 			expect(manager.getBranch().filter((entry) => entry.type === "branch_summary")).toHaveLength(1);
-			const reopened = SessionManager.open(manager.getSessionFile()!, join(root, "sessions"));
+			const reopened = SessionManager.open(required(manager.getSessionFile()), join(root, "sessions"));
 			expect(reopened.getEntries().filter((entry) => entry.type === "compaction")).toHaveLength(1);
 			expect(reopened.getBranch().filter((entry) => entry.type === "branch_summary")).toHaveLength(1);
 		} finally {
 			if (session) {
 				await session.abort();
 				await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-				await Promise.resolve(session.dispose());
+				session.dispose();
 			}
 			await rm(root, { recursive: true, force: true });
 		}

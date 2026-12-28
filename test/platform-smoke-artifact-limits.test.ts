@@ -5,10 +5,37 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import {
+	buildPlatformArtifactBundle,
+	extractPlatformArtifactBundle,
+	MAX_BUNDLE_AGGREGATE_BYTES,
+	MAX_BUNDLE_FILE_BYTES,
+	MAX_BUNDLE_FILE_COUNT,
+	MAX_INFLATED_BUNDLE_JSON_BYTES,
+	PLATFORM_ARTIFACT_BUNDLE_END,
+	PLATFORM_ARTIFACT_BUNDLE_START,
+	writePlatformArtifactBundle,
+} from "../scripts/platform-smoke/artifacts.mjs";
 import { run } from "./helpers/smoke-command.js";
 import { warmUpExtractor } from "./helpers/platform-extractor.js";
 
-const artifactsModule = "../scripts/platform-smoke/artifacts.mjs";
+function readLimitReasons(bundle: { files: Array<{ contentBase64: string }> }): string[] {
+	const firstFile = bundle.files[0];
+	if (!firstFile) {
+		throw new Error("Expected at least one file in limit bundle");
+	}
+	const parsed: unknown = JSON.parse(Buffer.from(firstFile.contentBase64, "base64").toString("utf8"));
+	if (
+		typeof parsed !== "object" ||
+		parsed === null ||
+		!("reasons" in parsed) ||
+		!Array.isArray(parsed.reasons) ||
+		!parsed.reasons.every((item): item is string => typeof item === "string")
+	) {
+		throw new Error("Expected reasons string array in limit report");
+	}
+	return parsed.reasons;
+}
 
 describe("platform smoke artifact limits", () => {
 	beforeAll(warmUpExtractor, 35_000);
@@ -44,24 +71,14 @@ describe("platform smoke artifact limits", () => {
 		let phaseStarted = performance.now();
 		const recordPhase = (phase: string) => {
 			const now = performance.now();
-			if (process.env.CI) {
+			if (process.env.CI !== undefined && process.env.CI.length > 0) {
 				process.stderr.write(`artifact-writer-limits ${phase}: ${Math.round(now - phaseStarted)}ms\n`);
 			}
 			phaseStarted = now;
 		};
-		const {
-			buildPlatformArtifactBundle,
-			extractPlatformArtifactBundle,
-			MAX_BUNDLE_AGGREGATE_BYTES,
-			MAX_BUNDLE_FILE_BYTES,
-			MAX_BUNDLE_FILE_COUNT,
-			writePlatformArtifactBundle,
-		} = await import(artifactsModule);
 		recordPhase("module-import");
 		const root = mkdtempSync(join(tmpdir(), "bundle-writer-limits-"));
 		const out = mkdtempSync(join(tmpdir(), "bundle-writer-limits-out-"));
-		const readLimitReasons = (bundle: { files: Array<{ contentBase64: string }> }) =>
-			JSON.parse(Buffer.from(bundle.files[0]!.contentBase64, "base64").toString("utf8")).reasons as string[];
 		try {
 			for (let index = 0; index <= MAX_BUNDLE_FILE_COUNT; index++) {
 				writeFileSync(join(root, `${index}.txt`), "x");
@@ -88,10 +105,10 @@ describe("platform smoke artifact limits", () => {
 			}
 			recordPhase("compressed-setup");
 			let stdoutText = "";
-			const stdout = vi.spyOn(process.stdout, "write").mockImplementation(((chunk: string | Uint8Array) => {
+			const stdout = vi.spyOn(process.stdout, "write").mockImplementation((chunk: string | Uint8Array) => {
 				stdoutText += chunk.toString();
 				return true;
-			}) as typeof process.stdout.write);
+			});
 			let bundle;
 			try {
 				bundle = writePlatformArtifactBundle(root, "evidence");
@@ -110,16 +127,7 @@ describe("platform smoke artifact limits", () => {
 		}
 	}, 20_000);
 
-	it("rejects inflated, over-count, over-aggregate, and corrupt bundles before writing files", async () => {
-		const {
-			extractPlatformArtifactBundle,
-			MAX_BUNDLE_AGGREGATE_BYTES,
-			MAX_BUNDLE_FILE_BYTES,
-			MAX_BUNDLE_FILE_COUNT,
-			MAX_INFLATED_BUNDLE_JSON_BYTES,
-			PLATFORM_ARTIFACT_BUNDLE_END,
-			PLATFORM_ARTIFACT_BUNDLE_START,
-		} = await import(artifactsModule);
+	it("rejects inflated, over-count, over-aggregate, and corrupt bundles before writing files", () => {
 		const out = mkdtempSync(join(tmpdir(), "bundle-extract-limits-"));
 		const envelope = (value: unknown, whitespaceBytes = 0) => {
 			const compressed = gzipSync(Buffer.from(" ".repeat(whitespaceBytes) + JSON.stringify(value)), { level: 1 });

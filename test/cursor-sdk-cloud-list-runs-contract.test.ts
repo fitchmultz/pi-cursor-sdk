@@ -36,7 +36,10 @@ describe("installed Cursor SDK cloud listRuns contract", () => {
 		});
 		expect(result.nextCursor).toBe("next-page");
 		expect(result.items).toHaveLength(1);
-		const run = result.items[0]!;
+		const run = result.items[0];
+		if (!run) {
+			throw new Error("Expected a run item");
+		}
 		expect(run).toMatchObject({ id: runId, agentId, status: "running" });
 		await run.cancel();
 		expect(run.status).toBe("cancelled");

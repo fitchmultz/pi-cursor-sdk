@@ -306,7 +306,10 @@ describe.skipIf(process.platform === "win32")("owned command lifetimes", () => {
 			const binary = join(dir, "extract");
 			const sanitizerArgs = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"];
 			const selected = selectArtifactCompiler();
-			if (selected?.isClang === true) {
+			if (!selected) {
+				throw new Error("Artifact extraction requires an ISO C23 compiler on PATH");
+			}
+			if (selected.isClang) {
 				sanitizerArgs.push("-fsanitize=function");
 			}
 			const built = compileArtifactExtractor(

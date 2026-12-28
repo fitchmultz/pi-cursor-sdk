@@ -3,8 +3,8 @@ import { applyPiShellToCursorProcess } from "./cursor-shell-env.js";
 
 interface CursorShellEnvExtensionApi {
 	/** Throws until Pi initializes the extension runtime. */
-	getSettings(): ReturnType<ExtensionAPI["getSettings"]>;
-	on(event: "session_start", handler: ExtensionHandler<SessionStartEvent>): void;
+	getSettings: () => ReturnType<ExtensionAPI["getSettings"]>;
+	on: (event: "session_start", handler: ExtensionHandler<SessionStartEvent>) => void;
 }
 
 /**

@@ -1,8 +1,10 @@
+import { asRecord } from "../src/cursor-record-utils.js";
+import { required } from "./helpers/required.js";
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { InMemoryCredentialStore, InMemoryModelsStore } from "@earendil-works/pi-ai";
+import { assert, afterEach, beforeEach, expect, it, vi } from "vitest";
+import { type Api, type Model, InMemoryCredentialStore, InMemoryModelsStore } from "@earendil-works/pi-ai";
 import {
 	createAgentSession,
 	DefaultResourceLoader,
@@ -29,9 +31,9 @@ import { fingerprintApiKey, saveModelListCache } from "../src/model-list-cache.j
 
 // Only external Cursor catalog data is substituted. Auth, composition,
 // publication and the actual extension factory execute their real owners.
-vi.mock("@cursor/sdk", () => ({ Cursor: { models: { list: vi.fn() } } }));
-import { Cursor } from "@cursor/sdk";
-const list = vi.mocked(Cursor.models.list);
+import type { Cursor } from "@cursor/sdk";
+const list = vi.hoisted(() => vi.fn<typeof Cursor.models.list>());
+vi.mock("@cursor/sdk", () => ({ Cursor: { models: { list } } }));
 const item = (id: string) => ({ id, displayName: id });
 const login = (runtime: ModelRuntime, key: string) =>
 	runtime.login("cursor", "api_key", { prompt: async () => key, notify() {} });
@@ -60,14 +62,14 @@ async function fixture(
 	modelsStore?: InMemoryModelsStore,
 ) {
 	const modelsPath = join(root, "models.json");
-	if (configKey) {
+	if (configKey !== undefined && configKey !== "") {
 		writeFileSync(modelsPath, JSON.stringify({ providers: { cursor: { apiKey: configKey } } }));
 	}
 	// Keep auth/catalog cases independent of the host's file-backed refresh admission.
 	const runtime = await ModelRuntime.create({
 		credentials,
 		...(modelsStore && { modelsStore }),
-		modelsPath: configKey ? modelsPath : null,
+		modelsPath: configKey !== undefined && configKey !== "" ? modelsPath : null,
 		refreshOnCreate: false,
 		allowModelNetwork: false,
 	});
@@ -75,7 +77,7 @@ async function fixture(
 	const pi = createExtensionRegistrationPi();
 	pi.registerProvider = registry.registerProvider.bind(registry);
 	await extension(pi);
-	const notify = vi.fn();
+	const notify = vi.fn<(message: string, type?: "info" | "warning" | "error") => void>();
 	if (startSession) {
 		await pi.runSessionStart({ modelRegistry: registry, hasUI: true, ui: { notify } });
 	}
@@ -89,7 +91,7 @@ it("hides only unauthenticated availability, retaining known CLI selection and n
 		expect(resolveCliModel({ cliProvider: "cursor", cliModel: "grok-4.6", modelRuntime: runtime }).model?.id).toBe(
 			"grok-4.6",
 		);
-		expect(runtime.getProvider("cursor")?.auth.apiKey?.login).toBeTypeOf("function");
+		expect(typeof runtime.getProvider("cursor")?.auth.apiKey?.login).toBe("function");
 		await runtime.setRuntimeApiKey("cursor", "synthetic-runtime");
 		expect((await runtime.getAvailable("cursor")).length).toBeGreaterThan(0);
 	} finally {
@@ -107,7 +109,7 @@ it("real same-session login/rotation/logout updates cached metadata with zero ca
 			variants: [{ displayName: "default", params: [{ id: "opaque", value: "retained" }] }],
 		},
 	]);
-	const expired = JSON.parse(readFileSync(join(root, "cursor-sdk-model-list.json"), "utf8"));
+	const expired = required(asRecord(JSON.parse(readFileSync(join(root, "cursor-sdk-model-list.json"), "utf8"))));
 	expired.fetchedAt = 1;
 	writeFileSync(join(root, "cursor-sdk-model-list.json"), JSON.stringify(expired));
 	try {
@@ -319,28 +321,22 @@ it.each(["cancel", "rotation", "superseded", "shutdown"] as const)(
 			await login(runtime, "synthetic-current");
 			list.mockResolvedValueOnce([item("current")]);
 			await registry.refresh({ providers: ["cursor"], allowNetwork: true, force: true });
-			let release!: () => void;
-			let enter!: () => void;
-			const entered = new Promise<void>((resolve) => {
-				enter = resolve;
-			});
-			const gate = new Promise<void>((resolve) => {
-				release = resolve;
-			});
+			const entered = Promise.withResolvers<undefined>();
+			const gate = Promise.withResolvers<undefined>();
 			list.mockImplementationOnce(async () => {
-				enter();
-				await gate;
+				entered.resolve(undefined);
+				await gate.promise;
 				return [item("deliberately-late")];
 			});
 			const controller = new AbortController();
-			const reported = vi.fn();
+			const reported = vi.fn<(message: string, type?: "info" | "warning" | "error") => void>();
 			const pending = pi.runCommand("cursor-refresh-models", "", {
 				modelRegistry: registry,
 				hasUI: true,
 				ui: { notify: reported },
 				signal: controller.signal,
 			});
-			await entered;
+			await entered.promise;
 			if (cause === "rotation") {
 				await login(runtime, "synthetic-replacement");
 			}
@@ -355,18 +351,23 @@ it.each(["cancel", "rotation", "superseded", "shutdown"] as const)(
 			const ids = runtime.getModels("cursor").map((m) => m.id);
 			const bytes = readFileSync(join(root, "cursor-sdk-model-list.json"));
 			notify.mockClear();
-			release();
+			gate.resolve(undefined);
 			await pending;
 			// Rotation's cache-only fallback can publish before or after the command reads the catalog.
+			const onRotation: unknown = expect.stringMatching(
+				/^Cursor model catalog refresh did not (use|confirm) a live catalog/,
+			);
+			const stale =
+				cause === "rotation"
+					? onRotation
+					: "Cursor model catalog refresh did not confirm a live catalog. Run /cursor-refresh-models to retry.";
 			expect(reported).toHaveBeenCalledExactlyOnceWith(
-				cause === "cancel"
-					? "Cursor model catalog refresh was cancelled."
-					: cause === "rotation"
-						? expect.stringMatching(/^Cursor model catalog refresh did not (use|confirm) a live catalog/)
-						: "Cursor model catalog refresh did not confirm a live catalog. Run /cursor-refresh-models to retry.",
+				cause === "cancel" ? "Cursor model catalog refresh was cancelled." : stale,
 				"warning",
 			);
-			await new Promise((resolve) => setImmediate(resolve));
+			await new Promise<void>((resolve) => {
+				setImmediate(resolve);
+			});
 			expect(runtime.getModels("cursor").map((m) => m.id)).toEqual(ids);
 			expect(getCursorModelMetadata("deliberately-late")).toBeUndefined();
 			expect(readFileSync(join(root, "cursor-sdk-model-list.json"))).toEqual(bytes);
@@ -374,7 +375,7 @@ it.each(["cancel", "rotation", "superseded", "shutdown"] as const)(
 				await pi.runTurnStart({ modelRegistry: registry, hasUI: true, ui: { notify } });
 			}
 			if (cause !== "rotation") {
-				expect(notify).not.toHaveBeenCalled();
+				assert.strictEqual(notify.mock.calls.length, 0);
 			}
 		} finally {
 			await pi.runSessionShutdown();
@@ -397,21 +398,22 @@ it.each([undefined, "42"])(
 
 			// v0.5.31 delivers (issue, metadata) to subscribers following its raw native stream.
 			type Subscriber = {
-				servingStream(): object | undefined;
-				listener(
+				servingStream: () => object | undefined;
+				listener: (
 					issue: CursorModelFallbackIssue | undefined,
 					metadata: CursorModelMetadata[],
 					provenance?: { source: "live" },
-				): void;
+				) => void;
 			};
 			const subscribers = processState(
 				"pi-cursor-sdk.provider-catalog-subscribers.v1",
 				() => new Set<WeakRef<Subscriber>>(),
+				(value): value is Set<WeakRef<Subscriber>> => value instanceof Set,
 			);
-			const provider = registry.getRegisteredNativeProvider("cursor")!;
+			const provider = required(registry.getRegisteredNativeProvider("cursor"));
 			const streamSimple = provider.streamSimple.bind(provider);
-			const metadata = [{ ...getCursorModelMetadata("current")!, piModelId: "unkeyed" }];
-			let issue: CursorModelFallbackIssue | undefined;
+			const metadata = [{ ...required(getCursorModelMetadata("current")), piModelId: "unkeyed" }];
+			const publication: { issue?: CursorModelFallbackIssue } = {};
 			let reportsLive = false;
 			registry.registerProvider({
 				...provider,
@@ -430,7 +432,7 @@ it.each([undefined, "42"])(
 								if (reportsLive) {
 									candidate.listener(undefined, metadata, { source: "live" });
 								} else {
-									candidate.listener(issue, metadata);
+									candidate.listener(publication.issue, metadata);
 								}
 							}
 						},
@@ -447,21 +449,19 @@ it.each([undefined, "42"])(
 			invalidateCursorModelMetadataForCredential(fingerprintApiKey("rotated"));
 			expect(getCursorModelMetadata("current")).toBeUndefined();
 			notify.mockClear();
-			issue = { reason: "discovery-failed", message: "The serving host could not reach Cursor." };
+			publication.issue = { reason: "discovery-failed", message: "The serving host could not reach Cursor." };
 			await refresh();
-			expect(notify).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(issue.message), "warning");
+			expect(notify).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(publication.issue.message), "warning");
 			// v0.5.62 reports live results but only fetches the default team's catalog.
 			notify.mockClear();
 			reportsLive = true;
 			await refresh();
-			if (team) {
-				expect(notify).toHaveBeenCalledExactlyOnceWith(
-					expect.stringMatching(/freshness.*unknown.*update.*reload/i),
-					"warning",
-				);
-			} else {
-				expect(notify).toHaveBeenCalledExactlyOnceWith("Cursor model catalog refreshed with 1 model.", "info");
-			}
+			const unknownFreshness: unknown = expect.stringMatching(/freshness.*unknown.*update.*reload/i);
+			expect(notify.mock.calls).toEqual(
+				team === undefined
+					? [["Cursor model catalog refreshed with 1 model.", "info"]]
+					: [[unknownFreshness, "warning"]],
+			);
 			expect(getCursorModelMetadata("unkeyed")).toBeUndefined();
 			expect(list).toHaveBeenCalledTimes(1);
 		} finally {
@@ -483,20 +483,20 @@ it.each([
 	async ({ issue, provenance, expected }) => {
 		const { registry, pi, notify } = await fixture(undefined, false);
 		try {
-			const provider = registry.getRegisteredNativeProvider("cursor")!;
+			const provider = required(registry.getRegisteredNativeProvider("cursor"));
 			const streamSimple = provider.streamSimple.bind(provider);
-			const channels = processState("pi-cursor-sdk.provider-catalog-channels.v1", () => new WeakMap<object, object>());
-			const model = provider.getModels()[0]!;
-			const metadata = [{ ...getCursorModelMetadata(model.id)!, piModelId: "unkeyed" }];
+			const channels = processState(
+				"pi-cursor-sdk.provider-catalog-channels.v1",
+				() => new WeakMap<object, object>(),
+				(value): value is WeakMap<object, object> => value instanceof WeakMap,
+			);
+			const model = required(provider.getModels()[0]);
+			const metadata = [{ ...required(getCursorModelMetadata(model.id)), piModelId: "unkeyed" }];
 			channels.set(streamSimple, { published: true, issue, metadata, provenance });
 			registry.registerProvider({ ...provider, streamSimple, async refreshModels() {} });
 			const ctx = { modelRegistry: registry, model, hasUI: true, ui: { notify } };
 			await pi.runSessionStart(ctx);
-			if (issue) {
-				expect(notify).toHaveBeenCalledExactlyOnceWith(issue.message, "warning");
-			} else {
-				expect(notify).not.toHaveBeenCalled();
-			}
+			expect(notify.mock.calls).toEqual(issue ? [[issue.message, "warning"]] : []);
 			expect(getCursorModelMetadata("unkeyed")).toBeUndefined();
 			notify.mockClear();
 			await pi.runCommand("cursor-refresh-models", "", ctx);
@@ -531,6 +531,9 @@ it("accepted recovery replaces warning state and logout cleanup leaves user-mana
 	}
 });
 
+async function disposeSession(session: { dispose: () => void | Promise<void> }): Promise<void> {
+	await session.dispose();
+}
 async function openSession(runtime: ModelRuntime, sessionManager: SessionManager, settingsManager: SettingsManager) {
 	const resourceLoader = new DefaultResourceLoader({
 		cwd: root,
@@ -579,15 +582,18 @@ it("keeps unavailable Router defaults exact but hidden until the active catalog 
 		const { session } = await openSession(runtime, SessionManager.inMemory(root), settings);
 		try {
 			expect(session.model?.id).toBe(cost);
-			expect(() => buildCursorModelSelection(session.model!.id, "off")).toThrow(
+			expect(() => buildCursorModelSelection(required(session.model).id, "off")).toThrow(
 				/auto-smart@cost.*unavailable.*\/model/,
 			);
-			const failed = await runtime.streamSimple(session.model!, { messages: [] }).result();
+			const selected = required(session.model);
+			const hasApi = (model: typeof selected): model is Model<Api> => typeof model.api === "string";
+			assert.isOk(hasApi(selected));
+			const failed = await runtime.streamSimple(selected, { messages: [] }).result();
 			expect(failed.stopReason).toBe("error");
 			expect(failed.errorMessage).toMatch(/auto-smart@cost.*unavailable.*\/model/);
 			expect(list).not.toHaveBeenCalled();
 		} finally {
-			await Promise.resolve(session.dispose());
+			await disposeSession(session);
 		}
 
 		list.mockResolvedValueOnce([router("cost", "balanced")]);
@@ -675,7 +681,7 @@ it("filters SDK alias rows from getAvailable by default while keeping CLI and pe
 		const { session, modelFallbackMessage } = await openSession(runtime, sessionManager, SettingsManager.inMemory());
 		expect(modelFallbackMessage).toBeUndefined();
 		expect(session.model?.id).toBe("native-zalias@1m");
-		await Promise.resolve(session.dispose());
+		await disposeSession(session);
 
 		vi.stubEnv("PI_CURSOR_MODEL_ALIASES", "1");
 		await registry.refresh({ providers: ["cursor"], allowNetwork: false });

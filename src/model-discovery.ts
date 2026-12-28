@@ -125,7 +125,7 @@ function getPreferredParameterValue(
 ): string | null {
 	for (const value of lowerValues) {
 		const candidate = getParameterValue(parameter, value);
-		if (candidate) {
+		if (candidate !== null) {
 			return candidate;
 		}
 	}
@@ -191,10 +191,11 @@ function parseContextWindow(value: string): number | undefined {
 }
 
 function getDefaultParams(item: ModelListItem): ModelParameterValue[] {
-	if (!item.variants?.length) {
+	const variants = item.variants ?? [];
+	if (variants.length === 0) {
 		return [];
 	}
-	const defaultVariant = item.variants.find((variant) => variant.isDefault) ?? item.variants[0];
+	const defaultVariant = variants.find((variant) => variant.isDefault === true) ?? variants[0];
 	return cloneParams(defaultVariant?.params ?? []);
 }
 
@@ -203,18 +204,22 @@ function getParamValue(params: ModelParameterValue[], id: string): string | unde
 }
 
 function getDisplayName(item: ModelListItem, optimizeFor?: string): string {
-	const displayName = item.displayName || item.id;
-	if (!optimizeFor) {
+	const displayName = typeof item.displayName === "string" && item.displayName.length > 0 ? item.displayName : item.id;
+	if (optimizeFor === undefined || optimizeFor.length === 0) {
 		return displayName;
 	}
 	const variant = item.variants?.find(({ params }) => getParamValue(params, "optimize_for") === optimizeFor);
 	const mode = getParameter(item, "optimize_for")?.values.find(({ value }) => value === optimizeFor);
-	return variant?.displayName || `${displayName} ${mode?.displayName || optimizeFor}`;
+	const modeLabel =
+		typeof mode?.displayName === "string" && mode.displayName.length > 0 ? mode.displayName : optimizeFor;
+	return typeof variant?.displayName === "string" && variant.displayName.length > 0
+		? variant.displayName
+		: `${displayName} ${modeLabel}`;
 }
 
 function getModelName({ displayName, context, fastOverride }: CursorModelMetadata, alias?: string): string {
 	const qualifiers: string[] = [];
-	if (alias) {
+	if (alias !== undefined && alias.length > 0) {
 		qualifiers.push(alias);
 	}
 	if (fastOverride === true) {
@@ -224,7 +229,7 @@ function getModelName({ displayName, context, fastOverride }: CursorModelMetadat
 		qualifiers.push("slow");
 	}
 	const baseName = qualifiers.length > 0 ? `${displayName} (${qualifiers.join(", ")})` : displayName;
-	return context ? `${baseName} @ ${context}` : baseName;
+	return context !== undefined && context.length > 0 ? `${baseName} @ ${context}` : baseName;
 }
 
 function getContextWindow(
@@ -240,8 +245,8 @@ function getContextWindow(
 		}
 	}
 	return (
-		(context ? parseContextWindow(context) : undefined) ??
-		(baseModelId ? contextWindowCache.get(baseModelId) : undefined) ??
+		(context !== undefined && context.length > 0 ? parseContextWindow(context) : undefined) ??
+		(baseModelId !== undefined && baseModelId.length > 0 ? contextWindowCache.get(baseModelId) : undefined) ??
 		contextWindowCache.get("default") ??
 		FALLBACK_CONTEXT_WINDOW
 	);
@@ -262,10 +267,10 @@ function toMetadata(
 ): CursorModelMetadata {
 	const defaultParams = getDefaultParams(item);
 	const catalogDefaultContext = getParamValue(defaultParams, "context");
-	if (optimizeFor) {
+	if (optimizeFor !== undefined && optimizeFor.length > 0) {
 		setParam(defaultParams, "optimize_for", optimizeFor);
 	}
-	if (context) {
+	if (context !== undefined && context.length > 0) {
 		setParam(defaultParams, "context", context);
 	}
 	if (fastOverride !== undefined) {
@@ -280,7 +285,7 @@ function toMetadata(
 		displayName: getDisplayName(item, optimizeFor),
 		defaultParams,
 		catalogDefaultContext,
-		...(context ? { context } : {}),
+		...(context !== undefined && context.length > 0 ? { context } : {}),
 		contextWindow: getContextWindow(
 			contextWindowCache,
 			[piModelId, contextWindowKey, baseContextWindowKey],
@@ -328,7 +333,11 @@ function registerModelItems(items: ModelListItem[], metadataMap = metadataByPiMo
 		const alias = metadata.selectionModelId === metadata.baseModelId ? undefined : metadata.selectionModelId;
 		const model = toModelConfig(metadata, getModelName(metadata, alias));
 		// Pi sorts lower ranks first; canonical rows default to rank 0.
-		return alias === undefined ? model : { ...model, rank: 1 };
+		if (alias === undefined) {
+			return model;
+		}
+		model.rank = 1;
+		return model;
 	});
 }
 
@@ -405,16 +414,17 @@ function applyThinkingLevel(
 	if (mapped === undefined || mapped === null) {
 		return;
 	}
-	const effortId = metadata.parameterIds.effort
-		? "effort"
-		: metadata.parameterIds.reasoning_effort
-			? "reasoning_effort"
-			: undefined;
+	let effortId: "effort" | "reasoning_effort" | undefined;
+	if (metadata.parameterIds.effort) {
+		effortId = "effort";
+	} else if (metadata.parameterIds.reasoning_effort) {
+		effortId = "reasoning_effort";
+	}
 
 	if (level === "off") {
 		if (metadata.parameterIds.thinking && mapped === "false") {
 			setParam(params, "thinking", mapped);
-			if (effortId) {
+			if (effortId !== undefined) {
 				deleteParam(params, effortId);
 			}
 			return;
@@ -425,7 +435,7 @@ function applyThinkingLevel(
 		return;
 	}
 
-	if (effortId) {
+	if (effortId !== undefined) {
 		if (metadata.parameterIds.thinking) {
 			setParam(params, "thinking", "true");
 		}
@@ -519,38 +529,28 @@ async function publishModelItems(
 	return models;
 }
 
-export async function discoverModels(options: DiscoverModelsOptions = {}): Promise<ProviderModelConfig[]> {
-	options.signal?.throwIfAborted();
-	if (options.teamError) {
-		return useFallbackModels(options, { reason: "discovery-failed", message: options.teamError });
+async function discoverCachedFallbackModels(
+	options: DiscoverModelsOptions,
+	keyFingerprint: string,
+): Promise<ProviderModelConfig[] | undefined> {
+	if (options.forceRefresh === true && options.allowNetwork !== false) {
+		return undefined;
 	}
-	const apiKey = normalizeCursorApiKey(options.apiKey);
-	if (!apiKey) {
-		return useFallbackModels(options, {
-			reason: "missing-api-key",
-			message: `Cursor model discovery needs an API key from ${AUTH_SETUP_HINT}. Using fallback Cursor models so /login and model selection still work; fallback models can run once auth exists. ${CATALOG_REFRESH_HINT}`,
-		});
+	const cachedModels =
+		options.allowNetwork === false
+			? loadAnyCachedModelCatalog(keyFingerprint)?.models
+			: loadFreshCachedModels(keyFingerprint);
+	if (cachedModels !== undefined && cachedModels.length > 0) {
+		return publishModelItems(cachedModels, options, { source: "cache", keyFingerprint });
 	}
+	return undefined;
+}
 
-	const keyFingerprint = fingerprintApiKey(apiKey, options.teamId);
-
-	if (!options.forceRefresh || options.allowNetwork === false) {
-		const cachedModels =
-			options.allowNetwork === false
-				? loadAnyCachedModelCatalog(keyFingerprint)?.models
-				: loadFreshCachedModels(keyFingerprint);
-		if (cachedModels && cachedModels.length > 0) {
-			return publishModelItems(cachedModels, options, { source: "cache", keyFingerprint });
-		}
-	}
-
-	if (options.allowNetwork === false) {
-		return useFallbackModels(options, {
-			reason: "cache-only",
-			message: `Using fallback Cursor models until a live catalog is requested. ${CATALOG_REFRESH_HINT}`,
-		});
-	}
-
+async function fetchAndPublishLiveModels(
+	options: DiscoverModelsOptions,
+	apiKey: string,
+	keyFingerprint: string,
+): Promise<ProviderModelConfig[]> {
 	try {
 		const { Cursor } = await loadCursorSdk();
 		options.signal?.throwIfAborted();
@@ -589,6 +589,35 @@ export async function discoverModels(options: DiscoverModelsOptions = {}): Promi
 			errorMessage,
 		});
 	}
+}
+
+export async function discoverModels(options: DiscoverModelsOptions = {}): Promise<ProviderModelConfig[]> {
+	options.signal?.throwIfAborted();
+	if (options.teamError !== undefined && options.teamError.length > 0) {
+		return useFallbackModels(options, { reason: "discovery-failed", message: options.teamError });
+	}
+	const apiKey = normalizeCursorApiKey(options.apiKey);
+	if (apiKey === undefined || apiKey.length === 0) {
+		return useFallbackModels(options, {
+			reason: "missing-api-key",
+			message: `Cursor model discovery needs an API key from ${AUTH_SETUP_HINT}. Using fallback Cursor models so /login and model selection still work; fallback models can run once auth exists. ${CATALOG_REFRESH_HINT}`,
+		});
+	}
+
+	const keyFingerprint = fingerprintApiKey(apiKey, options.teamId);
+	const cachedResult = await discoverCachedFallbackModels(options, keyFingerprint);
+	if (cachedResult !== undefined) {
+		return cachedResult;
+	}
+
+	if (options.allowNetwork === false) {
+		return useFallbackModels(options, {
+			reason: "cache-only",
+			message: `Using fallback Cursor models until a live catalog is requested. ${CATALOG_REFRESH_HINT}`,
+		});
+	}
+
+	return fetchAndPublishLiveModels(options, apiKey, keyFingerprint);
 }
 
 export const __testUtils = {

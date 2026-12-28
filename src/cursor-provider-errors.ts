@@ -55,7 +55,7 @@ function getErrorName(error: unknown, record: Record<string, unknown> | undefine
 }
 
 function scrubHttpsHelpUrl(helpUrl: string | undefined, apiKey: string | undefined): string | undefined {
-	if (!helpUrl) {
+	if (helpUrl === undefined || helpUrl.length === 0) {
 		return undefined;
 	}
 	try {
@@ -80,14 +80,15 @@ function scrubHttpsHelpUrl(helpUrl: string | undefined, apiKey: string | undefin
 			scrubbedParams.append(scrubbedName, scrubbedPair === `${name}=${value}` ? value : "[redacted]");
 		}
 		url.search = scrubbedParams.toString();
-		if (url.hash) {
+		if (url.hash.length > 0) {
 			const decoded = decodeURIComponent(url.hash.slice(1));
 			const scrubbed = scrubSensitiveText(decoded, apiKey);
 			if (scrubbed !== decoded) {
 				url.hash = encodeURIComponent(scrubbed);
 			}
 		}
-		return scrubSensitiveText(url.href, apiKey).trim() || undefined;
+		const scrubbedHref = scrubSensitiveText(url.href, apiKey).trim();
+		return scrubbedHref.length > 0 ? scrubbedHref : undefined;
 	} catch {
 		return undefined;
 	}
@@ -103,13 +104,13 @@ function formatIntegrationNotConnectedError(
 		return undefined;
 	}
 	const provider = scrubSensitiveText(getErrorStringField(record, "provider") ?? "", apiKey).trim();
-	if (!provider) {
+	if (provider.length === 0) {
 		return undefined;
 	}
-	const message = scrubbedMessage || "Cursor Cloud integration is not connected.";
+	const message = scrubbedMessage.length > 0 ? scrubbedMessage : "Cursor Cloud integration is not connected.";
 	const punctuation = /[.!?]$/.test(message) ? "" : ".";
 	const helpUrl = scrubHttpsHelpUrl(getErrorStringField(record, "helpUrl"), apiKey);
-	return `${message}${punctuation} Connect the ${provider} integration${helpUrl ? `: ${helpUrl}` : "."}`;
+	return `${message}${punctuation} Connect the ${provider} integration${helpUrl !== undefined ? `: ${helpUrl}` : "."}`;
 }
 
 function getErrorStack(error: unknown, record: Record<string, unknown> | undefined): string {
@@ -124,7 +125,7 @@ function getErrorEvidenceField(
 	key: (typeof CONNECT_ERROR_EVIDENCE_KEYS)[number],
 ): string | undefined {
 	if (value instanceof Error && (key === "name" || key === "message")) {
-		return value[key] || undefined;
+		return value[key].length > 0 ? value[key] : undefined;
 	}
 	const field = record?.[key];
 	if (typeof field === "string") {
@@ -143,7 +144,7 @@ function collectConnectErrorEvidence(error: unknown, record: Record<string, unkn
 	for (let depth = 0; depth < 3 && currentRecord; depth += 1) {
 		for (const key of CONNECT_ERROR_EVIDENCE_KEYS) {
 			const field = getErrorEvidenceField(value, currentRecord, key)?.trim();
-			if (field) {
+			if (field !== undefined && field.length > 0) {
 				evidence.push(field);
 			}
 		}
@@ -159,7 +160,7 @@ function collectConnectErrorStacks(error: unknown, record: Record<string, unknow
 	let currentRecord = record;
 	for (let depth = 0; depth < 3 && currentRecord; depth += 1) {
 		const stack = getErrorStack(value, currentRecord).trim();
-		if (stack) {
+		if (stack.length > 0) {
 			stacks.push(stack);
 		}
 		value = currentRecord.cause;
@@ -261,51 +262,62 @@ export type CursorConnectErrorClassification =
 	| { kind: "unauthenticated"; source: CursorConnectErrorSource }
 	| { kind: "network"; source: CursorConnectErrorSource };
 
+function isWrappedAbortConnectError(
+	code: unknown,
+	cause: Record<string, unknown> | undefined,
+	causeName: string | undefined,
+): boolean {
+	return (
+		(code === 2 || code === "unknown") &&
+		causeName === "ConnectError" &&
+		(cause?.code === 1 || cause?.code === "canceled") &&
+		asRecord(cause.cause)?.name === "AbortError"
+	);
+}
+
+function isAbortConnectError(
+	code: unknown,
+	cause: Record<string, unknown> | undefined,
+	causeName: string | undefined,
+	stack: string,
+	rawMessage: string,
+): boolean {
+	const directAbort = (code === 1 || code === "canceled") && (causeName === "AbortError" || /AbortError/.test(stack));
+	// The vendored SDK transport can wrap a canceled ConnectError as Unknown.
+	// Require the observed canceled -> AbortError cause chain, not generic text.
+	const wrappedAbort = isWrappedAbortConnectError(code, cause, causeName);
+	return (
+		(directAbort || wrappedAbort) &&
+		rawMessage.length > 0 &&
+		/(?:operation was aborted|canceled)/i.test(rawMessage) &&
+		hasCursorSdkStackFrame(stack)
+	);
+}
+
 export function classifyCursorConnectError(error: unknown): CursorConnectErrorClassification | undefined {
 	const record = asRecord(error);
 	if (!isConnectError(error, record)) {
 		return undefined;
 	}
-
+	if (isCursorSdkStallCut(error)) {
+		return { kind: "network", source: "cursor-sdk-stack" };
+	}
 	const message = error instanceof Error ? error.message : (getErrorStringField(record, "message") ?? "");
 	const rawMessage = getErrorStringField(record, "rawMessage") ?? message;
 	const code = record?.code;
 	const cause = asRecord(record?.cause);
 	const causeName = getErrorStringField(cause, "name");
 	const stack = getErrorStack(error, record);
-	if (isCursorSdkStallCut(error)) {
-		return { kind: "network", source: "cursor-sdk-stack" };
-	}
-
-	const evidence = collectConnectErrorEvidence(error, record);
-	const directAbort = (code === 1 || code === "canceled") && (causeName === "AbortError" || /AbortError/.test(stack));
-	// The vendored SDK transport can wrap a canceled ConnectError as Unknown.
-	// Require the observed canceled -> AbortError cause chain, not generic text.
-	const wrappedAbort =
-		(code === 2 || code === "unknown") &&
-		causeName === "ConnectError" &&
-		(cause?.code === 1 || cause?.code === "canceled") &&
-		asRecord(cause?.cause)?.name === "AbortError";
-	if (
-		(directAbort || wrappedAbort) &&
-		Boolean(rawMessage && /(?:operation was aborted|canceled)/i.test(rawMessage)) &&
-		hasCursorSdkStackFrame(stack)
-	) {
+	if (isAbortConnectError(code, cause, causeName, stack, rawMessage)) {
 		return { kind: "abort", source: "cursor-sdk-stack" };
 	}
-
+	const evidence = collectConnectErrorEvidence(error, record);
 	if (isUnauthenticatedConnectCode(code) || isLikelyAuthError(evidence)) {
 		return { kind: "unauthenticated", source: getCursorConnectSource(error, record) };
 	}
-
-	if (isUnavailableConnectCode(code)) {
+	if (isUnavailableConnectCode(code) || isLikelyNetworkTimeout(evidence)) {
 		return { kind: "network", source: getCursorConnectSource(error, record) };
 	}
-
-	if (isLikelyNetworkTimeout(evidence)) {
-		return { kind: "network", source: getCursorConnectSource(error, record) };
-	}
-
 	return undefined;
 }
 
@@ -329,16 +341,42 @@ function shortRunId(runId: string): string {
 }
 
 function runErrorCode(error: RunError | undefined): string | undefined {
-	return error?.code?.trim() || undefined;
+	const code = error?.code?.trim();
+	return code !== undefined && code.length > 0 ? code : undefined;
 }
 
 function nonGenericRunErrorMessage(error: RunError | undefined): string | undefined {
-	const message = error?.message?.trim();
-	return message && !isKnownGenericRunFailureText(message) ? message : undefined;
+	const message = typeof error?.message === "string" ? error.message.trim() : undefined;
+	return message !== undefined && message.length > 0 && !isKnownGenericRunFailureText(message) ? message : undefined;
 }
 
 function withRunErrorCode(message: string, code: string | undefined): string {
-	return code ? `${message} (code: ${code})` : message;
+	return code !== undefined && code.length > 0 ? `${message} (code: ${code})` : message;
+}
+
+function resolveRunFailureMessage(
+	result: CursorSdkRunFailureSource,
+	runResult: string | undefined,
+	runError: RunError | undefined,
+	errorCode: string | undefined,
+): string | undefined {
+	const fromWaitError = nonGenericRunErrorMessage(result.error);
+	if (fromWaitError !== undefined) {
+		return withRunErrorCode(fromWaitError, errorCode);
+	}
+	const fromWait = result.result?.trim();
+	if (fromWait !== undefined && fromWait.length > 0 && !isKnownGenericRunFailureText(fromWait)) {
+		return withRunErrorCode(fromWait, errorCode);
+	}
+	const fromRunError = nonGenericRunErrorMessage(runError);
+	if (fromRunError !== undefined) {
+		return withRunErrorCode(fromRunError, errorCode);
+	}
+	const fromRun = runResult?.trim();
+	if (fromRun !== undefined && fromRun.length > 0 && !isKnownGenericRunFailureText(fromRun)) {
+		return withRunErrorCode(fromRun, errorCode);
+	}
+	return undefined;
 }
 
 export function formatCursorSdkRunFailureDetail(
@@ -347,35 +385,19 @@ export function formatCursorSdkRunFailureDetail(
 	runError?: RunError,
 ): string {
 	const errorCode = runErrorCode(result.error) ?? runErrorCode(runError);
-	const fromWaitError = nonGenericRunErrorMessage(result.error);
-	if (fromWaitError) {
-		return withRunErrorCode(fromWaitError, errorCode);
+	const message = resolveRunFailureMessage(result, runResult, runError, errorCode);
+	if (message !== undefined) {
+		return message;
 	}
-
-	const fromWait = result.result?.trim();
-	if (fromWait && !isKnownGenericRunFailureText(fromWait)) {
-		return withRunErrorCode(fromWait, errorCode);
-	}
-
-	const fromRunError = nonGenericRunErrorMessage(runError);
-	if (fromRunError) {
-		return withRunErrorCode(fromRunError, errorCode);
-	}
-
-	const fromRun = runResult?.trim();
-	if (fromRun && !isKnownGenericRunFailureText(fromRun)) {
-		return withRunErrorCode(fromRun, errorCode);
-	}
-
 	const parts = ["Cursor SDK run failed"];
-	if (errorCode) {
+	if (errorCode !== undefined) {
 		parts.push(`code ${errorCode}`);
 	}
-	if (result.model?.id) {
+	if (result.model?.id !== undefined && result.model.id.length > 0) {
 		parts.push(`model ${result.model.id}`);
 	}
 	parts.push(`run ${shortRunId(result.id)}`);
-	if (result.requestId) {
+	if (result.requestId !== undefined && result.requestId.length > 0) {
 		parts.push(`request ${shortRunId(result.requestId)}`);
 	}
 	if (typeof result.durationMs === "number") {
@@ -404,13 +426,13 @@ export function resolveCursorSdkAbortCause(options: {
 	sdkStatusCancelled?: boolean;
 	liveRunDisposed?: boolean;
 }): CursorSdkAbortCause {
-	if (options.signalAborted) {
+	if (options.signalAborted === true) {
 		return "user_interrupt";
 	}
-	if (options.sdkStatusCancelled) {
+	if (options.sdkStatusCancelled === true) {
 		return "sdk_cancelled";
 	}
-	if (options.liveRunDisposed) {
+	if (options.liveRunDisposed === true) {
 		return "live_run_disposed";
 	}
 	return "unknown";
@@ -426,14 +448,14 @@ function formatErrorDetail(error: unknown, apiKey: string | undefined, depth = 0
 	const code = getErrorEvidenceField(error, record, "code");
 	const scrub = (text: string, limit: number) => scrubSensitiveText(text, apiKey).trim().slice(0, limit);
 	const scrubbed = [
-		name && name !== "Error" ? `${scrub(name, 120)}:` : "",
-		code ? `(code: ${scrub(code, 120)})` : "",
+		name !== undefined && name.length > 0 && name !== "Error" ? `${scrub(name, 120)}:` : "",
+		code !== undefined && code.length > 0 ? `(code: ${scrub(code, 120)})` : "",
 		scrub(message, 1600),
 	]
 		.filter(Boolean)
 		.join(" ");
 	const cause = record?.cause === undefined ? "" : formatErrorDetail(record.cause, apiKey, depth + 1);
-	return cause ? `${scrubbed}\nCaused by: ${cause}` : scrubbed;
+	return cause.length > 0 ? `${scrubbed}\nCaused by: ${cause}` : scrubbed;
 }
 
 export function sanitizeCursorProviderError(
@@ -446,12 +468,74 @@ export function sanitizeCursorProviderError(
 	// Pi's classifier reads only these two fields. Do not pass through arbitrary
 	// SDK details that can independently trigger Pi's retry policy.
 	if (dispatch === "possibly-sent") {
-		const failure = { stopReason: "error", errorMessage: message } as AssistantMessage;
+		const failure: AssistantMessage = {
+			role: "assistant",
+			content: [],
+			api: "cursor-sdk",
+			provider: "cursor",
+			model: "",
+			usage: {
+				input: 0,
+				output: 0,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 0,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
+			stopReason: "error",
+			errorMessage: message,
+			timestamp: 0,
+		};
 		if (!isContextOverflow(failure) && isRetryableAssistantError(failure)) {
 			return INTERRUPTED_CURSOR_SDK_RUN_MESSAGE;
 		}
 	}
 	return message;
+}
+
+function isNetworkCursorProviderError(
+	error: unknown,
+	connectClassification: CursorConnectErrorClassification | undefined,
+	scrubbed: string,
+	message: string,
+): boolean {
+	return (
+		connectClassification?.kind === "network" ||
+		isCursorSdkStallCut(error) ||
+		isCursorSdkConnectionStalledError(error) ||
+		isLikelyNetworkTimeout(scrubbed) ||
+		/^(?:\[connection_stalled\] )?Connection stalled(?: repeatedly)?(?: \(code: [^)]+\))?$/i.test(message.trim())
+	);
+}
+
+function isExplicitAuthMessageError(
+	error: unknown,
+	record: Record<string, unknown> | undefined,
+	scrubbed: string,
+	runtimeTarget: CursorRuntime | undefined,
+): boolean {
+	return (
+		(runtimeTarget === "cloud" && getErrorName(error, record) === "AuthenticationError") ||
+		/\b(?:invalid|revoked|expired|missing) (?:user )?api key\b|\bapi key (?:is )?(?:invalid|revoked|expired|missing)\b/i.test(
+			scrubbed,
+		)
+	);
+}
+
+function isLoaderFailureMessage(scrubbed: string): boolean {
+	return /\b(?:ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|ResolveMessage)\b|Cannot find (?:module|package)|does not provide an export named/i.test(
+		scrubbed,
+	);
+}
+
+function formatGenericOrFallbackError(scrubbed: string): string {
+	if (isGenericCursorRunFailureMessage(scrubbed)) {
+		return RETRYABLE_CURSOR_RUN_FAILURE_PREFIX;
+	}
+	if (isGenericErrorMessage(scrubbed)) {
+		return GENERIC_CURSOR_SDK_ERROR_MESSAGE;
+	}
+	return scrubbed.length > 0 ? scrubbed : GENERIC_CURSOR_SDK_ERROR_MESSAGE;
 }
 
 function formatCursorProviderError(
@@ -466,46 +550,25 @@ function formatCursorProviderError(
 	}
 	const scrubbed = formatErrorDetail(error, apiKey);
 	// A loader failure is not an auth rejection, even inside an authentication wrapper.
-	if (
-		/\b(?:ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|ResolveMessage)\b|Cannot find (?:module|package)|does not provide an export named/i.test(
-			scrubbed,
-		)
-	) {
+	if (isLoaderFailureMessage(scrubbed)) {
 		return scrubbed;
 	}
 	const integrationMessage =
 		runtimeTarget === "cloud"
 			? formatIntegrationNotConnectedError(error, record, scrubSensitiveText(message, apiKey).trim(), apiKey)
 			: undefined;
-	if (integrationMessage) {
+	if (integrationMessage !== undefined) {
 		return integrationMessage;
 	}
 	const connectClassification = classifyCursorConnectError(error);
-	if (
-		(runtimeTarget === "cloud" && getErrorName(error, record) === "AuthenticationError") ||
-		/\b(?:invalid|revoked|expired|missing) (?:user )?api key\b|\bapi key (?:is )?(?:invalid|revoked|expired|missing)\b/i.test(
-			scrubbed,
-		)
-	) {
+	if (isExplicitAuthMessageError(error, record, scrubbed, runtimeTarget)) {
 		return runtimeTarget === "cloud" ? CLOUD_AUTH_CURSOR_SDK_ERROR_MESSAGE : AUTH_CURSOR_SDK_ERROR_MESSAGE;
 	}
 	if (connectClassification?.kind === "unauthenticated" || isLikelyAuthError(scrubbed)) {
 		return `Cursor SDK authentication failed. ${scrubbed}`;
 	}
-	if (
-		connectClassification?.kind === "network" ||
-		isCursorSdkStallCut(error) ||
-		isCursorSdkConnectionStalledError(error) ||
-		isLikelyNetworkTimeout(scrubbed) ||
-		/^(?:\[connection_stalled\] )?Connection stalled(?: repeatedly)?(?: \(code: [^)]+\))?$/i.test(message.trim())
-	) {
+	if (isNetworkCursorProviderError(error, connectClassification, scrubbed, message)) {
 		return NETWORK_CURSOR_SDK_ERROR_MESSAGE;
 	}
-	if (isGenericCursorRunFailureMessage(scrubbed)) {
-		return RETRYABLE_CURSOR_RUN_FAILURE_PREFIX;
-	}
-	if (isGenericErrorMessage(scrubbed)) {
-		return GENERIC_CURSOR_SDK_ERROR_MESSAGE;
-	}
-	return scrubbed || GENERIC_CURSOR_SDK_ERROR_MESSAGE;
+	return formatGenericOrFallbackError(scrubbed);
 }

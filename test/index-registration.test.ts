@@ -17,19 +17,34 @@ import {
 	cursorPiToolBridgeTestUtils,
 } from "./helpers/index-extension-test-kit.js";
 
+import { asMockSdkAgent } from "./helpers/sdk-fixtures.js";
+
+type TestContext = ReturnType<typeof createExtensionTestContext>;
+type Ui = TestContext["ui"];
+type CreateAgent = NonNullable<Parameters<typeof acquireSessionCursorAgent>[0]["createAgent"]>;
+
+function commandWithDescription(text: string): unknown {
+	const description: unknown = expect.stringContaining(text);
+	return expect.objectContaining({ description });
+}
+
 vi.mock("../src/model-discovery.js", () => ({
-	discoverModels: vi.fn(),
+	discoverModels: vi.fn<typeof discoverModels>(),
 	getBundledCursorRouterModels: () => [],
-	getCursorModelMetadata: vi.fn(),
-	replaceCursorModelMetadata: vi.fn(),
+	getCursorModelMetadata: vi.fn<typeof getCursorModelMetadata>(),
+	replaceCursorModelMetadata: vi.fn<typeof replaceCursorModelMetadata>(),
 }));
 
 vi.mock("../src/cursor-provider.js", () => ({
-	streamCursor: vi.fn(),
+	streamCursor: vi.fn<typeof streamCursor>(),
 }));
 
 import extensionFactory from "../src/index.js";
-import { discoverModels } from "../src/model-discovery.js";
+import {
+	discoverModels,
+	type getCursorModelMetadata,
+	type replaceCursorModelMetadata,
+} from "../src/model-discovery.js";
 import { acquireSessionCursorAgent, __testUtils as sessionAgentTestUtils } from "../src/cursor-session-agent.js";
 import { getCursorSessionScopeSnapshot } from "../src/cursor-session-scope.js";
 import { streamCursor } from "../src/cursor-provider.js";
@@ -71,27 +86,31 @@ describe("extension registration and discovery", () => {
 	it("keeps one process sink across extension initialization and the session lifecycle", async () => {
 		mockedDiscover.mockResolvedValue([]);
 		const pi = createExtensionPi();
-		const originalEmit = process.emit;
-		const originalWrite = process.stdout.write;
+		// Compare the actual method references, including methods inherited from the prototype.
+		function methodIdentity<T, K extends keyof T>(target: T, key: K): T[K] {
+			return target[key];
+		}
+		const originalEmit = methodIdentity(process, "emit");
+		const originalWrite = methodIdentity(process.stdout, "write");
 		await extensionFactory(pi);
-		const filteredWrite = process.stdout.write;
+		const filteredWrite = methodIdentity(process.stdout, "write");
 		expect(filteredWrite).not.toBe(originalWrite); // installed before first session_start
 		await extensionFactory(createExtensionPi());
-		expect(process.stdout.write).toBe(filteredWrite);
+		expect(methodIdentity(process.stdout, "write")).toBe(filteredWrite);
 		expect(cursorSdkProcessErrorGuardTestUtils.activeSessionCount()).toBe(0);
 		await pi.runSessionStart();
 		expect(cursorSdkProcessErrorGuardTestUtils.activeSessionCount()).toBe(1);
-		expect(process.emit).not.toBe(originalEmit);
+		expect(methodIdentity(process, "emit")).not.toBe(originalEmit);
 		await pi.runSessionStart({}, { reason: "reload" });
-		expect(process.stdout.write).toBe(filteredWrite);
+		expect(methodIdentity(process.stdout, "write")).toBe(filteredWrite);
 		expect(cursorSdkProcessErrorGuardTestUtils.activeSessionCount()).toBe(1);
 		await pi.runSessionShutdown({ reason: "reload" });
 		expect(cursorSdkProcessErrorGuardTestUtils.activeSessionCount()).toBe(0);
-		expect(process.emit).toBe(originalEmit);
-		expect(process.stdout.write).toBe(filteredWrite); // no unfiltered reload interval
+		expect(methodIdentity(process, "emit")).toBe(originalEmit);
+		expect(methodIdentity(process.stdout, "write")).toBe(filteredWrite); // no unfiltered reload interval
 		await pi.runSessionShutdown({ reason: "quit" });
 		expect(cursorSdkProcessErrorGuardTestUtils.activeSessionCount()).toBe(0);
-		expect(process.stdout.write).toBe(filteredWrite); // intentional process lifetime
+		expect(methodIdentity(process.stdout, "write")).toBe(filteredWrite); // intentional process lifetime
 	});
 
 	it("registers Cursor runtime controls and one provider with correct fields", async () => {
@@ -179,47 +198,36 @@ describe("extension registration and discovery", () => {
 			"cursor-no-local-resume",
 			expect.objectContaining({ type: "boolean", default: false }),
 		);
-		expect(pi.registerCommand).toHaveBeenCalledWith(
-			"cursor-fast",
-			expect.objectContaining({ description: expect.stringContaining("Toggle Cursor fast") }),
-		);
+		expect(pi.registerCommand).toHaveBeenCalledWith("cursor-fast", commandWithDescription("Toggle Cursor fast"));
 		expect(pi.registerCommand).toHaveBeenCalledWith(
 			"cursor-mode",
-			expect.objectContaining({ description: expect.stringContaining("Set Cursor SDK conversation mode") }),
+			commandWithDescription("Set Cursor SDK conversation mode"),
 		);
-		expect(pi.registerCommand).toHaveBeenCalledWith(
-			"cursor-runtime",
-			expect.objectContaining({ description: expect.stringContaining("Set Cursor runtime") }),
-		);
+		expect(pi.registerCommand).toHaveBeenCalledWith("cursor-runtime", commandWithDescription("Set Cursor runtime"));
 		expect(pi.registerCommand).toHaveBeenCalledWith(
 			"cursor-tools",
-			expect.objectContaining({
-				description: expect.stringContaining("Show current-registry Cursor tool exposure eligibility"),
-			}),
+			commandWithDescription("Show current-registry Cursor tool exposure eligibility"),
 		);
 		expect(pi.registerCommand).toHaveBeenCalledWith(
 			"cursor-http",
-			expect.objectContaining({ description: expect.stringContaining("Toggle Cursor SDK HTTP/1.1") }),
+			commandWithDescription("Toggle Cursor SDK HTTP/1.1"),
 		);
 		expect(pi.registerCommand).toHaveBeenCalledWith(
 			"cursor-cloud",
-			expect.objectContaining({ description: expect.stringContaining("recorded Cursor cloud agents") }),
+			commandWithDescription("recorded Cursor cloud agents"),
 		);
 		expect(pi.registerCommand).toHaveBeenCalledWith(
 			"cursor-local-resume-cleanup",
-			expect.objectContaining({ description: expect.stringContaining("superseded local Cursor SDK agents") }),
+			commandWithDescription("superseded local Cursor SDK agents"),
 		);
 		expect(pi.registerCommand).toHaveBeenCalledWith(
 			"cursor-refresh-models",
-			expect.objectContaining({ description: expect.stringContaining("Refresh the live Cursor model catalog") }),
+			commandWithDescription("Refresh the live Cursor model catalog"),
 		);
-		expect(pi.registerCommand).toHaveBeenCalledWith(
-			"cursor-abort",
-			expect.objectContaining({ description: expect.stringContaining("pending local Cursor run") }),
-		);
+		expect(pi.registerCommand).toHaveBeenCalledWith("cursor-abort", commandWithDescription("pending local Cursor run"));
 		expect(pi.registerCommand).toHaveBeenCalledWith(
 			"cursor-refresh-config",
-			expect.objectContaining({ description: expect.stringContaining("Refresh filesystem Cursor config") }),
+			commandWithDescription("Refresh filesystem Cursor config"),
 		);
 		expect(pi.registerTool).toHaveBeenCalledTimes(10);
 		expect(pi._tools.map((tool) => tool.name)).toEqual([
@@ -257,7 +265,7 @@ describe("extension registration and discovery", () => {
 		expect(call.name).toBe("cursor");
 		expect(call.config.name).toBe("Cursor");
 		expect(call.config.apiKey).toBeUndefined();
-		expect(call.provider?.auth.apiKey?.login).toEqual(expect.any(Function));
+		expect(call.provider?.auth.apiKey).toHaveProperty("login", expect.any(Function));
 		expect(call.config.api).toBe("cursor-sdk");
 		expect(call.config.models).toEqual([expect.objectContaining(mockModels[0])]);
 		expect(call.config.streamSimple).toEqual(expect.any(Function));
@@ -471,8 +479,8 @@ describe("extension registration and discovery", () => {
 		"asks Cursor questions through pi UI selection with $expectedValue option values",
 		async ({ options, expectedValue }) => {
 			const { pi, tool } = await startQuestionTool();
-			const select = vi.fn().mockResolvedValue("Web app");
-			const input = vi.fn();
+			const select = vi.fn<Ui["select"]>().mockResolvedValue("Web app");
+			const input = vi.fn<Ui["input"]>();
 			const { signal } = new AbortController();
 			const listenerPayloads: unknown[] = [];
 			const unsubscribe = pi.events.on(CURSOR_ASK_QUESTION_BLOCKED_EVENT, (payload) => {
@@ -487,7 +495,9 @@ describe("extension registration and discovery", () => {
 				},
 				signal,
 				undefined,
-				createExtensionTestContext({ ui: { notify: vi.fn(), setStatus: vi.fn(), select, input } }),
+				createExtensionTestContext({
+					ui: { notify: vi.fn<Ui["notify"]>(), setStatus: vi.fn<Ui["setStatus"]>(), select, input },
+				}),
 			);
 
 			unsubscribe();
@@ -556,11 +566,11 @@ describe("extension registration and discovery", () => {
 	])("$scenario", async ({ params, pick, typed, dialogs, answer }) => {
 		const { tool } = await startQuestionTool();
 		const opened: unknown[] = [];
-		const select = vi.fn(async (title: string, choices: string[]) => {
+		const select = vi.fn<Ui["select"]>(async (title: string, choices: string[]) => {
 			opened.push(["select", title, choices]);
 			return pick(choices);
 		});
-		const input = vi.fn(async (title: string, placeholder?: string) => {
+		const input = vi.fn<Ui["input"]>(async (title: string, placeholder?: string) => {
 			opened.push(["input", title, placeholder]);
 			return typed;
 		});
@@ -569,7 +579,9 @@ describe("extension registration and discovery", () => {
 			params,
 			undefined,
 			undefined,
-			createExtensionTestContext({ ui: { notify: vi.fn(), setStatus: vi.fn(), select, input } }),
+			createExtensionTestContext({
+				ui: { notify: vi.fn<Ui["notify"]>(), setStatus: vi.fn<Ui["setStatus"]>(), select, input },
+			}),
 		);
 
 		expect(opened).toEqual(dialogs);
@@ -579,7 +591,7 @@ describe("extension registration and discovery", () => {
 
 	it("clears pi-cursor-sdk:ask-question:blocked when the Cursor question UI is cancelled", async () => {
 		const { pi, tool } = await startQuestionTool();
-		const select = vi.fn().mockResolvedValue(undefined);
+		const select = vi.fn<Ui["select"]>().mockResolvedValue(undefined);
 		const result = await tool.execute(
 			"question-cancel",
 			{
@@ -589,7 +601,9 @@ describe("extension registration and discovery", () => {
 			},
 			undefined,
 			undefined,
-			createExtensionTestContext({ ui: { notify: vi.fn(), setStatus: vi.fn(), select, input: vi.fn() } }),
+			createExtensionTestContext({
+				ui: { notify: vi.fn<Ui["notify"]>(), setStatus: vi.fn<Ui["setStatus"]>(), select, input: vi.fn<Ui["input"]>() },
+			}),
 		);
 
 		expect(result.details).toMatchObject({ cancelled: true });
@@ -604,7 +618,7 @@ describe("extension registration and discovery", () => {
 
 	it("clears pi-cursor-sdk:ask-question:blocked when the Cursor question UI rejects", async () => {
 		const { pi, tool } = await startQuestionTool();
-		const select = vi.fn().mockRejectedValue(new Error("UI failed"));
+		const select = vi.fn<Ui["select"]>().mockRejectedValue(new Error("UI failed"));
 		await expect(
 			tool.execute(
 				"question-reject",
@@ -615,7 +629,14 @@ describe("extension registration and discovery", () => {
 				},
 				undefined,
 				undefined,
-				createExtensionTestContext({ ui: { notify: vi.fn(), setStatus: vi.fn(), select, input: vi.fn() } }),
+				createExtensionTestContext({
+					ui: {
+						notify: vi.fn<Ui["notify"]>(),
+						setStatus: vi.fn<Ui["setStatus"]>(),
+						select,
+						input: vi.fn<Ui["input"]>(),
+					},
+				}),
 			),
 		).rejects.toThrow("UI failed");
 
@@ -689,20 +710,16 @@ describe("extension registration and discovery", () => {
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi();
 		await extensionFactory(pi);
-		const notify = vi.fn();
-		const refresh = vi.fn().mockResolvedValue(result);
+		const notify = vi.fn<Ui["notify"]>();
 		const signal = new AbortController().signal;
-		await pi.runCommand(
-			"cursor-refresh-models",
-			"",
-			createExtensionCommandContext({
-				hasUI: true,
-				modelRegistry: { refresh } as never,
-				signal,
-				ui: { notify },
-			}),
-		);
-		expect(refresh).toHaveBeenCalledWith({ providers: ["cursor"], allowNetwork: true, force: true, signal });
+		const context = createExtensionCommandContext({ hasUI: true, signal, ui: { notify } });
+		const refresh = vi.spyOn(context.modelRegistry, "refresh").mockResolvedValue(result);
+		try {
+			await pi.runCommand("cursor-refresh-models", "", context);
+			expect(refresh).toHaveBeenCalledWith({ providers: ["cursor"], allowNetwork: true, force: true, signal });
+		} finally {
+			refresh.mockRestore();
+		}
 		expect(pi.registerProvider).toHaveBeenCalledOnce();
 		expect(mockedDiscover).toHaveBeenCalledOnce();
 		expect(notify).toHaveBeenCalledExactlyOnceWith(message, "warning");
@@ -714,22 +731,28 @@ describe("extension registration and discovery", () => {
 		await extensionFactory(pi);
 		await pi.runSessionStart({
 			cwd: "/tmp/project",
-			sessionManager: { getSessionFile: vi.fn(() => "/tmp/sessions/refresh-config.jsonl") },
+			sessionManager: {
+				getSessionFile: vi.fn<TestContext["sessionManager"]["getSessionFile"]>(
+					() => "/tmp/sessions/refresh-config.jsonl",
+				),
+			},
 		});
-		const reload = vi.fn().mockResolvedValue(undefined);
+		const reload = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 		await acquireSessionCursorAgent({
 			scope: getCursorSessionScopeSnapshot(pi),
 			apiKey: "test-key",
 			agentMode: "agent",
 			cwd: "/tmp/project",
 			modelSelection: { id: "composer-2.5" },
-			createAgent: vi.fn().mockResolvedValue({
-				agentId: "agent-refresh-config",
-				reload,
-				[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
-			}),
+			createAgent: vi.fn<CreateAgent>().mockResolvedValue(
+				asMockSdkAgent({
+					agentId: "agent-refresh-config",
+					reload,
+					[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+				}),
+			),
 		});
-		const notify = vi.fn();
+		const notify = vi.fn<Ui["notify"]>();
 
 		await pi.runCommand(
 			"cursor-refresh-config",
@@ -746,7 +769,7 @@ describe("extension registration and discovery", () => {
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi();
 		await extensionFactory(pi);
-		const notify = vi.fn();
+		const notify = vi.fn<Ui["notify"]>();
 
 		await pi.runCommand(
 			"cursor-refresh-config",
@@ -764,7 +787,7 @@ describe("extension registration and discovery", () => {
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi();
 		await extensionFactory(pi);
-		const notify = vi.fn();
+		const notify = vi.fn<Ui["notify"]>();
 
 		await pi.runCommand(
 			"cursor-refresh-config",
@@ -790,18 +813,18 @@ describe("extension registration and discovery", () => {
 		const pi = createExtensionPi();
 		await extensionFactory(pi);
 
-		const notify = vi.fn();
+		const notify = vi.fn<Ui["notify"]>();
 		await pi.runSessionStart({
 			hasUI: true,
 			model: makeHarnessModel("anthropic", "anthropic-messages", "claude-sonnet-4-5"),
-			ui: { notify, setStatus: vi.fn() },
-			sessionManager: { getBranch: vi.fn(() => []) },
+			ui: { notify, setStatus: vi.fn<Ui["setStatus"]>() },
+			sessionManager: { getBranch: vi.fn<TestContext["sessionManager"]["getBranch"]>(() => []) },
 		});
 		expect(notify).not.toHaveBeenCalled();
 
 		await pi.runModelSelect(makeHarnessModel("cursor", "cursor-sdk", "composer-2"), {
 			hasUI: true,
-			ui: { notify, setStatus: vi.fn() },
+			ui: { notify, setStatus: vi.fn<Ui["setStatus"]>() },
 		});
 
 		expect(notify).toHaveBeenCalledWith("missing key; using fallback models", "warning");
@@ -822,25 +845,34 @@ describe("extension registration and discovery", () => {
 		const pi = createExtensionPi();
 		await extensionFactory(pi);
 
-		const notify = vi.fn();
+		const notify = vi.fn<Ui["notify"]>();
 		const cursorModel = makeHarnessModel("cursor", "cursor-sdk", "composer-2");
 		await pi.runSessionStart({
 			hasUI: true,
 			model: cursorModel,
-			ui: { notify, setStatus: vi.fn() },
-			sessionManager: { getSessionFile: vi.fn(() => "/tmp/session-one.jsonl"), getBranch: vi.fn(() => []) },
+			ui: { notify, setStatus: vi.fn<Ui["setStatus"]>() },
+			sessionManager: {
+				getSessionFile: vi.fn<TestContext["sessionManager"]["getSessionFile"]>(() => "/tmp/session-one.jsonl"),
+				getBranch: vi.fn<TestContext["sessionManager"]["getBranch"]>(() => []),
+			},
 		});
 		await pi.runTurnStart({
 			hasUI: true,
 			model: cursorModel,
-			ui: { notify, setStatus: vi.fn() },
-			sessionManager: { getSessionFile: vi.fn(() => "/tmp/session-one.jsonl"), getBranch: vi.fn(() => []) },
+			ui: { notify, setStatus: vi.fn<Ui["setStatus"]>() },
+			sessionManager: {
+				getSessionFile: vi.fn<TestContext["sessionManager"]["getSessionFile"]>(() => "/tmp/session-one.jsonl"),
+				getBranch: vi.fn<TestContext["sessionManager"]["getBranch"]>(() => []),
+			},
 		});
 		await pi.runSessionStart({
 			hasUI: true,
 			model: cursorModel,
-			ui: { notify, setStatus: vi.fn() },
-			sessionManager: { getSessionFile: vi.fn(() => "/tmp/session-two.jsonl"), getBranch: vi.fn(() => []) },
+			ui: { notify, setStatus: vi.fn<Ui["setStatus"]>() },
+			sessionManager: {
+				getSessionFile: vi.fn<TestContext["sessionManager"]["getSessionFile"]>(() => "/tmp/session-two.jsonl"),
+				getBranch: vi.fn<TestContext["sessionManager"]["getBranch"]>(() => []),
+			},
 		});
 
 		expect(notify).toHaveBeenCalledTimes(2);
@@ -863,11 +895,11 @@ describe("extension registration and discovery", () => {
 		const pi = createExtensionPi();
 		await extensionFactory(pi);
 
-		const notify = vi.fn();
+		const notify = vi.fn<Ui["notify"]>();
 		await pi.runSessionStart({
 			hasUI: false,
-			ui: { notify, setStatus: vi.fn() },
-			sessionManager: { getBranch: vi.fn(() => []) },
+			ui: { notify, setStatus: vi.fn<Ui["setStatus"]>() },
+			sessionManager: { getBranch: vi.fn<TestContext["sessionManager"]["getBranch"]>(() => []) },
 		});
 
 		expect(notify).not.toHaveBeenCalled();

@@ -1,9 +1,19 @@
-/** Share reload-safe state across Pi's separate extension module graphs. */
-export function processState(key, init) {
+/**
+ * Share reload-safe state across Pi's separate extension module graphs.
+ * @template T
+ * @param {string} key
+ * @param {() => T} init
+ * @param {(value: unknown) => value is T} isValid
+ * @returns {T}
+ */
+export function processState(key, init, isValid) {
 	const symbol = Symbol.for(key);
-	if (globalThis[symbol] === undefined) {
-		// oxlint-disable-next-line typescript/no-unsafe-assignment -- Untyped JS module stores caller-provided state value; typed by cursor-process-state.d.mts.
-		globalThis[symbol] = init();
+	/** @type {unknown} */
+	const existing = Reflect.get(globalThis, symbol);
+	if (isValid(existing)) {
+		return existing;
 	}
-	return globalThis[symbol];
+	const created = init();
+	Reflect.set(globalThis, symbol, created);
+	return created;
 }

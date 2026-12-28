@@ -78,7 +78,7 @@ export class CursorPartialContentEmitter {
 		if (closeText) {
 			this.closeText();
 		}
-		if (this.activityTraceTruncated || !delta) {
+		if (this.activityTraceTruncated || delta === "") {
 			return;
 		}
 
@@ -117,7 +117,7 @@ export class CursorPartialContentEmitter {
 		if (closeThinking) {
 			this.closeThinking();
 		}
-		if (!delta) {
+		if (delta === "") {
 			return;
 		}
 		if (this.textMessageCompleted) {

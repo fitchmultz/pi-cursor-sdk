@@ -48,5 +48,5 @@ export function resolveCursorSdkEventDebugBaseDir(
 	env: Record<string, string | undefined> = process.env,
 ): string {
 	const raw = env[CURSOR_SDK_EVENT_DEBUG_DIR_ENV]?.trim();
-	return resolve(cwd, raw || ".debug/cursor-sdk-events");
+	return resolve(cwd, raw !== undefined && raw.length > 0 ? raw : ".debug/cursor-sdk-events");
 }

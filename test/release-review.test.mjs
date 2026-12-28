@@ -10,12 +10,34 @@ import test from "node:test";
 const script = fileURLToPath(new URL("../scripts/release-review.mjs", import.meta.url));
 const installers = fileURLToPath(new URL("../scripts/qualify-zod-installers.mjs", import.meta.url));
 
+/**
+ * @param {string} raw
+ * @returns {Record<string, unknown>}
+ */
+function parseJsonRecord(raw) {
+	/** @type {unknown} */
+	const parsed = JSON.parse(raw);
+	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+		throw new Error("Expected JSON object");
+	}
+	return Object.fromEntries(Object.entries(parsed));
+}
+
+/**
+ * @param {string} cwd
+ * @param {string} executable
+ * @param {readonly string[]} args
+ * @returns {string}
+ */
 function command(cwd, executable, args) {
 	const result = spawnSync(executable, args, { cwd, encoding: "utf8" });
 	assert.equal(result.status, 0, result.stderr);
 	return result.stdout.trim();
 }
 
+/**
+ * @param {import("node:test").TestContext} t
+ */
 function fixture(t) {
 	const directory = realpathSync(mkdtempSync(join(tmpdir(), "cursor qualification test-")));
 	t.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -45,11 +67,14 @@ function fixture(t) {
 		base,
 		receipt,
 		env,
+		/**
+		 * @param {string[]} args
+		 */
 		run: (...args) => spawnSync(process.execPath, [script, ...args], { cwd: repo, env, encoding: "utf8" }),
 	};
 }
 
-test("release preparation rejects a candidate whose bytes differ from its receipt before accessing GitHub", (t) => {
+await test("release preparation rejects a candidate whose bytes differ from its receipt before accessing GitHub", (t) => {
 	const f = fixture(t);
 	const artifact = join(f.repo, "artifact");
 	mkdirSync(artifact);
@@ -81,7 +106,7 @@ test("release preparation rejects a candidate whose bytes differ from its receip
 	assert.match(result.stderr, /Candidate tarball SHA-256 differs/);
 });
 
-test("catalog qualification refuses a staged change instead of binding it to HEAD", (t) => {
+await test("catalog qualification refuses a staged change instead of binding it to HEAD", (t) => {
 	const f = fixture(t);
 	writeFileSync(join(f.repo, "candidate.txt"), "staged\n");
 	command(f.repo, "git", ["add", "candidate.txt"]);
@@ -90,6 +115,10 @@ test("catalog qualification refuses a staged change instead of binding it to HEA
 	assert.match(result.stderr, /git .*diff.* failed: 1/);
 });
 
+/**
+ * @param {import("node:test").TestContext} t
+ * @param {number} exitCode
+ */
 function setupCatalogRepo(t, exitCode) {
 	const f = fixture(t);
 	mkdirSync(join(f.repo, "src"));
@@ -112,25 +141,25 @@ function setupCatalogRepo(t, exitCode) {
 	return { ...f, head };
 }
 
-test("catalog qualification passes on a match and fails on service errors", (t) => {
+await test("catalog qualification passes on a match and fails on service errors", (t) => {
 	const passed = setupCatalogRepo(t, 0);
 	const passedResult = passed.run("catalog", "--receipt", passed.receipt);
 	assert.equal(passedResult.status, 0, passedResult.stderr);
-	assert.equal(JSON.parse(readFileSync(passed.receipt, "utf8")).status, "passed");
+	assert.equal(parseJsonRecord(readFileSync(passed.receipt, "utf8")).status, "passed");
 	assert.doesNotMatch(passedResult.stdout, /^::warning /m);
 
 	const errored = setupCatalogRepo(t, 1);
 	const erroredResult = errored.run("catalog", "--receipt", errored.receipt);
 	assert.equal(erroredResult.status, 1, erroredResult.stdout);
-	assert.equal(JSON.parse(readFileSync(errored.receipt, "utf8")).status, "failed");
+	assert.equal(parseJsonRecord(readFileSync(errored.receipt, "utf8")).status, "failed");
 	assert.match(erroredResult.stderr, /The authenticated Cursor catalog check failed/);
 });
 
-test("stale catalog receipts qualify the retained candidate against the previous release", (t) => {
+await test("stale catalog receipts qualify the retained candidate against the previous release", (t) => {
 	const stale = setupCatalogRepo(t, 2);
 	const staleResult = stale.run("catalog", "--receipt", stale.receipt);
 	assert.equal(staleResult.status, 0, staleResult.stderr);
-	const staleReceipt = JSON.parse(readFileSync(stale.receipt, "utf8"));
+	const staleReceipt = parseJsonRecord(readFileSync(stale.receipt, "utf8"));
 	assert.equal(staleReceipt.status, "stale");
 	assert.match(
 		staleResult.stdout,
@@ -188,6 +217,9 @@ globalThis.fetch = async url => {
 };
 `,
 	);
+	/**
+	 * @param {string} name
+	 */
 	const prepare = (name) =>
 		spawnSync(
 			process.execPath,
@@ -219,7 +251,7 @@ globalThis.fetch = async url => {
 		{ cwd: stale.repo, env: stale.env, encoding: "utf8" },
 	);
 	assert.equal(qualified.status, 0, qualified.stderr);
-	const result = JSON.parse(readFileSync(receipt, "utf8"));
+	const result = parseJsonRecord(readFileSync(receipt, "utf8"));
 	assert.equal(result.status, "skipped");
 	assert.equal(result.source, stale.head);
 	assert.equal(result.previousTarballSha256, createHash("sha256").update(readFileSync(previous)).digest("hex"));

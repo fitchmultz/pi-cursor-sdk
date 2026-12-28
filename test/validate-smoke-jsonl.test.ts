@@ -174,8 +174,14 @@ describe("validate-smoke-jsonl", () => {
 		const summaries = result.stdout
 			.trim()
 			.split("\n")
-			.map((line) => JSON.parse(line));
-		expect(summaries.map((summary) => summary.replayErrorCount)).toEqual([0, 0]);
+			.map((line): unknown => {
+				const parsed: unknown = JSON.parse(line);
+				if (typeof parsed === "object" && parsed !== null && "replayErrorCount" in parsed) {
+					return parsed.replayErrorCount;
+				}
+				return undefined;
+			});
+		expect(summaries).toEqual([0, 0]);
 	});
 
 	it("fails default usage validation with --replay-errors when replay tool failures are present", () => {

@@ -75,7 +75,10 @@ describe("pi-harness before_agent_start results", () => {
 describe("pi-harness tool_call results", () => {
 	it("short-circuits later handlers when a handler returns block", async () => {
 		const pi = createEventHarness();
-		const secondHandler = vi.fn(() => ({ block: true, reason: "blocked" }));
+		const secondHandler = vi.fn<() => { block: boolean; reason: string }>(() => ({
+			block: true,
+			reason: "blocked",
+		}));
 		pi.on("tool_call", () => ({ block: true, reason: "blocked" }));
 		pi.on("tool_call", secondHandler);
 

@@ -4,13 +4,17 @@ export const CURSOR_TASK_PRESENTATION_ENV = "PI_CURSOR_TASK_PRESENTATION";
 
 export type CursorTaskPresentationMode = "task" | "subagent" | "subagent-meta";
 
-const VALID_CURSOR_TASK_PRESENTATION_MODES = new Set<CursorTaskPresentationMode>(["task", "subagent", "subagent-meta"]);
-
 export function getCursorTaskPresentationMode(env: NodeJS.ProcessEnv = process.env): CursorTaskPresentationMode {
 	const raw = env[CURSOR_TASK_PRESENTATION_ENV]?.trim();
-	return raw && VALID_CURSOR_TASK_PRESENTATION_MODES.has(raw as CursorTaskPresentationMode)
-		? (raw as CursorTaskPresentationMode)
-		: "subagent-meta";
+	switch (raw) {
+		case "task":
+		case "subagent":
+		case "subagent-meta":
+			return raw;
+		case undefined:
+		default:
+			return "subagent-meta";
+	}
 }
 
 export interface CursorTaskMetadata {
@@ -41,7 +45,7 @@ export function readCursorTaskMetadata(args: Record<string, unknown>, resultValu
 
 function cleanMetadataValue(value: string | undefined): string | undefined {
 	const trimmed = value?.trim();
-	return trimmed || undefined;
+	return trimmed !== undefined && trimmed.length > 0 ? trimmed : undefined;
 }
 
 export function getCursorTaskActivityTitle(): string {
@@ -57,14 +61,16 @@ export function getCursorTaskTranscriptHeader(args: Record<string, unknown>, res
 	}
 	if (mode === "subagent-meta") {
 		const subagentName = cleanMetadataValue(metadata.subagentName);
-		return subagentName ? `subagent ${subagentName} ${description}` : `subagent ${description}`;
+		return subagentName !== undefined && subagentName.length > 0
+			? `subagent ${subagentName} ${description}`
+			: `subagent ${description}`;
 	}
 	return `subagent ${description}`;
 }
 
 export function formatCursorTaskKind(value: string | undefined): string | undefined {
 	const cleaned = cleanMetadataValue(value);
-	if (!cleaned) {
+	if (cleaned === undefined || cleaned.length === 0) {
 		return undefined;
 	}
 	return cleaned.slice(0, 1).toUpperCase() + cleaned.slice(1);
@@ -72,7 +78,7 @@ export function formatCursorTaskKind(value: string | undefined): string | undefi
 
 export function formatCursorTaskAgentId(value: string | undefined): string | undefined {
 	const cleaned = cleanMetadataValue(value);
-	if (!cleaned || !/^[A-Za-z0-9_.:-]+$/.test(cleaned)) {
+	if (cleaned === undefined || cleaned.length === 0 || !/^[A-Za-z0-9_.:-]+$/.test(cleaned)) {
 		return undefined;
 	}
 	return cleaned.length > 12 ? cleaned.slice(0, 8) : cleaned;

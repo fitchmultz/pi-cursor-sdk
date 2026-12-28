@@ -76,23 +76,29 @@ jobs:
       - name: Check shell scripts, workflows, and ISO C23 sources
         run: |
           set -euo pipefail
-          if ! command -v shellcheck >/dev/null 2>&1 || ! command -v clang >/dev/null 2>&1 || ! command -v clang-format >/dev/null 2>&1; then
+          if ! command -v clang >/dev/null 2>&1 || ! command -v clang-format >/dev/null 2>&1; then
             sudo apt-get update
-            sudo apt-get install -y --no-install-recommends shellcheck clang clang-format
+            sudo apt-get install -y --no-install-recommends clang clang-format
           fi
           tmp_dir="$(mktemp -d)"
           trap 'rm -rf -- "$tmp_dir"' EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
           case "$(uname -m)" in
             x86_64)
               actionlint_arch="linux_amd64"
               actionlint_sha256="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+              shellcheck_arch="linux.x86_64"
+              shellcheck_sha256="11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e"
               ;;
             aarch64|arm64)
               actionlint_arch="linux_arm64"
               actionlint_sha256="325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6"
+              shellcheck_arch="linux.aarch64"
+              shellcheck_sha256="67c620344c90f87fe229844d537bc45499c9e6bb93efeb136d0ccf05b6f51aed"
               ;;
             *)
-              echo "Unsupported runner architecture for actionlint: $(uname -m)" >&2
+              echo "Unsupported runner architecture for shell and workflow lint: $(uname -m)" >&2
               exit 1
               ;;
           esac
@@ -100,8 +106,13 @@ jobs:
           curl -fsSL -o "$archive" "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_${actionlint_arch}.tar.gz"
           echo "${actionlint_sha256}  ${archive}" | sha256sum -c -
           tar -xzf "$archive" -C "$tmp_dir" actionlint
-          shellcheck scripts/isolated-cursor-smoke.sh scripts/tmux-live-smoke.sh scripts/lib/cursor-smoke-shell.sh
-          "$tmp_dir/actionlint" -shellcheck "$(command -v shellcheck)" -ignore 'unexpected key "queue" for "concurrency" section' .github/workflows/*.yml
+          archive="$tmp_dir/shellcheck-v0.12.0.${shellcheck_arch}.tar.gz"
+          curl -fsSL -o "$archive" "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.${shellcheck_arch}.tar.gz"
+          echo "${shellcheck_sha256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" -C "$tmp_dir" --strip-components=1 shellcheck-v0.12.0/shellcheck
+          export PATH="$tmp_dir:$PATH"
+          npm run lint:shell
+          npm run lint:workflows
           clang-format --dry-run --Werror scripts/platform-smoke/artifact-openat-extract.c scripts/platform-smoke/compat_c23.h test/fixtures/artifact-moved-parent.c test/fixtures/artifact-verification.c
           c23_flags=(-std=c23 -Wall -Wextra -Werror -Wpedantic -Wswitch-enum -Wformat=2 -Wconversion -Wsign-conversion -Wshadow -O2 -DNDEBUG)
           for src in scripts/platform-smoke/artifact-openat-extract.c test/fixtures/artifact-moved-parent.c test/fixtures/artifact-verification.c; do

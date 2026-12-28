@@ -20,19 +20,27 @@ export const MAX_BUNDLE_PATH_COMPONENTS = 4096;
  * Decode base64 only when it is the canonical (shortest, correctly padded) encoding of
  * exactly `exactDecodedSize` bytes — rejects re-encodings that round-trip to a different string.
  */
+/**
+ * @param {unknown} value
+ * @param {number} exactDecodedSize
+ */
 export function decodeCanonicalBase64(value, exactDecodedSize) {
 	if (typeof value !== "string" || value.length !== 4 * Math.ceil(exactDecodedSize / 3)) {
-		return undefined;
+		return;
 	}
 	const decoded = Buffer.from(value, "base64");
 	return decoded.toString("base64") === value ? decoded : undefined;
 }
 
 /** A relative, forward-slash, dot-segment-free path — the only path shape a bundle may declare. */
+/**
+ * @param {unknown} path
+ * @returns {boolean}
+ */
 export function isCanonicalPlatformBundlePath(path) {
 	if (
 		typeof path !== "string" ||
-		!path ||
+		path.length === 0 ||
 		Buffer.byteLength(path) > MAX_BUNDLE_PATH_BYTES ||
 		path.includes("\\") ||
 		path.includes("\0")

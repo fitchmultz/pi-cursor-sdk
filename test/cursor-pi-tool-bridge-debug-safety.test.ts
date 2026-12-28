@@ -11,7 +11,9 @@ async function waitForQueuedRequest(run: CursorPiToolBridgeRun) {
 		if (request) {
 			return request;
 		}
-		await new Promise((resolve) => setTimeout(resolve, 10));
+		await new Promise<void>((resolve) => {
+			setTimeout(resolve, 10);
+		});
 	}
 	throw new Error("Timed out waiting for queued bridge request");
 }
@@ -22,20 +24,20 @@ describe("cursor pi tool bridge debug safety", () => {
 			createBridgePiHarness({ active: ["read"], tools: [createTestToolInfo("read", Type.Object({}))] }),
 			{ PI_CURSOR_EXPOSE_BUILTIN_TOOLS: "1" },
 		);
-		const recordBridgeRaw = vi.fn(() => {
+		const recordBridgeRaw = vi.fn<CursorSdkEventDebugRecorder["recordBridgeRaw"]>(() => {
 			throw new Error("debug failed");
 		});
 		const debugRecorder: CursorSdkEventDebugRecorder = {
-			recordLiveRunEvent: vi.fn(),
-			recordBridgeDiagnostic: vi.fn(() => {
+			recordLiveRunEvent: vi.fn<CursorSdkEventDebugRecorder["recordLiveRunEvent"]>(),
+			recordBridgeDiagnostic: vi.fn<CursorSdkEventDebugRecorder["recordBridgeDiagnostic"]>(() => {
 				throw new Error("diagnostic failed");
 			}),
 			recordBridgeRaw,
-			recordDisplayDecision: vi.fn(),
-			recordCoordinatorEvent: vi.fn(),
-			recordDrainEvent: vi.fn(),
-			recordFinalPartial: vi.fn(),
-			finalize: vi.fn(),
+			recordDisplayDecision: vi.fn<CursorSdkEventDebugRecorder["recordDisplayDecision"]>(),
+			recordCoordinatorEvent: vi.fn<CursorSdkEventDebugRecorder["recordCoordinatorEvent"]>(),
+			recordDrainEvent: vi.fn<CursorSdkEventDebugRecorder["recordDrainEvent"]>(),
+			recordFinalPartial: vi.fn<CursorSdkEventDebugRecorder["recordFinalPartial"]>(),
+			finalize: vi.fn<CursorSdkEventDebugRecorder["finalize"]>(),
 		};
 		const run = await registry.createRun({ debugRecorder });
 		const client = new Client(

@@ -1,22 +1,24 @@
 import { resolve } from "node:path";
-import { parseArgs } from "@earendil-works/pi-coding-agent";
-import type {
-	ExtensionContext,
-	ExtensionHandler,
-	ProjectTrustHandler,
-	SessionInfoChangedEvent,
-	SessionStartEvent,
-	SessionShutdownEvent,
+import {
+	parseArgs,
+	type ExtensionContext,
+	type ExtensionHandler,
+	type ProjectTrustHandler,
+	type SessionInfoChangedEvent,
+	type SessionStartEvent,
+	type SessionShutdownEvent,
 } from "@earendil-works/pi-coding-agent";
 import { processState } from "../shared/cursor-process-state.mjs";
 import { truncateCursorDisplayLine } from "./cursor-display-text.js";
 
 interface CursorSessionScopeExtensionApi {
-	getSessionName(): string | undefined;
-	on(event: "project_trust", handler: ProjectTrustHandler): void;
-	on(event: "session_start", handler: ExtensionHandler<SessionStartEvent>): void;
-	on(event: "session_info_changed", handler: ExtensionHandler<SessionInfoChangedEvent>): void;
-	on(event: "session_shutdown", handler: ExtensionHandler<SessionShutdownEvent>): void;
+	getSessionName: () => string | undefined;
+	on: {
+		(event: "project_trust", handler: ProjectTrustHandler): void;
+		(event: "session_start", handler: ExtensionHandler<SessionStartEvent>): void;
+		(event: "session_info_changed", handler: ExtensionHandler<SessionInfoChangedEvent>): void;
+		(event: "session_shutdown", handler: ExtensionHandler<SessionShutdownEvent>): void;
+	};
 }
 
 const ANONYMOUS_SESSION_SCOPE_KEY = "__anonymous__";
@@ -57,6 +59,7 @@ const scopes = new Map<object, ScopeRecord>();
 const liveScopes = processState(
 	"pi-cursor-sdk.live-session-scopes.v1",
 	() => new Set<WeakRef<CursorSessionScopeExtensionApi>>(),
+	(value): value is Set<WeakRef<CursorSessionScopeExtensionApi>> => value instanceof Set,
 );
 const scopeChangeHandlers = new Map<object, CursorSessionScopeChangeHandler>();
 const scopeGenerations = new Map<string, number>([[ANONYMOUS_SESSION_SCOPE_KEY, 0]]);
@@ -68,7 +71,9 @@ let runtimeOwners = new WeakMap<object, number>();
 function persistentScopeKeyFor(record: Pick<ScopeRecord, "sessionFile" | "sessionId">): string {
 	return (
 		record.sessionFile ??
-		(record.sessionId ? `${EPHEMERAL_SESSION_SCOPE_PREFIX}${record.sessionId}` : ANONYMOUS_SESSION_SCOPE_KEY)
+		(record.sessionId !== undefined && record.sessionId.length > 0
+			? `${EPHEMERAL_SESSION_SCOPE_PREFIX}${record.sessionId}`
+			: ANONYMOUS_SESSION_SCOPE_KEY)
 	);
 }
 
@@ -168,7 +173,8 @@ function normalizeCursorSessionName(name: string | undefined): string | undefine
 	if (name === undefined) {
 		return undefined;
 	}
-	return truncateCursorDisplayLine(name, MAX_CURSOR_SESSION_NAME_LENGTH) || undefined;
+	const truncated = truncateCursorDisplayLine(name, MAX_CURSOR_SESSION_NAME_LENGTH);
+	return truncated.length > 0 ? truncated : undefined;
 }
 
 function setCursorSessionScope(

@@ -48,7 +48,9 @@ export function registerCursorPiToolBridge(pi: CursorPiToolBridgeExtensionApi): 
 		for (const id of activeCallsByPi.get(pi) ?? []) {
 			bridgeToolExecutionAbortTracker.abort(id, reason);
 		}
-		void previous.disposeAll(reason);
+		previous.disposeAll(reason).catch(() => {
+			// A retired registry cannot prevent the replacement extension from registering.
+		});
 	}
 	const bridge = new CursorPiToolBridgeRegistry(pi);
 	registeredCursorPiToolBridge = bridge;
@@ -57,7 +59,7 @@ export function registerCursorPiToolBridge(pi: CursorPiToolBridgeExtensionApi): 
 	activeCallsByPi.set(pi, activeCalls);
 	pi.on("tool_call", (event, ctx) => {
 		if (bridges.get(pi) !== bridge) {
-			return undefined;
+			return;
 		}
 		if (!bridge.hasPendingPiToolCallId(event.toolCallId)) {
 			return isCursorPiBridgeToolCallId(event.toolCallId)
@@ -73,7 +75,7 @@ export function registerCursorPiToolBridge(pi: CursorPiToolBridgeExtensionApi): 
 			},
 		});
 		if (trackingStarted) {
-			return undefined;
+			return;
 		}
 		return { block: true, reason: "Cursor pi bridge tool execution was aborted before it started" };
 	});
@@ -107,22 +109,25 @@ export function getRegisteredCursorPiToolBridge(pi?: object): CursorPiToolBridge
 
 export const __testUtils = {
 	CURSOR_PI_TOOL_BRIDGE_DIAGNOSTIC_PREFIX,
-	createRegistry(pi: CursorPiToolBridgeSnapshotApi, env: Record<string, string | undefined> = process.env) {
+	createRegistry(
+		pi: CursorPiToolBridgeSnapshotApi,
+		env: Record<string, string | undefined> = process.env,
+	): CursorPiToolBridgeRegistry {
 		return new CursorPiToolBridgeRegistry(pi, env);
 	},
-	getRegisteredBridgeForTests() {
+	getRegisteredBridgeForTests(): CursorPiToolBridgeRegistry | undefined {
 		return registeredCursorPiToolBridge;
 	},
-	serializeDiagnosticForTests(event: CursorPiToolBridgeDiagnosticEvent) {
+	serializeDiagnosticForTests(event: CursorPiToolBridgeDiagnosticEvent): Record<string, unknown> {
 		return serializeCursorPiToolBridgeDiagnostic(event);
 	},
-	getActiveBridgeToolExecutionAbortCount() {
+	getActiveBridgeToolExecutionAbortCount(): number {
 		return bridgeToolExecutionAbortTracker.getActiveCount();
 	},
-	emitBridgeToolExecutionProcessAbortSignalForTests(signal: NodeJS.Signals) {
+	emitBridgeToolExecutionProcessAbortSignalForTests(signal: NodeJS.Signals): void {
 		bridgeToolExecutionAbortTracker.emitProcessAbortSignalForTests(signal);
 	},
-	resetRegisteredBridgeForTests() {
+	resetRegisteredBridgeForTests(): Promise<Array<void>> {
 		bridgeToolExecutionAbortTracker.abortAll("Cursor pi tool bridge test reset");
 		const registered = [...bridges.values()];
 		bridges.clear();

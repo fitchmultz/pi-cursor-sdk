@@ -1,11 +1,6 @@
 {
 	"extends": "./tsconfig.json",
-	"compilerOptions": {
-		"rootDir": ".",
-		"skipLibCheck": false,
-		// @cursor/sdk 1.5.6 stubs.d.ts:12 declares Run.result as explicitly undefined (TS2420).
-		// Source and test consumers still check exact optional fields.
-		"exactOptionalPropertyTypes": false
-	},
-	"include": ["scripts/**/*.d.mts", "shared/**/*.d.mts", "test/**/*.d.mts"]
+	"compilerOptions": { "skipLibCheck": false },
+	"include": ["scripts/**/*.d.mts", "shared/**/*.d.mts", "test/**/*.d.mts"],
+	"exclude": ["shared/cursor-model-selection-identities.d.mts"]
 }

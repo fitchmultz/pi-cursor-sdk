@@ -1,20 +1,24 @@
-import { readFileSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
-import type { Run, RunResult, SDKAgent, TokenUsage } from "@cursor/sdk";
+import { asMockCursorRun, asMockSdkAgent } from "./helpers/sdk-fixtures.js";
+import usageContractFixture from "./fixtures/cursor-cloud-agent-usage-doc-2026-07-09.json" with { type: "json" };
+import { required } from "./helpers/required.js";
+import { assert, describe, expect, it, vi } from "vitest";
+import type { SDKAgent } from "@cursor/sdk";
 import {
 	collectCursorCloudRunReport,
 	fetchCursorCloudRawUsage,
 	formatCursorCloudRunReport,
 } from "../src/cursor-cloud-reporting.js";
 
-const usageContractFixture = JSON.parse(
-	readFileSync(new URL("./fixtures/cursor-cloud-agent-usage-doc-2026-07-09.json", import.meta.url), "utf8"),
-) as {
-	source: { url: string; verified: string };
-	request: { method: string; path: string; optionalRunId: string };
-	response: { totalUsage: TokenUsage; runs: Array<{ id: string; usage: TokenUsage }> };
-};
-
+function cloudRun() {
+	return asMockCursorRun({
+		id: "run-1",
+		agentId: "bc-agent",
+		status: "finished",
+		wait: vi
+			.fn<() => Promise<{ id: string; status: "finished" }>>()
+			.mockResolvedValue({ id: "run-1", status: "finished" }),
+	});
+}
 describe("cursor cloud reporting", () => {
 	it.each([true, false])(
 		"matches the captured official raw usage route and response contract (runId: %s)",
@@ -22,11 +26,11 @@ describe("cursor cloud reporting", () => {
 			const previousBackendUrl = process.env.CURSOR_BACKEND_URL;
 			process.env.CURSOR_BACKEND_URL = "https://evil.example";
 			const fetchImpl = vi
-				.fn()
+				.fn<typeof fetch>()
 				.mockResolvedValue(new Response(JSON.stringify(usageContractFixture.response), { status: 200 }));
 			try {
 				const agentId = usageContractFixture.request.path.split("/")[3];
-				if (!agentId) {
+				if (agentId === undefined || agentId === "") {
 					throw new Error("Missing agent ID in usage fixture");
 				}
 				const report = await fetchCursorCloudRawUsage({
@@ -41,8 +45,10 @@ describe("cursor cloud reporting", () => {
 					verified: "2026-07-09",
 				});
 				expect(usageContractFixture.request.method).toBe("GET");
-				expect(fetchImpl.mock.calls[0]?.[1].headers).not.toHaveProperty("x-cursor-team-id");
-				expect(fetchImpl.mock.calls[0]?.[0].toString()).toBe(
+				expect(required(fetchImpl.mock.calls[0]?.[1]).headers).not.toHaveProperty("x-cursor-team-id");
+				const url = required(fetchImpl.mock.calls[0])[0];
+				assert.isOk(typeof url === "string" || url instanceof URL);
+				expect(url.toString()).toBe(
 					`https://api.cursor.com${usageContractFixture.request.path}${includeRunId ? `?runId=${usageContractFixture.request.optionalRunId}` : ""}`,
 				);
 				expect(report).toEqual({
@@ -61,15 +67,14 @@ describe("cursor cloud reporting", () => {
 
 	it.each(["fetch", "body"])("aborts raw usage %s when the timeout fires", async (stage) => {
 		let signal: AbortSignal | undefined;
-		const fetchImpl = vi.fn((_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
-			signal = init?.signal ?? undefined;
-			return stage === "fetch"
-				? new Promise<Response>(() => {})
-				: Promise.resolve({
-						ok: true,
-						json: () => new Promise(() => {}),
-					} as Response);
-		}) as typeof fetch;
+		const fetchImpl = vi.fn<(_url: Parameters<typeof fetch>[0], init?: RequestInit) => Promise<Response>>(
+			(_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+				signal = init?.signal ?? undefined;
+				return stage === "fetch"
+					? new Promise<Response>(() => {})
+					: Promise.resolve(new Response(new ReadableStream()));
+			},
+		);
 
 		const report = await fetchCursorCloudRawUsage({
 			agentId: "bc-agent",
@@ -84,7 +89,7 @@ describe("cursor cloud reporting", () => {
 	});
 
 	it("omits malformed optional branches, artifacts, and usage", async () => {
-		const fetchImpl = vi.fn().mockResolvedValue(
+		const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
 			new Response(
 				JSON.stringify({
 					totalUsage: { inputTokens: -1, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 4, totalTokens: 8 },
@@ -107,29 +112,28 @@ describe("cursor cloud reporting", () => {
 		const originalFetch = globalThis.fetch;
 		globalThis.fetch = fetchImpl;
 		try {
+			const agent = {
+				...asMockSdkAgent(),
+				listArtifacts: async () => [
+					{ path: "valid.txt", sizeBytes: 1, updatedAt: "now" },
+					{ path: "missing-size.txt", updatedAt: "now" },
+					{ path: "negative.txt", sizeBytes: -1, updatedAt: "now" },
+					{ path: "infinite.txt", sizeBytes: Number.POSITIVE_INFINITY, updatedAt: "now" },
+					{ path: 7, sizeBytes: 1, updatedAt: "now" },
+				],
+			};
+			const git = {
+				branches: [
+					null,
+					{ repoUrl: 7, branch: "bad" },
+					{ repoUrl: "repo", branch: 9 },
+					{ repoUrl: "repo", branch: "valid" },
+				],
+			};
 			const report = await collectCursorCloudRunReport({
-				agent: {
-					listArtifacts: vi.fn().mockResolvedValue([
-						{ path: "valid.txt", sizeBytes: 1, updatedAt: "now" },
-						{ path: "missing-size.txt", updatedAt: "now" },
-						{ path: "negative.txt", sizeBytes: -1, updatedAt: "now" },
-						{ path: "infinite.txt", sizeBytes: Number.POSITIVE_INFINITY, updatedAt: "now" },
-						{ path: 7, sizeBytes: 1, updatedAt: "now" },
-					]),
-				} as unknown as SDKAgent,
-				run: { id: "run-1", agentId: "bc-agent" } as Run,
-				waitResult: {
-					id: "run-1",
-					status: "finished",
-					git: {
-						branches: [
-							null,
-							{ repoUrl: 7, branch: "bad" },
-							{ repoUrl: "repo", branch: 9 },
-							{ repoUrl: "repo", branch: "valid" },
-						],
-					},
-				} as unknown as RunResult,
+				agent,
+				run: cloudRun(),
+				waitResult: { id: "run-1", status: "finished", git },
 				apiKey: "key",
 			});
 
@@ -158,14 +162,14 @@ describe("cursor cloud reporting", () => {
 	});
 
 	it("prefers mapped Agent.getUsage over the REST usage fallback", async () => {
-		const fetchImpl = vi.fn();
+		const fetchImpl = vi.fn<typeof fetch>();
 		const originalFetch = globalThis.fetch;
 		globalThis.fetch = fetchImpl;
 		try {
 			const report = await collectCursorCloudRunReport({
-				agent: {
-					listArtifacts: vi.fn().mockResolvedValue([]),
-					getUsage: vi.fn().mockResolvedValue({
+				agent: asMockSdkAgent({
+					listArtifacts: vi.fn<SDKAgent["listArtifacts"]>().mockResolvedValue([]),
+					getUsage: vi.fn<SDKAgent["getUsage"]>().mockResolvedValue({
 						usage: { inputTokens: 9, outputTokens: 2, cacheReadTokens: 1, cacheWriteTokens: 0, totalTokens: 12 },
 						runs: [
 							{
@@ -174,9 +178,9 @@ describe("cursor cloud reporting", () => {
 							},
 						],
 					}),
-				} as unknown as SDKAgent,
-				run: { id: "run-1", agentId: "bc-agent" } as Run,
-				waitResult: { id: "run-1", status: "finished" } as RunResult,
+				}),
+				run: cloudRun(),
+				waitResult: { id: "run-1", status: "finished" },
 				apiKey: "key",
 			});
 			expect(report.usage).toEqual({
@@ -190,14 +194,11 @@ describe("cursor cloud reporting", () => {
 	});
 
 	it("uses a prefetched AgentUsage without calling getUsage again", async () => {
-		const getUsage = vi.fn();
+		const getUsage = vi.fn<SDKAgent["getUsage"]>();
 		const report = await collectCursorCloudRunReport({
-			agent: {
-				listArtifacts: vi.fn().mockResolvedValue([]),
-				getUsage,
-			} as unknown as SDKAgent,
-			run: { id: "run-1", agentId: "bc-agent" } as Run,
-			waitResult: { id: "run-1", status: "finished" } as RunResult,
+			agent: asMockSdkAgent({ listArtifacts: vi.fn<SDKAgent["listArtifacts"]>().mockResolvedValue([]), getUsage }),
+			run: cloudRun(),
+			waitResult: { id: "run-1", status: "finished" },
 			apiKey: "key",
 			agentUsage: {
 				usage: { inputTokens: 4, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 5 },

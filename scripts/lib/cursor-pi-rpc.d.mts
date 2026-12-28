@@ -18,9 +18,9 @@ export interface PiRpcChannel {
 	readonly events: PiRpcRecord[];
 	readonly stderr: string;
 	/** Rejects without writing once the channel is closed. */
-	send(type: string, extra?: Record<string, unknown>, timeoutMs?: number): Promise<PiRpcResponse>;
+	send: (type: string, extra?: Record<string, unknown>, timeoutMs?: number) => Promise<PiRpcResponse>;
 	/** The first reason wins; pending and later requests reject with it once it resolves. */
-	close(reason: Error | PromiseLike<Error>): void;
+	close: (reason: Error | PromiseLike<Error>) => void;
 }
 
 export declare function createPiRpcChannel(

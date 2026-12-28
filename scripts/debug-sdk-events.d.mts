@@ -34,7 +34,7 @@ export interface CursorSdkEventDebugSummary {
 		durationMs: number;
 		hasResultText: boolean;
 	};
-	conversation?: { turnCount: number } | Record<string, unknown>;
+	conversation?: { turnCount: number } | Record<string, unknown> | string;
 	warnings: string[];
 }
 
@@ -52,15 +52,15 @@ export declare function createTimingTracker(): {
 	firstMs?: number;
 	lastMs?: number;
 	maxGapMs?: number;
-	record(elapsedMs: number): void;
-	snapshot(): CursorSdkEventTimingSnapshot;
+	record: (elapsedMs: number) => void;
+	snapshot: () => CursorSdkEventTimingSnapshot;
 };
 
 export interface CursorSdkEventJsonlSink {
-	appendStream(event: unknown): void;
-	appendDelta(update: unknown): void;
-	appendStep(step: unknown): void;
-	getSummaryState(): {
+	appendStream: (event: unknown) => void;
+	appendDelta: (update: unknown) => void;
+	appendStep: (step: unknown) => void;
+	getSummaryState: () => {
 		counts: {
 			stream: Record<string, number>;
 			onDelta: Record<string, number>;
@@ -72,7 +72,7 @@ export interface CursorSdkEventJsonlSink {
 			onStep: CursorSdkEventTimingSnapshot;
 		};
 	};
-	close(): Promise<void>;
+	close: () => Promise<void>;
 }
 
 export declare function createEventJsonlSink(artifactDir: string, startedAt: number): CursorSdkEventJsonlSink;

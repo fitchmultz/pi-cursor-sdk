@@ -10,7 +10,9 @@ import {
 } from "../src/cursor-state.js";
 import { __testUtils as modelDiscoveryTestUtils } from "../src/model-discovery.js";
 import type { ModelListItem } from "@cursor/sdk";
+import type { Api } from "@earendil-works/pi-ai";
 import type { ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import { required } from "./helpers/required.js";
 import { CURSOR_HTTP1_ENV, getCursorSdkUserConfigPath } from "../src/cursor-config.js";
 import { getCursorCliConfig } from "../src/cursor-runtime-state.js";
 import { registerCursorSessionScope } from "../src/cursor-session-scope.js";
@@ -84,7 +86,7 @@ function createCursorRuntimeHarness(
 	options: {
 		modelId?: string;
 		provider?: string;
-		api?: string;
+		api?: Api;
 		branch?: SessionEntry[];
 		cursorFastFlag?: boolean;
 		cursorNoFastFlag?: boolean;
@@ -106,20 +108,19 @@ function createCursorRuntimeHarness(
 			"cursor-no-local-resume": options.cursorNoLocalResumeFlag ?? false,
 		},
 	});
+	const notify = vi.fn<ExtensionContext["ui"]["notify"]>();
+	const setStatus = vi.fn<ExtensionContext["ui"]["setStatus"]>();
+	const getBranch = vi.fn<ExtensionContext["sessionManager"]["getBranch"]>(() => options.branch ?? []);
 	const ctx = createExtensionTestContext({
 		cwd: options.cwd ?? process.cwd(),
 		mode: options.mode ?? "tui",
 		hasUI: options.hasUI ?? true,
-		model: options.modelId
-			? {
-					...makeModel(options.modelId),
-					provider: options.provider ?? "cursor",
-					api: (options.api ?? "cursor-sdk") as "cursor-sdk",
-				}
-			: undefined,
-		sessionManager: options.sessionManager ?? {
-			getBranch: vi.fn(() => options.branch ?? []),
-		},
+		model:
+			options.modelId !== undefined
+				? makeHarnessModel(options.provider ?? "cursor", options.api ?? "cursor-sdk", options.modelId)
+				: undefined,
+		ui: { notify, setStatus },
+		sessionManager: options.sessionManager ?? { getBranch },
 	});
 	registerCursorSessionScope(pi);
 	registerCursorRuntimeControls(pi);
@@ -129,7 +130,9 @@ function createCursorRuntimeHarness(
 		ui: ctx.ui,
 		sessionManager: ctx.sessionManager,
 	});
-	return { pi, ctx, commandCtx, commands: pi._commands };
+	const runRegisteredCommand = (name: string, args: string) =>
+		required(pi._commands.get(name), `Expected ${name} command`).handler(args, commandCtx);
+	return { pi, ctx, commandCtx, commands: pi._commands, notify, setStatus, getBranch, runRegisteredCommand };
 }
 
 describe("Cursor runtime state", () => {
@@ -162,26 +165,26 @@ describe("Cursor runtime state", () => {
 	});
 
 	it("defaults Cursor SDK mode to agent", async () => {
-		const { pi, ctx } = createCursorRuntimeHarness({ modelId: "gpt-5.5@1m" });
+		const { pi, ctx, setStatus } = createCursorRuntimeHarness({ modelId: "gpt-5.5@1m" });
 
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
 		expect(getCursorProviderAgentModeOrThrow()).toBe("agent");
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off");
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off");
 	});
 
 	it("forces Cursor SDK plan mode with --cursor-mode without writing session state", async () => {
-		const { pi, ctx } = createCursorRuntimeHarness({ modelId: "gpt-5.5@1m", cursorModeFlag: "plan" });
+		const { pi, ctx, setStatus } = createCursorRuntimeHarness({ modelId: "gpt-5.5@1m", cursorModeFlag: "plan" });
 
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
 		expect(getCursorProviderAgentModeOrThrow()).toBe("plan");
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off · plan");
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off · plan");
 		expect(pi.appendEntry).not.toHaveBeenCalled();
 	});
 
 	it("forces Cursor SDK agent mode with --cursor-mode over a persisted plan preference", async () => {
-		const { pi, ctx } = createCursorRuntimeHarness({
+		const { pi, ctx, setStatus } = createCursorRuntimeHarness({
 			modelId: "gpt-5.5@1m",
 			cursorModeFlag: "agent",
 			branch: [
@@ -199,30 +202,33 @@ describe("Cursor runtime state", () => {
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
 		expect(getCursorProviderAgentModeOrThrow()).toBe("agent");
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off");
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off");
 		expect(pi.appendEntry).not.toHaveBeenCalled();
 	});
 
 	it("reports invalid --cursor-mode values in UI sessions and rejects provider mode reads", async () => {
-		const { pi, ctx } = createCursorRuntimeHarness({ modelId: "gpt-5.5@1m", cursorModeFlag: "review" });
+		const { pi, ctx, notify, setStatus } = createCursorRuntimeHarness({
+			modelId: "gpt-5.5@1m",
+			cursorModeFlag: "review",
+		});
 
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-		expect(ctx.ui.notify).toHaveBeenCalledWith('Invalid --cursor-mode "review". Use "agent" or "plan".', "error");
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off · mode invalid");
+		expect(notify).toHaveBeenCalledWith('Invalid --cursor-mode "review". Use "agent" or "plan".', "error");
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off · mode invalid");
 		expect(() => getCursorProviderAgentModeOrThrow()).toThrow('Invalid --cursor-mode "review"');
 
 		await pi.invokeEventWithContext("turn_start", { type: "turn_start", turnIndex: 0, timestamp: 0 }, ctx);
-		expect(ctx.ui.notify).toHaveBeenCalledTimes(1);
+		expect(notify).toHaveBeenCalledTimes(1);
 	});
 
 	it("keeps one invalid-mode notice per session scope across sibling shutdowns and same-manager re-registration", async () => {
 		const startup = createCursorRuntimeHarness({ modelId: "gpt-5.5@1m", cursorModeFlag: "review" });
 		const sibling = createCursorRuntimeHarness({ modelId: "gpt-5.5@1m", cursorModeFlag: "review" });
 		const manager = startup.ctx.sessionManager;
-		for (const { pi, ctx } of [startup, sibling]) {
+		for (const { pi, ctx, notify } of [startup, sibling]) {
 			await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
-			expect(ctx.ui.notify).toHaveBeenCalledTimes(1);
+			expect(notify).toHaveBeenCalledTimes(1);
 		}
 
 		// Pi reload and in-memory fork start a new registration with the same public manager.
@@ -241,94 +247,88 @@ describe("Cursor runtime state", () => {
 			{ type: "session_start", reason: "reload" },
 			reloaded.ctx,
 		);
-		expect(reloaded.ctx.ui.notify).not.toHaveBeenCalled();
+		expect(reloaded.notify).not.toHaveBeenCalled();
 
 		await reloaded.pi.invokeEventWithContext(
 			"session_shutdown",
 			{ type: "session_shutdown", reason: "fork" },
 			reloaded.ctx,
 		);
-		vi.mocked(manager.getSessionId).mockReturnValue("forked-session");
+		vi.spyOn(manager, "getSessionId").mockReturnValue("forked-session");
 		const forked = createCursorRuntimeHarness({
 			modelId: "gpt-5.5@1m",
 			cursorModeFlag: "review",
 			sessionManager: manager,
 		});
 		await forked.pi.invokeEventWithContext("session_start", { type: "session_start", reason: "fork" }, forked.ctx);
-		expect(forked.ctx.ui.notify).toHaveBeenCalledTimes(1);
-		expect(forked.ctx.ui.notify).toHaveBeenCalledWith(
-			'Invalid --cursor-mode "review". Use "agent" or "plan".',
-			"error",
-		);
+		expect(forked.notify).toHaveBeenCalledTimes(1);
+		expect(forked.notify).toHaveBeenCalledWith('Invalid --cursor-mode "review". Use "agent" or "plan".', "error");
 
 		await sibling.pi.invokeEventWithContext(
 			"turn_start",
 			{ type: "turn_start", turnIndex: 0, timestamp: 0 },
 			sibling.ctx,
 		);
-		expect(sibling.ctx.ui.notify).toHaveBeenCalledTimes(1);
+		expect(sibling.notify).toHaveBeenCalledTimes(1);
 	});
 
 	it("reports invalid --cursor-mode from /cursor-mode status instead of soft defaulting", async () => {
-		const { pi, ctx, commandCtx, commands } = createCursorRuntimeHarness({
+		const { pi, ctx, notify, runRegisteredCommand } = createCursorRuntimeHarness({
 			modelId: "gpt-5.5@1m",
 			cursorModeFlag: "review",
 		});
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
-		vi.mocked(ctx.ui.notify).mockClear();
+		notify.mockClear();
 
-		await commands.get("cursor-mode")!.handler("", commandCtx);
+		await runRegisteredCommand("cursor-mode", "");
 
-		expect(ctx.ui.notify).toHaveBeenCalledWith(
+		expect(notify).toHaveBeenCalledWith(
 			'Invalid --cursor-mode "review". Use "agent" or "plan". Usage: /cursor-mode agent|plan',
 			"error",
 		);
-		expect(ctx.ui.notify).not.toHaveBeenCalledWith("Cursor mode is agent. Usage: /cursor-mode agent|plan", "info");
+		expect(notify).not.toHaveBeenCalledWith("Cursor mode is agent. Usage: /cursor-mode agent|plan", "info");
 	});
 
 	it("only clears the invalid host override after saving the corrected branch mode", async () => {
-		const { pi, ctx, commandCtx, commands } = createCursorRuntimeHarness({
+		const { pi, ctx, runRegisteredCommand } = createCursorRuntimeHarness({
 			modelId: "gpt-5.5@1m",
 			cursorModeFlag: "review",
 		});
-		const resetFlag = vi.fn();
+		const resetFlag = vi.fn<(name: string) => void>();
 		Object.assign(pi, { resetFlag });
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 		pi.appendEntry.mockImplementationOnce(() => {
 			throw new Error("journal write failed");
 		});
-		await commands.get("cursor-mode")!.handler("plan", commandCtx);
+		await runRegisteredCommand("cursor-mode", "plan");
 		expect(resetFlag).not.toHaveBeenCalled();
 		expect(() => getCursorProviderAgentModeOrThrow()).toThrow('Invalid --cursor-mode "review"');
-		await commands.get("cursor-mode")!.handler("plan", commandCtx);
+		await runRegisteredCommand("cursor-mode", "plan");
 		expect(resetFlag).toHaveBeenCalledExactlyOnceWith("cursor-mode");
 		expect(getCursorProviderAgentModeOrThrow()).toBe("plan");
 	});
 
 	it("allows /cursor-mode to recover an interactive session from invalid --cursor-mode", async () => {
-		const { pi, ctx, commandCtx, commands } = createCursorRuntimeHarness({
+		const { pi, ctx, notify, setStatus, runRegisteredCommand } = createCursorRuntimeHarness({
 			modelId: "gpt-5.5@1m",
 			cursorModeFlag: "review",
 		});
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 		expect(() => getCursorProviderAgentModeOrThrow()).toThrow('Invalid --cursor-mode "review"');
 
-		await commands.get("cursor-mode")!.handler("plan", commandCtx);
+		await runRegisteredCommand("cursor-mode", "plan");
 
 		expect(pi.appendEntry).toHaveBeenCalledWith("cursor-mode-state", { mode: "plan" });
 		expect(getCursorProviderAgentModeOrThrow()).toBe("plan");
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off · plan");
-		expect(ctx.ui.notify).toHaveBeenCalledWith(
-			"Cursor mode set to plan; cleared invalid --cursor-mode override",
-			"info",
-		);
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off · plan");
+		expect(notify).toHaveBeenCalledWith("Cursor mode set to plan; cleared invalid --cursor-mode override", "info");
 	});
 
 	it.each([
 		["rpc", true],
 		["json", false],
 	] as const)("does not abort non-Cursor %s sessions for invalid --cursor-mode", async (mode, hasUI) => {
-		const { pi, ctx } = createCursorRuntimeHarness({
+		const { pi, ctx, notify } = createCursorRuntimeHarness({
 			provider: "anthropic",
 			api: "anthropic-messages",
 			modelId: "claude-sonnet-4-5",
@@ -339,12 +339,12 @@ describe("Cursor runtime state", () => {
 
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-		expect(ctx.ui.notify).not.toHaveBeenCalled();
+		expect(notify).not.toHaveBeenCalled();
 		expect(() => getCursorProviderAgentModeOrThrow()).toThrow('Invalid --cursor-mode "review"');
 	});
 
 	it("reports invalid --cursor-mode when a non-Cursor session later selects a Cursor model", async () => {
-		const { pi, ctx } = createCursorRuntimeHarness({
+		const { pi, ctx, notify, setStatus } = createCursorRuntimeHarness({
 			provider: "anthropic",
 			api: "anthropic-messages",
 			modelId: "claude-sonnet-4-5",
@@ -352,37 +352,37 @@ describe("Cursor runtime state", () => {
 		});
 
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
-		expect(ctx.ui.notify).not.toHaveBeenCalled();
+		expect(notify).not.toHaveBeenCalled();
 
 		await pi.invokeEventWithContext(
 			"model_select",
 			{
 				type: "model_select",
 				model: { ...makeModel("composer-2"), provider: "cursor", api: "cursor-sdk" },
-				previousModel: ctx.model!,
+				previousModel: required(ctx.model, "Expected initial model"),
 				source: "set",
 			},
 			ctx,
 		);
 
-		expect(ctx.ui.notify).toHaveBeenCalledWith('Invalid --cursor-mode "review". Use "agent" or "plan".', "error");
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:on · mode invalid");
+		expect(notify).toHaveBeenCalledWith('Invalid --cursor-mode "review". Use "agent" or "plan".', "error");
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:on · mode invalid");
 	});
 
 	it("persists /cursor-mode plan as session mode", async () => {
-		const { pi, ctx, commandCtx, commands } = createCursorRuntimeHarness({ modelId: "gpt-5.5@1m" });
+		const { pi, ctx, notify, setStatus, runRegisteredCommand } = createCursorRuntimeHarness({ modelId: "gpt-5.5@1m" });
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-		await commands.get("cursor-mode")!.handler("plan", commandCtx);
+		await runRegisteredCommand("cursor-mode", "plan");
 
 		expect(pi.appendEntry).toHaveBeenCalledWith("cursor-mode-state", { mode: "plan" });
 		expect(getCursorProviderAgentModeOrThrow()).toBe("plan");
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off · plan");
-		expect(ctx.ui.notify).toHaveBeenCalledWith("Cursor mode set to plan", "info");
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off · plan");
+		expect(notify).toHaveBeenCalledWith("Cursor mode set to plan", "info");
 	});
 
 	it("persists /cursor-mode agent as session mode", async () => {
-		const { pi, ctx, commandCtx, commands } = createCursorRuntimeHarness({
+		const { pi, ctx, notify, setStatus, runRegisteredCommand } = createCursorRuntimeHarness({
 			modelId: "gpt-5.5@1m",
 			branch: [
 				{
@@ -398,43 +398,43 @@ describe("Cursor runtime state", () => {
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 		expect(getCursorProviderAgentModeOrThrow()).toBe("plan");
 
-		await commands.get("cursor-mode")!.handler("agent", commandCtx);
+		await runRegisteredCommand("cursor-mode", "agent");
 
 		expect(pi.appendEntry).toHaveBeenCalledWith("cursor-mode-state", { mode: "agent" });
 		expect(getCursorProviderAgentModeOrThrow()).toBe("agent");
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off");
-		expect(ctx.ui.notify).toHaveBeenCalledWith("Cursor mode set to agent", "info");
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off");
+		expect(notify).toHaveBeenCalledWith("Cursor mode set to agent", "info");
 	});
 
 	it("reports current mode and usage for /cursor-mode with no args", async () => {
-		const { pi, ctx, commandCtx, commands } = createCursorRuntimeHarness({
+		const { pi, ctx, notify, runRegisteredCommand } = createCursorRuntimeHarness({
 			modelId: "gpt-5.5@1m",
 			cursorModeFlag: "plan",
 		});
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-		await commands.get("cursor-mode")!.handler("", commandCtx);
+		await runRegisteredCommand("cursor-mode", "");
 
-		expect(ctx.ui.notify).toHaveBeenCalledWith("Cursor mode is plan. Usage: /cursor-mode agent|plan", "info");
+		expect(notify).toHaveBeenCalledWith("Cursor mode is plan. Usage: /cursor-mode agent|plan", "info");
 	});
 
 	it("updates Cursor mode status when switching between Cursor models", async () => {
-		const { pi, ctx } = createCursorRuntimeHarness({ modelId: "composer-2", cursorModeFlag: "plan" });
+		const { pi, ctx, setStatus } = createCursorRuntimeHarness({ modelId: "composer-2", cursorModeFlag: "plan" });
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:on · plan");
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:on · plan");
 
 		await pi.invokeEventWithContext(
 			"model_select",
 			{
 				type: "model_select",
 				model: { ...makeModel("gpt-5.5@1m"), provider: "cursor", api: "cursor-sdk" },
-				previousModel: ctx.model!,
+				previousModel: required(ctx.model, "Expected initial model"),
 				source: "set",
 			},
 			ctx,
 		);
 
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off · plan");
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off · plan");
 	});
 
 	it("restores fast and mode together when session tree navigation changes branches", async () => {
@@ -450,11 +450,10 @@ describe("Cursor runtime state", () => {
 			entry("fast-off", "cursor-fast-state", { baseModelId: "composer-2", fast: false }),
 			entry("mode-plan", "cursor-mode-state", { mode: "plan" }),
 		];
-		const { pi, ctx } = createCursorRuntimeHarness({
+		const { pi, ctx, setStatus, getBranch } = createCursorRuntimeHarness({
 			modelId: "composer-2",
 			branch: planBranch,
 		});
-		const getBranch = vi.mocked(ctx.sessionManager.getBranch);
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 		expect(getEffectiveFastForModelId("composer-2")).toBe(false);
 		expect(getCursorProviderAgentModeOrThrow()).toBe("plan");
@@ -466,13 +465,13 @@ describe("Cursor runtime state", () => {
 		await pi.invokeEventWithContext("session_tree", { type: "session_tree", oldLeafId: null, newLeafId: null }, ctx);
 		expect(getEffectiveFastForModelId("composer-2")).toBe(true);
 		expect(getCursorProviderAgentModeOrThrow()).toBe("agent");
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:on");
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:on");
 
 		getBranch.mockReturnValue(planBranch);
 		await pi.invokeEventWithContext("session_tree", { type: "session_tree", oldLeafId: null, newLeafId: null }, ctx);
 		expect(getEffectiveFastForModelId("composer-2")).toBe(false);
 		expect(getCursorProviderAgentModeOrThrow()).toBe("plan");
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off · plan");
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off · plan");
 
 		getBranch.mockReturnValue([]);
 		await pi.invokeEventWithContext("session_tree", { type: "session_tree", oldLeafId: null, newLeafId: null }, ctx);
@@ -482,11 +481,11 @@ describe("Cursor runtime state", () => {
 
 	it("uses global fast defaults for new sessions", async () => {
 		writeFileSync(getCursorSdkUserConfigPath(), JSON.stringify({ fastDefaults: { "gpt-5.5": true } }));
-		const { pi, ctx } = createCursorRuntimeHarness({ modelId: "gpt-5.5@1m" });
+		const { pi, ctx, setStatus } = createCursorRuntimeHarness({ modelId: "gpt-5.5@1m" });
 
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:on");
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:on");
 		expect(getEffectiveFastForModelId("gpt-5.5@1m")).toBe(true);
 	});
 
@@ -496,21 +495,21 @@ describe("Cursor runtime state", () => {
 	] as const)("lets virtual %s models override stored opposite preferences", async (speed, fast, status) => {
 		writeFileSync(getCursorSdkUserConfigPath(), JSON.stringify({ fastDefaults: { "composer-2": !fast } }));
 		const modelId = `composer-2:${speed}`;
-		const { pi, ctx } = createCursorRuntimeHarness({ modelId });
+		const { pi, ctx, setStatus } = createCursorRuntimeHarness({ modelId });
 
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", status);
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", status);
 		expect(getEffectiveFastForModelId(modelId)).toBe(fast);
 	});
 
 	it("does not persist /cursor-fast while a virtual fast model is selected", async () => {
-		const { pi, ctx, commandCtx, commands } = createCursorRuntimeHarness({ modelId: "composer-2:slow" });
+		const { pi, ctx, notify, runRegisteredCommand } = createCursorRuntimeHarness({ modelId: "composer-2:slow" });
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-		await commands.get("cursor-fast")!.handler("", commandCtx);
+		await runRegisteredCommand("cursor-fast", "");
 
-		expect(ctx.ui.notify).toHaveBeenCalledWith(
+		expect(notify).toHaveBeenCalledWith(
 			"Cursor fast is fixed disabled by selected model composer-2:slow; choose composer-2 to use /cursor-fast preferences",
 			"info",
 		);
@@ -533,11 +532,11 @@ describe("Cursor runtime state", () => {
 		[{ cursorFastFlag: true }, "cursor:local · fast:n/a"],
 		[{ cursorModeFlag: "plan" }, "cursor:local · fast:n/a · plan"],
 	] as const)("keeps fast inapplicable on unsupported Cursor models with %j", async (options, status) => {
-		const { pi, ctx } = createCursorRuntimeHarness({ modelId: "gemini-3.1-pro", ...options });
+		const { pi, ctx, setStatus } = createCursorRuntimeHarness({ modelId: "gemini-3.1-pro", ...options });
 
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", status);
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", status);
 		expect(getEffectiveFastForModelId("gemini-3.1-pro")).toBeUndefined();
 		expect(pi.appendEntry).not.toHaveBeenCalled();
 	});
@@ -545,57 +544,57 @@ describe("Cursor runtime state", () => {
 	it.each([false, true])(
 		"does not let /cursor-fast persist while --cursor-no-fast is active (also --cursor-fast: %s)",
 		async (cursorFastFlag) => {
-			const { pi, ctx, commandCtx, commands } = createCursorRuntimeHarness({
+			const { pi, ctx, notify, setStatus, runRegisteredCommand } = createCursorRuntimeHarness({
 				modelId: "composer-2",
 				cursorNoFastFlag: true,
 				cursorFastFlag,
 			});
 			await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-			expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off");
+			expect(setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off");
 			expect(getEffectiveFastForModelId("composer-2")).toBe(false);
 			expect(pi.appendEntry).not.toHaveBeenCalled();
 
-			await commands.get("cursor-fast")!.handler("", commandCtx);
+			await runRegisteredCommand("cursor-fast", "");
 
-			expect(ctx.ui.notify).toHaveBeenCalledWith("Cursor fast is forced off by --cursor-no-fast", "info");
+			expect(notify).toHaveBeenCalledWith("Cursor fast is forced off by --cursor-no-fast", "info");
 			expect(getEffectiveFastForModelId("composer-2")).toBe(false);
 			expect(pi.appendEntry).not.toHaveBeenCalled();
 		},
 	);
 
 	it("does not let /cursor-fast persist an opposite value when --cursor-fast is active", async () => {
-		const { pi, ctx, commandCtx, commands } = createCursorRuntimeHarness({
+		const { pi, ctx, notify, setStatus, runRegisteredCommand } = createCursorRuntimeHarness({
 			modelId: "gpt-5.5@1m",
 			cursorFastFlag: true,
 		});
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:on");
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:on");
 		expect(getEffectiveFastForModelId("gpt-5.5@1m")).toBe(true);
 		expect(pi.appendEntry).not.toHaveBeenCalled();
 
-		await commands.get("cursor-fast")!.handler("", commandCtx);
+		await runRegisteredCommand("cursor-fast", "");
 
-		expect(ctx.ui.notify).toHaveBeenCalledWith("Cursor fast is forced by --cursor-fast", "info");
+		expect(notify).toHaveBeenCalledWith("Cursor fast is forced by --cursor-fast", "info");
 		expect(getEffectiveFastForModelId("gpt-5.5@1m")).toBe(true);
 		expect(pi.appendEntry).not.toHaveBeenCalled();
 	});
 
 	it("notifies and no-ops when the selected model does not support fast", async () => {
-		const { ctx, commandCtx, commands, pi } = createCursorRuntimeHarness({ modelId: "gemini-3.1-pro" });
+		const { ctx, notify, runRegisteredCommand, pi } = createCursorRuntimeHarness({ modelId: "gemini-3.1-pro" });
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-		await commands.get("cursor-fast")!.handler("", commandCtx);
+		await runRegisteredCommand("cursor-fast", "");
 
-		expect(ctx.ui.notify).toHaveBeenCalledWith("Fast mode not supported by gemini-3.1-pro", "info");
+		expect(notify).toHaveBeenCalledWith("Fast mode not supported by gemini-3.1-pro", "info");
 	});
 
 	it("toggles fast by base model id so context sibling variants share the preference", async () => {
-		const { ctx, commandCtx, commands, pi } = createCursorRuntimeHarness({ modelId: "gpt-5.5@1m" });
+		const { ctx, runRegisteredCommand, pi } = createCursorRuntimeHarness({ modelId: "gpt-5.5@1m" });
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-		await commands.get("cursor-fast")!.handler("", commandCtx);
+		await runRegisteredCommand("cursor-fast", "");
 
 		expect(getEffectiveFastForModelId("gpt-5.5@1m")).toBe(true);
 		expect(getEffectiveFastForModelId("gpt-5.5@272k")).toBe(true);
@@ -605,33 +604,33 @@ describe("Cursor runtime state", () => {
 	});
 
 	it("clears Cursor status when model_select moves from Cursor fast model to non-cursor model", async () => {
-		const { pi, ctx } = createCursorRuntimeHarness({ modelId: "composer-2" });
+		const { pi, ctx, setStatus } = createCursorRuntimeHarness({ modelId: "composer-2" });
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:on");
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:on");
 
 		await pi.invokeEventWithContext(
 			"model_select",
 			{
 				type: "model_select",
 				model: makeHarnessModel("anthropic", "anthropic-messages", "claude-sonnet-4-5"),
-				previousModel: ctx.model!,
+				previousModel: required(ctx.model, "Expected initial model"),
 				source: "set",
 			},
 			ctx,
 		);
 
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", undefined);
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", undefined);
 	});
 
 	it("ignores malformed global config without throwing", async () => {
 		writeFileSync(getCursorSdkUserConfigPath(), "{not json");
-		const { pi, ctx } = createCursorRuntimeHarness({ modelId: "gpt-5.5@1m" });
+		const { pi, ctx, setStatus } = createCursorRuntimeHarness({ modelId: "gpt-5.5@1m" });
 
 		await expect(
 			pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx),
 		).resolves.toBeUndefined();
 
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off");
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off");
 		expect(getEffectiveFastForModelId("gpt-5.5@1m")).toBe(false);
 	});
 
@@ -640,17 +639,17 @@ describe("Cursor runtime state", () => {
 			getCursorSdkUserConfigPath(),
 			JSON.stringify({ fastDefaults: { "gpt-5.5": true, "composer-2": "false" } }),
 		);
-		const { pi, ctx } = createCursorRuntimeHarness({ modelId: "composer-2" });
+		const { pi, ctx, setStatus } = createCursorRuntimeHarness({ modelId: "composer-2" });
 
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:on");
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:on");
 		expect(getEffectiveFastForModelId("composer-2")).toBe(true);
 		expect(getEffectiveFastForModelId("gpt-5.5@1m")).toBe(true);
 	});
 
 	it("clears Cursor status for non-cursor models", async () => {
-		const { pi, ctx } = createCursorRuntimeHarness({
+		const { pi, ctx, setStatus } = createCursorRuntimeHarness({
 			provider: "anthropic",
 			api: "anthropic-messages",
 			modelId: "claude-sonnet-4-5",
@@ -658,22 +657,22 @@ describe("Cursor runtime state", () => {
 
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", undefined);
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", undefined);
 	});
 
 	it("refreshes Cursor fast status on turn_start after session_start without a model", async () => {
-		const { pi, ctx } = createCursorRuntimeHarness();
+		const { pi, ctx, setStatus } = createCursorRuntimeHarness();
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", undefined);
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", undefined);
 
 		ctx.model = makeModel("composer-2");
 		await pi.invokeEventWithContext("turn_start", { type: "turn_start", turnIndex: 1, timestamp: Date.now() }, ctx);
 
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:on");
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:on");
 	});
 
 	it("recognizes cursor-sdk api models when updating footer status", async () => {
-		const { pi, ctx } = createCursorRuntimeHarness({
+		const { pi, ctx, setStatus } = createCursorRuntimeHarness({
 			modelId: "composer-2",
 			provider: "other-provider",
 		});
@@ -681,7 +680,7 @@ describe("Cursor runtime state", () => {
 
 		await pi.invokeEventWithContext("turn_start", { type: "turn_start", turnIndex: 1, timestamp: Date.now() }, ctx);
 
-		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:on");
+		expect(setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:on");
 	});
 
 	it("registers /cursor-tools and reports bridge and setting sources", async () => {
@@ -696,25 +695,23 @@ describe("Cursor runtime state", () => {
 			});
 			registerCursorSessionScope(pi);
 			registerCursorRuntimeControls(pi);
-			const ctx = createExtensionTestContext();
+			const notify = vi.fn<ExtensionContext["ui"]["notify"]>();
+			const ctx = createExtensionTestContext({ ui: { notify } });
 			await pi.runCommand("cursor-tools", "", { ui: ctx.ui, hasUI: true });
 
-			expect(ctx.ui.notify).toHaveBeenCalledWith(expect.stringContaining("PI_CURSOR_PI_TOOL_BRIDGE: enabled"), "info");
-			expect(ctx.ui.notify).toHaveBeenCalledWith(
+			expect(notify).toHaveBeenCalledWith(expect.stringContaining("PI_CURSOR_PI_TOOL_BRIDGE: enabled"), "info");
+			expect(notify).toHaveBeenCalledWith(
 				expect.stringContaining("PI_CURSOR_SETTING_SOURCES: none (effective: none)"),
 				"info",
 			);
-			expect(ctx.ui.notify).toHaveBeenCalledWith(
-				expect.stringContaining("current registry snapshot; not a live run"),
-				"info",
-			);
-			expect(ctx.ui.notify).toHaveBeenCalledWith(expect.stringContaining("pi__custom_bridge_tool"), "info");
-			expect(ctx.ui.notify).toHaveBeenCalledWith(expect.stringContaining("Cursor host/MCP"), "info");
-			expect(ctx.ui.notify).toHaveBeenCalledWith(
+			expect(notify).toHaveBeenCalledWith(expect.stringContaining("current registry snapshot; not a live run"), "info");
+			expect(notify).toHaveBeenCalledWith(expect.stringContaining("pi__custom_bridge_tool"), "info");
+			expect(notify).toHaveBeenCalledWith(expect.stringContaining("Cursor host/MCP"), "info");
+			expect(notify).toHaveBeenCalledWith(
 				expect.stringContaining("Pi tool toggles affect pi tools/bridge exposure only"),
 				"info",
 			);
-			const report = vi.mocked(ctx.ui.notify).mock.calls[0]?.[0];
+			const report = notify.mock.calls[0]?.[0];
 			expect(report).toContain("Pi bridge exposure eligibility: pi__custom_bridge_tool");
 			expect(report).toContain(
 				"does not prove a run's endpoint attachment, MCP initialization, catalog fetch, or tool calls",
@@ -743,9 +740,9 @@ describe("Cursor runtime state", () => {
 		vi.stubEnv("PI_CURSOR_PI_TOOL_BRIDGE", "0");
 		vi.stubEnv("PI_CURSOR_TOOL_MANIFEST", "0");
 		vi.stubEnv("PI_CURSOR_SETTING_SOURCES", "project");
-		const { pi, ctx } = createCursorRuntimeHarness();
+		const { pi, ctx, notify } = createCursorRuntimeHarness();
 		await pi.runCommand("cursor-tools", "", { ui: ctx.ui, hasUI: true });
-		const report = vi.mocked(ctx.ui.notify).mock.calls[0]?.[0];
+		const report = notify.mock.calls[0]?.[0];
 		expect(report).toContain("PI_CURSOR_PI_TOOL_BRIDGE: disabled");
 		expect(report).toContain("Pi bridge: disabled (PI_CURSOR_PI_TOOL_BRIDGE=0).");
 		expect(report).toContain("PI_CURSOR_TOOL_MANIFEST: disabled");
@@ -762,15 +759,16 @@ describe("Cursor runtime state", () => {
 		});
 		registerCursorSessionScope(pi);
 		registerCursorRuntimeControls(pi);
-		const ctx = createExtensionTestContext();
+		const notify = vi.fn<ExtensionContext["ui"]["notify"]>();
+		const ctx = createExtensionTestContext({ ui: { notify } });
 		await pi.runCommand("cursor-tools", "", { ui: ctx.ui, hasUI: true });
-		expect(ctx.ui.notify).toHaveBeenLastCalledWith(
+		expect(notify).toHaveBeenLastCalledWith(
 			expect.stringContaining("Pi bridge exposure eligibility: no eligible pi__* tools."),
 			"info",
 		);
 		vi.stubEnv("PI_CURSOR_EXPOSE_BUILTIN_TOOLS", "1");
 		await pi.runCommand("cursor-tools", "", { ui: ctx.ui, hasUI: true });
-		expect(ctx.ui.notify).toHaveBeenLastCalledWith(
+		expect(notify).toHaveBeenLastCalledWith(
 			expect.stringContaining("Pi bridge exposure eligibility: pi__read."),
 			"info",
 		);
@@ -785,18 +783,6 @@ describe("Cursor runtime state", () => {
 			{ action: "dry-run" },
 		],
 		[
-			"--help",
-			"Invalid Cursor local resume cleanup arguments. Usage: /cursor-local-resume-cleanup [--dry-run|--yes]",
-			"error",
-			undefined,
-		],
-		[
-			"--invalid",
-			"Invalid Cursor local resume cleanup arguments. Usage: /cursor-local-resume-cleanup [--dry-run|--yes]",
-			"error",
-			undefined,
-		],
-		[
 			"--yes",
 			"No recorded superseded local Cursor SDK agents to delete.",
 			"info",
@@ -806,22 +792,47 @@ describe("Cursor runtime state", () => {
 		"registered local cleanup %s ignores unrelated invalid runtime config",
 		async (args, message, level, ledger) => {
 			const originalRuntime = process.env.PI_CURSOR_RUNTIME;
-			const deleteAgent = vi.fn();
+			const deleteAgent =
+				vi.fn<NonNullable<NonNullable<Parameters<typeof cleanupTestUtils.setSdkOperations>[0]>["delete"]>>();
 			cleanupTestUtils.setSdkOperations({ delete: deleteAgent });
 			process.env.PI_CURSOR_RUNTIME = "invalid-unrelated-runtime";
 			try {
-				const { pi, ctx, commandCtx, commands } = createCursorRuntimeHarness();
-				await commands.get("cursor-local-resume-cleanup")!.handler(args, commandCtx);
-				expect(ctx.ui.notify).toHaveBeenCalledWith(message, level);
-				if (ledger) {
-					expect(pi.appendEntry).toHaveBeenCalledOnce();
-					expect(pi.appendEntry).toHaveBeenCalledWith(
-						CURSOR_SESSION_AGENT_CLEANUP_ENTRY_TYPE,
-						expect.objectContaining({ ...ledger, runtime: "local", candidateAgentIds: [] }),
-					);
+				const { pi, notify, runRegisteredCommand } = createCursorRuntimeHarness();
+				await runRegisteredCommand("cursor-local-resume-cleanup", args);
+				expect(notify).toHaveBeenCalledWith(message, level);
+				expect(pi.appendEntry).toHaveBeenCalledOnce();
+				expect(pi.appendEntry).toHaveBeenCalledWith(
+					CURSOR_SESSION_AGENT_CLEANUP_ENTRY_TYPE,
+					expect.objectContaining({ ...ledger, runtime: "local", candidateAgentIds: [] }),
+				);
+				expect(deleteAgent).not.toHaveBeenCalled();
+			} finally {
+				cleanupTestUtils.reset();
+				if (originalRuntime === undefined) {
+					delete process.env.PI_CURSOR_RUNTIME;
 				} else {
-					expect(pi.appendEntry).not.toHaveBeenCalled();
+					process.env.PI_CURSOR_RUNTIME = originalRuntime;
 				}
+			}
+		},
+	);
+
+	it.each(["--help", "--invalid"] as const)(
+		"registered local cleanup %s rejects invalid arguments while ignoring unrelated invalid runtime config",
+		async (args) => {
+			const originalRuntime = process.env.PI_CURSOR_RUNTIME;
+			const deleteAgent =
+				vi.fn<NonNullable<NonNullable<Parameters<typeof cleanupTestUtils.setSdkOperations>[0]>["delete"]>>();
+			cleanupTestUtils.setSdkOperations({ delete: deleteAgent });
+			process.env.PI_CURSOR_RUNTIME = "invalid-unrelated-runtime";
+			try {
+				const { pi, notify, runRegisteredCommand } = createCursorRuntimeHarness();
+				await runRegisteredCommand("cursor-local-resume-cleanup", args);
+				expect(notify).toHaveBeenCalledWith(
+					"Invalid Cursor local resume cleanup arguments. Usage: /cursor-local-resume-cleanup [--dry-run|--yes]",
+					"error",
+				);
+				expect(pi.appendEntry).not.toHaveBeenCalled();
 				expect(deleteAgent).not.toHaveBeenCalled();
 			} finally {
 				cleanupTestUtils.reset();

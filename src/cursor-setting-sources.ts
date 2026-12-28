@@ -17,7 +17,7 @@ export function cursorSettingSourcesIncludes(
 	settingSources: SettingSource[] | undefined,
 	source: Extract<SettingSource, "user" | "project">,
 ): boolean {
-	if (!settingSources?.length) {
+	if (settingSources === undefined || settingSources.length === 0) {
 		return false;
 	}
 	return settingSources.includes("all") || settingSources.includes(source);

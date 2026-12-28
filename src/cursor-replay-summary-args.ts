@@ -88,24 +88,35 @@ export type CursorReplaySummaryArgs =
 	| CursorReplayWebFetchSummaryArgs
 	| CursorReplayNeutralActivitySummaryArgs;
 
+function readSummaryField(args: CursorReplaySummaryArgs | undefined, key: string): unknown {
+	if (!args) {
+		return undefined;
+	}
+	return Reflect.get(args, key);
+}
+
 export function readCursorReplaySummaryString(
 	args: CursorReplaySummaryArgs | undefined,
 	key: string,
 ): string | undefined {
-	const value = args?.[key as keyof CursorReplaySummaryArgs];
-	return typeof value === "string" && value.trim() ? value.trim() : undefined;
+	const value = readSummaryField(args, key);
+	if (typeof value !== "string") {
+		return undefined;
+	}
+	const trimmed = value.trim();
+	return trimmed.length > 0 ? trimmed : undefined;
 }
 
 export function readCursorReplaySummaryNumber(
 	args: CursorReplaySummaryArgs | undefined,
 	key: string,
 ): number | undefined {
-	const value = args?.[key as keyof CursorReplaySummaryArgs];
+	const value = readSummaryField(args, key);
 	return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
 export function readCursorReplaySummaryStringArray(args: CursorReplaySummaryArgs | undefined, key: string): string[] {
-	const value = args?.[key as keyof CursorReplaySummaryArgs];
+	const value = readSummaryField(args, key);
 	return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
 }
 
@@ -129,7 +140,7 @@ export function summarizeReplayReadLints(args: CursorReplayReadLintsSummaryArgs 
 	const path = readCursorReplaySummaryString(args, "path");
 	const diagnosticCount = readCursorReplaySummaryNumber(args, "diagnosticCount");
 	const target = paths.length > 0 ? paths.join(", ") : path;
-	if (target && diagnosticCount !== undefined) {
+	if (target !== undefined && target.length > 0 && diagnosticCount !== undefined) {
 		return `${diagnosticCount} diagnostic${diagnosticCount === 1 ? "" : "s"} in ${target}`;
 	}
 	return target;
@@ -142,10 +153,10 @@ export function summarizeReplayTodoCount(args: CursorReplayTodoSummaryArgs | und
 	const pendingCount = readCursorReplaySummaryNumber(args, "pendingCount");
 	if (totalCount !== undefined && completedCount !== undefined) {
 		const parts = [`${completedCount}/${totalCount} completed`];
-		if (inProgressCount && inProgressCount > 0) {
+		if (inProgressCount !== undefined && inProgressCount > 0) {
 			parts.push(`${inProgressCount} in progress`);
 		}
-		if (pendingCount && pendingCount > 0) {
+		if (pendingCount !== undefined && pendingCount > 0) {
 			parts.push(`${pendingCount} pending`);
 		}
 		return parts.join(", ");
@@ -167,7 +178,7 @@ export function summarizeReplayTask(args: CursorReplayTaskSummaryArgs | undefine
 	const metadataParts = [
 		subagentKind,
 		model,
-		agentId ? `ID: ${agentId}` : undefined,
+		agentId !== undefined && agentId.length > 0 ? `ID: ${agentId}` : undefined,
 		args?.isBackground === true ? "backgrounded" : undefined,
 	].filter((part): part is string => Boolean(part));
 	const subjectParts = [description].filter((part): part is string => Boolean(part));
@@ -176,7 +187,14 @@ export function summarizeReplayTask(args: CursorReplayTaskSummaryArgs | undefine
 	if (metadataParts.length > 0) {
 		return head;
 	}
-	if (head && preview && preview !== description && preview !== subagentName) {
+	if (
+		head !== undefined &&
+		head.length > 0 &&
+		preview !== undefined &&
+		preview.length > 0 &&
+		preview !== description &&
+		preview !== subagentName
+	) {
 		return `${head}: ${preview}`;
 	}
 	return head ?? preview;
@@ -185,13 +203,13 @@ export function summarizeReplayTask(args: CursorReplayTaskSummaryArgs | undefine
 export function summarizeReplayMcp(args: CursorReplayMcpSummaryArgs | undefined): string | undefined {
 	const toolName = readCursorReplaySummaryString(args, "toolName") ?? "mcp";
 	const preview = readCursorReplaySummaryString(args, "preview");
-	return preview && preview !== toolName ? `${toolName} · ${preview}` : toolName;
+	return preview !== undefined && preview.length > 0 && preview !== toolName ? `${toolName} · ${preview}` : toolName;
 }
 
 export function summarizeReplayRecordScreen(args: CursorReplayRecordScreenSummaryArgs | undefined): string | undefined {
 	const path = readCursorReplaySummaryString(args, "path");
 	const duration = formatReplayRecordingDurationMs(readCursorReplaySummaryNumber(args, "recordingDurationMs"));
-	if (path && duration) {
+	if (path !== undefined && path.length > 0 && duration !== undefined && duration.length > 0) {
 		return `${path} · ${duration}`;
 	}
 	return path ?? readCursorReplaySummaryString(args, "mode");
@@ -199,7 +217,7 @@ export function summarizeReplayRecordScreen(args: CursorReplayRecordScreenSummar
 
 export function formatReplaySemSearchQuery(args: CursorReplaySemSearchSummaryArgs | undefined): string | undefined {
 	const query = readCursorReplaySummaryString(args, "query");
-	if (!query) {
+	if (query === undefined || query.length === 0) {
 		return undefined;
 	}
 	const targetDirectories = readCursorReplaySummaryStringArray(args, "targetDirectories");

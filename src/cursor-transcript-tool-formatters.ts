@@ -38,10 +38,11 @@ import {
 } from "./cursor-transcript-utils.js";
 
 function getReadContent(result: NormalizedResult, localPreview: string | undefined): string {
-	if (localPreview) {
+	if (localPreview !== undefined && localPreview.length > 0) {
 		return `${LOCAL_READ_PREVIEW_NOTICE}\n${localPreview}`;
 	}
-	return getString(asRecord(result.value), "content") || stringifyUnknown(result.value);
+	const content = getString(asRecord(result.value), "content");
+	return content !== undefined && content.length > 0 ? content : stringifyUnknown(result.value);
 }
 
 export function formatRead(
@@ -51,7 +52,7 @@ export function formatRead(
 	localPreview: string | undefined,
 ): string {
 	const rawPath = typeof args.path === "string" ? args.path : undefined;
-	const path = rawPath ? formatDisplayPath(rawPath, options.cwd) : "unknown";
+	const path = rawPath !== undefined && rawPath.length > 0 ? formatDisplayPath(rawPath, options.cwd) : "unknown";
 	if (result.status === "error") {
 		return joinSections(`read ${path}`, formatError(result.error));
 	}
@@ -77,7 +78,9 @@ export function buildReadDisplayArgs(
 
 function buildPathDisplayArgs(args: Record<string, unknown>, options: TranscriptOptions): Record<string, unknown> {
 	const rawPath = typeof args.path === "string" ? args.path : undefined;
-	return rawPath ? { ...args, path: formatDisplayPath(rawPath, options.cwd) } : args;
+	return rawPath !== undefined && rawPath.length > 0
+		? { ...args, path: formatDisplayPath(rawPath, options.cwd) }
+		: args;
 }
 
 export function buildWriteDisplayArgs(
@@ -108,7 +111,7 @@ const CURSOR_NOTEBOOK_EDIT_ARG_KEYS = [
 
 function getCursorEditPathArg(args: Record<string, unknown>): string | undefined {
 	const path = getFirstStringByKeys(args, CURSOR_EDIT_PATH_KEYS);
-	return path?.trim() ? path : undefined;
+	return path !== undefined && path.trim().length > 0 ? path : undefined;
 }
 
 function isCursorNotebookEditToolName(toolName: string): boolean {
@@ -169,7 +172,7 @@ export function buildNativeEditDisplayArgs(
 	}
 	const rawPath = getCursorEditPathArg(args);
 	const edits = getNativeEditReplacementsFromArgs(args);
-	if (!rawPath || !edits) {
+	if (rawPath === undefined || rawPath.length === 0 || !edits) {
 		return undefined;
 	}
 	return { path: formatDisplayPath(rawPath, options.cwd), edits };
@@ -180,7 +183,9 @@ export function buildCursorEditActivityDisplayArgs(
 	options: TranscriptOptions,
 ): Record<string, unknown> {
 	const rawPath = getCursorEditPathArg(args);
-	return rawPath ? { ...args, path: formatDisplayPath(rawPath, options.cwd) } : args;
+	return rawPath !== undefined && rawPath.length > 0
+		? { ...args, path: formatDisplayPath(rawPath, options.cwd) }
+		: args;
 }
 
 export function formatNativeReadDisplayContent(
@@ -224,10 +229,10 @@ export function getShellOutput(
 	const executionTimeMs = getNumber(value, "executionTime");
 	const timedOut = timeoutMs !== undefined && executionTimeMs !== undefined && executionTimeMs >= timeoutMs;
 	const outputParts: string[] = [];
-	if (stdout) {
+	if (stdout.length > 0) {
 		outputParts.push(stdout.trimEnd());
 	}
-	if (stderr) {
+	if (stderr.length > 0) {
 		outputParts.push(stderr.trimEnd());
 	}
 	if (exitCode !== undefined && exitCode !== 0) {
@@ -236,13 +241,14 @@ export function getShellOutput(
 	if (timedOut) {
 		outputParts.push(`Command backgrounded after ${(timeoutMs / 1000).toFixed(0)} second timeout`);
 	}
-	return { text: outputParts.filter(Boolean).join("\n\n") || "(no output)", exitCode, timedOut };
+	const joined = outputParts.filter(Boolean).join("\n\n");
+	return { text: joined.length > 0 ? joined : "(no output)", exitCode, timedOut };
 }
 
 export function buildShellDisplayArgs(args: Record<string, unknown>): Record<string, unknown> {
 	const command = typeof args.command === "string" ? args.command : undefined;
 	const timeoutMs = getNumber(args, "timeout");
-	const displayArgs: Record<string, unknown> = command ? { command } : { ...args };
+	const displayArgs: Record<string, unknown> = command !== undefined && command.length > 0 ? { command } : { ...args };
 	if (timeoutMs !== undefined) {
 		displayArgs.timeout = timeoutMs / 1000;
 	}
@@ -255,8 +261,9 @@ export function formatShell(
 	options: TranscriptOptions,
 ): string {
 	const command = typeof args.command === "string" ? args.command : stringifyUnknown(args).trim();
+	const label = command.length > 0 ? command : "shell";
 	if (result.status === "error") {
-		return joinSections(`$ ${command || "shell"}`, formatError(result.error));
+		return joinSections(`$ ${label}`, formatError(result.error));
 	}
 
 	const value = asRecord(result.value);
@@ -265,7 +272,7 @@ export function formatShell(
 	if (executionTime !== undefined) {
 		outputParts.push(`Took ${(executionTime / 1000).toFixed(1)}s`);
 	}
-	return joinSections(`$ ${command || "shell"}`, limitText(outputParts.filter(Boolean).join("\n\n"), options));
+	return joinSections(`$ ${label}`, limitText(outputParts.filter(Boolean).join("\n\n"), options));
 }
 
 function renderTreeNode(node: unknown, depth = 0, lines: string[] = []): string[] {
@@ -275,7 +282,7 @@ function renderTreeNode(node: unknown, depth = 0, lines: string[] = []): string[
 	}
 	const name = getString(record, "name") ?? getString(record, "path") ?? getString(record, "relativePath") ?? "";
 	const indent = "  ".repeat(depth);
-	if (name) {
+	if (name.length > 0) {
 		lines.push(`${indent}${name}`);
 	}
 	const children = getArray(record, "children") ?? getArray(record, "entries") ?? getArray(record, "files") ?? [];
@@ -321,11 +328,63 @@ function formatSearchFile(file: string): string {
 	return file.endsWith(":") ? file.slice(0, -1) : file;
 }
 
+function appendContentSearchLines(output: Record<string, unknown> | undefined, lines: string[]): boolean {
+	const matches = getArray(output, "matches") ?? [];
+	const noMatches = matches.length === 0 && getNumber(output, "totalMatches") === 0;
+	for (const match of matches) {
+		const matchRecord = asRecord(match);
+		const file = formatSearchFile(getString(matchRecord, "file") ?? "");
+		const lineNumber = getNumber(matchRecord, "lineNumber");
+		const line = getString(matchRecord, "line") ?? "";
+		if (lineNumber === undefined && line.trim().length === 0) {
+			if (file.length > 0) {
+				lines.push(file);
+			}
+			continue;
+		}
+		const location = `${file}${lineNumber !== undefined ? `:${lineNumber}` : ""}`;
+		lines.push(line.length > 0 ? `${location}: ${line}` : location);
+	}
+	return noMatches;
+}
+
+function appendSearchOutputLines(outputValue: unknown, lines: string[]): boolean {
+	const outputRecord = asRecord(outputValue);
+	const type = getString(outputRecord, "type");
+	const output = getRecord(outputRecord, "output");
+	if (type === "content") {
+		return appendContentSearchLines(output, lines);
+	}
+	if (type === "files") {
+		const files = getArray(output, "files") ?? [];
+		lines.push(...files.filter((entry): entry is string => typeof entry === "string").map(formatSearchFile));
+		return files.length === 0 && getNumber(output, "totalMatches") === 0;
+	}
+	if (type === "count") {
+		const counts = getArray(output, "counts") ?? [];
+		for (const count of counts) {
+			const countRecord = asRecord(count);
+			lines.push(`${getString(countRecord, "file") ?? ""}: ${getNumber(countRecord, "count") ?? 0}`.trim());
+		}
+		return counts.length === 0 && getNumber(output, "totalMatches") === 0;
+	}
+	const totalMatches = getNumber(outputRecord, "totalMatches");
+	if (totalMatches !== undefined) {
+		if (totalMatches === 0) {
+			return true;
+		}
+		lines.push(formatSearchCount(totalMatches));
+		return false;
+	}
+	lines.push(stringifyUnknown(outputValue));
+	return false;
+}
+
 function collectSearchResults(value: unknown): string[] {
 	const record = asRecord(value);
 	const outputs: unknown[] = [];
 	const activeEditorResult = record?.activeEditorResult;
-	if (activeEditorResult) {
+	if (activeEditorResult !== undefined && activeEditorResult !== null) {
 		outputs.push(activeEditorResult);
 	}
 	const workspaceResults = asRecord(record?.workspaceResults);
@@ -339,52 +398,8 @@ function collectSearchResults(value: unknown): string[] {
 	const lines: string[] = [];
 	let sawExplicitNoMatches = false;
 	for (const outputValue of outputs) {
-		const outputRecord = asRecord(outputValue);
-		const type = getString(outputRecord, "type");
-		const output = getRecord(outputRecord, "output");
-		if (type === "content") {
-			const matches = getArray(output, "matches") ?? [];
-			if (matches.length === 0 && getNumber(output, "totalMatches") === 0) {
-				sawExplicitNoMatches = true;
-			}
-			for (const match of matches) {
-				const matchRecord = asRecord(match);
-				const file = formatSearchFile(getString(matchRecord, "file") ?? "");
-				const lineNumber = getNumber(matchRecord, "lineNumber");
-				const line = getString(matchRecord, "line") ?? "";
-				if (lineNumber === undefined && !line.trim()) {
-					lines.push(...(file ? [file] : []));
-					continue;
-				}
-				const location = `${file}${lineNumber !== undefined ? `:${lineNumber}` : ""}`;
-				lines.push(line ? `${location}: ${line}` : location);
-			}
-		} else if (type === "files") {
-			const files = getArray(output, "files") ?? [];
-			if (files.length === 0 && getNumber(output, "totalMatches") === 0) {
-				sawExplicitNoMatches = true;
-			}
-			lines.push(...files.filter((entry): entry is string => typeof entry === "string").map(formatSearchFile));
-		} else if (type === "count") {
-			const counts = getArray(output, "counts") ?? [];
-			if (counts.length === 0 && getNumber(output, "totalMatches") === 0) {
-				sawExplicitNoMatches = true;
-			}
-			for (const count of counts) {
-				const countRecord = asRecord(count);
-				lines.push(`${getString(countRecord, "file") ?? ""}: ${getNumber(countRecord, "count") ?? 0}`.trim());
-			}
-		} else {
-			const totalMatches = getNumber(outputRecord, "totalMatches");
-			if (totalMatches !== undefined) {
-				if (totalMatches === 0) {
-					sawExplicitNoMatches = true;
-					continue;
-				}
-				lines.push(formatSearchCount(totalMatches));
-				continue;
-			}
-			lines.push(stringifyUnknown(outputValue));
+		if (appendSearchOutputLines(outputValue, lines)) {
+			sawExplicitNoMatches = true;
 		}
 	}
 
@@ -402,7 +417,7 @@ function synthesizeGrepBashCommand(args: Record<string, unknown>, options: Trans
 	const pattern = typeof args.pattern === "string" ? args.pattern : "";
 	const path = typeof args.path === "string" ? formatDisplayPath(args.path, options.cwd) : undefined;
 	const glob = typeof args.glob === "string" ? args.glob : undefined;
-	return ["grep", pattern && JSON.stringify(pattern), path ?? glob].filter(Boolean).join(" ");
+	return ["grep", pattern.length > 0 ? JSON.stringify(pattern) : "", path ?? glob].filter(Boolean).join(" ");
 }
 
 export function buildGrepDisplayArgs(
@@ -438,27 +453,28 @@ export function buildGrepDisplayArgs(
 }
 
 function getGlobPattern(args: Record<string, unknown>): string {
-	return typeof args.globPattern === "string"
-		? args.globPattern
-		: typeof args.pattern === "string"
-			? args.pattern
-			: "*";
+	if (typeof args.globPattern === "string") {
+		return args.globPattern;
+	}
+	return typeof args.pattern === "string" ? args.pattern : "*";
 }
 
 function getGlobTargetDirectory(args: Record<string, unknown>, options: TranscriptOptions): string | undefined {
-	const rawPath =
-		typeof args.targetDirectory === "string"
-			? args.targetDirectory
-			: typeof args.path === "string"
-				? args.path
-				: undefined;
-	return rawPath ? formatDisplayPath(rawPath, options.cwd) : undefined;
+	let rawPath: string | undefined;
+	if (typeof args.targetDirectory === "string") {
+		rawPath = args.targetDirectory;
+	} else if (typeof args.path === "string") {
+		rawPath = args.path;
+	}
+	return rawPath !== undefined && rawPath.length > 0 ? formatDisplayPath(rawPath, options.cwd) : undefined;
 }
 
 function synthesizeGlobBashCommand(args: Record<string, unknown>, options: TranscriptOptions): string {
 	const pattern = getGlobPattern(args);
 	const targetDirectory = getGlobTargetDirectory(args, options);
-	return targetDirectory ? `glob ${pattern} in ${targetDirectory}` : `glob ${pattern}`;
+	return targetDirectory !== undefined && targetDirectory.length > 0
+		? `glob ${pattern} in ${targetDirectory}`
+		: `glob ${pattern}`;
 }
 
 export function buildFindDisplayArgs(
@@ -484,7 +500,7 @@ export function getGrepBody(result: NormalizedResult, options: TranscriptOptions
 		limited.omitted > 0
 			? `${limited.items.join("\n")}\n... (${limited.omitted} more matches truncated)`
 			: limited.items.join("\n");
-	return limitText(body || stringifyUnknown(result.value), options);
+	return limitText(body.length > 0 ? body : stringifyUnknown(result.value), options);
 }
 
 export function getGlobBody(result: NormalizedResult, options: TranscriptOptions): string {
@@ -546,9 +562,12 @@ export function formatWrite(
 	const parts = [
 		linesCreated !== undefined ? `Created ${linesCreated} lines` : undefined,
 		fileSize !== undefined ? `File size: ${fileSize} bytes` : undefined,
-		fileContentAfterWrite ? limitText(fileContentAfterWrite, options) : undefined,
+		fileContentAfterWrite !== undefined && fileContentAfterWrite.length > 0
+			? limitText(fileContentAfterWrite, options)
+			: undefined,
 	].filter((part): part is string => Boolean(part));
-	return joinSections(`write ${path}`, parts.join("\n\n") || stringifyUnknown(result.value));
+	const writeBody = parts.join("\n\n");
+	return joinSections(`write ${path}`, writeBody.length > 0 ? writeBody : stringifyUnknown(result.value));
 }
 
 export function formatEdit(
@@ -571,10 +590,10 @@ export function formatEdit(
 	]
 		.filter(Boolean)
 		.join(" ");
-	const body = [stats, diff ? limitText(diff, options) : undefined]
+	const body = [stats, diff !== undefined && diff.length > 0 ? limitText(diff, options) : undefined]
 		.filter((part): part is string => Boolean(part))
 		.join("\n\n");
-	return joinSections(`edit ${path}`, body || stringifyUnknown(result.value));
+	return joinSections(`edit ${path}`, body.length > 0 ? body : stringifyUnknown(result.value));
 }
 
 export function formatDelete(
@@ -609,7 +628,8 @@ export function formatReadLints(
 	if (lines.length === 0 && paths.length > 0) {
 		return joinSections(header, `No diagnostics in ${paths.join(", ")}`);
 	}
-	return joinSections(header, limitText(lines.join("\n") || stringifyUnknown(result.value), options));
+	const linesText = lines.join("\n");
+	return joinSections(header, limitText(linesText.length > 0 ? linesText : stringifyUnknown(result.value), options));
 }
 
 function formatTodoStatus(status: string | undefined): string {
@@ -639,7 +659,8 @@ export function formatTodos(
 		return joinSections(header, limitText(stringifyUnknown(result.value), options));
 	}
 	const lines = todos.map(
-		(todo) => `${formatTodoStatus(todo.status)} ${todo.content}${todo.status ? ` (${todo.status})` : ""}`,
+		(todo) =>
+			`${formatTodoStatus(todo.status)} ${todo.content}${todo.status !== undefined && todo.status.length > 0 ? ` (${todo.status})` : ""}`,
 	);
 	return joinSections(header, limitText(lines.join("\n"), options));
 }
@@ -653,7 +674,7 @@ export function formatPlan(
 		return joinSections("createPlan", formatError(result.error));
 	}
 	const planText = getString(args, "plan") ?? getString(asRecord(result.value), "plan");
-	if (planText?.trim()) {
+	if (planText !== undefined && planText.trim().length > 0) {
 		return joinSections("createPlan", limitText(planText, options));
 	}
 	return formatTodos(args, result, options, "createPlan");
@@ -669,7 +690,7 @@ export function formatTask(
 		return joinSections(header, formatError(result.error));
 	}
 	const taskText = collectTaskText(result, options);
-	return joinSections(header, limitText(taskText || stringifyUnknown(result.value), options));
+	return joinSections(header, limitText(taskText.length > 0 ? taskText : stringifyUnknown(result.value), options));
 }
 
 export function formatGenerateImage(
@@ -685,7 +706,7 @@ export function formatGenerateImage(
 	const displayPath = getGenerateImageDisplayPath(args, result, options);
 	const hasImageData = typeof value?.imageData === "string" && value.imageData.length > 0;
 	const lines = [
-		displayPath ? `Saved image: ${displayPath}` : undefined,
+		displayPath !== undefined && displayPath.length > 0 ? `Saved image: ${displayPath}` : undefined,
 		hasImageData ? "Image data returned by Cursor SDK." : undefined,
 	].filter((line): line is string => Boolean(line));
 	if (lines.length > 0) {
@@ -710,7 +731,7 @@ export function formatSemSearch(
 	const targetDirectories = getArray(args, "targetDirectories");
 	const explanation = getString(args, "explanation");
 	const lines: string[] = [];
-	if (explanation?.trim()) {
+	if (explanation !== undefined && explanation.trim().length > 0) {
 		lines.push(`Explanation: ${explanation.trim()}`);
 	}
 	if (targetDirectories && targetDirectories.length > 0) {
@@ -719,7 +740,7 @@ export function formatSemSearch(
 			.join(", ");
 		lines.push(`Scope: ${dirs}`);
 	}
-	if (results?.trim()) {
+	if (results !== undefined && results.trim().length > 0) {
 		lines.push(results.trim());
 	}
 	const body = lines.length > 0 ? lines.join("\n\n") : stringifyUnknown(result.value);
@@ -734,8 +755,10 @@ function formatRecordScreenMode(mode: string | undefined): string {
 			return "save recording";
 		case "DISCARD_RECORDING":
 			return "discard recording";
+		case undefined:
+			return "record screen";
 		default:
-			return mode ?? "record screen";
+			return mode;
 	}
 }
 
@@ -763,14 +786,14 @@ export function formatRecordScreen(
 
 	const value = asRecord(result.value);
 	const path = getString(value, "path");
-	const displayPath = path ? formatDisplayPath(path, options.cwd) : undefined;
+	const displayPath = path !== undefined && path.length > 0 ? formatDisplayPath(path, options.cwd) : undefined;
 	const duration = formatRecordingDurationMs(getNumber(value, "recordingDurationMs"));
 	const wasCancelled = getBoolean(value, "wasPriorRecordingCancelled");
 	const lines: string[] = [];
-	if (displayPath) {
+	if (displayPath !== undefined && displayPath.length > 0) {
 		lines.push(`Recording: ${displayPath}`);
 	}
-	if (duration) {
+	if (duration !== undefined && duration.length > 0) {
 		lines.push(`Duration: ${duration}`);
 	}
 	if (wasCancelled === true) {
@@ -801,7 +824,7 @@ export function formatWebSearch(
 	options: TranscriptOptions,
 ): string {
 	const query = extractWebSearchQuery(args);
-	const header = query ? `web search ${query}` : "web search";
+	const header = query !== undefined && query.length > 0 ? `web search ${query}` : "web search";
 	return formatWebToolBody(header, result, options);
 }
 
@@ -811,7 +834,7 @@ export function formatWebFetch(
 	options: TranscriptOptions,
 ): string {
 	const target = extractWebFetchTarget(args);
-	const header = target ? `web fetch ${target}` : "web fetch";
+	const header = target !== undefined && target.length > 0 ? `web fetch ${target}` : "web fetch";
 	return formatWebToolBody(header, result, options);
 }
 
@@ -858,7 +881,7 @@ function summarizeUnknownToolArgs(args: Record<string, unknown>): string {
 
 function summarizeUnknownToolResult(value: unknown, options: TranscriptOptions): string {
 	const text = stringifyUnknown(value).trim();
-	if (!text) {
+	if (text.length === 0) {
 		return "";
 	}
 	return limitText(text.replace(/\s+/g, " "), {
@@ -870,7 +893,7 @@ function summarizeUnknownToolResult(value: unknown, options: TranscriptOptions):
 
 function summarizeUnknownToolError(error: unknown, options: TranscriptOptions): string {
 	const text = formatError(error).trim();
-	if (!text) {
+	if (text.length === 0) {
 		return "Error";
 	}
 	return limitText(text, {
@@ -891,10 +914,10 @@ export function formatFallback(
 		const argsSummary = summarizeUnknownToolArgs(args);
 		const errorSummary = summarizeUnknownToolError(result.error, options);
 		const body = [argsSummary, errorSummary].filter(Boolean).join("\n\n");
-		return joinSections(header, body ? limitText(body, options) : undefined);
+		return joinSections(header, body.length > 0 ? limitText(body, options) : undefined);
 	}
 	const argsSummary = summarizeUnknownToolArgs(args);
 	const resultSummary = summarizeUnknownToolResult(result.value, options);
 	const body = [argsSummary, resultSummary].filter(Boolean).join("\n\n");
-	return joinSections(header, body ? limitText(body, options) : undefined);
+	return joinSections(header, body.length > 0 ? limitText(body, options) : undefined);
 }

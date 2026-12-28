@@ -1,12 +1,52 @@
 // Loaded by Pi's own extension loader in an offline RPC child: registers the real question tool from src, mirrors its
 // blocked event to the RPC status channel, and adds an offline "cursor" model that asks the prompt's JSON arguments.
 import type { ExtensionAPI, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
-import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
+import {
+	createAssistantMessageEventStream,
+	type AssistantMessage,
+	type JsonObject,
+	type JsonValue,
+} from "@earendil-works/pi-ai";
 import {
 	CURSOR_ASK_QUESTION_BLOCKED_EVENT,
 	CURSOR_ASK_QUESTION_TOOL_NAME,
 	registerCursorQuestionTool,
 } from "../../src/cursor-question-tool.js";
+
+function isJsonValue(value: unknown): value is JsonValue {
+	if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+		return true;
+	}
+	if (Array.isArray(value)) {
+		return value.every(isJsonValue);
+	}
+	if (typeof value === "object") {
+		return Object.values(value).every((entry) => entry === undefined || isJsonValue(entry));
+	}
+	return false;
+}
+
+function isJsonObject(value: unknown): value is JsonObject {
+	if (value === null || typeof value !== "object" || Array.isArray(value)) {
+		return false;
+	}
+	return Object.values(value).every((entry) => entry === undefined || isJsonValue(entry));
+}
+
+function buildQuestionToolCall(prompt: string): Extract<AssistantMessage["content"][number], { type: "toolCall" }> {
+	const parsed: unknown = JSON.parse(prompt);
+	const toolCall: Extract<AssistantMessage["content"][number], { type: "toolCall" }> = {
+		type: "toolCall",
+		id: "question-rpc",
+		name: CURSOR_ASK_QUESTION_TOOL_NAME,
+		arguments: isJsonObject(parsed) ? parsed : {},
+	};
+	if (!isJsonObject(parsed)) {
+		// Forward non-object JSON verbatim so the real question tool boundary handles validation.
+		Reflect.set(toolCall, "arguments", parsed);
+	}
+	return toolCall;
+}
 
 export default function cursorQuestionRpcExtension(pi: ExtensionAPI): void {
 	let ui: ExtensionUIContext | undefined;
@@ -35,23 +75,15 @@ export default function cursorQuestionRpcExtension(pi: ExtensionAPI): void {
 		streamSimple(model, context) {
 			const stream = createAssistantMessageEventStream();
 			const last = context.messages.at(-1);
-			const prompt =
-				last?.role !== "user"
-					? undefined
-					: typeof last.content === "string"
+			let prompt: string | undefined;
+			if (last?.role === "user") {
+				prompt =
+					typeof last.content === "string"
 						? last.content
 						: last.content.map((block) => (block.type === "text" ? block.text : "")).join("");
+			}
 			const content: AssistantMessage["content"] =
-				prompt === undefined
-					? [{ type: "text", text: "Question tool finished." }]
-					: [
-							{
-								type: "toolCall",
-								id: "question-rpc",
-								name: CURSOR_ASK_QUESTION_TOOL_NAME,
-								arguments: JSON.parse(prompt),
-							},
-						];
+				prompt === undefined ? [{ type: "text", text: "Question tool finished." }] : [buildQuestionToolCall(prompt)];
 			const reason = prompt === undefined ? "stop" : "toolUse";
 			const message: AssistantMessage = {
 				role: "assistant",

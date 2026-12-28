@@ -9,12 +9,39 @@ import { collectVisualEvidence } from "../scripts/platform-smoke/visual-evidence
 import { assertRequiredCards } from "../scripts/platform-smoke/card-detect.mjs";
 import { getScenario } from "../scripts/platform-smoke/scenarios.mjs";
 
+/**
+ * @param {string} raw
+ * @returns {Array<{ id: string, startLine: number }>}
+ */
+function parseCardInventory(raw) {
+	/** @type {unknown} */
+	const parsed = JSON.parse(raw);
+	if (!Array.isArray(parsed)) {
+		throw new Error("Expected card inventory array");
+	}
+	return parsed.map((/** @type {unknown} */ entry) => {
+		if (
+			typeof entry !== "object" ||
+			entry === null ||
+			!("id" in entry) ||
+			typeof entry.id !== "string" ||
+			!("startLine" in entry) ||
+			typeof entry.startLine !== "number"
+		) {
+			throw new Error("Invalid card inventory entry");
+		}
+		return { id: entry.id, startLine: entry.startLine };
+	});
+}
+
 // Host renderer contract: run with node --test; requires Chromium checked by platform doctor.
-test("rendered xterm cards survive ANSI redraw and reject prompt-only or missing-render evidence", async () => {
+await test("rendered xterm cards survive ANSI redraw and reject prompt-only or missing-render evidence", async () => {
 	const root = mkdtempSync(join(tmpdir(), "platform-rendered-cards-"));
-	const spec = getScenario("cursor-bridge-visual-matrix").visualEvidence.find(
-		(item) => item.id === "bridge-shell-success",
-	);
+	const scenario = getScenario("cursor-bridge-visual-matrix");
+	const spec = scenario?.visualEvidence?.find((item) => item.id === "bridge-shell-success");
+	if (!spec) {
+		throw new Error("Expected bridge-shell-success visual evidence spec");
+	}
 	const prompt = "1. call pi__bash with command: node -e \"console.log('bridge visual smoke')\"\r\n";
 	try {
 		const ansi =
@@ -39,21 +66,24 @@ test("rendered xterm cards survive ANSI redraw and reject prompt-only or missing
 			});
 		const evidence = await collect();
 		assert.equal(evidence.ok, true);
-		assert.equal(evidence.items[0].line, "bridge visual smoke");
+		assert.equal(evidence.items[0]?.line, "bridge visual smoke");
 		assert.equal(
-			evidence.cards?.some((card) => card.id === "bridge-shell-success"),
+			evidence.cards.some((card) => card.id === "bridge-shell-success"),
 			true,
 			"legacy inventory must include the standalone rendered output after redraw",
 		);
-		const inventory = JSON.parse(readFileSync(join(root, "cards/cards.json"), "utf8"));
+		const inventory = parseCardInventory(readFileSync(join(root, "cards/cards.json"), "utf8"));
 		assert(assertRequiredCards(root, inventory, ["bridge-shell-success"]).every((check) => check.ok));
 		assert(readFileSync(join(root, "cards/index.html"), "utf8").includes("bridge-shell-success"));
-		assert.equal(inventory.find((card) => card.id === "bridge-shell-success").startLine, evidence.items[0].lineIndex);
+		const bridgeCard = inventory.find((card) => card.id === "bridge-shell-success");
+		const firstItem = evidence.items.at(0);
+		assert.ok(firstItem !== undefined);
+		assert.equal(bridgeCard?.startLine, firstItem.lineIndex);
 
 		writeFileSync(ansiPath, prompt);
 		await renderAll(ansiPath, root);
 		const promptOnly = await collect();
-		assert.equal(promptOnly.items[0].ok, false);
+		assert.equal(promptOnly.items[0]?.ok, false);
 		assert.equal(promptOnly.cards.length, 0);
 		assert(assertRequiredCards(root, promptOnly.cards, ["bridge-shell-success"]).every((check) => !check.ok));
 

@@ -115,7 +115,10 @@ describe("wrapNativeCursorTool", () => {
 			label: "edit",
 			description: "edit",
 			parameters,
-			execute: vi.fn(async () => ({ content: [], details: undefined })),
+			execute: vi.fn<() => Promise<{ content: never[]; details: undefined }>>(async () => ({
+				content: [],
+				details: undefined,
+			})),
 			renderResult: delegateRenderResult,
 		};
 		const wrapped = wrapNativeCursorTool(definition, () => definition, getCursorNativeToolDisplayState());

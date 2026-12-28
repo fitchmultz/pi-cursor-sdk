@@ -22,11 +22,12 @@ export function getReadLintPaths(
 	result: CursorToolResultLike,
 	options: CursorToolResultReaderOptions,
 ): string[] {
-	const explicitPaths = Array.isArray(args.paths)
-		? args.paths.filter((entry): entry is string => typeof entry === "string")
-		: typeof args.path === "string"
-			? [args.path]
-			: [];
+	let explicitPaths: string[] = [];
+	if (Array.isArray(args.paths)) {
+		explicitPaths = args.paths.filter((entry): entry is string => typeof entry === "string");
+	} else if (typeof args.path === "string") {
+		explicitPaths = [args.path];
+	}
 	const resultPaths = (getArray(asRecord(result.value), "fileDiagnostics") ?? [])
 		.map((file) => getString(asRecord(file), "path"))
 		.filter((entry): entry is string => Boolean(entry));
@@ -40,14 +41,15 @@ export function getReadLintDiagnostics(result: CursorToolResultLike, options: Cu
 	for (const file of files) {
 		const fileRecord = asRecord(file);
 		const pathValue = getString(fileRecord, "path");
-		const path = pathValue ? formatDisplayPath(pathValue, options.cwd) : "unknown";
+		const path =
+			pathValue !== undefined && pathValue.length > 0 ? formatDisplayPath(pathValue, options.cwd) : "unknown";
 		const diagnostics = getArray(fileRecord, "diagnostics") ?? [];
 		for (const diagnostic of diagnostics) {
 			const diagnosticRecord = asRecord(diagnostic);
 			const severity = getString(diagnosticRecord, "severity") ?? "diagnostic";
 			const message = getString(diagnosticRecord, "message") ?? "";
 			const source = getString(diagnosticRecord, "source");
-			lines.push(`${path}: ${severity}${source ? ` ${source}` : ""}: ${message}`);
+			lines.push(`${path}: ${severity}${source !== undefined && source.length > 0 ? ` ${source}` : ""}: ${message}`);
 		}
 	}
 	return lines;
@@ -60,11 +62,11 @@ export function getTodoItems(args: Record<string, unknown>, result: CursorToolRe
 	for (const todo of rawTodos) {
 		const record = asRecord(todo);
 		const content = getString(record, "content");
-		if (!content) {
+		if (content === undefined || content.length === 0) {
 			continue;
 		}
 		const status = getString(record, "status");
-		todos.push(status ? { content, status } : { content });
+		todos.push(status !== undefined && status.length > 0 ? { content, status } : { content });
 	}
 	return todos;
 }
@@ -94,7 +96,7 @@ function getNestedRecord(
 function readConversationStepAssistantText(step: unknown): string | undefined {
 	const record = asRecord(step);
 	const legacyText = getString(getRecord(record, "assistantMessage"), "text");
-	if (legacyText) {
+	if (legacyText !== undefined && legacyText.length > 0) {
 		return legacyText;
 	}
 	if (getString(record, "type") !== "assistantMessage") {
@@ -112,9 +114,12 @@ export function collectTaskText(result: CursorToolResultLike, options: CursorToo
 	const conversationParts = (getArray(value, "conversationSteps") ?? [])
 		.map((step) => summarizeCursorCompactConversationToolCall(step, options) ?? readConversationStepAssistantText(step))
 		.filter((entry): entry is string => Boolean(entry));
-	const parts = [command ? `$ ${command}` : undefined, stdout || interleavedOutput, ...conversationParts].filter(
-		(part): part is string => Boolean(part),
-	);
+	const resolvedStdout = stdout !== undefined && stdout.length > 0 ? stdout : interleavedOutput;
+	const parts = [
+		command !== undefined && command.length > 0 ? `$ ${command}` : undefined,
+		resolvedStdout,
+		...conversationParts,
+	].filter((part): part is string => Boolean(part));
 	return parts.join("\n");
 }
 
@@ -129,12 +134,12 @@ export function getGenerateImageDisplayPath(
 	options: CursorToolResultReaderOptions,
 ): string | undefined {
 	const path = getGenerateImagePath(args, result);
-	return path ? formatDisplayPath(path, options.cwd) : undefined;
+	return path !== undefined && path.length > 0 ? formatDisplayPath(path, options.cwd) : undefined;
 }
 
 export function inferImageMimeType(path: string | undefined): string | undefined {
 	const lower = path?.toLowerCase();
-	if (!lower) {
+	if (lower === undefined || lower.length === 0) {
 		return undefined;
 	}
 	if (lower.endsWith(".png")) {
@@ -155,7 +160,7 @@ export function inferImageMimeType(path: string | undefined): string | undefined
 function getMcpContentText(entry: unknown): string | undefined {
 	const record = asRecord(entry);
 	const directText = getString(record, "text");
-	if (directText) {
+	if (directText !== undefined && directText.length > 0) {
 		return directText;
 	}
 	const nestedText = getRecord(record, "text");
@@ -167,7 +172,7 @@ function describeNonTextMcpContent(entry: unknown): string {
 	const type = getString(record, "type") ?? "content";
 	if (type === "image") {
 		const mimeType = getString(record, "mimeType") ?? getString(record, "mime") ?? getString(record, "mediaType");
-		return `[image${mimeType ? ` ${mimeType}` : ""} omitted]`;
+		return `[image${mimeType !== undefined && mimeType.length > 0 ? ` ${mimeType}` : ""} omitted]`;
 	}
 	if (type === "audio") {
 		return "[audio omitted]";
@@ -186,6 +191,29 @@ export interface McpDisplayResult {
 	preview?: string;
 }
 
+function collectMcpDisplayParts(content: readonly unknown[]): {
+	textParts: string[];
+	nonTextParts: string[];
+	preview: string | undefined;
+} {
+	const textParts: string[] = [];
+	const nonTextParts: string[] = [];
+	let preview: string | undefined;
+	for (const entry of content) {
+		const text = getMcpContentText(entry);
+		if (text !== undefined && text.length > 0) {
+			textParts.push(text);
+			const line = firstNonEmptyLine(text);
+			if (preview === undefined && line !== undefined && line.length > 0) {
+				preview = truncateArg(scrubSensitiveText(line), 120);
+			}
+			continue;
+		}
+		nonTextParts.push(describeNonTextMcpContent(entry));
+	}
+	return { textParts, nonTextParts, preview: preview ?? nonTextParts[0] };
+}
+
 export function readMcpDisplayResult(result: CursorToolResultLike): McpDisplayResult {
 	if (result.status === "error") {
 		return { isToolError: false, text: "", nonTextSummary: "", body: "" };
@@ -193,35 +221,18 @@ export function readMcpDisplayResult(result: CursorToolResultLike): McpDisplayRe
 
 	const value = asRecord(result.value);
 	const isToolError = value?.isError === true;
-	const content = getArray(value, "content") ?? [];
-	const textParts: string[] = [];
-	const nonTextParts: string[] = [];
-	let preview: string | undefined;
-
-	for (const entry of content) {
-		const text = getMcpContentText(entry);
-		if (text) {
-			textParts.push(text);
-			const line = firstNonEmptyLine(text);
-			if (!preview && line) {
-				preview = truncateArg(scrubSensitiveText(line), 120);
-			}
-			continue;
-		}
-		nonTextParts.push(describeNonTextMcpContent(entry));
-	}
-
-	if (!preview) {
-		preview = nonTextParts[0];
-	}
+	const { textParts, nonTextParts, preview } = collectMcpDisplayParts(getArray(value, "content") ?? []);
 	const text = textParts.join("\n");
 	const nonTextSummary = nonTextParts.join("\n");
-	const body = text || nonTextSummary || scrubSensitiveText(stringifyUnknown(result.value), undefined);
+	let body = text;
+	if (body.length === 0) {
+		body = nonTextSummary.length > 0 ? nonTextSummary : scrubSensitiveText(stringifyUnknown(result.value), undefined);
+	}
 	return {
 		isToolError,
 		text,
 		nonTextSummary,
 		body: `${isToolError ? "[tool error]\n" : ""}${body}`.trim(),
-		...(preview ? { preview } : {}),
+		...(preview !== undefined && preview.length > 0 ? { preview } : {}),
 	};
 }

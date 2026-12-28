@@ -27,14 +27,14 @@ describe("cursor-session-scope cwd", () => {
 			const pi = createEventHarness();
 			registerCursorSessionScope(pi);
 
-			await pi.runSessionStart({ cwd, isProjectTrusted: vi.fn(() => true) });
+			await pi.runSessionStart({ cwd, isProjectTrusted: vi.fn<() => boolean>(() => true) });
 			expect(getCursorSessionProjectTrusted()).toBe(false);
 
 			writeFileSync(join(cwd, ".pi", "settings.json"), "{}\n");
 			expect(getCursorSessionProjectTrusted()).toBe(false);
 
 			cursorSessionScopeTestUtils.recordProjectTrustResolution(cwd);
-			await pi.runSessionStart({ cwd, isProjectTrusted: vi.fn(() => true) });
+			await pi.runSessionStart({ cwd, isProjectTrusted: vi.fn<() => boolean>(() => true) });
 			expect(getCursorSessionProjectTrusted()).toBe(true);
 		} finally {
 			rmSync(cwd, { recursive: true, force: true });
@@ -57,7 +57,7 @@ describe("cursor-session-scope cwd", () => {
 		const pi = createEventHarness();
 		registerCursorSessionScope(pi);
 
-		await pi.runSessionStart({ sessionManager: { getSessionName: vi.fn(() => name) } });
+		await pi.runSessionStart({ sessionManager: { getSessionName: vi.fn<() => string>(() => name) } });
 
 		expect(getCursorSessionScopeSnapshot(pi).sessionName).toBe(expected);
 	});
@@ -65,7 +65,7 @@ describe("cursor-session-scope cwd", () => {
 	it("updates the normalized session name when session metadata changes", async () => {
 		const pi = createEventHarness();
 		registerCursorSessionScope(pi);
-		await pi.runSessionStart({ sessionManager: { getSessionName: vi.fn(() => "Initial") } });
+		await pi.runSessionStart({ sessionManager: { getSessionName: vi.fn<() => string>(() => "Initial") } });
 
 		await pi.invokeEvent("session_info_changed", {
 			type: "session_info_changed",

@@ -40,7 +40,7 @@ function containsCursorLifecycleUnsafeDetail(text: string): boolean {
 }
 
 function scrubLifecycleDetail(value: string | undefined, apiKey?: string): string | undefined {
-	if (!value?.trim()) {
+	if (value === undefined || value.trim().length === 0) {
 		return undefined;
 	}
 	const scrubbed = truncateCursorDisplayLine(scrubSensitiveText(value, apiKey));
@@ -51,28 +51,18 @@ function scrubLifecycleDetail(value: string | undefined, apiKey?: string): strin
 }
 
 function scrubShellLifecycleDetail(value: string | undefined, apiKey?: string): string | undefined {
-	if (!value?.trim()) {
+	if (value === undefined || value.trim().length === 0) {
 		return undefined;
 	}
 	return truncateCursorDisplayLine(scrubSensitiveText(value, apiKey));
 }
 
-function buildCursorToolLifecycleLabelFromVisibility(
-	visibility: CursorToolVisibility,
+function buildMediaLifecycleLabel(
+	kind: "generateImage" | "recordScreen" | "semSearch" | "webSearch" | "webFetch",
+	args: CursorToolVisibility["args"],
 	apiKey?: string,
-): string | undefined {
-	const args = visibility.args;
-
-	switch (getCursorToolLifecycleLabelKind(visibility.normalizedKey)) {
-		case "task": {
-			return scrubLifecycleDetail(getString(args, "description"), apiKey) ?? "task";
-		}
-		case "shell": {
-			return scrubShellLifecycleDetail(getString(args, "command") ?? getString(args, "cmd"), apiKey);
-		}
-		case "mcp": {
-			return scrubLifecycleDetail(getString(args, "toolName"), apiKey) ?? "mcp";
-		}
+): string {
+	switch (kind) {
 		case "generateImage": {
 			return (
 				scrubLifecycleDetail(getString(args, "prompt") ?? getString(args, "description"), apiKey) ?? "image generation"
@@ -90,9 +80,41 @@ function buildCursorToolLifecycleLabelFromVisibility(
 		case "webFetch": {
 			return "web fetch";
 		}
+	}
+}
+
+function buildCursorToolLifecycleLabelFromVisibility(
+	visibility: CursorToolVisibility,
+	apiKey?: string,
+): string | undefined {
+	const args = visibility.args;
+	const kind = getCursorToolLifecycleLabelKind(visibility.normalizedKey);
+
+	switch (kind) {
+		case "task": {
+			return scrubLifecycleDetail(getString(args, "description"), apiKey) ?? "task";
+		}
+		case "shell": {
+			return scrubShellLifecycleDetail(getString(args, "command") ?? getString(args, "cmd"), apiKey);
+		}
+		case "mcp": {
+			return scrubLifecycleDetail(getString(args, "toolName"), apiKey) ?? "mcp";
+		}
+		case "generateImage":
+		case "recordScreen":
+		case "semSearch":
+		case "webSearch":
+		case "webFetch": {
+			return buildMediaLifecycleLabel(kind, args, apiKey);
+		}
 		case "createPlan": {
 			const plan = getString(args, "plan");
-			return scrubLifecycleDetail(plan ? (firstNonEmptyLine(plan) ?? plan) : undefined, apiKey) ?? "plan";
+			return (
+				scrubLifecycleDetail(
+					plan !== undefined && plan.length > 0 ? (firstNonEmptyLine(plan) ?? plan) : undefined,
+					apiKey,
+				) ?? "plan"
+			);
 		}
 		case "updateTodos": {
 			const todos = getArray(args, "todos") ?? getArray(args, "items");
@@ -101,7 +123,7 @@ function buildCursorToolLifecycleLabelFromVisibility(
 			}
 			return "todos";
 		}
-		default:
+		case undefined:
 			return undefined;
 	}
 }
@@ -109,7 +131,7 @@ function buildCursorToolLifecycleLabelFromVisibility(
 export function formatCursorToolLifecycleProgressText(toolCall: unknown, apiKey?: string): string | undefined {
 	const visibility = classifyCursorToolVisibility(toolCall);
 	const label = buildCursorToolLifecycleLabelFromVisibility(visibility, apiKey);
-	if (!label) {
+	if (label === undefined || label.length === 0) {
 		return undefined;
 	}
 	return `${getCursorToolLifecycleTitle(visibility)}: ${label}\n`;

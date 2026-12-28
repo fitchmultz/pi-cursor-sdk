@@ -33,7 +33,7 @@ import {
 	openExistingRegularFileNoFollow,
 } from "./cursor-durable-fs.js";
 import { truncateCursorDisplayLine } from "./cursor-display-text.js";
-import { isErrnoException, asRecord, getString } from "./cursor-record-utils.js";
+import { isErrnoException, asRecord, getString, hasUsableText } from "./cursor-record-utils.js";
 import { scrubSensitiveText } from "./cursor-sensitive-text.js";
 import { loadCursorSdk } from "./cursor-sdk-runtime.js";
 
@@ -100,8 +100,8 @@ type CloudLifecycleApi = Pick<ExtensionAPI, "appendEntry" | "on">;
 type CloudLifecycleCommandContext = Pick<ExtensionCommandContext, "modelRegistry" | "sessionManager" | "ui">;
 type CloudLifecycleSessionContext = Pick<ExtensionContext, "sessionManager">;
 type CloudLifecycleSdkOperations = {
-	archive(agentId: string, options?: { apiKey?: string; teamId?: number }): Promise<void>;
-	delete(agentId: string, options?: { apiKey?: string; teamId?: number }): Promise<void>;
+	archive: (agentId: string, options?: { apiKey?: string; teamId?: number }) => Promise<void>;
+	delete: (agentId: string, options?: { apiKey?: string; teamId?: number }) => Promise<void>;
 };
 
 interface DurableCloudLifecycleEntry extends CursorCloudLifecycleEntryData {
@@ -123,7 +123,11 @@ interface CloudLifecycleSessionState {
 	getBranch?: () => SessionEntry[];
 }
 
-const cloudBindings = new Map<object, { api: CloudLifecycleApi; session: CloudLifecycleSessionState }>();
+interface CloudLifecycleBinding {
+	api: CloudLifecycleApi;
+	session: CloudLifecycleSessionState;
+}
+const cloudBindings = new Map<object, CloudLifecycleBinding>();
 let cloudLifecycleApi: CloudLifecycleApi | undefined;
 let cloudLifecycleSession: CloudLifecycleSessionState = {};
 let durableWriterForTests: ((data: CursorCloudLifecycleEntryData) => boolean) | undefined;
@@ -155,7 +159,7 @@ function requiredBoundedString(record: Record<string, unknown>, key: string, max
 		return undefined;
 	}
 	const sanitized = sanitizeLedgerString(value, maxLength);
-	return sanitized || undefined;
+	return sanitized === "" ? undefined : sanitized;
 }
 
 function optionalString(
@@ -171,7 +175,8 @@ function optionalString(
 	if (typeof value !== "string") {
 		return false;
 	}
-	return sanitizeLedgerString(value, maxLength, apiKey) || undefined;
+	const sanitized = sanitizeLedgerString(value, maxLength, apiKey);
+	return sanitized === "" ? undefined : sanitized;
 }
 
 function parseBranch(value: unknown, apiKey?: string): CursorCloudLifecycleBranchEntry | undefined {
@@ -181,12 +186,12 @@ function parseBranch(value: unknown, apiKey?: string): CursorCloudLifecycleBranc
 	}
 	const branch = optionalString(record, "branch", MAX_LEDGER_BRANCH_LENGTH, apiKey);
 	const prUrl = optionalString(record, "prUrl", MAX_LEDGER_PR_URL_LENGTH, apiKey);
-	if (branch === false || prUrl === false || (!branch && !prUrl)) {
+	if (branch === false || prUrl === false || (branch === undefined && prUrl === undefined)) {
 		return undefined;
 	}
 	return {
-		...(branch ? { branch } : {}),
-		...(prUrl ? { prUrl } : {}),
+		...(branch !== undefined ? { branch } : {}),
+		...(prUrl !== undefined ? { prUrl } : {}),
 	};
 }
 
@@ -211,7 +216,7 @@ function parseCloudLifecycleEntryData(value: unknown): CursorCloudLifecycleEntry
 		return undefined;
 	}
 	const timestamp = requiredBoundedString(record, "timestamp", MAX_LEDGER_TIMESTAMP_LENGTH);
-	if (!isValidExactCloudAgentId(agentId) || !timestamp) {
+	if (!isValidExactCloudAgentId(agentId) || timestamp === undefined) {
 		return undefined;
 	}
 	const runId = optionalString(record, "runId", MAX_LEDGER_RUN_ID_LENGTH);
@@ -225,7 +230,7 @@ function parseCloudLifecycleEntryData(value: unknown): CursorCloudLifecycleEntry
 		agentId,
 		...cursorTeamOptions(record.teamId),
 		timestamp,
-		...(runId ? { runId } : {}),
+		...(hasUsableText(runId) ? { runId } : {}),
 		...(branches ? { branches } : {}),
 	};
 }
@@ -245,7 +250,7 @@ function buildBaseEntry(
 	action: CloudLifecycleAction,
 	teamId?: number,
 ): CursorCloudLifecycleEntryData | undefined {
-	if (!isValidExactCloudAgentId(agentId)) {
+	if (!CLOUD_AGENT_ID_PATTERN.test(agentId)) {
 		return undefined;
 	}
 	return {
@@ -276,7 +281,7 @@ function fsyncCloudLifecycleSessionFile(session: CloudLifecycleSessionState): bo
 		return sessionFsyncForTests();
 	}
 	const sessionFile = session.sessionFile;
-	if (!sessionFile || !existsSync(sessionFile)) {
+	if (!hasUsableText(sessionFile) || !existsSync(sessionFile)) {
 		return true;
 	}
 	return fsyncExistingRegularFile(sessionFile);
@@ -291,7 +296,7 @@ function appendDurableCloudLifecycleEntry(
 		return durableWriterForTests(data);
 	}
 	const { sessionFile, sessionId } = session;
-	if (!sessionFile || !sessionId) {
+	if (!hasUsableText(sessionFile) || !hasUsableText(sessionId)) {
 		return false;
 	}
 	const entry: DurableCloudLifecycleEntry = {
@@ -338,12 +343,18 @@ function appendDurableCloudLifecycleEntry(
 	}
 }
 
+function hasJournalDestination(session: CloudLifecycleSessionState): boolean {
+	return (
+		durableWriterForTests !== undefined || (hasUsableText(session.sessionFile) && hasUsableText(session.sessionId))
+	);
+}
+
 function appendCloudLifecycleEntry(
 	pi: CloudLifecycleApi,
 	data: CursorCloudLifecycleEntryData | undefined,
 	session: CloudLifecycleSessionState,
 ): boolean {
-	if (!data || (!durableWriterForTests && (!session.sessionFile || !session.sessionId))) {
+	if (!data || !hasJournalDestination(session)) {
 		return false;
 	}
 	let anchorEntryId: string | undefined;
@@ -351,11 +362,15 @@ function appendCloudLifecycleEntry(
 		const previousEntryId = durableWriterForTests ? undefined : session.getBranch?.().at(-1)?.id;
 		pi.appendEntry<CursorCloudLifecycleEntryData>(CLOUD_LIFECYCLE_ENTRY_TYPE, data);
 		const anchor = session.getBranch?.().at(-1);
-		anchorEntryId = durableWriterForTests
-			? "test-cloud-lifecycle-entry"
-			: anchor?.type === "custom" && anchor.customType === CLOUD_LIFECYCLE_ENTRY_TYPE && anchor.id !== previousEntryId
-				? anchor.id
-				: undefined;
+		if (durableWriterForTests) {
+			anchorEntryId = "test-cloud-lifecycle-entry";
+		} else if (
+			anchor?.type === "custom" &&
+			anchor.customType === CLOUD_LIFECYCLE_ENTRY_TYPE &&
+			anchor.id !== previousEntryId
+		) {
+			anchorEntryId = anchor.id;
+		}
 	} catch {
 		return false;
 	}
@@ -374,7 +389,7 @@ function appendCloudLifecycleMutationEntry(
 ): boolean {
 	if (
 		!data ||
-		!anchorEntryId ||
+		!hasUsableText(anchorEntryId) ||
 		!fsyncCloudLifecycleSessionFile(session) ||
 		!appendDurableCloudLifecycleEntry(data, anchorEntryId, session)
 	) {
@@ -390,7 +405,7 @@ function appendCloudLifecycleMutationEntry(
 
 export function registerCursorCloudLifecycleLedger(pi: CloudLifecycleApi): void {
 	cloudLifecycleApi = pi;
-	const binding = { api: pi, session: {} as CloudLifecycleSessionState };
+	const binding: CloudLifecycleBinding = { api: pi, session: {} };
 	cloudBindings.set(pi, binding);
 	const capture = (ctx: CloudLifecycleSessionContext) => {
 		binding.session = captureCloudLifecycleSession(ctx);
@@ -429,7 +444,7 @@ export function recordCursorCloudLifecycleRun(
 		api,
 		{
 			...baseEntry,
-			...(runId ? { runId } : {}),
+			...(runId !== "" ? { runId } : {}),
 			...(branches ? { branches } : {}),
 		},
 		options.binding?.session ?? cloudLifecycleSession,
@@ -471,12 +486,9 @@ export function createCursorCloudLifecyclePersistenceError(
 		scrubSensitiveText(agentId, apiKey),
 		MAX_CLOUD_AGENT_ID_ERROR_LENGTH,
 	);
-	const cancellation =
-		phase === "intent"
-			? "No run was started."
-			: cancellationConfirmed
-				? "Cancellation requested/confirmed."
-				: "Cancellation requested but unconfirmed.";
+	const outcome =
+		cancellationConfirmed === true ? "Cancellation requested/confirmed." : "Cancellation requested but unconfirmed.";
+	const cancellation = phase === "intent" ? "No run was started." : outcome;
 	return new Error(
 		scrubSensitiveText(
 			`Cursor Cloud ${phase === "intent" ? "send intent" : "run"} blocked because its lifecycle record could not be persisted for agent ${boundedAgentId}. Cloud requires a writable persisted pi session; do not use --no-session. ${cancellation} Open the Cursor Cloud dashboard and manually archive or delete agent ${boundedAgentId} before retrying.`,
@@ -510,7 +522,7 @@ function mergeCloudLifecycleRecordBranches(
 	if (newer) {
 		return dataBranches ?? existingBranches ?? [];
 	}
-	return existingBranches?.length ? existingBranches : (dataBranches ?? []);
+	return existingBranches !== undefined && existingBranches.length > 0 ? existingBranches : (dataBranches ?? []);
 }
 
 type CloudLifecycleMutationFacts = Partial<Record<"archive" | "delete", "intent" | "result">>;
@@ -549,7 +561,7 @@ function reduceCloudLifecycleEntries(
 				agentId: data.agentId,
 				...cursorTeamOptions(existing ? existing.teamId : data.teamId),
 				runId: pickNewerRunId(newer, data.runId, existing?.runId),
-				timestamp: newer || !existing ? data.timestamp : existing.timestamp,
+				timestamp: newer ? data.timestamp : existing.timestamp,
 				branches: mergeCloudLifecycleRecordBranches(newer, data.branches, existing?.branches),
 			});
 			continue;
@@ -581,30 +593,28 @@ export function readCursorCloudLifecycleAgents(entries: readonly SessionEntry[])
 	return reduceCloudLifecycleEntries(readCursorCloudLifecycleEntries(entries));
 }
 
-function readDurableCloudLifecycleJournal(session: CloudLifecycleSessionState): ParsedDurableCloudLifecycleEntry[] {
-	const { sessionFile, sessionId } = session;
-	if (!sessionFile || !sessionId) {
-		return [];
-	}
-	let fd: number | undefined;
-	let lines: string[];
+function readJournalLines(path: string): string[] {
 	try {
-		fd = openExistingRegularFileNoFollow(durableLedgerPath(sessionFile, sessionId), constants.O_RDONLY);
-		lines = readFileSync(fd, "utf8").split(/\r?\n/);
+		const fd = openExistingRegularFileNoFollow(path, constants.O_RDONLY);
+		try {
+			return readFileSync(fd, "utf8").split(/\r?\n/);
+		} finally {
+			closeSync(fd);
+		}
 	} catch {
 		return [];
-	} finally {
-		if (fd !== undefined) {
-			try {
-				closeSync(fd);
-			} catch {
-				return [];
-			}
-		}
 	}
+}
+
+function readDurableCloudLifecycleJournal(session: CloudLifecycleSessionState): ParsedDurableCloudLifecycleEntry[] {
+	const { sessionFile, sessionId } = session;
+	if (!hasUsableText(sessionFile) || !hasUsableText(sessionId)) {
+		return [];
+	}
+	const lines = readJournalLines(durableLedgerPath(sessionFile, sessionId));
 	const entries: ParsedDurableCloudLifecycleEntry[] = [];
 	for (const line of lines) {
-		if (!line) {
+		if (line === "") {
 			continue;
 		}
 		let raw: Record<string, unknown> | undefined;
@@ -630,7 +640,7 @@ function readDurableCloudLifecycleJournal(session: CloudLifecycleSessionState): 
 
 function readDurableCloudLifecycleEntries(session: CloudLifecycleSessionState): CursorCloudLifecycleEntryData[] {
 	const { sessionFile } = session;
-	if (!sessionFile) {
+	if (!hasUsableText(sessionFile)) {
 		return [];
 	}
 	const fileless = !existsSync(sessionFile);
@@ -652,7 +662,7 @@ function cloudLifecycleEntryKey(data: CursorCloudLifecycleEntryData): string {
 
 function reconcileDurableCloudLifecycleOrphans(pi: CloudLifecycleApi, session: CloudLifecycleSessionState): boolean {
 	const { sessionFile } = session;
-	if (!sessionFile || !existsSync(sessionFile)) {
+	if (!hasUsableText(sessionFile) || !existsSync(sessionFile)) {
 		return true;
 	}
 	const journal = readDurableCloudLifecycleJournal(session);
@@ -672,18 +682,13 @@ function reconcileDurableCloudLifecycleOrphans(pi: CloudLifecycleApi, session: C
 		if (claimedAgentIds.has(agentId)) {
 			continue;
 		}
-		let matchingEntry: SessionEntry | undefined;
-		for (let index = branch.length - 1; index >= 0; index -= 1) {
-			const entry = branch[index];
-			if (entry?.type !== "custom" || entry.customType !== CLOUD_LIFECYCLE_ENTRY_TYPE) {
-				continue;
+		const matchingEntry = branch.findLast((entry) => {
+			if (entry.type !== "custom" || entry.customType !== CLOUD_LIFECYCLE_ENTRY_TYPE) {
+				return false;
 			}
 			const data = parseCloudLifecycleEntryData(entry.data);
-			if (data !== undefined && cloudLifecycleEntryKey(data) === cloudLifecycleEntryKey(orphan.data)) {
-				matchingEntry = entry;
-				break;
-			}
-		}
+			return data !== undefined && cloudLifecycleEntryKey(data) === cloudLifecycleEntryKey(orphan.data);
+		});
 		if (matchingEntry) {
 			if (
 				!fsyncCloudLifecycleSessionFile(session) ||
@@ -722,7 +727,7 @@ function readRecordedCloudAgents(session: CloudLifecycleSessionState): CursorClo
 }
 
 function validateCloudAgentIdSyntax(agentId: string): string | undefined {
-	if (!agentId) {
+	if (agentId === "") {
 		return "Missing Cursor cloud agent ID.";
 	}
 	if (!agentId.startsWith("bc-")) {
@@ -731,7 +736,7 @@ function validateCloudAgentIdSyntax(agentId: string): string | undefined {
 	if (agentId.length > MAX_LEDGER_AGENT_ID_LENGTH) {
 		return "Cursor cloud agent ID is too long.";
 	}
-	if (!isValidExactCloudAgentId(agentId)) {
+	if (!CLOUD_AGENT_ID_PATTERN.test(agentId)) {
 		return "Pass exactly one valid recorded Cursor cloud agent ID.";
 	}
 	return undefined;
@@ -743,7 +748,7 @@ function resolveRecordedCloudAgent(
 	action: "archive" | "delete",
 ): CursorCloudLifecycleAgentRecord | string {
 	const syntaxError = validateCloudAgentIdSyntax(agentId);
-	if (syntaxError) {
+	if (syntaxError !== undefined) {
 		return syntaxError;
 	}
 	const record = records.find((candidate) => candidate.agentId === agentId);
@@ -777,15 +782,15 @@ function formatCloudAgentStatus(status: CursorCloudLifecycleAgentStatus): string
 function formatCloudAgentRecord(record: CursorCloudLifecycleAgentRecord): string {
 	const agentId = sanitizeLedgerString(record.agentId, MAX_LEDGER_AGENT_ID_LENGTH);
 	const status = formatCloudAgentStatus(record.status);
-	const parts = [`- ${agentId}${status ? ` (${status})` : ""}`];
-	if (record.runId) {
+	const parts = [`- ${agentId}${status !== "" ? ` (${status})` : ""}`];
+	if (hasUsableText(record.runId)) {
 		parts.push(`run ${sanitizeLedgerString(record.runId, MAX_LEDGER_RUN_ID_LENGTH)}`);
 	}
-	const branch = record.branches.find((candidate) => candidate.branch || candidate.prUrl);
-	if (branch?.branch) {
+	const branch = record.branches.find((candidate) => hasUsableText(candidate.branch) || hasUsableText(candidate.prUrl));
+	if (hasUsableText(branch?.branch)) {
 		parts.push(`branch ${sanitizeLedgerString(branch.branch, MAX_LEDGER_BRANCH_LENGTH)}`);
 	}
-	if (branch?.prUrl) {
+	if (hasUsableText(branch?.prUrl)) {
 		parts.push(`PR ${sanitizeLedgerString(branch.prUrl, MAX_LEDGER_PR_URL_LENGTH)}`);
 	}
 	return parts.join(" · ");
@@ -829,7 +834,7 @@ async function resolveCloudLifecycleMutationApiKey(ctx: CloudLifecycleCommandCon
 	const apiKey = resolveCursorApiKey(
 		await (runtimeApiKeyResolverForTests?.() ?? ctx.modelRegistry.getApiKeyForProvider("cursor")),
 	);
-	if (apiKey) {
+	if (apiKey !== undefined) {
 		return apiKey;
 	}
 	ctx.ui.notify(
@@ -839,13 +844,15 @@ async function resolveCloudLifecycleMutationApiKey(ctx: CloudLifecycleCommandCon
 	return undefined;
 }
 
-async function mutateRecordedCloudAgent(params: {
+interface CloudMutationParams {
 	pi: CloudLifecycleApi;
 	ctx: CloudLifecycleCommandContext;
 	agentId: string;
 	action: "archive" | "delete";
 	session: CloudLifecycleSessionState;
-}): Promise<void> {
+}
+
+async function mutateRecordedCloudAgent(params: CloudMutationParams): Promise<void> {
 	const manager = params.ctx.sessionManager;
 	const ui = params.ctx.ui;
 	const modelRegistry = params.ctx.modelRegistry;
@@ -880,7 +887,7 @@ async function mutateRecordedCloudAgent(params: {
 		return false;
 	};
 	const apiKey = await resolveCloudLifecycleMutationApiKey({ modelRegistry, ui, sessionManager: manager });
-	if (!apiKey || !checkAuthority()) {
+	if (apiKey === undefined || !checkAuthority()) {
 		return;
 	}
 	if (
@@ -929,6 +936,18 @@ async function mutateRecordedCloudAgent(params: {
 	// After SDK start the actual result belongs to this journal and post-intent
 	// anchor, even if Pi replaces the context or selects another branch.
 	anchorEntryId = manager.getBranch().at(-1)?.id;
+	await executeRecordedMutation(params, operations, apiKey, teamId, anchorEntryId, isOriginCurrent, ui);
+}
+
+async function executeRecordedMutation(
+	params: CloudMutationParams,
+	operations: CloudLifecycleSdkOperations,
+	apiKey: string,
+	teamId: number | undefined,
+	anchorEntryId: string | undefined,
+	isOriginCurrent: () => boolean,
+	ui: CloudLifecycleCommandContext["ui"],
+): Promise<void> {
 	try {
 		await operations[params.action](params.agentId, { apiKey, ...cursorTeamOptions(teamId) });
 	} catch (error) {
@@ -964,8 +983,8 @@ export async function runCursorCloudLifecycleCommand(
 	const usage = "Usage: /cursor-cloud list | archive <bc-agentId> | delete <bc-agentId> --yes";
 	const tokens = tokenizeArgs(args);
 	const [subcommand, agentId, ...rest] = tokens;
-	if (!subcommand || subcommand === "list") {
-		if (tokens.length > (subcommand ? 1 : 0)) {
+	if (subcommand === undefined || subcommand === "list") {
+		if (tokens.length > 1) {
 			ctx.ui.notify(`Invalid Cursor cloud arguments. ${usage}`, "error");
 			return;
 		}
@@ -976,12 +995,12 @@ export async function runCursorCloudLifecycleCommand(
 		return;
 	}
 	if (subcommand === "archive") {
-		if (!agentId || rest.length > 0) {
+		if (agentId === undefined || rest.length > 0) {
 			ctx.ui.notify(`Invalid Cursor cloud archive arguments. ${usage}`, "error");
 			return;
 		}
 		const validationError = validateCloudAgentIdSyntax(agentId);
-		if (validationError) {
+		if (validationError !== undefined) {
 			ctx.ui.notify(validationError, "error");
 			return;
 		}
@@ -989,12 +1008,12 @@ export async function runCursorCloudLifecycleCommand(
 		return;
 	}
 	if (subcommand === "delete") {
-		if (!agentId || rest.length !== 1 || rest[0] !== "--yes") {
+		if (agentId === undefined || rest.length !== 1 || rest[0] !== "--yes") {
 			ctx.ui.notify(`Delete requires exactly one recorded bc- cloud agent ID and --yes. ${usage}`, "error");
 			return;
 		}
 		const validationError = validateCloudAgentIdSyntax(agentId);
-		if (validationError) {
+		if (validationError !== undefined) {
 			ctx.ui.notify(validationError, "error");
 			return;
 		}
@@ -1013,13 +1032,17 @@ export function getCursorCloudLifecycleArgumentCompletions(prefix: string): Auto
 	if (parts.length === 3 && parts[0] === "delete" && isValidExactCloudAgentId(parts[1])) {
 		const agentId = parts[1];
 		const matches = fuzzyFilter(CURSOR_CLOUD_DELETE_CONFIRM_COMPLETIONS, parts[2] ?? "", (item) => item.label);
-		return matches.length > 0 ? matches.map((item) => ({ ...item, value: `delete ${agentId} ${item.value}` })) : null;
+		const completions: AutocompleteItem[] = [];
+		for (const item of matches) {
+			completions.push({ ...item, value: `delete ${agentId} ${item.value}` });
+		}
+		return completions.length > 0 ? completions : null;
 	}
 	return null;
 }
 
 export const __testUtils = {
-	reset: () => {
+	reset: (): void => {
 		cloudBindings.clear();
 		cloudLifecycleApi = undefined;
 		cloudLifecycleSession = {};
@@ -1028,17 +1051,17 @@ export const __testUtils = {
 		runtimeApiKeyResolverForTests = undefined;
 		sdkOperationsForTests = undefined;
 	},
-	setDurableWriter: (writer: ((data: CursorCloudLifecycleEntryData) => boolean) | undefined) => {
+	setDurableWriter: (writer: ((data: CursorCloudLifecycleEntryData) => boolean) | undefined): void => {
 		durableWriterForTests = writer;
 	},
-	setSessionFsync: (fsync: (() => boolean) | undefined) => {
+	setSessionFsync: (fsync: (() => boolean) | undefined): void => {
 		sessionFsyncForTests = fsync;
 	},
-	setRuntimeApiKeyResolver: (resolver: (() => Promise<string | undefined>) | undefined) => {
+	setRuntimeApiKeyResolver: (resolver: (() => Promise<string | undefined>) | undefined): void => {
 		runtimeApiKeyResolverForTests = resolver;
 	},
 	durableLedgerPath,
-	setSdkOperations: (operations: CloudLifecycleSdkOperations | undefined) => {
+	setSdkOperations: (operations: CloudLifecycleSdkOperations | undefined): void => {
 		sdkOperationsForTests = operations;
 	},
 };

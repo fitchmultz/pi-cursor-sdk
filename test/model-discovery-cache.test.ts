@@ -13,13 +13,13 @@ import {
 	type CursorModelFallbackIssue,
 } from "../src/model-discovery.js";
 
-vi.mock("@cursor/sdk", () => ({
-	Cursor: { models: { list: vi.fn() } },
+const { mockedList } = vi.hoisted(() => ({
+	mockedList: vi.fn<() => Promise<ModelListItem[]>>(),
 }));
 
-import { Cursor } from "@cursor/sdk";
-
-const mockedList = vi.mocked(Cursor.models.list);
+vi.mock("@cursor/sdk", () => ({
+	Cursor: { models: { list: mockedList } },
+}));
 
 describe("discoverModels model-list cache", () => {
 	const originalEnv = process.env;

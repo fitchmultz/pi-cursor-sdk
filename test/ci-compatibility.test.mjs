@@ -12,10 +12,10 @@ import { sealedNodePath } from "../scripts/lib/cursor-smoke-env.mjs";
 import { writeRawTestEvidence } from "./helpers/raw-test-evidence.mjs";
 
 const script = fileURLToPath(new URL("../scripts/ci-compatibility.mjs", import.meta.url));
-const packageJson = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+import packageJson from "../package.json" with { type: "json" };
 const piFloor = packageJson.devDependencies["@earendil-works/pi-coding-agent"];
 for (const flag of ["-h", "--help"]) {
-	test(`compatibility ${flag} works outside a checkout without installing or probing`, () => {
+	await test(`compatibility ${flag} works outside a checkout without installing or probing`, () => {
 		const cwd = mkdtempSync(join(tmpdir(), "compat-help-"));
 		try {
 			const result = spawnSync(process.execPath, [script, flag], { cwd, encoding: "utf8" });
@@ -29,7 +29,7 @@ for (const flag of ["-h", "--help"]) {
 	});
 }
 for (const args of [["--unknown"], ["--versions"], ["--versions", "latest"]]) {
-	test(`invalid qualification selection ${args.join(" ")} fails before installing`, () => {
+	await test(`invalid qualification selection ${args.join(" ")} fails before installing`, () => {
 		const result = spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
 		assert.equal(result.status, 1);
 		assert.match(result.stderr, /Invalid argument:/);
@@ -37,7 +37,7 @@ for (const args of [["--unknown"], ["--versions"], ["--versions", "latest"]]) {
 	});
 }
 
-test("default compatibility gate rejects uncommitted artifacts before installations", () => {
+await test("default compatibility gate rejects uncommitted artifacts before installations", () => {
 	const cwd = mkdtempSync(join(tmpdir(), "compat-dirty-"));
 	try {
 		assert.equal(spawnSync("git", ["init", "--quiet"], { cwd }).status, 0);
@@ -58,7 +58,7 @@ const { NATIVE_COMPATIBILITY_TEST_FILES, qualifySelectedHost, runCompatibilityCo
 	await import("../scripts/ci-compatibility-phases.mjs");
 
 for (const scenario of [undefined, "build", "verify", "native", "forwarded"]) {
-	test(`npm compatibility command runs its canonical phases: ${scenario ?? "pass"}`, (t) => {
+	await test(`npm compatibility command runs its canonical phases: ${scenario ?? "pass"}`, (t) => {
 		const cwd = mkdtempSync(join(tmpdir(), "compat-command-"));
 		t.after(() => rmSync(cwd, { recursive: true, force: true }));
 		const log = join(cwd, "phases.jsonl");
@@ -98,6 +98,7 @@ for (const scenario of [undefined, "build", "verify", "native", "forwarded"]) {
 				},
 			}),
 		);
+		/** @type {NodeJS.ProcessEnv} */
 		const env = {
 			...process.env,
 			HOME: cwd,
@@ -110,7 +111,7 @@ for (const scenario of [undefined, "build", "verify", "native", "forwarded"]) {
 		delete env.BASH_ENV;
 		const args = ["run", "check:compat", ...(scenario === "forwarded" ? ["--", "test/forwarded.test.mjs"] : [])];
 		const result = crossSpawnSync("npm", args, { cwd, encoding: "utf8", env });
-		if (process.env.PI_CURSOR_TEST_EVIDENCE_DIR) {
+		if (process.env.PI_CURSOR_TEST_EVIDENCE_DIR !== undefined && process.env.PI_CURSOR_TEST_EVIDENCE_DIR !== "") {
 			writeRawTestEvidence(
 				process.env.PI_CURSOR_TEST_EVIDENCE_DIR,
 				`compat-command-${scenario ?? "pass"}.json`,
@@ -130,34 +131,42 @@ for (const scenario of [undefined, "build", "verify", "native", "forwarded"]) {
 		}
 		assert.equal(
 			result.status,
-			["build", "verify", "native"].includes(scenario) ? 1 : 0,
+			["build", "verify", "native"].includes(scenario ?? "") ? 1 : 0,
 			result.stderr + result.stdout,
 		);
 		const events = readFileSync(log, "utf8")
 			.trim()
 			.split("\n")
-			.map((line) => JSON.parse(line));
-		assert.equal(events[0].phase, "build");
+			.map((line) => {
+				/** @type {unknown} */
+				const event = JSON.parse(line);
+				assert.ok(event !== null && typeof event === "object" && "phase" in event);
+				return event;
+			});
+		assert.equal(events[0]?.phase, "build");
 		if (scenario === "build") {
 			assert.equal(events.length, 1);
 		} else {
-			assert.equal(events[1].phase, "verify");
+			assert.equal(events[1]?.phase, "verify");
 			if (scenario === "verify") {
 				assert.equal(events.length, 2);
 			} else {
 				assert.deepEqual(
 					events
 						.slice(2)
-						.map((event) => event.file)
-						.sort(),
-					[...files].sort(),
+						.map((event) => {
+							assert.ok("file" in event && typeof event.file === "string");
+							return event.file;
+						})
+						.sort((a, b) => a.localeCompare(b)),
+					[...files].sort((a, b) => a.localeCompare(b)),
 				);
 			}
 		}
 	});
 }
 
-test("qualification gives build, check:runtime and native contracts independent commands", async (t) => {
+await test("qualification gives build, check:runtime and native contracts independent commands", async (t) => {
 	const spawn = t.mock.method(childProcess, "spawn", () => {
 		const child = new EventEmitter();
 		queueMicrotask(() => child.emit("close", 0));
@@ -166,7 +175,9 @@ test("qualification gives build, check:runtime and native contracts independent 
 	const watchdog = t.mock.method(globalThis, "setTimeout", () => undefined);
 	syncBuiltinESMExports();
 	try {
-		await qualifySelectedHost((command, args) => runCompatibilityCommand(command, args, {}));
+		await qualifySelectedHost(async (command, args) => {
+			await runCompatibilityCommand(command, args, {});
+		});
 		assert.deepEqual(
 			spawn.mock.calls.map(({ arguments: [command, args] }) => [command, args]),
 			[
@@ -181,13 +192,13 @@ test("qualification gives build, check:runtime and native contracts independent 
 		);
 		for (const args of [["check:runtime"], ["run", "check:runtime:other"], ["run", "check:runtime", "--silent"]]) {
 			await runCompatibilityCommand("npm", args, {});
-			assert.equal(watchdog.mock.calls.at(-1).arguments[1], 180_000);
+			assert.equal(watchdog.mock.calls.at(-1)?.arguments[1], 180_000);
 		}
 		const count = watchdog.mock.callCount();
 		await runCompatibilityCommand("npm", ["run", "check:runtime"], { timeout: 0 });
 		assert.equal(watchdog.mock.callCount(), count);
 		await runCompatibilityCommand("npm", ["run", "check:runtime"], { timeout: 600_000 });
-		assert.equal(watchdog.mock.calls.at(-1).arguments[1], 600_000);
+		assert.equal(watchdog.mock.calls.at(-1)?.arguments[1], 600_000);
 	} finally {
 		spawn.mock.restore();
 		watchdog.mock.restore();
@@ -196,12 +207,12 @@ test("qualification gives build, check:runtime and native contracts independent 
 });
 
 for (const failingPhase of [0, 1, 2]) {
-	test(`qualification stops after failed phase ${failingPhase}`, async () => {
+	await test(`qualification stops after failed phase ${failingPhase}`, async () => {
 		const calls = [];
 		const failure = new Error("phase failed");
 		await assert.rejects(
 			() =>
-				qualifySelectedHost((command, args) => {
+				qualifySelectedHost(async (command, args) => {
 					calls.push([command, args]);
 					if (calls.length === failingPhase + 1) {
 						throw failure;
@@ -213,42 +224,47 @@ for (const failingPhase of [0, 1, 2]) {
 	});
 }
 
-test("the native phase entry propagates a child termination signal", { skip: process.platform === "win32" }, (t) => {
-	const cwd = mkdtempSync(join(tmpdir(), "compat-signal-"));
-	t.after(() => rmSync(cwd, { recursive: true, force: true }));
-	const entry = join(cwd, "native-entry.mjs"),
-		preload = join(cwd, "terminate-native.cjs");
-	writeFileSync(entry, readFileSync(new URL("../scripts/ci-compatibility-native.mjs", import.meta.url)));
-	writeFileSync(
-		join(cwd, "ci-compatibility-phases.mjs"),
-		readFileSync(new URL("../scripts/ci-compatibility-phases.mjs", import.meta.url)),
-	);
-	writeFileSync(preload, 'if (process.execArgv.includes("--test")) process.kill(process.pid, "SIGTERM");\n');
-	const env = { ...process.env, NODE_OPTIONS: `--require=${JSON.stringify(preload)}` };
-	delete env.NODE_TEST_CONTEXT;
-	const result = spawnSync(process.execPath, [entry], { cwd, env, encoding: "utf8" });
-	if (process.env.PI_CURSOR_TEST_EVIDENCE_DIR) {
-		writeRawTestEvidence(
-			process.env.PI_CURSOR_TEST_EVIDENCE_DIR,
-			"compat-command-signal.json",
-			JSON.stringify(
-				{
-					status: result.status,
-					signal: result.signal,
-					error: result.error?.message,
-					stdout: result.stdout,
-					stderr: result.stderr,
-				},
-				null,
-				2,
-			),
+await test(
+	"the native phase entry propagates a child termination signal",
+	{ skip: process.platform === "win32" },
+	(t) => {
+		const cwd = mkdtempSync(join(tmpdir(), "compat-signal-"));
+		t.after(() => rmSync(cwd, { recursive: true, force: true }));
+		const entry = join(cwd, "native-entry.mjs"),
+			preload = join(cwd, "terminate-native.cjs");
+		writeFileSync(entry, readFileSync(new URL("../scripts/ci-compatibility-native.mjs", import.meta.url)));
+		writeFileSync(
+			join(cwd, "ci-compatibility-phases.mjs"),
+			readFileSync(new URL("../scripts/ci-compatibility-phases.mjs", import.meta.url)),
 		);
-	}
-	assert.equal(result.signal, "SIGTERM", result.stderr + result.stdout);
-	assert.equal(result.status, null);
-});
+		writeFileSync(preload, 'if (process.execArgv.includes("--test")) process.kill(process.pid, "SIGTERM");\n');
+		/** @type {NodeJS.ProcessEnv} */
+		const env = { ...process.env, NODE_OPTIONS: `--require=${JSON.stringify(preload)}` };
+		delete env.NODE_TEST_CONTEXT;
+		const result = spawnSync(process.execPath, [entry], { cwd, env, encoding: "utf8" });
+		if (process.env.PI_CURSOR_TEST_EVIDENCE_DIR !== undefined && process.env.PI_CURSOR_TEST_EVIDENCE_DIR !== "") {
+			writeRawTestEvidence(
+				process.env.PI_CURSOR_TEST_EVIDENCE_DIR,
+				"compat-command-signal.json",
+				JSON.stringify(
+					{
+						status: result.status,
+						signal: result.signal,
+						error: result.error?.message,
+						stdout: result.stdout,
+						stderr: result.stderr,
+					},
+					null,
+					2,
+				),
+			);
+		}
+		assert.equal(result.signal, "SIGTERM", result.stderr + result.stdout);
+		assert.equal(result.status, null);
+	},
+);
 
-test(
+await test(
 	"POSIX watchdog stops npm-style descendants before workspace cleanup",
 	{ skip: process.platform === "win32" },
 	async () => {
@@ -260,12 +276,14 @@ test(
 			const parent = `require('node:child_process').spawn(process.execPath, ['-e', process.argv[1], process.argv[2], process.argv[3]], {stdio:'ignore'}); setInterval(() => {}, 1000)`;
 			const result = await runCompatibilityCommand(process.execPath, ["-e", parent, descendant, marker, ready], {
 				cwd,
-				encoding: "utf8",
 				timeout: 1000,
 			});
-			assert.equal(result.error?.code, "ETIMEDOUT");
+			assert.ok(result.error instanceof Error && "code" in result.error);
+			assert.equal(result.error.code, "ETIMEDOUT");
 			assert.equal(existsSync(ready), true, "the descendant must actually start before the watchdog fires");
-			await new Promise((resolve) => setTimeout(resolve, 1000));
+			await new Promise((resolve) => {
+				setTimeout(resolve, 1000);
+			});
 			assert.equal(existsSync(marker), false, "a descendant must not keep using the workspace after timeout");
 		} finally {
 			rmSync(cwd, { recursive: true, force: true });

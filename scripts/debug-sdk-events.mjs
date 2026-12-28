@@ -1,4 +1,11 @@
 #!/usr/bin/env node
+/** @import { SDKAgent, SettingSource } from "@cursor/sdk" */
+/** @import {
+	CursorDebugSdkEventsArgs,
+	CursorSdkEventDebugSummary,
+	CursorSdkEventJsonlSink,
+	CursorSdkEventTimingSnapshot,
+} from "./debug-sdk-events.d.mts" */
 /**
  * Maintainer-only Cursor SDK event capture probe.
  * Captures timestamped run.stream(), onDelta, and onStep surfaces for one run.
@@ -6,6 +13,7 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
 	apiKeySecretsFromProcess,
 	commonProbeFlags,
@@ -19,7 +27,7 @@ import { createScriptFail } from "./lib/cursor-script-fail.mjs";
 import { installCursorSdkOutputFilter, suppressCursorSdkOutput } from "./lib/cursor-sdk-output-filter.mjs";
 
 const require = createRequire(import.meta.url);
-const packageJson = require("../package.json");
+const root = fileURLToPath(new URL("..", import.meta.url));
 
 const ARTIFACTS = {
 	metadata: "metadata.json",
@@ -34,17 +42,47 @@ const ARTIFACTS = {
 const DEFAULT_MODEL = "grok-4.6";
 const RAW_ARTIFACT_WARNING =
 	"Raw artifact files may contain local paths, project text, tool args/results, or secrets from the workspace. Do not commit or share them.";
+/** @type {ReadonlySet<string>} */
+const VALID_SETTING_SOURCES = new Set(["project", "user", "team", "mdm", "plugins", "all"]);
 
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+function isRecord(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * @param {string} packagePath
+ * @returns {string}
+ */
+function readPackageVersion(packagePath) {
+	/** @type {unknown} */
+	const parsed = JSON.parse(readFileSync(packagePath, "utf8"));
+	return isRecord(parsed) && typeof parsed.version === "string" ? parsed.version : "unknown";
+}
+
+const packageVersion = readPackageVersion(join(root, "package.json"));
+
+/**
+ * @returns {string}
+ */
 function readSdkVersion() {
 	try {
 		const sdkEntry = require.resolve("@cursor/sdk");
 		const sdkPackagePath = join(dirname(sdkEntry), "../../package.json");
-		return JSON.parse(readFileSync(sdkPackagePath, "utf8")).version;
+		return readPackageVersion(sdkPackagePath);
 	} catch {
 		return "unknown";
 	}
 }
 
+/**
+ * @param {string} artifactDir
+ * @param {keyof typeof ARTIFACTS} name
+ * @returns {string}
+ */
 function artifactPath(artifactDir, name) {
 	return join(artifactDir, ARTIFACTS[name]);
 }
@@ -83,21 +121,30 @@ Safety:
     https://cursor.com/docs/sdk/typescript before drawing integration conclusions.`);
 }
 
+/** @type {(message: string, secrets?: string | string[]) => never} */
 const fail = createScriptFail("debug-sdk-events");
 
+/**
+ * @param {string[]} argv
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {CursorDebugSdkEventsArgs}
+ */
 export function parseDebugSdkEventsArgs(argv, env = process.env) {
 	const includeConversation = argv.includes("--include-conversation");
 	const filteredArgv = argv.filter((arg) => arg !== "--include-conversation");
-	const args = parseArgv(filteredArgv, {
-		defaults: {
-			cwd: process.cwd(),
-			model: DEFAULT_MODEL,
-			prompt: undefined,
-			out: undefined,
-			settingSources: defaultSettingSourcesFromEnv(env),
-			includeConversation,
-			apiKey: defaultApiKeyFromEnv(env),
-		},
+	/** @type {Omit<CursorDebugSdkEventsArgs, "help">} */
+	const defaults = {
+		cwd: process.cwd(),
+		model: DEFAULT_MODEL,
+		settingSources: defaultSettingSourcesFromEnv(env),
+		includeConversation,
+	};
+	const apiKey = defaultApiKeyFromEnv(env);
+	if (apiKey !== undefined) {
+		defaults.apiKey = apiKey;
+	}
+	return parseArgv(filteredArgv, {
+		defaults,
 		flags: {
 			cwd: commonProbeFlags.cwd,
 			model: commonProbeFlags.model,
@@ -108,25 +155,63 @@ export function parseDebugSdkEventsArgs(argv, env = process.env) {
 		},
 		fail,
 	});
-	return args;
 }
 
+/**
+ * @returns {string}
+ */
 function defaultOutDir() {
 	return defaultTimestampedDir("pi-cursor-sdk-sdk-events");
 }
 
+/**
+ * @param {unknown} value
+ * @returns {string}
+ */
 function eventType(value) {
-	if (value && typeof value === "object" && typeof value.type === "string") {
+	if (isRecord(value) && typeof value.type === "string") {
 		return value.type;
 	}
 	return "unknown";
 }
 
+/**
+ * @param {string} value
+ * @returns {value is SettingSource}
+ */
+function isSettingSource(value) {
+	return VALID_SETTING_SOURCES.has(value);
+}
+
+/**
+ * @param {readonly string[] | undefined} values
+ * @returns {SettingSource[] | undefined}
+ */
+function toSettingSources(values) {
+	if (values === undefined) {
+		return;
+	}
+	return values.filter(isSettingSource);
+}
+
+/**
+ * @returns {{
+ *   eventCount: number;
+ *   firstMs?: number | undefined;
+ *   lastMs?: number | undefined;
+ *   maxGapMs?: number | undefined;
+ *   record: (elapsedMs: number) => void;
+ *   snapshot: () => CursorSdkEventTimingSnapshot;
+ * }}
+ */
 export function createTimingTracker() {
 	return {
 		eventCount: 0,
+		/** @type {number | undefined} */
 		firstMs: undefined,
+		/** @type {number | undefined} */
 		lastMs: undefined,
+		/** @type {number | undefined} */
 		maxGapMs: undefined,
 		record(elapsedMs) {
 			if (this.eventCount === 0) {
@@ -138,16 +223,27 @@ export function createTimingTracker() {
 			this.lastMs = elapsedMs;
 		},
 		snapshot() {
-			return {
-				eventCount: this.eventCount,
-				firstMs: this.firstMs,
-				lastMs: this.lastMs,
-				maxGapMs: this.maxGapMs,
-			};
+			/** @type {CursorSdkEventTimingSnapshot} */
+			const snapshot = { eventCount: this.eventCount };
+			if (this.firstMs !== undefined) {
+				snapshot.firstMs = this.firstMs;
+			}
+			if (this.lastMs !== undefined) {
+				snapshot.lastMs = this.lastMs;
+			}
+			if (this.maxGapMs !== undefined) {
+				snapshot.maxGapMs = this.maxGapMs;
+			}
+			return snapshot;
 		},
 	};
 }
 
+/**
+ * @param {string} artifactDir
+ * @param {number} startedAt
+ * @returns {CursorSdkEventJsonlSink}
+ */
 export function createEventJsonlSink(artifactDir, startedAt) {
 	const paths = {
 		streamEvents: artifactPath(artifactDir, "streamEvents"),
@@ -157,6 +253,7 @@ export function createEventJsonlSink(artifactDir, startedAt) {
 	for (const path of Object.values(paths)) {
 		writeFileSync(path, "");
 	}
+	/** @type {{ stream: Record<string, number>; onDelta: Record<string, number>; onStep: Record<string, number> }} */
 	const counts = {
 		stream: {},
 		onDelta: {},
@@ -168,8 +265,16 @@ export function createEventJsonlSink(artifactDir, startedAt) {
 		onStep: createTimingTracker(),
 	};
 
+	/**
+	 * @param {"streamEvents" | "onDelta" | "onStep"} pathKey
+	 * @param {"stream" | "onDelta" | "onStep"} countKey
+	 * @param {"event" | "update" | "step"} recordKey
+	 * @param {unknown} value
+	 * @returns {Record<string, unknown>}
+	 */
 	function append(pathKey, countKey, recordKey, value) {
 		const elapsedMs = Date.now() - startedAt;
+		/** @type {Record<string, unknown>} */
 		const record = {
 			ts: new Date().toISOString(),
 			elapsedMs,
@@ -206,46 +311,83 @@ export function createEventJsonlSink(artifactDir, startedAt) {
 	};
 }
 
+/**
+ * @param {unknown} conversation
+ * @returns {{ turnCount: number } | Record<string, unknown> | string | undefined}
+ */
 function summarizeConversation(conversation) {
-	if (!conversation) {
-		return undefined;
+	if (conversation === undefined || conversation === null) {
+		return;
 	}
 	if (Array.isArray(conversation)) {
 		return { turnCount: conversation.length };
 	}
-	return conversation;
+	if (isRecord(conversation) || (typeof conversation === "string" && conversation.length > 0)) {
+		return conversation;
+	}
+	return;
 }
 
+/**
+ * @param {{
+ *   artifactDir: string;
+ *   counts: CursorSdkEventDebugSummary["counts"];
+ *   timing: CursorSdkEventDebugSummary["timing"];
+ *   waitResult?: { status: string; durationMs: number; result?: string | undefined } | undefined;
+ *   conversation?: unknown;
+ *   includeConversation: boolean;
+ * }} input
+ * @returns {CursorSdkEventDebugSummary}
+ */
 export function buildSummary({ artifactDir, counts, timing, waitResult, conversation, includeConversation }) {
-	return {
+	/** @type {CursorSdkEventDebugSummary["files"]} */
+	const files = {
+		metadata: artifactPath(artifactDir, "metadata"),
+		streamEvents: artifactPath(artifactDir, "streamEvents"),
+		onDelta: artifactPath(artifactDir, "onDelta"),
+		onStep: artifactPath(artifactDir, "onStep"),
+		waitResult: artifactPath(artifactDir, "waitResult"),
+	};
+	if (includeConversation) {
+		files.conversation = artifactPath(artifactDir, "conversation");
+	}
+	/** @type {CursorSdkEventDebugSummary} */
+	const summary = {
 		artifactDir,
-		files: {
-			metadata: artifactPath(artifactDir, "metadata"),
-			streamEvents: artifactPath(artifactDir, "streamEvents"),
-			onDelta: artifactPath(artifactDir, "onDelta"),
-			onStep: artifactPath(artifactDir, "onStep"),
-			waitResult: artifactPath(artifactDir, "waitResult"),
-			conversation: includeConversation ? artifactPath(artifactDir, "conversation") : undefined,
-		},
+		files,
 		counts,
 		timing,
-		wait: waitResult
-			? {
-					status: waitResult.status,
-					durationMs: waitResult.durationMs,
-					hasResultText: Boolean(waitResult.result?.trim()),
-				}
-			: undefined,
-		conversation: summarizeConversation(conversation),
 		warnings: [RAW_ARTIFACT_WARNING],
 	};
+	if (waitResult !== undefined) {
+		summary.wait = {
+			status: waitResult.status,
+			durationMs: waitResult.durationMs,
+			hasResultText: waitResult.result !== undefined && waitResult.result.trim() !== "",
+		};
+	}
+	const summarizedConversation = summarizeConversation(conversation);
+	if (summarizedConversation !== undefined) {
+		summary.conversation = summarizedConversation;
+	}
+	return summary;
 }
 
+/**
+ * @param {CursorSdkEventDebugSummary} summary
+ * @returns {void}
+ */
 function printStdoutSummary(summary) {
 	console.log(JSON.stringify(summary, null, 2));
 }
 
-async function captureEvents(args) {
+/**
+ * @param {CursorDebugSdkEventsArgs} args
+ * @param {string} prompt
+ * @param {string} apiKey
+ * @returns {Promise<void>}
+ */
+async function captureEvents(args, prompt, apiKey) {
 	const artifactDir = args.out ?? defaultOutDir();
 	mkdirSync(artifactDir, { recursive: true });
 	const startedAt = Date.now();
@@ -254,8 +396,8 @@ async function captureEvents(args) {
 		cwd: args.cwd,
 		model: args.model,
 		settingSources: args.settingSources ?? null,
-		prompt: args.prompt,
-		packageVersion: packageJson.version,
+		prompt,
+		packageVersion,
 		sdkVersion: readSdkVersion(),
 		includeConversation: args.includeConversation,
 		warnings: [RAW_ARTIFACT_WARNING],
@@ -264,23 +406,30 @@ async function captureEvents(args) {
 
 	const restoreOutputFilter = installCursorSdkOutputFilter();
 	const eventSink = createEventJsonlSink(artifactDir, startedAt);
+	/** @type {SDKAgent | undefined} */
 	let agent;
 	try {
 		const { Agent } = await suppressCursorSdkOutput(() => import("@cursor/sdk"));
+		const settingSources = toSettingSources(args.settingSources);
 		agent = await suppressCursorSdkOutput(() =>
 			Agent.create({
-				apiKey: args.apiKey,
+				apiKey,
 				model: { id: args.model },
-				local: args.settingSources ? { cwd: args.cwd, settingSources: args.settingSources } : { cwd: args.cwd },
+				local: settingSources !== undefined ? { cwd: args.cwd, settingSources } : { cwd: args.cwd },
 			}),
 		);
+		const activeAgent = agent;
 
 		const run = await suppressCursorSdkOutput(() =>
-			agent.send(
-				{ text: args.prompt },
+			activeAgent.send(
+				{ text: prompt },
 				{
-					onDelta: ({ update }) => eventSink.appendDelta(update),
-					onStep: ({ step }) => eventSink.appendStep(step),
+					onDelta: ({ update }) => {
+						eventSink.appendDelta(update);
+					},
+					onStep: ({ step }) => {
+						eventSink.appendStep(step);
+					},
 				},
 			),
 		);
@@ -294,6 +443,7 @@ async function captureEvents(args) {
 		const waitResult = await suppressCursorSdkOutput(() => run.wait());
 		writeFileSync(artifactPath(artifactDir, "waitResult"), `${JSON.stringify(waitResult, null, 2)}\n`);
 
+		/** @type {unknown} */
 		let conversation;
 		if (args.includeConversation) {
 			if (run.supports("conversation")) {
@@ -310,7 +460,11 @@ async function captureEvents(args) {
 		const summary = buildSummary({
 			artifactDir,
 			...eventSink.getSummaryState(),
-			waitResult,
+			waitResult: {
+				status: waitResult.status,
+				durationMs: waitResult.durationMs ?? Date.now() - startedAt,
+				...(waitResult.result !== undefined ? { result: waitResult.result } : {}),
+			},
 			conversation,
 			includeConversation: args.includeConversation,
 		});
@@ -318,7 +472,7 @@ async function captureEvents(args) {
 		printStdoutSummary(summary);
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
-		fail(message, [args.apiKey]);
+		fail(message, [apiKey]);
 	} finally {
 		await eventSink.close().catch(() => undefined);
 		try {
@@ -329,22 +483,32 @@ async function captureEvents(args) {
 	}
 }
 
+/**
+ * @param {string[]} [argv]
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {Promise<void>}
+ */
 async function main(argv = process.argv.slice(2), env = process.env) {
 	const args = parseDebugSdkEventsArgs(argv, env);
 	if (args.help) {
 		printHelp();
 		process.exit(0);
 	}
-	if (!args.prompt?.trim()) {
+	const prompt = args.prompt;
+	if (prompt === undefined || prompt.trim() === "") {
 		fail("--prompt is required");
 	}
-	args.apiKey = requireApiKey(args, env, fail);
-	await captureEvents(args);
+	const apiKey = requireApiKey(args, env, fail);
+	args.apiKey = apiKey;
+	await captureEvents(args, prompt, apiKey);
 }
 
 if (import.meta.main) {
-	main().catch((error) => {
+	main().catch((/** @type {unknown} */ error) => {
 		const message = error instanceof Error ? error.message : String(error);
-		fail(message, apiKeySecretsFromProcess());
+		fail(
+			message,
+			apiKeySecretsFromProcess().filter((secret) => secret !== undefined),
+		);
 	});
 }

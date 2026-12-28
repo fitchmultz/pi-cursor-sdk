@@ -48,21 +48,23 @@ export interface CursorSdkEventDebugTurnAllocation {
 const sessionDebugStates = new Map<string, CursorSdkEventDebugSessionState>();
 
 function sanitizePathSegment(value: string): string {
-	return value.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "session";
+	const cleaned = value.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
+	return cleaned.length > 0 ? cleaned : "session";
 }
 
 export function slugSessionKey(scopeKey: string): string {
 	if (scopeKey === ANONYMOUS_SESSION_SCOPE_KEY) {
 		return `anonymous-${process.pid}`;
 	}
-	const fileBase = sanitizePathSegment(basename(scopeKey).replace(/\.jsonl?$/i, "") || "session");
+	const stripped = basename(scopeKey).replace(/\.jsonl?$/i, "");
+	const fileBase = sanitizePathSegment(stripped.length > 0 ? stripped : "session");
 	const hash = sha256("sha256", scopeKey, "hex").slice(0, 8);
 	return `${fileBase}-${hash}`;
 }
 
 function resolvePinnedRunArtifactDir(runDirOverride: string | undefined): string | undefined {
 	const trimmed = runDirOverride?.trim();
-	if (!trimmed) {
+	if (trimmed === undefined || trimmed.length === 0) {
 		return undefined;
 	}
 	const dir = resolve(trimmed);
@@ -92,7 +94,7 @@ function maxTurnFromManifest(manifest: CursorSdkEventDebugSessionManifest | unde
 
 function resolveSessionDebugDir(cwd: string, env: Record<string, string | undefined>, scopeKey: string): string {
 	const pinned = env[CURSOR_SDK_EVENT_DEBUG_SESSION_DIR_ENV]?.trim();
-	if (pinned) {
+	if (pinned !== undefined && pinned.length > 0) {
 		return resolve(pinned);
 	}
 	return join(resolveCursorSdkEventDebugBaseDir(cwd, env), "sessions", slugSessionKey(scopeKey));
@@ -104,7 +106,7 @@ export function allocateCursorSdkEventDebugTurn(
 	scope: CursorTurnScope = getCursorSessionScopeSnapshot(),
 ): CursorSdkEventDebugTurnAllocation {
 	const pinnedRunDir = resolvePinnedRunArtifactDir(env[CURSOR_SDK_EVENT_DEBUG_RUN_DIR_ENV]);
-	if (pinnedRunDir) {
+	if (pinnedRunDir !== undefined && pinnedRunDir.length > 0) {
 		return { artifactDir: pinnedRunDir, pinnedRun: true };
 	}
 

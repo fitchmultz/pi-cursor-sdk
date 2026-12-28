@@ -15,12 +15,13 @@ import {
 	type RegisteredTool,
 	mockCreatedAgent,
 	asMockCursorRun,
+	asMockSdkAgent,
 	deferredRunWait,
 	emitCompletedSdkToolCall,
 } from "./helpers/cursor-provider-harness.js";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import type { SDKAgent } from "@cursor/sdk";
+import type { Run } from "@cursor/sdk";
 import { cursorLiveRuns, drainCursorLiveRunTurn } from "../src/cursor-provider-live-run-drain.js";
 import type { CursorPiToolBridgeRun } from "../src/cursor-pi-tool-bridge.js";
 import { makeAssistantMessage } from "./helpers/pi-harness.js";
@@ -39,83 +40,85 @@ describe("streamCursor native replay live run: tool coalescing", () => {
 
 			const run = deferredRunWait();
 			let siblingFinished = false;
-			const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-				if (mixedBatch) {
-					emitCompletedSdkToolCall(opts.onDelta, {
-						callId: "earlier",
-						modelCallId: "model-call-earlier",
-						name: "read",
-						args: { path: "first.md" },
-						value: { content: "# First" },
-					});
-					opts.onDelta({
-						update: {
-							type: "model-call-completed",
+			const mockSend = vi
+				.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+				.mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+					if (mixedBatch) {
+						emitCompletedSdkToolCall(opts.onDelta, {
+							callId: "earlier",
 							modelCallId: "model-call-earlier",
-							usage: { inputTokens: 10_000, outputTokens: 50, cacheReadTokens: 9_000, cacheWriteTokens: 0 },
-						},
-					});
-				}
-				opts.onDelta({
-					update: {
-						type: "tool-call-started",
-						callId: "c1",
-						modelCallId: "model-call-parallel",
-						toolCall: { name: "read", args: { path: "size.md" } },
-					},
-				});
-				opts.onDelta({
-					update: {
-						type: "tool-call-started",
-						callId: "c2",
-						modelCallId: "model-call-parallel",
-						toolCall: { name: "bash", args: { command: "az keyvault show" } },
-					},
-				});
-				opts.onDelta({
-					update: {
-						type: "tool-call-completed",
-						callId: "c1",
-						modelCallId: "model-call-parallel",
-						toolCall: {
 							name: "read",
-							args: { path: "size.md" },
-							result: { status: "success", value: { content: "# Size" } },
-						},
-					},
-				});
-				setTimeout(() => {
+							args: { path: "first.md" },
+							value: { content: "# First" },
+						});
+						opts.onDelta({
+							update: {
+								type: "model-call-completed",
+								modelCallId: "model-call-earlier",
+								usage: { inputTokens: 10_000, outputTokens: 50, cacheReadTokens: 9_000, cacheWriteTokens: 0 },
+							},
+						});
+					}
 					opts.onDelta({
 						update: {
-							type: "shell-output-delta",
-							event: { case: "stdout", value: { data: '{"softDelete":true}\n' } },
+							type: "tool-call-started",
+							callId: "c1",
+							modelCallId: "model-call-parallel",
+							toolCall: { name: "read", args: { path: "size.md" } },
 						},
 					});
-				}, 300);
-				setTimeout(() => {
-					siblingFinished = true;
+					opts.onDelta({
+						update: {
+							type: "tool-call-started",
+							callId: "c2",
+							modelCallId: "model-call-parallel",
+							toolCall: { name: "bash", args: { command: "az keyvault show" } },
+						},
+					});
 					opts.onDelta({
 						update: {
 							type: "tool-call-completed",
-							callId: "c2",
+							callId: "c1",
 							modelCallId: "model-call-parallel",
 							toolCall: {
-								name: "bash",
-								args: { command: "az keyvault show" },
-								result: { status: "success", value: { stdout: '{"softDelete":true}\n', stderr: "", exitCode: 0 } },
+								name: "read",
+								args: { path: "size.md" },
+								result: { status: "success", value: { content: "# Size" } },
 							},
 						},
 					});
-					opts.onDelta({
-						update: {
-							type: "model-call-completed",
-							modelCallId: "model-call-parallel",
-							usage: { inputTokens: 51_047, outputTokens: 612, cacheReadTokens: 47_234, cacheWriteTokens: 0 },
-						},
-					});
-				}, 900);
-				return asMockCursorRun({ id: "run-parallel", agentId: "agent-1", status: "running", wait: run.wait });
-			});
+					setTimeout(() => {
+						opts.onDelta({
+							update: {
+								type: "shell-output-delta",
+								event: { case: "stdout", value: { data: '{"softDelete":true}\n' } },
+							},
+						});
+					}, 300);
+					setTimeout(() => {
+						siblingFinished = true;
+						opts.onDelta({
+							update: {
+								type: "tool-call-completed",
+								callId: "c2",
+								modelCallId: "model-call-parallel",
+								toolCall: {
+									name: "bash",
+									args: { command: "az keyvault show" },
+									result: { status: "success", value: { stdout: '{"softDelete":true}\n', stderr: "", exitCode: 0 } },
+								},
+							},
+						});
+						opts.onDelta({
+							update: {
+								type: "model-call-completed",
+								modelCallId: "model-call-parallel",
+								usage: { inputTokens: 51_047, outputTokens: 612, cacheReadTokens: 47_234, cacheWriteTokens: 0 },
+							},
+						});
+					}, 900);
+					return asMockCursorRun({ id: "run-parallel", agentId: "agent-1", status: "running", wait: run.wait });
+				});
 			mockCreatedAgent({ send: mockSend });
 
 			try {
@@ -159,46 +162,48 @@ describe("streamCursor native replay live run: tool coalescing", () => {
 		await registerNativeToolDisplayForTest(registeredTools);
 
 		const run = deferredRunWait();
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({
-				update: {
-					type: "tool-call-started",
-					callId: "c1",
-					modelCallId: "model-orphan",
-					toolCall: { name: "read", args: { path: "README.md" } },
-				},
-			});
-			opts.onDelta({
-				update: {
-					type: "tool-call-started",
-					callId: "c2-orphan",
-					modelCallId: "model-orphan",
-					toolCall: { name: "read", args: { path: "missing.md" } },
-				},
-			});
-			opts.onDelta({
-				update: {
-					type: "tool-call-completed",
-					callId: "c1",
-					modelCallId: "model-orphan",
-					toolCall: {
-						name: "read",
-						args: { path: "README.md" },
-						result: { status: "success", value: { content: "ok" } },
-					},
-				},
-			});
-			setTimeout(() => {
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
 				opts.onDelta({
 					update: {
-						type: "model-call-completed",
+						type: "tool-call-started",
+						callId: "c1",
 						modelCallId: "model-orphan",
-						usage: { inputTokens: 20_000, outputTokens: 50, cacheReadTokens: 18_500, cacheWriteTokens: 0 },
+						toolCall: { name: "read", args: { path: "README.md" } },
 					},
 				});
-			}, 250);
-			return asMockCursorRun({ id: "run-orphan", agentId: "agent-1", status: "running", wait: run.wait });
-		});
+				opts.onDelta({
+					update: {
+						type: "tool-call-started",
+						callId: "c2-orphan",
+						modelCallId: "model-orphan",
+						toolCall: { name: "read", args: { path: "missing.md" } },
+					},
+				});
+				opts.onDelta({
+					update: {
+						type: "tool-call-completed",
+						callId: "c1",
+						modelCallId: "model-orphan",
+						toolCall: {
+							name: "read",
+							args: { path: "README.md" },
+							result: { status: "success", value: { content: "ok" } },
+						},
+					},
+				});
+				setTimeout(() => {
+					opts.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: "model-orphan",
+							usage: { inputTokens: 20_000, outputTokens: 50, cacheReadTokens: 18_500, cacheWriteTokens: 0 },
+						},
+					});
+				}, 250);
+				return asMockCursorRun({ id: "run-orphan", agentId: "agent-1", status: "running", wait: run.wait });
+			});
 		mockCreatedAgent({ send: mockSend });
 
 		try {
@@ -221,52 +226,54 @@ describe("streamCursor native replay live run: tool coalescing", () => {
 		await registerNativeToolDisplayForTest(registeredTools);
 
 		const run = deferredRunWait();
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			emitCompletedSdkToolCall(opts.onDelta, {
-				callId: "c1",
-				modelCallId: "model-late-sibling",
-				name: "read",
-				args: { path: "first.md" },
-				value: { content: "# First" },
-			});
-			// The 75 ms initial settle window has elapsed; fire inside the 125 ms usage wait (75–200 ms).
-			setTimeout(() => {
-				opts.onDelta({
-					update: {
-						type: "tool-call-started",
-						callId: "c2",
-						modelCallId: "model-late-sibling",
-						toolCall: { name: "bash", args: { command: "echo second" } },
-					},
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+				emitCompletedSdkToolCall(opts.onDelta, {
+					callId: "c1",
+					modelCallId: "model-late-sibling",
+					name: "read",
+					args: { path: "first.md" },
+					value: { content: "# First" },
 				});
-				opts.onDelta({
-					update: {
-						type: "shell-output-delta",
-						event: { case: "stdout", value: { data: "second\n" } },
-					},
-				});
-				opts.onDelta({
-					update: {
-						type: "tool-call-completed",
-						callId: "c2",
-						modelCallId: "model-late-sibling",
-						toolCall: {
-							name: "bash",
-							args: { command: "echo second" },
-							result: { status: "success", value: { stdout: "second\n", stderr: "", exitCode: 0 } },
+				// The 75 ms initial settle window has elapsed; fire inside the 125 ms usage wait (75–200 ms).
+				setTimeout(() => {
+					opts.onDelta({
+						update: {
+							type: "tool-call-started",
+							callId: "c2",
+							modelCallId: "model-late-sibling",
+							toolCall: { name: "bash", args: { command: "echo second" } },
 						},
-					},
-				});
-				opts.onDelta({
-					update: {
-						type: "model-call-completed",
-						modelCallId: "model-late-sibling",
-						usage: { inputTokens: 32_000, outputTokens: 90, cacheReadTokens: 30_500, cacheWriteTokens: 0 },
-					},
-				});
-			}, 180);
-			return asMockCursorRun({ id: "run-late-sibling", agentId: "agent-1", status: "running", wait: run.wait });
-		});
+					});
+					opts.onDelta({
+						update: {
+							type: "shell-output-delta",
+							event: { case: "stdout", value: { data: "second\n" } },
+						},
+					});
+					opts.onDelta({
+						update: {
+							type: "tool-call-completed",
+							callId: "c2",
+							modelCallId: "model-late-sibling",
+							toolCall: {
+								name: "bash",
+								args: { command: "echo second" },
+								result: { status: "success", value: { stdout: "second\n", stderr: "", exitCode: 0 } },
+							},
+						},
+					});
+					opts.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: "model-late-sibling",
+							usage: { inputTokens: 32_000, outputTokens: 90, cacheReadTokens: 30_500, cacheWriteTokens: 0 },
+						},
+					});
+				}, 180);
+				return asMockCursorRun({ id: "run-late-sibling", agentId: "agent-1", status: "running", wait: run.wait });
+			});
 		mockCreatedAgent({ send: mockSend });
 
 		try {
@@ -297,50 +304,52 @@ describe("streamCursor native replay live run: tool coalescing", () => {
 
 		const controller = new AbortController();
 		const run = deferredRunWait();
-		const cancelRun = vi.fn().mockResolvedValue(undefined);
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({
-				update: {
-					type: "tool-call-started",
-					callId: "c1",
-					modelCallId: "model-abort-race",
-					toolCall: { name: "read", args: { path: "a.md" } },
-				},
-			});
-			opts.onDelta({
-				update: {
-					type: "tool-call-started",
-					callId: "c2",
-					modelCallId: "model-abort-race",
-					toolCall: { name: "read", args: { path: "b.md" } },
-				},
-			});
-			opts.onDelta({
-				update: {
-					type: "tool-call-completed",
-					callId: "c1",
-					modelCallId: "model-abort-race",
-					toolCall: { name: "read", args: { path: "a.md" }, result: { status: "success", value: { content: "a" } } },
-				},
-			});
-			setTimeout(() => {
+		const cancelRun = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
 				opts.onDelta({
 					update: {
-						type: "model-call-completed",
+						type: "tool-call-started",
+						callId: "c1",
 						modelCallId: "model-abort-race",
-						usage: { inputTokens: 20_000, outputTokens: 40, cacheReadTokens: 19_000, cacheWriteTokens: 0 },
+						toolCall: { name: "read", args: { path: "a.md" } },
 					},
 				});
-				controller.abort();
-			}, 250);
-			return asMockCursorRun({
-				id: "run-abort-race",
-				agentId: "agent-1",
-				status: "running",
-				wait: run.wait,
-				cancel: cancelRun,
+				opts.onDelta({
+					update: {
+						type: "tool-call-started",
+						callId: "c2",
+						modelCallId: "model-abort-race",
+						toolCall: { name: "read", args: { path: "b.md" } },
+					},
+				});
+				opts.onDelta({
+					update: {
+						type: "tool-call-completed",
+						callId: "c1",
+						modelCallId: "model-abort-race",
+						toolCall: { name: "read", args: { path: "a.md" }, result: { status: "success", value: { content: "a" } } },
+					},
+				});
+				setTimeout(() => {
+					opts.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: "model-abort-race",
+							usage: { inputTokens: 20_000, outputTokens: 40, cacheReadTokens: 19_000, cacheWriteTokens: 0 },
+						},
+					});
+					controller.abort();
+				}, 250);
+				return asMockCursorRun({
+					id: "run-abort-race",
+					agentId: "agent-1",
+					status: "running",
+					wait: run.wait,
+					cancel: cancelRun,
+				});
 			});
-		});
 		mockCreatedAgent({ send: mockSend });
 
 		const eventsPromise = collectEvents(
@@ -362,23 +371,25 @@ describe("streamCursor native replay live run: tool coalescing", () => {
 
 		const run = deferredRunWait();
 		mockCreatedAgent({
-			send: vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-				emitCompletedSdkToolCall(opts.onDelta, {
-					callId: "c1",
-					modelCallId: "model-settle-once",
-					name: "read",
-					args: { path: "one.md" },
-					value: { content: "# One" },
-				});
-				opts.onDelta({
-					update: {
-						type: "model-call-completed",
+			send: vi
+				.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+				.mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+					emitCompletedSdkToolCall(opts.onDelta, {
+						callId: "c1",
 						modelCallId: "model-settle-once",
-						usage: { inputTokens: 100, outputTokens: 10, cacheReadTokens: 50, cacheWriteTokens: 0 },
-					},
-				});
-				return asMockCursorRun({ id: "run-settle-once", agentId: "agent-1", status: "running", wait: run.wait });
-			}),
+						name: "read",
+						args: { path: "one.md" },
+						value: { content: "# One" },
+					});
+					opts.onDelta({
+						update: {
+							type: "model-call-completed",
+							modelCallId: "model-settle-once",
+							usage: { inputTokens: 100, outputTokens: 10, cacheReadTokens: 50, cacheWriteTokens: 0 },
+						},
+					});
+					return asMockCursorRun({ id: "run-settle-once", agentId: "agent-1", status: "running", wait: run.wait });
+				}),
 		});
 
 		try {
@@ -399,26 +410,28 @@ describe("streamCursor native replay live run: tool coalescing", () => {
 
 		const fastRun = deferredRunWait();
 		mockCreatedAgent({
-			send: vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-				emitCompletedSdkToolCall(opts.onDelta, {
-					callId: "c-fast",
-					modelCallId: "model-fast-wake",
-					name: "read",
-					args: { path: "fast.md" },
-					value: { content: "# Fast" },
-				});
-				// Inside the 125 ms usage wait that follows the single 75 ms initial settle window (75–200 ms).
-				setTimeout(() => {
-					opts.onDelta({
-						update: {
-							type: "model-call-completed",
-							modelCallId: "model-fast-wake",
-							usage: { inputTokens: 20_000, outputTokens: 50, cacheReadTokens: 19_000, cacheWriteTokens: 0 },
-						},
+			send: vi
+				.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+				.mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+					emitCompletedSdkToolCall(opts.onDelta, {
+						callId: "c-fast",
+						modelCallId: "model-fast-wake",
+						name: "read",
+						args: { path: "fast.md" },
+						value: { content: "# Fast" },
 					});
-				}, 157);
-				return asMockCursorRun({ id: "run-fast-wake", agentId: "agent-1", status: "running", wait: fastRun.wait });
-			}),
+					// Inside the 125 ms usage wait that follows the single 75 ms initial settle window (75–200 ms).
+					setTimeout(() => {
+						opts.onDelta({
+							update: {
+								type: "model-call-completed",
+								modelCallId: "model-fast-wake",
+								usage: { inputTokens: 20_000, outputTokens: 50, cacheReadTokens: 19_000, cacheWriteTokens: 0 },
+							},
+						});
+					}, 157);
+					return asMockCursorRun({ id: "run-fast-wake", agentId: "agent-1", status: "running", wait: fastRun.wait });
+				}),
 		});
 
 		try {
@@ -451,7 +464,7 @@ describe("streamCursor native replay live run: tool coalescing", () => {
 		};
 		const bridgeLiveRun = cursorLiveRuns.start({
 			id: "run-bridge-wake",
-			agent: {} as SDKAgent,
+			agent: asMockSdkAgent({}),
 			bridgeRun,
 			promptInputTokens: 50,
 		});
@@ -496,53 +509,55 @@ describe("streamCursor native replay live run: tool coalescing", () => {
 
 		const siblingRun = deferredRunWait();
 		mockCreatedAgent({
-			send: vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-				emitCompletedSdkToolCall(opts.onDelta, {
-					callId: "c1",
-					modelCallId: "model-midwait-sibling",
-					name: "read",
-					args: { path: "first.md" },
-					value: { content: "# First" },
-				});
-				// Sibling starts inside the 125 ms usage wait, then completes well past 75 + 125 = 200 ms.
-				setTimeout(() => {
-					opts.onDelta({
-						update: {
-							type: "tool-call-started",
-							callId: "c2",
-							modelCallId: "model-midwait-sibling",
-							toolCall: { name: "bash", args: { command: "echo slow" } },
-						},
+			send: vi
+				.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+				.mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+					emitCompletedSdkToolCall(opts.onDelta, {
+						callId: "c1",
+						modelCallId: "model-midwait-sibling",
+						name: "read",
+						args: { path: "first.md" },
+						value: { content: "# First" },
 					});
-				}, 180);
-				setTimeout(() => {
-					opts.onDelta({
-						update: {
-							type: "tool-call-completed",
-							callId: "c2",
-							modelCallId: "model-midwait-sibling",
-							toolCall: {
-								name: "bash",
-								args: { command: "echo slow" },
-								result: { status: "success", value: { stdout: "slow\n", stderr: "", exitCode: 0 } },
+					// Sibling starts inside the 125 ms usage wait, then completes well past 75 + 125 = 200 ms.
+					setTimeout(() => {
+						opts.onDelta({
+							update: {
+								type: "tool-call-started",
+								callId: "c2",
+								modelCallId: "model-midwait-sibling",
+								toolCall: { name: "bash", args: { command: "echo slow" } },
 							},
-						},
+						});
+					}, 180);
+					setTimeout(() => {
+						opts.onDelta({
+							update: {
+								type: "tool-call-completed",
+								callId: "c2",
+								modelCallId: "model-midwait-sibling",
+								toolCall: {
+									name: "bash",
+									args: { command: "echo slow" },
+									result: { status: "success", value: { stdout: "slow\n", stderr: "", exitCode: 0 } },
+								},
+							},
+						});
+						opts.onDelta({
+							update: {
+								type: "model-call-completed",
+								modelCallId: "model-midwait-sibling",
+								usage: { inputTokens: 30_000, outputTokens: 80, cacheReadTokens: 28_500, cacheWriteTokens: 0 },
+							},
+						});
+					}, 420);
+					return asMockCursorRun({
+						id: "run-midwait-sibling",
+						agentId: "agent-1",
+						status: "running",
+						wait: siblingRun.wait,
 					});
-					opts.onDelta({
-						update: {
-							type: "model-call-completed",
-							modelCallId: "model-midwait-sibling",
-							usage: { inputTokens: 30_000, outputTokens: 80, cacheReadTokens: 28_500, cacheWriteTokens: 0 },
-						},
-					});
-				}, 420);
-				return asMockCursorRun({
-					id: "run-midwait-sibling",
-					agentId: "agent-1",
-					status: "running",
-					wait: siblingRun.wait,
-				});
-			}),
+				}),
 		});
 
 		try {

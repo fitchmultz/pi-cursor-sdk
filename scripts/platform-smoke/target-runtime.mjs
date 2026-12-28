@@ -14,6 +14,13 @@ import { scanArtifacts, writeCommand, writeExitCode, writeManifest, writeSummary
 import { runAssertions } from "./assertions.mjs";
 import { runOnLease, stopLease, warmupLease } from "./crabbox-runner.mjs";
 
+import { isRecord, parseJson } from "./jsonl-text.mjs";
+/** @import {CommandResult,CrabboxConfig,RunOptions} from "./crabbox-runner.mjs" */
+/** @typedef {{leaseId:string,livePrepDir?:string,sync?:boolean,runId?:string}} LeaseSession */
+/**
+ * @param {string} id
+ * @param {ReturnType<typeof import("./artifacts.mjs").extractPlatformArtifactBundle>} bundle
+ */
 export function bundleExtractedCheck(id, bundle) {
 	const structuredViolations =
 		bundle.extraction === "committed"
@@ -30,6 +37,12 @@ export function bundleExtractedCheck(id, bundle) {
 	};
 }
 
+/**
+ * @param {string} suiteDir
+ * @param {import("./assertions.mjs").Check[]} checks
+ * @param {object} summaryData
+ * @param {string[]} expectedFiles
+ */
 export function finalizeSuiteArtifacts(suiteDir, checks, summaryData, expectedFiles) {
 	const malformed = scanArtifacts(suiteDir).filter(({ violation }) => isStructuredArtifactViolation(violation));
 	const allChecks = [
@@ -61,11 +74,21 @@ export function finalizeSuiteArtifacts(suiteDir, checks, summaryData, expectedFi
 	return { assertions: finalAssertions, manifest: finalManifest };
 }
 
+/**
+ * @param {string} path
+ * @param {unknown} content
+ */
 export function writeRedactedFile(path, content) {
 	writeFileSync(path, redactSecrets(content ?? ""));
 }
 
 /** Writes a suite run's redacted stdout and stderr, its timing and its exit code to suiteDir, in that order. */
+/**
+ * @param {string} suiteDir
+ * @param {CommandResult} result
+ * @param {number} startedAt
+ * @param {number} elapsed
+ */
 export function writeSuiteRunArtifacts(suiteDir, result, startedAt, elapsed) {
 	writeRedactedFile(resolve(suiteDir, "crabbox.stdout.txt"), result.stdout);
 	writeRedactedFile(resolve(suiteDir, "crabbox.stderr.txt"), result.stderr);
@@ -85,15 +108,20 @@ export function writeSuiteRunArtifacts(suiteDir, result, startedAt, elapsed) {
 	writeExitCode(suiteDir, result.code, result.signal);
 }
 
+/**
+ * @param {string} suiteDir
+ * @param {CommandResult} stopResult
+ */
 export function writeStopLeaseArtifacts(suiteDir, stopResult) {
-	writeRedactedFile(resolve(suiteDir, "crabbox.stop.stdout.txt"), stopResult.stdout ?? "");
-	writeRedactedFile(resolve(suiteDir, "crabbox.stop.stderr.txt"), stopResult.stderr ?? "");
+	writeRedactedFile(resolve(suiteDir, "crabbox.stop.stdout.txt"), stopResult.stdout);
+	writeRedactedFile(resolve(suiteDir, "crabbox.stop.stderr.txt"), stopResult.stderr);
 	writeFileSync(
 		resolve(suiteDir, "crabbox.stop.exit-code.txt"),
 		`code=${stopResult.code}\nsignal=${stopResult.signal ?? "none"}\n`,
 	);
 }
 
+/** @param {CommandResult|undefined} stopResult */
 export function stopLeaseCheck(stopResult) {
 	return {
 		id: "lease-stop",
@@ -102,6 +130,7 @@ export function stopLeaseCheck(stopResult) {
 	};
 }
 
+/** @param {unknown} error */
 function errorMessage(error) {
 	return error instanceof Error ? error.message : String(error);
 }
@@ -110,6 +139,12 @@ function errorMessage(error) {
  * Stops an owned lease once and records the stop result with `record`. If recording throws, the
  * thrown error gives the stop's exit code and signal, with the write error as its cause.
  * Returns the stop result.
+ */
+/**
+ * @param {string} targetName
+ * @param {string} leaseId
+ * @param {CrabboxConfig} config
+ * @param {(result:CommandResult)=>void} record
  */
 export async function stopOwnedLease(targetName, leaseId, config, record) {
 	console.log(`  stopping lease ${leaseId}...`);
@@ -129,6 +164,11 @@ export async function stopOwnedLease(targetName, leaseId, config, record) {
  * Stops an owned lease with `stop` after its suite threw, and returns the error to throw: the suite
  * error unchanged, or a SuppressedError carrying the cleanup failure (`error`) and the suite error
  * (`suppressed`) when the stop fails or recording it throws.
+ */
+/**
+ * @param {unknown} suiteError
+ * @param {string} leaseId
+ * @param {()=>Promise<CommandResult>} stop
  */
 export async function stopAfterSuiteError(suiteError, leaseId, stop) {
 	try {
@@ -150,6 +190,12 @@ export async function stopAfterSuiteError(suiteError, leaseId, stop) {
  * Returns `{ ok: false, warmupFailure }` (a failed suite result) or `{ ok: true, value, stopResult }`;
  * only an owned lease has a stopResult.
  */
+/**
+ * @template T
+ * @param {{config:CrabboxConfig,targetName:string,suiteName:string,suiteDir:string,slug:string,leaseSession?:LeaseSession|undefined}} options
+ * @param {(lease:LeaseSession)=>Promise<T>} useLease
+ * @returns {Promise<{ok:false,warmupFailure:ReturnType<typeof failWarmup>} | {ok:true,value:T,stopResult?:CommandResult}>}
+ */
 export async function withTargetLease({ config, targetName, suiteName, suiteDir, slug, leaseSession }, useLease) {
 	if (leaseSession) {
 		return { ok: true, value: await useLease(leaseSession) };
@@ -161,32 +207,51 @@ export async function withTargetLease({ config, targetName, suiteName, suiteDir,
 	}
 	const stop = () =>
 		stopOwnedLease(targetName, lease.leaseId, config, (stopResult) => writeStopLeaseArtifacts(suiteDir, stopResult));
+	/** @type {T} */
 	let value;
 	try {
 		config.signal?.throwIfAborted();
 		value = await useLease(lease);
 	} catch (suiteError) {
-		throw await stopAfterSuiteError(suiteError, lease.leaseId, stop);
+		const failure = await stopAfterSuiteError(suiteError, lease.leaseId, stop);
+		if (failure instanceof SuppressedError) {
+			throw failure;
+		}
+		throw suiteError;
 	}
 	return { ok: true, value, stopResult: await stop() };
 }
 
-function waitForRetry(signal) {
+/**
+ * @param {AbortSignal|undefined} signal
+ * @returns {Promise<void>}
+ */
+async function waitForRetry(signal) {
 	signal?.throwIfAborted();
-	return new Promise((resolve, reject) => {
+	/** @type {Promise<void>} */
+	const wait = new Promise((finish) => {
 		const timer = setTimeout(() => {
 			signal?.removeEventListener("abort", abort);
-			resolve();
+			finish();
 		}, 10_000);
 		function abort() {
 			clearTimeout(timer);
-			reject(signal.reason);
+			finish();
 		}
 		signal?.addEventListener("abort", abort, { once: true });
 	});
+	await wait;
+	signal?.throwIfAborted();
 }
 
 /** Runs a suite command with Crabbox's full-stdout capture under suiteDir, retrying one transient SSH failure without sync. */
+/**
+ * @param {string} suiteDir
+ * @param {string} targetName
+ * @param {string} leaseId
+ * @param {string|string[]} command
+ * @param {RunOptions} options
+ */
 export async function runOnLeaseWithTransientRetry(suiteDir, targetName, leaseId, command, options, run = runOnLease) {
 	const captured = { ...options, captureStdoutPath: resolve(suiteDir, ".crabbox.remote.stdout.raw") };
 	const first = await run(targetName, leaseId, command, captured);
@@ -199,29 +264,70 @@ export async function runOnLeaseWithTransientRetry(suiteDir, targetName, leaseId
 	return await run(targetName, leaseId, command, { ...captured, sync: false });
 }
 
+/**
+ * @param {string} stdout
+ * @param {number} offset
+ * @param {number} size
+ * @param {number} length
+ */
+function parseChunk(stdout, offset, size, length) {
+	const chunkLine = stdout.split(/\r?\n/).find((line) => line.startsWith("PLATFORM_BUNDLE_CHUNK_JSON="));
+	try {
+		const chunk = parseJson(chunkLine?.slice("PLATFORM_BUNDLE_CHUNK_JSON=".length) ?? "");
+		if (!isRecord(chunk) || chunk.offset !== offset || chunk.total !== size || chunk.bytes !== length) {
+			return { error: `artifact chunk ${offset} failed validation` };
+		}
+		const content = decodeCanonicalBase64(chunk.contentBase64, length);
+		if (!content) {
+			return { error: `artifact chunk ${offset} failed validation` };
+		}
+		return { content };
+	} catch {
+		return { error: `artifact chunk ${offset} was malformed` };
+	}
+}
 const ARTIFACT_CHUNK_BYTES = 32 * 1024;
 
-export async function fetchPlatformArtifactBundle(targetName, leaseId, stdout, config, run = runOnLease) {
-	const markerLine = stdout.split(/\r?\n/).find((line) => line.startsWith(PLATFORM_ARTIFACT_BUNDLE_FILE_MARKER));
-	if (!markerLine) {
-		return { ok: true, stdout };
-	}
-	let metadata;
-	try {
-		metadata = JSON.parse(markerLine.slice(PLATFORM_ARTIFACT_BUNDLE_FILE_MARKER.length));
-	} catch {
-		return { ok: false, stdout, error: "invalid platform artifact bundle file marker" };
-	}
-	if (
-		metadata?.encoding !== "gzip" ||
+/**
+ * @param {unknown} metadata
+ * @returns {metadata is {path:string,size:number,sha256:string}}
+ */
+function validMetadata(metadata) {
+	return !(
+		!isRecord(metadata) ||
+		metadata.encoding !== "gzip" ||
 		metadata.path !== PLATFORM_ARTIFACT_BUNDLE_PATH ||
+		typeof metadata.size !== "number" ||
 		!Number.isSafeInteger(metadata.size) ||
 		metadata.size < 1 ||
 		metadata.size > MAX_COMPRESSED_BUNDLE_BYTES ||
+		typeof metadata.sha256 !== "string" ||
 		!/^[0-9a-f]{64}$/i.test(metadata.sha256)
-	) {
+	);
+}
+/**
+ * @param {string} targetName
+ * @param {string} leaseId
+ * @param {string} stdout
+ * @param {CrabboxConfig} config
+ * @returns {Promise<{ok:true,stdout:string}|{ok:false,stdout:string,error:string}>}
+ */
+export async function fetchPlatformArtifactBundle(targetName, leaseId, stdout, config, run = runOnLease) {
+	const markerLine = stdout.split(/\r?\n/).find((line) => line.startsWith(PLATFORM_ARTIFACT_BUNDLE_FILE_MARKER));
+	if (markerLine === undefined) {
+		return { ok: true, stdout };
+	}
+	/** @type {unknown} */
+	let metadata;
+	try {
+		metadata = parseJson(markerLine.slice(PLATFORM_ARTIFACT_BUNDLE_FILE_MARKER.length));
+	} catch {
+		return { ok: false, stdout, error: "invalid platform artifact bundle file marker" };
+	}
+	if (!validMetadata(metadata)) {
 		return { ok: false, stdout, error: "unsafe platform artifact bundle file metadata" };
 	}
+	/** @type {Buffer[]} */
 	const chunks = [];
 	for (let offset = 0; offset < metadata.size; offset += ARTIFACT_CHUNK_BYTES) {
 		const length = Math.min(ARTIFACT_CHUNK_BYTES, metadata.size - offset);
@@ -241,22 +347,17 @@ export async function fetchPlatformArtifactBundle(targetName, leaseId, stdout, c
 			{ timeout: 120_000, sync: false, config },
 		);
 		if (result.code !== 0) {
-			return { ok: false, stdout, error: `artifact chunk ${offset} failed: ${result.stderr || result.stdout}` };
+			return {
+				ok: false,
+				stdout,
+				error: `artifact chunk ${offset} failed: ${result.stderr.length > 0 ? result.stderr : result.stdout}`,
+			};
 		}
-		const chunkLine = result.stdout.split(/\r?\n/).find((line) => line.startsWith("PLATFORM_BUNDLE_CHUNK_JSON="));
-		try {
-			const chunk = JSON.parse(chunkLine?.slice("PLATFORM_BUNDLE_CHUNK_JSON=".length));
-			if (chunk.offset !== offset || chunk.total !== metadata.size || chunk.bytes !== length) {
-				return { ok: false, stdout, error: `artifact chunk ${offset} failed validation` };
-			}
-			const content = decodeCanonicalBase64(chunk.contentBase64, length);
-			if (!content) {
-				return { ok: false, stdout, error: `artifact chunk ${offset} failed validation` };
-			}
-			chunks.push(content);
-		} catch {
-			return { ok: false, stdout, error: `artifact chunk ${offset} was malformed` };
+		const chunk = parseChunk(result.stdout, offset, metadata.size, length);
+		if ("error" in chunk) {
+			return { ok: false, stdout, error: chunk.error };
 		}
+		chunks.push(chunk.content);
 	}
 	const compressed = Buffer.concat(chunks);
 	if (createHash("sha256").update(compressed).digest("hex") !== metadata.sha256) {
@@ -274,11 +375,18 @@ export async function fetchPlatformArtifactBundle(targetName, leaseId, stdout, c
 	};
 }
 
+/** @param {CommandResult} result */
 function isTransientCrabboxSshFailure(result) {
 	const text = `${result.stdout}\n${result.stderr}`;
 	return result.code === 255 && /ssh: connect to host .*\b(Operation timed out|Connection timed out)\b/i.test(text);
 }
 
+/**
+ * @param {string} suiteDir
+ * @param {string} targetName
+ * @param {string} suiteName
+ * @param {string} message
+ */
 export function failSuite(suiteDir, targetName, suiteName, message) {
 	const safeMessage = redactSecrets(message);
 	console.log(`  FAIL ${suiteName} on ${targetName}: ${safeMessage}`);
@@ -298,6 +406,12 @@ export function failSuite(suiteDir, targetName, suiteName, message) {
 }
 
 /** Fails a suite after a failed Crabbox warmup: keeps its redacted output in suiteDir and reports its exit code and stderr tail. */
+/**
+ * @param {string} suiteDir
+ * @param {string} targetName
+ * @param {string} suiteName
+ * @param {CommandResult} warmup
+ */
 export function failWarmup(suiteDir, targetName, suiteName, warmup) {
 	writeExitCode(suiteDir, warmup.code, warmup.signal);
 	writeRedactedFile(resolve(suiteDir, "crabbox.warmup.stdout.txt"), warmup.stdout);

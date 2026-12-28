@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { RunResult, SDKAgent } from "@cursor/sdk";
 import { Type } from "typebox";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -13,6 +14,8 @@ import {
 	collectEvents,
 	registerBridgeForProviderTest,
 	createTestToolInfo,
+	asMockCursorRun,
+	sdkUserMessageText,
 } from "./helpers/cursor-provider-harness.js";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 import { __testUtils as scope } from "../src/cursor-session-scope.js";
@@ -67,15 +70,18 @@ describe("custom subagent config to ordinary provider turns", () => {
 				active: ["delegate"],
 				tools: [createTestToolInfo("delegate", Type.Object({ task: Type.String() }), "Pi delegation")],
 			});
-			const send = vi.fn().mockResolvedValue({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			});
+			const send = vi.fn<SDKAgent["send"]>().mockResolvedValue(
+				asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "finished",
+					wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({
+						id: "run-1",
+						status: "finished",
+						result: "done",
+					}),
+				}),
+			);
 			mockCreatedAgent({ send });
 			try {
 				const events = await collectEvents(
@@ -104,11 +110,12 @@ describe("custom subagent config to ordinary provider turns", () => {
 					],
 				});
 				assert.isDefined(send.mock.calls[0]);
-				expect(send.mock.calls[0][0].text).toContain(
+				const firstSendText = sdkUserMessageText(send.mock.calls[0][0]);
+				expect(firstSendText).toContain(
 					"prefer matching exposed pi__* tools using their listed names, schemas, and prompt guidelines",
 				);
-				expect(send.mock.calls[0][0].text).not.toContain("pi__subagent");
-				expect(send.mock.calls[0][0].text).not.toContain("private child instructions");
+				expect(firstSendText).not.toContain("pi__subagent");
+				expect(firstSendText).not.toContain("private child instructions");
 				const divergent = { ...makeContext(), systemPrompt: "Updated parent context" };
 				await collectEvents(streamCursor(makeModel("fixture:fast"), divergent, { apiKey: "test-key" }));
 				expect(mockedCreate).toHaveBeenCalledTimes(2);
@@ -145,15 +152,18 @@ describe("custom subagent config to ordinary provider turns", () => {
 		);
 		mockCreatedAgent({
 			agentId: "bc-00000000-0000-0000-0000-000000000001",
-			send: vi.fn().mockResolvedValue({
-				id: "run-1",
-				agentId: "bc-00000000-0000-0000-0000-000000000001",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			}),
+			send: vi.fn<SDKAgent["send"]>().mockResolvedValue(
+				asMockCursorRun({
+					id: "run-1",
+					agentId: "bc-00000000-0000-0000-0000-000000000001",
+					status: "finished",
+					wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({
+						id: "run-1",
+						status: "finished",
+						result: "done",
+					}),
+				}),
+			),
 		});
 		try {
 			const events = await collectEvents(streamCursor(makeModel("fixture"), makeContext(), { apiKey: "test-key" }));

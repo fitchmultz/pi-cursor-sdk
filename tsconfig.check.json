@@ -1,0 +1,15 @@
+{
+	"extends": "./tsconfig.json",
+	// Same-stem .d.mts roots shadow their .mjs implementations. Check declarations separately.
+	"include": [
+		"platform-smoke.config.mjs",
+		"vitest.config.ts",
+		"shared/**/*.mjs",
+		"scripts/**/*.mjs",
+		"scripts/**/*.ts",
+		"src/**/*.ts",
+		"test/**/*.ts",
+		"test/**/*.mjs",
+		"test/**/*.cjs"
+	]
+}

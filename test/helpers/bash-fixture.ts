@@ -23,7 +23,7 @@ export interface HostBashFixture {
 	tildePath: string;
 	/** The directory that `~` must expand to for `tildePath` to resolve. */
 	home: string;
-	dispose(): void;
+	dispose: () => void;
 }
 
 /**

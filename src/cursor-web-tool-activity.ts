@@ -7,7 +7,7 @@ import {
 function getMcpToolName(args: Record<string, unknown>): string | undefined {
 	const toolName = getFirstStringByKeys(args, ["toolName", "tool_name"]);
 	const trimmed = toolName?.trim();
-	return trimmed || undefined;
+	return trimmed !== undefined && trimmed.length > 0 ? trimmed : undefined;
 }
 
 /**
@@ -17,12 +17,12 @@ function getMcpToolName(args: Record<string, unknown>): string | undefined {
 export function resolveTranscriptToolName(rawName: string, args: Record<string, unknown>): string {
 	const normalized = normalizeToolName(rawName);
 	const directWebKind = classifyCursorWebToolKind(rawName) ?? classifyCursorWebToolKind(normalized);
-	if (directWebKind) {
+	if (directWebKind !== undefined) {
 		return directWebKind;
 	}
 	if (normalized === "mcp") {
 		const mcpWebKind = classifyCursorWebToolKind(getMcpToolName(args));
-		if (mcpWebKind) {
+		if (mcpWebKind !== undefined) {
 			return mcpWebKind;
 		}
 	}

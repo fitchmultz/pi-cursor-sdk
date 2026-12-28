@@ -6,6 +6,9 @@ import {
 } from "../../scripts/lib/cloud-smoke-shutdown.mjs";
 
 const [evidencePath, releasePath, mode] = process.argv.slice(2);
+if (evidencePath === undefined || releasePath === undefined) {
+	throw new Error("Expected evidence path and release path");
+}
 const temporary = `${evidencePath}.tmp`;
 const shutdown = createCloudSmokeShutdownController(async () => {});
 installCloudSmokeSignalHandlers(shutdown, process, () => {
@@ -13,10 +16,15 @@ installCloudSmokeSignalHandlers(shutdown, process, () => {
 });
 writeFileSync(temporary, "staged\n");
 
-function waitForRelease() {
+/**
+ * @param {string} markerPath
+ */
+function waitForRelease(markerPath) {
 	const deadline = Date.now() + 5_000;
-	while (!existsSync(releasePath) && Date.now() < deadline) {}
-	if (!existsSync(releasePath)) {
+	while (!existsSync(markerPath) && Date.now() < deadline) {
+		// Wait synchronously until the test creates the release marker file.
+	}
+	if (!existsSync(markerPath)) {
 		throw new Error("release file was not created");
 	}
 }
@@ -28,10 +36,12 @@ try {
 		process.stdout.write("COMMITTED\n");
 	} else {
 		// Production finalization follows async work, not a cold event-loop turn.
-		await new Promise((resolve) => setTimeout(resolve, 1));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 1);
+		});
 		process.stdout.write("FINALIZING\n");
 	}
-	waitForRelease();
+	waitForRelease(releasePath);
 	await checkpointCloudSmokeShutdown(shutdown);
 	if (mode !== "postcommit") {
 		renameSync(temporary, evidencePath);

@@ -7,16 +7,30 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
+const sdkMocks = vi.hoisted(() => ({
+	configure: vi.fn<typeof Cursor.configure>(),
+	create: vi.fn<typeof Agent.create>(),
+	resume: vi.fn<typeof Agent.resume>(),
+	messagesList: vi.fn<typeof Agent.messages.list>(),
+	dispose: vi.fn<() => Promise<void>>(),
+}));
+
 // Mock @cursor/sdk before importing the module under test
 vi.mock("@cursor/sdk", () => {
 	const mockCancel = vi.fn().mockResolvedValue(undefined);
-	const mockDispose = vi.fn().mockResolvedValue(undefined);
-	const mockConfigure = vi.fn();
+	const mockDispose = sdkMocks.dispose.mockResolvedValue(undefined);
+	const mockConfigure = sdkMocks.configure;
 
-	const mockAgent = {
+	const mockAgent: SDKAgent = {
 		agentId: "agent-1",
-		send: vi.fn(),
-		getUsage: vi.fn().mockResolvedValue(undefined),
+		model: undefined,
+		send: vi.fn<SDKAgent["send"]>(),
+		close: vi.fn<SDKAgent["close"]>(),
+		reload: vi.fn<SDKAgent["reload"]>().mockResolvedValue(undefined),
+		listArtifacts: vi.fn<SDKAgent["listArtifacts"]>().mockResolvedValue([]),
+		downloadArtifact: vi.fn<SDKAgent["downloadArtifact"]>().mockResolvedValue(Buffer.alloc(0)),
+		getUsage: vi.fn<SDKAgent["getUsage"]>(),
+		summarize: vi.fn<SDKAgent["summarize"]>(),
 		[Symbol.asyncDispose]: mockDispose,
 	};
 	const mockPlatform = {
@@ -24,16 +38,19 @@ vi.mock("@cursor/sdk", () => {
 			loadLatest: vi.fn().mockResolvedValue(undefined),
 		},
 	};
+	sdkMocks.create.mockResolvedValue(mockAgent);
+	sdkMocks.resume.mockResolvedValue(mockAgent);
+	sdkMocks.messagesList.mockResolvedValue([]);
 
 	return {
 		Cursor: {
 			configure: mockConfigure,
 		},
 		Agent: {
-			create: vi.fn().mockResolvedValue(mockAgent),
-			resume: vi.fn().mockResolvedValue(mockAgent),
+			create: sdkMocks.create,
+			resume: sdkMocks.resume,
 			messages: {
-				list: vi.fn().mockResolvedValue([]),
+				list: sdkMocks.messagesList,
 			},
 		},
 		createAgentPlatform: vi.fn().mockResolvedValue(mockPlatform),
@@ -45,7 +62,14 @@ vi.mock("@cursor/sdk", () => {
 	};
 });
 
-import { Agent, createAgentPlatform, Cursor } from "@cursor/sdk";
+import {
+	createAgentPlatform,
+	type Agent,
+	type Cursor,
+	type ModelListItem,
+	type RunResult,
+	type SDKAgent,
+} from "@cursor/sdk";
 import {
 	__testUtils as cloudLifecycleTestUtils,
 	registerCursorCloudLifecycleLedger,
@@ -56,16 +80,17 @@ import { __testUtils as cursorSessionLineageTestUtils } from "../../src/cursor-s
 import { __testUtils as cursorStateTestUtils } from "../../src/cursor-state.js";
 import { __testUtils as cursorHttp1TestUtils } from "../../src/cursor-http1.js";
 import { CURSOR_HTTP1_ENV } from "../../src/cursor-config.js";
-import { streamCursor, __testUtils as cursorProviderTestUtils } from "../../src/cursor-provider.js";
+import { type streamCursor, __testUtils as cursorProviderTestUtils } from "../../src/cursor-provider.js";
 import {
 	registerCursorPiToolBridge,
 	__testUtils as cursorPiToolBridgeTestUtils,
 } from "../../src/cursor-pi-tool-bridge.js";
 import { __testUtils as modelDiscoveryTestUtils } from "../../src/model-discovery.js";
 import { __testUtils as nativeToolDisplayTestUtils } from "../../src/cursor-native-tool-display-state.js";
-import { registerCursorNativeToolDisplay } from "../../src/cursor-native-tool-display-registration.js";
-import type { CursorNativeToolDisplayExtensionApi } from "../../src/cursor-native-tool-display-registration.js";
-import type { ModelListItem, Run, RunResult } from "@cursor/sdk";
+import {
+	registerCursorNativeToolDisplay,
+	type CursorNativeToolDisplayExtensionApi,
+} from "../../src/cursor-native-tool-display-registration.js";
 import type { AssistantMessage, AssistantMessageEvent, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
 import { defineTool, type ExtensionAPI, type ToolInfo } from "@earendil-works/pi-coding-agent";
 import { installCursorSessionStoreMock } from "./cursor-session-store.js";
@@ -95,38 +120,21 @@ export {
 	type RegisteredTool,
 } from "./pi-harness.js";
 
+import { asMockCursorRun, asMockSdkAgent, sdkUserMessageText } from "./sdk-fixtures.js";
+
+export { asMockCursorRun, asMockSdkAgent, sdkUserMessageText };
+
 // Access the mocks via the module
-export const mockedCreate = vi.mocked(Agent.create);
-export const mockedResume = vi.mocked(Agent.resume);
-export const mockedMessagesList = vi.mocked(Agent.messages.list);
-export const mockedConfigureCursor = vi.mocked(Cursor.configure);
+export const mockedCreate = sdkMocks.create;
+export const mockedResume = sdkMocks.resume;
+export const mockedMessagesList = sdkMocks.messagesList;
+export const mockedConfigureCursor = sdkMocks.configure;
 export const mockedCreateAgentPlatform = vi.mocked(createAgentPlatform, { partial: true });
 
 export type MockSdkAgent = Awaited<ReturnType<typeof Agent.create>>;
 
-export function asMockSdkAgent(agent: Pick<MockSdkAgent, "send"> & Partial<Omit<MockSdkAgent, "send">>): MockSdkAgent {
-	return {
-		agentId: "agent-1",
-		[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
-		getUsage: vi.fn().mockResolvedValue(undefined),
-		...agent,
-	} as MockSdkAgent;
-}
-
 export function mockCreatedAgent(agent: Pick<MockSdkAgent, "send"> & Partial<Omit<MockSdkAgent, "send">>): void {
 	mockedCreate.mockResolvedValue(asMockSdkAgent(agent));
-}
-
-export function asMockCursorRun(run: Pick<Run, "id" | "agentId" | "status" | "wait"> & Partial<Run>): Run {
-	return {
-		cancel: vi.fn(),
-		supports: () => true,
-		unsupportedReason: () => undefined,
-		stream: {} as Run["stream"],
-		conversation: {} as Run["conversation"],
-		onDidChangeStatus: vi.fn(),
-		...run,
-	} as Run;
 }
 
 /** A run's `wait()` that stays pending, like a still-working SDK run, until the test settles it. */
@@ -186,13 +194,19 @@ export function textFromToolResultBlock(block: ToolResultMessage["content"][numb
 	return block?.type === "text" ? block.text : "";
 }
 
-export function registerBridgeForProviderTest(options: { active: string[]; tools: ToolInfo[] }) {
+export function registerBridgeForProviderTest(options: { active: string[]; tools: ToolInfo[] }): {
+	pi: ReturnType<typeof createBridgePiHarness>;
+	runSessionShutdown: ReturnType<typeof createBridgePiHarness>["runSessionShutdown"];
+} {
 	const pi = createBridgePiHarness(options);
 	registerCursorPiToolBridge(pi);
 	return { pi, runSessionShutdown: pi.runSessionShutdown.bind(pi) };
 }
 
-export async function connectMcpClient(url: string) {
+export async function connectMcpClient(url: string): Promise<{
+	client: Client;
+	transport: StreamableHTTPClientTransport;
+}> {
 	const client = new Client({ name: "pi-cursor-sdk-provider-test", version: "1.0.0" });
 	const transport = new StreamableHTTPClientTransport(new URL(url));
 	await client.connect(transport);
@@ -324,7 +338,7 @@ export async function createNativeToolDisplayPiForTest(
 		),
 	});
 	const nativePi: CursorNativeToolDisplayExtensionApi = {
-		on: pi.on as CursorNativeToolDisplayExtensionApi["on"],
+		on: pi.on,
 		registerTool: (tool) => {
 			registeredTools.push(defineTool(tool));
 			pi.registerTool(tool);

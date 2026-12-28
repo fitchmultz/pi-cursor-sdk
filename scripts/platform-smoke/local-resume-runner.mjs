@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { extractPlatformArtifactBundle, scanArtifacts, scanForSecrets, writeCommand } from "./artifacts.mjs";
+import { isRecord, parseJson } from "./jsonl-text.mjs";
 import { LOCAL_RESUME_SUITE_BY_NAME } from "./local-resume-suites.mjs";
 import {
 	bundleExtractedCheck,
@@ -12,9 +13,20 @@ import {
 	writeSuiteRunArtifacts,
 } from "./target-runtime.mjs";
 
+/**
+ * @param {import("./crabbox-runner.mjs").SmokeConfig} config
+ * @param {string} targetName
+ * @param {string} suiteName
+ * @param {string} suiteDir
+ * @param {string} slug
+ * @param {import("./target-runtime.mjs").LeaseSession} [leaseSession]
+ */
 export async function executeLocalResumeSuite(config, targetName, suiteName, suiteDir, slug, leaseSession) {
 	const startedAt = Date.now();
 	const variant = LOCAL_RESUME_SUITE_BY_NAME.get(suiteName);
+	if (!variant) {
+		throw new Error(`Unknown local resume suite: ${suiteName}`);
+	}
 	const prepDir = leaseSession?.livePrepDir ?? `.platform-smoke-runs/local-resume-prep-${Date.now()}-${targetName}`;
 	const command = buildLocalResumeSuiteCommand(
 		targetName,
@@ -121,15 +133,20 @@ export async function executeLocalResumeSuite(config, targetName, suiteName, sui
 	return { ok: assertions.ok, suiteDir, assertions };
 }
 
+/** @param {string|undefined} path */
 function normalizedTargetPath(path) {
-	const normalized = String(path ?? "")
-		.replace(/\\/g, "/")
-		.replace(/\/+$/, "");
+	const normalized = (path ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
 	return /^[A-Za-z]:\//.test(normalized) ? normalized.toLowerCase() : normalized;
 }
 
+/**
+ * @param {string} root
+ * @param {string} [packedPackagePath]
+ */
 export function summarizeLocalResumeEvidence(root, packedPackagePath) {
+	/** @type {string[]} */
 	const files = [];
+	/** @param {string} dir */
 	function visit(dir) {
 		if (!existsSync(dir)) {
 			return;
@@ -147,14 +164,20 @@ export function summarizeLocalResumeEvidence(root, packedPackagePath) {
 	const runtimePath = resolve(root, "runtime-launches.jsonl");
 	let runtimeLaunchCount = 0;
 	let runtimeRecordsValid = false;
+	/** @type {string[]} */
 	let runtimeExtensionPaths = [];
 	try {
 		const runtimeLines = readFileSync(runtimePath, "utf8").split(/\r?\n/).filter(Boolean);
 		runtimeLaunchCount = runtimeLines.length;
-		const parsedPaths = runtimeLines.map((line) => JSON.parse(line)?.extensionPath);
+		const parsedPaths = runtimeLines.map((line) => {
+			const entry = parseJson(line);
+			return isRecord(entry) ? entry.extensionPath : undefined;
+		});
 		runtimeRecordsValid = parsedPaths.every((path) => typeof path === "string");
 		runtimeExtensionPaths = parsedPaths.filter((path) => typeof path === "string");
-	} catch {}
+	} catch {
+		// Missing or malformed records leave runtimeRecordsValid false.
+	}
 	const expectedPath = normalizedTargetPath(packedPackagePath);
 	return {
 		root: "local-resume-evidence",
@@ -173,10 +196,12 @@ export function summarizeLocalResumeEvidence(root, packedPackagePath) {
 	};
 }
 
+/** @param {string} value */
 function quotePosix(value) {
-	return `'${String(value).replace(/'/g, `'\\''`)}'`;
+	return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
+/** @param {string} targetName */
 export function buildLocalResumeSuiteCommand(
 	targetName,
 	script = "smoke:local-resume",

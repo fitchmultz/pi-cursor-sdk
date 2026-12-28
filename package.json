@@ -38,11 +38,11 @@
 		"check:compat": "npm run build && npm run verify && node scripts/ci-compatibility-native.mjs",
 		"build": "node ./scripts/build.mjs",
 		"prepare": "node ./scripts/prepare.mjs",
-		"typecheck": "npm run typecheck:src && npm run typecheck:tests && npm run typecheck:replay-compile && npm run typecheck:declarations",
+		"typecheck": "node ./node_modules/typescript/bin/tsc -p tsconfig.check.json && npm run typecheck:replay-compile && npm run typecheck:declarations",
 		"typecheck:src": "node ./node_modules/typescript/bin/tsc --noEmit",
 		"typecheck:tests": "node ./node_modules/typescript/bin/tsc -p tsconfig.test.json --noEmit",
 		"typecheck:replay-compile": "node ./node_modules/typescript/bin/tsc --noEmit -p test/tsconfig.json",
-		"verify": "npm run format:check && npm run lint && npm run check:platform-smoke && npm run typecheck && npm test",
+		"verify": "npm run format:check && npm run lint && npm run lint:shell && npm run lint:workflows && npm run check:platform-smoke && npm run typecheck && npm test",
 		"check:static": "npm run build && npm run check:static:built",
 		"check:static:built": "npm run format:check && npm run lint && npm run check:platform-smoke && node --test test/ci-compatibility.test.mjs test/release-review*.test.mjs && vitest run --project static --project platform",
 		"check:runtime": "npm run typecheck && vitest run --project trust --project runtime --project native-runtime",
@@ -79,7 +79,9 @@
 		"smoke:platform:all": "npm run smoke:platform:doctor && node scripts/platform-smoke.mjs run --target macos,ubuntu",
 		"format:check": "oxfmt --check .",
 		"lint": "oxlint --type-aware --deny-warnings --disable-nested-config .",
-		"typecheck:declarations": "node ./node_modules/typescript/bin/tsc -p tsconfig.declarations.json"
+		"lint:shell": "bash scripts/lint.sh shell",
+		"lint:workflows": "bash scripts/lint.sh workflows",
+		"typecheck:declarations": "node ./node_modules/typescript/bin/tsc -p tsconfig.declarations.json && node ./node_modules/typescript/bin/tsc -p tsconfig.sdk-declarations.json"
 	},
 	"dependencies": {
 		"@cursor/sdk": "1.5.6",
@@ -95,7 +97,7 @@
 		"@earendil-works/pi-coding-agent": "1.12.0",
 		"@earendil-works/pi-tui": "1.12.0",
 		"@modelcontextprotocol/client": "2.5.0",
-		"@types/node": "24.19.4",
+		"@types/node": "24.19.5",
 		"@typescript/typescript6": "6.0.2",
 		"@xterm/xterm": "6.0.0",
 		"cross-spawn": "8.0.0",

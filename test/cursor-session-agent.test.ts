@@ -13,6 +13,12 @@ import { registerCursorSessionAgentLifecycle } from "../src/cursor-session-agent
 import { installCursorSessionStoreMock, sessionStoreBackedBy } from "./helpers/cursor-session-store.js";
 import { buildCursorSessionStateRoot } from "../src/cursor-session-store.js";
 
+import { required } from "./helpers/required.js";
+import { asMockSdkAgent } from "./helpers/sdk-fixtures.js";
+
+type CreateAgent = NonNullable<Parameters<typeof acquireSessionCursorAgent>[0]["createAgent"]>;
+type Agent = Awaited<ReturnType<CreateAgent>>;
+
 describe("cursor-session-agent", () => {
 	beforeEach(async () => {
 		installCursorSessionStoreMock();
@@ -25,10 +31,12 @@ describe("cursor-session-agent", () => {
 	it("passes one session-scoped store through Agent.create and disposes it with the pooled agent", async () => {
 		const storeMock = installCursorSessionStoreMock();
 		const scopeKey = "/tmp/sessions/store-session.jsonl";
-		const createAgent = vi.fn().mockResolvedValue({
-			agentId: "agent-store",
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
-		});
+		const createAgent = vi.fn<CreateAgent>().mockResolvedValue(
+			asMockSdkAgent({
+				agentId: "agent-store",
+				[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+			}),
+		);
 		cursorSessionScopeTestUtils.set("/tmp/project", scopeKey);
 
 		const lease = await acquireSessionCursorAgent({
@@ -46,17 +54,19 @@ describe("cursor-session-agent", () => {
 		assert.isDefined(storeMock.stores[0]);
 		assert.isDefined(createAgent.mock.calls[0]);
 		expect(lease.store).toEqual(sessionStoreBackedBy(storeMock.stores[0]));
-		expect(createAgent.mock.calls[0][0].local?.store).toBe(lease.store);
+		expect(required(createAgent.mock.calls[0][0]).local?.store).toBe(lease.store);
 
 		await sessionAgentTestUtils.resetSessionCursorAgent(scopeKey);
 		expect(storeMock.stores[0].dispose).toHaveBeenCalledTimes(1);
 	});
 
 	it("passes the desired Cursor SDK mode to Agent.create", async () => {
-		const createAgent = vi.fn().mockResolvedValue({
-			agentId: "agent-plan",
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
-		});
+		const createAgent = vi.fn<CreateAgent>().mockResolvedValue(
+			asMockSdkAgent({
+				agentId: "agent-plan",
+				[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+			}),
+		);
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
 
 		await acquireSessionCursorAgent({
@@ -71,11 +81,13 @@ describe("cursor-session-agent", () => {
 	});
 
 	it("keeps Cursor SDK mode out of the session agent pool key", async () => {
-		const mockDispose = vi.fn().mockResolvedValue(undefined);
-		const createAgent = vi.fn().mockResolvedValue({
-			agentId: "agent-1",
-			[Symbol.asyncDispose]: mockDispose,
-		});
+		const mockDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const createAgent = vi.fn<CreateAgent>().mockResolvedValue(
+			asMockSdkAgent({
+				agentId: "agent-1",
+				[Symbol.asyncDispose]: mockDispose,
+			}),
+		);
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
 		const params = {
 			apiKey: "test-key",
@@ -96,10 +108,12 @@ describe("cursor-session-agent", () => {
 	});
 
 	it("awaits lease-tracked background sdk run completion for the same pool instance", async () => {
-		const createAgent = vi.fn().mockResolvedValue({
-			agentId: "agent-1",
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
-		});
+		const createAgent = vi.fn<CreateAgent>().mockResolvedValue(
+			asMockSdkAgent({
+				agentId: "agent-1",
+				[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+			}),
+		);
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
 		const scopeKey = "/tmp/sessions/test.jsonl";
 		const params = {
@@ -118,10 +132,10 @@ describe("cursor-session-agent", () => {
 		first.trackRunCompletion(completion);
 		expect(sessionAgentTestUtils.getSessionCursorAgentPoolState(scopeKey).status).toBe("busy");
 
-		const secondAcquirePromise = acquireSessionCursorAgent(params);
 		let reacquireResolved = false;
-		void secondAcquirePromise.then(() => {
+		const secondAcquirePromise = acquireSessionCursorAgent(params).then((lease) => {
 			reacquireResolved = true;
+			return lease;
 		});
 
 		await Promise.resolve();
@@ -136,10 +150,12 @@ describe("cursor-session-agent", () => {
 	});
 
 	it("does not await stale sdk run completion after pool replacement", async () => {
-		const createAgent = vi.fn().mockImplementation(async () => ({
-			agentId: `agent-${createAgent.mock.calls.length + 1}`,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
-		}));
+		const createAgent = vi.fn<CreateAgent>().mockImplementation(async () =>
+			asMockSdkAgent({
+				agentId: `agent-${createAgent.mock.calls.length + 1}`,
+				[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+			}),
+		);
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
 		const scopeKey = "/tmp/sessions/test.jsonl";
 		const params = {
@@ -166,13 +182,13 @@ describe("cursor-session-agent", () => {
 		{ label: "API key", before: { apiKey: "key-a" }, after: { apiKey: "key-b" } },
 		{ label: "team", before: { apiKey: "key-a", teamId: 1 }, after: { apiKey: "key-a", teamId: 2 } },
 	])("does not serialize $label replacement behind an unrelated busy run", async ({ before, after }) => {
-		const mockDispose1 = vi.fn().mockResolvedValue(undefined);
-		const mockDispose2 = vi.fn().mockResolvedValue(undefined);
-		const createAgent = vi.fn().mockImplementation(async () => {
+		const mockDispose1 = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const mockDispose2 = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const createAgent = vi.fn<CreateAgent>().mockImplementation(async () => {
 			if (createAgent.mock.calls.length === 1) {
-				return { agentId: "agent-1", [Symbol.asyncDispose]: mockDispose1 };
+				return asMockSdkAgent({ agentId: "agent-1", [Symbol.asyncDispose]: mockDispose1 });
 			}
-			return { agentId: "agent-2", [Symbol.asyncDispose]: mockDispose2 };
+			return asMockSdkAgent({ agentId: "agent-2", [Symbol.asyncDispose]: mockDispose2 });
 		});
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
 		const baseParams = {
@@ -199,10 +215,12 @@ describe("cursor-session-agent", () => {
 	});
 
 	it("ignores stale send commits after pool replacement", async () => {
-		const createAgent = vi.fn().mockResolvedValue({
-			agentId: "agent-1",
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
-		});
+		const createAgent = vi.fn<CreateAgent>().mockResolvedValue(
+			asMockSdkAgent({
+				agentId: "agent-1",
+				[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+			}),
+		);
 
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
 		const scopeKey = "/tmp/sessions/test.jsonl";
@@ -227,13 +245,13 @@ describe("cursor-session-agent", () => {
 	});
 
 	it("reacquires instead of returning stale lease after scope reset during idle wait", async () => {
-		const mockDispose1 = vi.fn().mockResolvedValue(undefined);
-		const mockDispose2 = vi.fn().mockResolvedValue(undefined);
-		const createAgent = vi.fn().mockImplementation(async () => {
+		const mockDispose1 = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const mockDispose2 = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const createAgent = vi.fn<CreateAgent>().mockImplementation(async () => {
 			if (createAgent.mock.calls.length === 1) {
-				return { agentId: "agent-1", [Symbol.asyncDispose]: mockDispose1 };
+				return asMockSdkAgent({ agentId: "agent-1", [Symbol.asyncDispose]: mockDispose1 });
 			}
-			return { agentId: "agent-2", [Symbol.asyncDispose]: mockDispose2 };
+			return asMockSdkAgent({ agentId: "agent-2", [Symbol.asyncDispose]: mockDispose2 });
 		});
 
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
@@ -265,11 +283,13 @@ describe("cursor-session-agent", () => {
 	});
 
 	it("rejects a blocked busy acquire when terminal disposal happens before sdk completion", async () => {
-		const mockDispose = vi.fn().mockResolvedValue(undefined);
-		const createAgent = vi.fn().mockResolvedValue({
-			agentId: "agent-1",
-			[Symbol.asyncDispose]: mockDispose,
-		});
+		const mockDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const createAgent = vi.fn<CreateAgent>().mockResolvedValue(
+			asMockSdkAgent({
+				agentId: "agent-1",
+				[Symbol.asyncDispose]: mockDispose,
+			}),
+		);
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
 		const scopeKey = "/tmp/sessions/test.jsonl";
 		const params = {
@@ -296,14 +316,14 @@ describe("cursor-session-agent", () => {
 	});
 
 	it("reuses replacement agent when idle wait stale after concurrent acquire", async () => {
-		const mockDispose1 = vi.fn().mockResolvedValue(undefined);
-		const mockDispose2 = vi.fn().mockResolvedValue(undefined);
+		const mockDispose1 = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const mockDispose2 = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 		let resolveCompletion: (() => void) | undefined;
-		const createAgent = vi.fn().mockImplementation(async () => {
+		const createAgent = vi.fn<CreateAgent>().mockImplementation(async () => {
 			if (createAgent.mock.calls.length === 1) {
-				return { agentId: "agent-1", [Symbol.asyncDispose]: mockDispose1 };
+				return asMockSdkAgent({ agentId: "agent-1", [Symbol.asyncDispose]: mockDispose1 });
 			}
-			return { agentId: "agent-2", [Symbol.asyncDispose]: mockDispose2 };
+			return asMockSdkAgent({ agentId: "agent-2", [Symbol.asyncDispose]: mockDispose2 });
 		});
 
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
@@ -340,10 +360,12 @@ describe("cursor-session-agent", () => {
 	});
 
 	it("tracks incremental send count, rebootstraps at the unchanged threshold, and resets it after bootstrap commits", async () => {
-		const createAgent = vi.fn().mockResolvedValue({
-			agentId: "agent-1",
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
-		});
+		const createAgent = vi.fn<CreateAgent>().mockResolvedValue(
+			asMockSdkAgent({
+				agentId: "agent-1",
+				[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+			}),
+		);
 
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
 		const params = {
@@ -389,11 +411,13 @@ describe("cursor-session-agent", () => {
 	});
 
 	it("invalidates and recreates the session agent after compaction", async () => {
-		const mockDispose = vi.fn().mockResolvedValue(undefined);
-		const createAgent = vi.fn().mockImplementation(async () => ({
-			agentId: `agent-${createAgent.mock.calls.length + 1}`,
-			[Symbol.asyncDispose]: mockDispose,
-		}));
+		const mockDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const createAgent = vi.fn<CreateAgent>().mockImplementation(async () =>
+			asMockSdkAgent({
+				agentId: `agent-${createAgent.mock.calls.length + 1}`,
+				[Symbol.asyncDispose]: mockDispose,
+			}),
+		);
 		const pi = createEventHarness();
 		registerCursorSessionAgentLifecycle(pi);
 
@@ -420,14 +444,14 @@ describe("cursor-session-agent", () => {
 	});
 
 	it("disposes in-flight Agent.create results after session disposal without recreating", async () => {
-		const mockDisposeLate = vi.fn().mockResolvedValue(undefined);
-		const enteredCreate = Promise.withResolvers<void>();
-		let resolveLateCreate: (agent: unknown) => void = () => {};
-		const createAgent = vi.fn().mockImplementation(
+		const mockDisposeLate = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const enteredCreate = Promise.withResolvers<undefined>();
+		let resolveLateCreate: (agent: Agent) => void = () => {};
+		const createAgent = vi.fn<CreateAgent>().mockImplementation(
 			() =>
-				new Promise((resolve) => {
+				new Promise<Agent>((resolve) => {
 					resolveLateCreate = resolve;
-					enteredCreate.resolve();
+					enteredCreate.resolve(undefined);
 				}),
 		);
 
@@ -444,10 +468,12 @@ describe("cursor-session-agent", () => {
 		await enteredCreate.promise;
 		expect(createAgent).toHaveBeenCalledTimes(1);
 		await sessionAgentTestUtils.disposeSessionCursorAgent("/tmp/sessions/test.jsonl");
-		resolveLateCreate({
-			agentId: "agent-late",
-			[Symbol.asyncDispose]: mockDisposeLate,
-		});
+		resolveLateCreate(
+			asMockSdkAgent({
+				agentId: "agent-late",
+				[Symbol.asyncDispose]: mockDisposeLate,
+			}),
+		);
 
 		await expect(acquirePromise).rejects.toBeInstanceOf(sessionAgentTestUtils.SessionCursorAgentScopeClosedError);
 		expect(mockDisposeLate).toHaveBeenCalledTimes(1);
@@ -460,25 +486,25 @@ describe("cursor-session-agent", () => {
 
 	it("does not retry a superseded fileless acquire or remove its replacement store", async () => {
 		const storeMock = installCursorSessionStoreMock();
-		const mockDisposeLate = vi.fn().mockResolvedValue(undefined);
-		const mockDisposeReplacement = vi.fn().mockResolvedValue(undefined);
-		let resolveLateCreate: (agent: unknown) => void = () => {};
-		const enteredFirst = Promise.withResolvers<void>();
-		const enteredSecond = Promise.withResolvers<void>();
+		const mockDisposeLate = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const mockDisposeReplacement = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		let resolveLateCreate: (agent: Agent) => void = () => {};
+		const enteredFirst = Promise.withResolvers<undefined>();
+		const enteredSecond = Promise.withResolvers<undefined>();
 		let createCount = 0;
-		const createAgent = vi.fn().mockImplementation(async () => {
+		const createAgent = vi.fn<CreateAgent>().mockImplementation(async () => {
 			createCount += 1;
 			if (createCount === 1) {
-				return new Promise((resolve) => {
+				return new Promise<Agent>((resolve) => {
 					resolveLateCreate = resolve;
-					enteredFirst.resolve();
+					enteredFirst.resolve(undefined);
 				});
 			}
-			enteredSecond.resolve();
-			return {
+			enteredSecond.resolve(undefined);
+			return asMockSdkAgent({
 				agentId: "agent-replacement",
 				[Symbol.asyncDispose]: mockDisposeReplacement,
-			};
+			});
 		});
 
 		cursorSessionScopeTestUtils.set("/tmp/project", undefined, "ephemeral");
@@ -495,10 +521,12 @@ describe("cursor-session-agent", () => {
 		const secondAcquirePromise = acquireSessionCursorAgent({ ...baseParams, apiKey: "key-b" });
 		await enteredSecond.promise;
 		expect(createAgent).toHaveBeenCalledTimes(2);
-		resolveLateCreate({
-			agentId: "agent-late",
-			[Symbol.asyncDispose]: mockDisposeLate,
-		});
+		resolveLateCreate(
+			asMockSdkAgent({
+				agentId: "agent-late",
+				[Symbol.asyncDispose]: mockDisposeLate,
+			}),
+		);
 
 		await expect(firstAcquirePromise).rejects.toBeInstanceOf(
 			sessionAgentTestUtils.SessionCursorAgentCreationSupersededError,
@@ -517,11 +545,13 @@ describe("cursor-session-agent", () => {
 	});
 
 	it("clears invalidation before the first agent is created", async () => {
-		const mockDispose = vi.fn().mockResolvedValue(undefined);
-		const createAgent = vi.fn().mockResolvedValue({
-			agentId: "agent-1",
-			[Symbol.asyncDispose]: mockDispose,
-		});
+		const mockDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const createAgent = vi.fn<CreateAgent>().mockResolvedValue(
+			asMockSdkAgent({
+				agentId: "agent-1",
+				[Symbol.asyncDispose]: mockDispose,
+			}),
+		);
 
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
 		sessionAgentTestUtils.invalidateSessionAgent("/tmp/sessions/test.jsonl");
@@ -550,13 +580,13 @@ describe("cursor-session-agent", () => {
 		};
 		process.on("unhandledRejection", onUnhandledRejection);
 
-		const enteredCreate = Promise.withResolvers<void>();
+		const enteredCreate = Promise.withResolvers<undefined>();
 		let rejectCreate: (error: Error) => void = () => {};
-		const createAgent = vi.fn().mockImplementation(
+		const createAgent = vi.fn<CreateAgent>().mockImplementation(
 			() =>
-				new Promise((_resolve, reject) => {
+				new Promise<Agent>((_resolve, reject) => {
 					rejectCreate = reject;
-					enteredCreate.resolve();
+					enteredCreate.resolve(undefined);
 				}),
 		);
 
@@ -582,11 +612,13 @@ describe("cursor-session-agent", () => {
 	});
 
 	it("allows reacquiring a session agent after reload session_shutdown", async () => {
-		const mockDispose = vi.fn().mockResolvedValue(undefined);
-		const createAgent = vi.fn().mockImplementation(async () => ({
-			agentId: `agent-${createAgent.mock.calls.length + 1}`,
-			[Symbol.asyncDispose]: mockDispose,
-		}));
+		const mockDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const createAgent = vi.fn<CreateAgent>().mockImplementation(async () =>
+			asMockSdkAgent({
+				agentId: `agent-${createAgent.mock.calls.length + 1}`,
+				[Symbol.asyncDispose]: mockDispose,
+			}),
+		);
 		const pi = createEventHarness();
 
 		registerCursorSessionAgentLifecycle(pi);
@@ -613,11 +645,13 @@ describe("cursor-session-agent", () => {
 	});
 
 	it("allows reacquiring after terminal shutdown when fileless session id changes", async () => {
-		const mockDispose = vi.fn().mockResolvedValue(undefined);
-		const createAgent = vi.fn().mockImplementation(async () => ({
-			agentId: `agent-${createAgent.mock.calls.length + 1}`,
-			[Symbol.asyncDispose]: mockDispose,
-		}));
+		const mockDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const createAgent = vi.fn<CreateAgent>().mockImplementation(async () =>
+			asMockSdkAgent({
+				agentId: `agent-${createAgent.mock.calls.length + 1}`,
+				[Symbol.asyncDispose]: mockDispose,
+			}),
+		);
 		const pi = createEventHarness();
 
 		registerCursorSessionScope(pi);
@@ -661,11 +695,13 @@ describe("cursor-session-agent", () => {
 	});
 
 	it("allows reacquiring after terminal shutdown when a session file is resumed", async () => {
-		const mockDispose = vi.fn().mockResolvedValue(undefined);
-		const createAgent = vi.fn().mockImplementation(async () => ({
-			agentId: `agent-${createAgent.mock.calls.length + 1}`,
-			[Symbol.asyncDispose]: mockDispose,
-		}));
+		const mockDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const createAgent = vi.fn<CreateAgent>().mockImplementation(async () =>
+			asMockSdkAgent({
+				agentId: `agent-${createAgent.mock.calls.length + 1}`,
+				[Symbol.asyncDispose]: mockDispose,
+			}),
+		);
 		const pi = createEventHarness();
 
 		registerCursorSessionScope(pi);
@@ -713,11 +749,13 @@ describe("cursor-session-agent", () => {
 	});
 
 	it("resets the scoped session agent when session_tree fires", async () => {
-		const mockDispose = vi.fn().mockResolvedValue(undefined);
-		const createAgent = vi.fn().mockResolvedValue({
-			agentId: "agent-1",
-			[Symbol.asyncDispose]: mockDispose,
-		});
+		const mockDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const createAgent = vi.fn<CreateAgent>().mockResolvedValue(
+			asMockSdkAgent({
+				agentId: "agent-1",
+				[Symbol.asyncDispose]: mockDispose,
+			}),
+		);
 		const pi = createEventHarness();
 
 		registerCursorSessionAgentLifecycle(pi);
@@ -741,11 +779,13 @@ describe("cursor-session-agent", () => {
 	});
 
 	it("invalidates before branch summary when session_before_tree fires", async () => {
-		const mockDispose = vi.fn().mockResolvedValue(undefined);
-		const createAgent = vi.fn().mockImplementation(async () => ({
-			agentId: `agent-${createAgent.mock.calls.length + 1}`,
-			[Symbol.asyncDispose]: mockDispose,
-		}));
+		const mockDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const createAgent = vi.fn<CreateAgent>().mockImplementation(async () =>
+			asMockSdkAgent({
+				agentId: `agent-${createAgent.mock.calls.length + 1}`,
+				[Symbol.asyncDispose]: mockDispose,
+			}),
+		);
 		const pi = createEventHarness();
 
 		registerCursorSessionAgentLifecycle(pi);
@@ -772,10 +812,12 @@ describe("cursor-session-agent", () => {
 	});
 
 	it("passes only enabled local safety options to Agent.create", async () => {
-		const createAgent = vi.fn().mockResolvedValue({
-			agentId: "agent-safe",
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
-		});
+		const createAgent = vi.fn<CreateAgent>().mockResolvedValue(
+			asMockSdkAgent({
+				agentId: "agent-safe",
+				[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+			}),
+		);
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
 
 		await acquireSessionCursorAgent({
@@ -788,24 +830,24 @@ describe("cursor-session-agent", () => {
 			createAgent,
 		});
 
-		expect(createAgent).toHaveBeenCalledWith(
-			expect.objectContaining({
-				local: expect.objectContaining({
-					cwd: "/tmp/project",
-					settingSources: ["all"],
-					autoReview: true,
-					sandboxOptions: { enabled: true },
-					store: expect.any(Object),
-				}),
-			}),
-		);
+		const store: unknown = expect.any(Object);
+		const local: unknown = expect.objectContaining({
+			cwd: "/tmp/project",
+			settingSources: ["all"],
+			autoReview: true,
+			sandboxOptions: { enabled: true },
+			store,
+		});
+		expect(createAgent).toHaveBeenCalledWith(expect.objectContaining({ local }));
 	});
 
 	it("keeps an explicit sandbox opt-out separate from the SDK default in both directions", async () => {
-		const createAgent = vi.fn().mockResolvedValue({
-			agentId: "agent-default-safe",
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
-		});
+		const createAgent = vi.fn<CreateAgent>().mockResolvedValue(
+			asMockSdkAgent({
+				agentId: "agent-default-safe",
+				[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+			}),
+		);
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
 
 		const params = {
@@ -828,19 +870,21 @@ describe("cursor-session-agent", () => {
 		assert.isDefined(createAgent.mock.calls[0]);
 		assert.isDefined(createAgent.mock.calls[1]);
 		assert.isDefined(createAgent.mock.calls[2]);
-		expect(createAgent.mock.calls[0][0].local).not.toHaveProperty("sandboxOptions");
-		expect(createAgent.mock.calls[1][0].local).not.toHaveProperty("autoReview");
-		expect(createAgent.mock.calls[1][0].local.sandboxOptions).toEqual({ enabled: false });
-		expect(createAgent.mock.calls[2][0].local).not.toHaveProperty("sandboxOptions");
+		expect(required(createAgent.mock.calls[0][0]).local).not.toHaveProperty("sandboxOptions");
+		expect(required(createAgent.mock.calls[1][0]).local).not.toHaveProperty("autoReview");
+		expect(required(createAgent.mock.calls[1][0]).local?.sandboxOptions).toEqual({ enabled: false });
+		expect(required(createAgent.mock.calls[2][0]).local).not.toHaveProperty("sandboxOptions");
 	});
 
 	it("reloads the current ready SDK agent without recreating it", async () => {
-		const reload = vi.fn().mockResolvedValue(undefined);
-		const createAgent = vi.fn().mockResolvedValue({
-			agentId: "agent-reload",
-			reload,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
-		});
+		const reload = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const createAgent = vi.fn<CreateAgent>().mockResolvedValue(
+			asMockSdkAgent({
+				agentId: "agent-reload",
+				reload,
+				[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+			}),
+		);
 		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
 
 		await acquireSessionCursorAgent({
@@ -864,11 +908,13 @@ describe("cursor-session-agent", () => {
 			"no-agent",
 		);
 
-		const createAgent = vi.fn().mockResolvedValue({
-			agentId: "agent-busy-refresh",
-			reload: vi.fn().mockResolvedValue(undefined),
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
-		});
+		const createAgent = vi.fn<CreateAgent>().mockResolvedValue(
+			asMockSdkAgent({
+				agentId: "agent-busy-refresh",
+				reload: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+				[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+			}),
+		);
 		const lease = await acquireSessionCursorAgent({
 			apiKey: "test-key",
 			agentMode: "agent",

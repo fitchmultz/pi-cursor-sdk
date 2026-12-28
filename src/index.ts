@@ -33,13 +33,12 @@ type CursorExtensionApi = Pick<ExtensionAPI, "registerProvider" | "registerComma
 	Parameters<typeof registerCursorQuestionTool>[0] &
 	Parameters<typeof registerCursorSkillTool>[0] &
 	Parameters<typeof registerCursorPiToolBridge>[0] &
-	Parameters<typeof registerCursorFallbackIssueWarning>[0] &
 	Parameters<typeof registerCursorAgentsContextDedup>[0] &
 	Parameters<typeof registerCursorOverflowNormalization>[0] &
 	Parameters<typeof registerCursorSdkSessionProcessErrorGuard>[0] &
 	Parameters<typeof registerCursorUsageLedger>[0];
 
-export default async function (pi: CursorExtensionApi) {
+export default async function (pi: CursorExtensionApi): Promise<void> {
 	installCursorSdkProcessOutputFilter();
 	registerCursorShellEnv(pi);
 	// Session cwd must register before other session_start listeners that depend on it.

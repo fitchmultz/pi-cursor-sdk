@@ -16,7 +16,7 @@ const CURSOR_API_KEY_PLACEHOLDERS = new Set([
 export function resolveCursorApiKey(apiKey?: string): string | undefined {
 	return (
 		normalizeCursorApiKey(apiKey) ??
-		(apiKey && CURSOR_API_KEY_PLACEHOLDERS.has(apiKey.trim())
+		(apiKey !== undefined && CURSOR_API_KEY_PLACEHOLDERS.has(apiKey.trim())
 			? normalizeCursorApiKey(process.env.CURSOR_API_KEY)
 			: undefined)
 	);
@@ -24,7 +24,7 @@ export function resolveCursorApiKey(apiKey?: string): string | undefined {
 
 export function normalizeCursorApiKey(apiKey?: string): string | undefined {
 	const trimmed = apiKey?.trim();
-	if (!trimmed || CURSOR_API_KEY_PLACEHOLDERS.has(trimmed)) {
+	if (trimmed === undefined || trimmed === "" || CURSOR_API_KEY_PLACEHOLDERS.has(trimmed)) {
 		return undefined;
 	}
 	return trimmed;
@@ -45,7 +45,7 @@ export function cursorApiKeyAuth(): ApiKeyAuth {
 	const standard = envApiKeyAuth("Cursor API key", [CURSOR_API_KEY_ENV_VAR]);
 	const auth: ApiKeyAuth = {
 		name: standard.name,
-		...(standard.login ? { login: standard.login } : {}),
+		...(standard.login ? { login: standard.login.bind(standard) } : {}),
 		async check(input) {
 			const resolved = await auth.resolve(input);
 			return resolved
@@ -56,7 +56,7 @@ export function cursorApiKeyAuth(): ApiKeyAuth {
 			signal.throwIfAborted();
 			const key = await resolveCursorCredentialApiKey(credential, () => ctx.env(CURSOR_API_KEY_ENV_VAR));
 			signal.throwIfAborted();
-			if (key) {
+			if (key !== undefined) {
 				return {
 					auth: { apiKey: key },
 					...(credential?.env ? { env: credential.env } : {}),
@@ -66,7 +66,7 @@ export function cursorApiKeyAuth(): ApiKeyAuth {
 			if (!parseEnvBoolean(process.env.PI_CURSOR_HIDE_MODELS_WHEN_LOGGED_OUT, false)) {
 				return { auth: { apiKey: CURSOR_API_KEY_CONFIG_VALUE }, source: "fallback" };
 			}
-			return undefined;
+			return;
 		},
 	};
 	return auth;

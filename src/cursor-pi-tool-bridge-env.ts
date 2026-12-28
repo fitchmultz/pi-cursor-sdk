@@ -39,7 +39,7 @@ export function resolveCursorPiToolBridgeUrlHost(env: Record<string, string | un
 }
 
 function parsePort(text: string | undefined): number | undefined {
-	if (!text || !PORT_PATTERN.test(text)) {
+	if (text === undefined || !PORT_PATTERN.test(text)) {
 		return undefined;
 	}
 	const port = Number(text);

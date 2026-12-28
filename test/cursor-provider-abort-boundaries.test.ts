@@ -1,16 +1,4 @@
 // Install the external SDK transport mock before the static provider dependency graph evaluates.
-import "./helpers/cursor-provider-harness.js";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { scheduler } from "node:timers/promises";
-import type { SendOptions } from "@cursor/sdk";
-import type { AssistantMessage, AssistantMessageEvent } from "@earendil-works/pi-ai";
-import { AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { streamCursor } from "./helpers/cursor-provider-ownership.js";
-import { __testUtils } from "../src/cursor-provider.js";
-import { cursorLiveRuns } from "../src/cursor-provider-live-run-drain.js";
 import {
 	asMockCursorRun,
 	collectEvents,
@@ -23,6 +11,17 @@ import {
 	registerNativeToolDisplayForTest,
 	resetCursorProviderTestState,
 } from "./helpers/cursor-provider-harness.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { scheduler } from "node:timers/promises";
+import type { Run, RunResult, SendOptions } from "@cursor/sdk";
+import type { AssistantMessageEvent } from "@earendil-works/pi-ai";
+import { AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { streamCursor } from "./helpers/cursor-provider-ownership.js";
+import { __testUtils } from "../src/cursor-provider.js";
+import { cursorLiveRuns } from "../src/cursor-provider-live-run-drain.js";
 
 function gate() {
 	let resolve!: () => void;
@@ -46,7 +45,7 @@ describe("aborting a live Cursor turn", () => {
 		await registerNativeToolDisplayForTest([]);
 		const controller = new AbortController();
 		const finishSdk = gate();
-		const cancel = vi.fn(async () => {
+		const cancel = vi.fn<() => Promise<void>>(async () => {
 			finishSdk.resolve();
 		});
 		const removeListener = vi.spyOn(controller.signal, "removeEventListener");
@@ -55,30 +54,32 @@ describe("aborting a live Cursor turn", () => {
 			vi.advanceTimersByTime(ms);
 		});
 		mockCreatedAgent({
-			send: vi.fn(async (_message: unknown, options: SendOptions = {}) => {
-				await options.onDelta?.({
-					update: {
-						type: "tool-call-completed",
-						callId: "read-1",
-						modelCallId: "model-1",
-						toolCall: {
-							type: "read",
-							args: { path: "fixture.txt" },
-							result: { status: "success", value: { content: "RECORDED", fileSize: 8, totalLines: 1 } },
+			send: vi.fn<(_message: unknown, options?: SendOptions) => Promise<Run>>(
+				async (_message: unknown, options: SendOptions = {}) => {
+					await options.onDelta?.({
+						update: {
+							type: "tool-call-completed",
+							callId: "read-1",
+							modelCallId: "model-1",
+							toolCall: {
+								type: "read",
+								args: { path: "fixture.txt" },
+								result: { status: "success", value: { content: "RECORDED", fileSize: 8, totalLines: 1 } },
+							},
 						},
-					},
-				});
-				return asMockCursorRun({
-					id: "run-1",
-					agentId: "agent-1",
-					status: "running",
-					wait: async () => {
-						await finishSdk.promise;
-						return { id: "run-1", status: "finished" as const, result: "done" };
-					},
-					cancel,
-				});
-			}),
+					});
+					return asMockCursorRun({
+						id: "run-1",
+						agentId: "agent-1",
+						status: "running",
+						wait: async () => {
+							await finishSdk.promise;
+							return { id: "run-1", status: "finished" as const, result: "done" };
+						},
+						cancel,
+					});
+				},
+			),
 		});
 
 		try {
@@ -90,7 +91,11 @@ describe("aborting a live Cursor turn", () => {
 			if (finished) {
 				removeListener.mockClear();
 				finishSdk.resolve();
-				await vi.waitFor(() => expect(removeListener).toHaveBeenCalledWith("abort", expect.any(Function)));
+				await vi.waitFor(() => {
+					if (!removeListener.mock.calls.some(([eventName, fn]) => eventName === "abort" && typeof fn === "function")) {
+						throw new Error("Expected abort listener removal");
+					}
+				});
 			}
 			controller.abort();
 			expect(cancel).toHaveBeenCalledTimes(finished ? 0 : 1);
@@ -108,21 +113,23 @@ describe("aborting a live Cursor turn", () => {
 			const finishSdk = gate();
 			const waitForProgress = vi.spyOn(cursorLiveRuns, "waitForProgress");
 			mockCreatedAgent({
-				send: vi.fn(async (_message: unknown, options: SendOptions = {}) => {
-					await options.onDelta?.({ update: { type: `${kind}-delta`, text: "Working" } });
-					return asMockCursorRun({
-						id: "run-1",
-						agentId: "agent-1",
-						status: "running",
-						wait: async () => {
-							await finishSdk.promise;
-							return { id: "run-1", status: "cancelled" as const };
-						},
-						cancel: vi.fn(async () => {
-							finishSdk.resolve();
-						}),
-					});
-				}),
+				send: vi.fn<(_message: unknown, options?: SendOptions) => Promise<Run>>(
+					async (_message: unknown, options: SendOptions = {}) => {
+						await options.onDelta?.({ update: { type: `${kind}-delta`, text: "Working" } });
+						return asMockCursorRun({
+							id: "run-1",
+							agentId: "agent-1",
+							status: "running",
+							wait: async () => {
+								await finishSdk.promise;
+								return { id: "run-1", status: "cancelled" as const };
+							},
+							cancel: vi.fn<() => Promise<void>>(async () => {
+								finishSdk.resolve();
+							}),
+						});
+					},
+				),
 			});
 
 			const stream = streamCursor(makeModel(), makeContext(), { apiKey: "test-key", signal: controller.signal });
@@ -133,7 +140,10 @@ describe("aborting a live Cursor turn", () => {
 					if (event.type !== `${kind}_delta`) {
 						continue;
 					}
-					const run = cursorLiveRuns.getActiveForScope()!;
+					const run = cursorLiveRuns.getActiveForScope();
+					if (!run) {
+						throw new Error("Expected active live run for scope");
+					}
 					expect(waitForProgress).toHaveBeenCalledTimes(2);
 					// /cursor-abort signals Pi and starts release without yielding between them.
 					controller.abort();
@@ -175,48 +185,50 @@ describe("aborting a live Cursor turn", () => {
 			await resumeSettling.promise;
 		});
 		mockCreatedAgent({
-			send: vi.fn(async (_message: unknown, options: SendOptions = {}) => {
-				await options.onDelta?.({ update: { type: "text-delta", text: "Working" } });
-				if (completed) {
-					await options.onStep?.({ step: { type: "assistantMessage", message: { text: "Working" } } });
-				}
-				await options.onDelta?.({
-					update: {
-						type: "tool-call-started",
-						callId: "read-1",
-						modelCallId: "model-1",
-						toolCall: { type: "read", args: { path: "fixture.txt" } },
-					},
-				});
-				await options.onDelta?.({
-					update: {
-						type: "tool-call-completed",
-						callId: "read-1",
-						modelCallId: "model-1",
-						toolCall: {
-							type: "read",
-							args: { path: "fixture.txt" },
-							result: { status: "success", value: { content: "RECORDED", fileSize: 8, totalLines: 1 } },
+			send: vi.fn<(_message: unknown, options?: SendOptions) => Promise<Run>>(
+				async (_message: unknown, options: SendOptions = {}) => {
+					await options.onDelta?.({ update: { type: "text-delta", text: "Working" } });
+					if (completed) {
+						await options.onStep?.({ step: { type: "assistantMessage", message: { text: "Working" } } });
+					}
+					await options.onDelta?.({
+						update: {
+							type: "tool-call-started",
+							callId: "read-1",
+							modelCallId: "model-1",
+							toolCall: { type: "read", args: { path: "fixture.txt" } },
 						},
-					},
-				});
-				if (next) {
-					await options.onDelta?.({ update: { type: "text-delta", text: next } });
-					await options.onStep?.({
-						step: { type: "assistantMessage", message: { text: completed ? next : `Working${next}` } },
 					});
-				}
-				return asMockCursorRun({
-					id: "run-1",
-					agentId: "agent-1",
-					status: "running",
-					wait: vi.fn(async () => {
-						await finishSdk.promise;
-						return { id: "run-1", status: "finished" as const, result: "WAIT_RESULT_MUST_NOT_APPEAR" };
-					}),
-					cancel: vi.fn().mockResolvedValue(undefined),
-				});
-			}),
+					await options.onDelta?.({
+						update: {
+							type: "tool-call-completed",
+							callId: "read-1",
+							modelCallId: "model-1",
+							toolCall: {
+								type: "read",
+								args: { path: "fixture.txt" },
+								result: { status: "success", value: { content: "RECORDED", fileSize: 8, totalLines: 1 } },
+							},
+						},
+					});
+					if (next.length > 0) {
+						await options.onDelta?.({ update: { type: "text-delta", text: next } });
+						await options.onStep?.({
+							step: { type: "assistantMessage", message: { text: completed ? next : `Working${next}` } },
+						});
+					}
+					return asMockCursorRun({
+						id: "run-1",
+						agentId: "agent-1",
+						status: "running",
+						wait: vi.fn<() => Promise<RunResult>>(async () => {
+							await finishSdk.promise;
+							return { id: "run-1", status: "finished" as const, result: "WAIT_RESULT_MUST_NOT_APPEAR" };
+						}),
+						cancel: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+					});
+				},
+			),
 		});
 
 		const root = mkdtempSync(join(tmpdir(), "pi-abort-boundary-"));
@@ -248,13 +260,25 @@ describe("aborting a live Cursor turn", () => {
 			const session = SessionManager.create(root, root);
 			session.appendMessage({ role: "user", content: "probe", timestamp: 1 });
 			session.appendMessage(error.error);
-			const rows = readFileSync(session.getSessionFile()!, "utf8")
-				.split("\n")
-				.filter((line) => line.trim())
-				.map((line) => JSON.parse(line));
-			const persisted = rows.find((row) => row.type === "message" && row.message.role === "assistant")
-				.message as AssistantMessage;
-			const rpcText = AgentSession.prototype.getLastAssistantText.call({ messages: [persisted] } as AgentSession);
+			const sessionFile = session.getSessionFile();
+			if (sessionFile === undefined || sessionFile.length === 0) {
+				throw new Error("Expected persisted session file");
+			}
+			const persistedEntry = SessionManager.open(sessionFile)
+				.getEntries()
+				.find((entry) => entry.type === "message" && entry.message.role === "assistant");
+			if (!persistedEntry || persistedEntry.type !== "message" || persistedEntry.message.role !== "assistant") {
+				throw new Error("Expected persisted assistant message entry");
+			}
+			const persisted = persistedEntry.message;
+			const getLastAssistantText: unknown = Object.getOwnPropertyDescriptor(
+				AgentSession.prototype,
+				"getLastAssistantText",
+			)?.value;
+			if (typeof getLastAssistantText !== "function") {
+				throw new Error("Expected AgentSession.prototype.getLastAssistantText");
+			}
+			const rpcText: unknown = Reflect.apply(getLastAssistantText, { messages: [persisted] }, []);
 			expect({
 				streamed: collectTextDeltas(events),
 				persistedText: persisted.content

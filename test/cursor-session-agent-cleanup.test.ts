@@ -21,6 +21,12 @@ import { cursorSessionScopeKeyForManager, __testUtils as scopeTestUtils } from "
 import { installCursorSessionStoreMock } from "./helpers/cursor-session-store.js";
 import { buildCursorSessionStateRoot } from "../src/cursor-session-store.js";
 
+import { required } from "./helpers/required.js";
+
+type AppendEntry = Parameters<typeof runCursorSessionAgentCleanupCommand>[0]["appendEntry"];
+type DeleteAgent = NonNullable<Parameters<typeof cleanupTestUtils.setSdkOperations>[0]>["delete"];
+type Notify = Parameters<typeof runCursorSessionAgentCleanupCommand>[2]["ui"]["notify"];
+
 function resumeData(
 	agentId: string,
 	extra: Partial<CursorSessionAgentResumeEntryData> = {},
@@ -98,12 +104,12 @@ function makeContext(entries: SessionEntry[], branch: SessionEntry[] = entries) 
 	return {
 		cwd: "/tmp/project",
 		sessionManager: {
-			getEntries: vi.fn(() => entries),
-			getBranch: vi.fn(() => branch),
-			getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-			getSessionId: vi.fn(() => "session-1"),
+			getEntries: vi.fn<() => SessionEntry[]>(() => entries),
+			getBranch: vi.fn<() => SessionEntry[]>(() => branch),
+			getSessionFile: vi.fn<() => string>(() => "/tmp/session.jsonl"),
+			getSessionId: vi.fn<() => string>(() => "session-1"),
 		},
-		ui: { notify: vi.fn() },
+		ui: { notify: vi.fn<Notify>() },
 	};
 }
 
@@ -195,8 +201,8 @@ describe("cursor-session-agent-cleanup", () => {
 			protectedAgentIds: ["agent-new", "agent-old"],
 		});
 
-		const appendEntry = vi.fn();
-		const deleteAgent = vi.fn();
+		const appendEntry = vi.fn<AppendEntry>();
+		const deleteAgent = vi.fn<DeleteAgent>();
 		cleanupTestUtils.setSdkOperations({ delete: deleteAgent });
 		await runCursorSessionAgentCleanupCommand({ appendEntry }, "--yes", makeContext(entries, activeBranch));
 		expect(deleteAgent).not.toHaveBeenCalled();
@@ -223,8 +229,8 @@ describe("cursor-session-agent-cleanup", () => {
 			protectedAgentIds: ["agent-new", "agent-old"],
 		});
 
-		const appendEntry = vi.fn();
-		const deleteAgent = vi.fn();
+		const appendEntry = vi.fn<AppendEntry>();
+		const deleteAgent = vi.fn<DeleteAgent>();
 		cleanupTestUtils.setSdkOperations({ delete: deleteAgent });
 		await runCursorSessionAgentCleanupCommand({ appendEntry }, "--yes", makeContext(entries, [replacement]));
 		expect(deleteAgent).not.toHaveBeenCalled();
@@ -363,8 +369,8 @@ describe("cursor-session-agent-cleanup", () => {
 			resumeEntry("r1", resumeData("agent-old")),
 			resumeEntry("r2", resumeData("agent-active", { cleanupCandidates: [{ agentId: "agent-old" }] })),
 		]);
-		const appendEntry = vi.fn();
-		const deleteAgent = vi.fn();
+		const appendEntry = vi.fn<AppendEntry>();
+		const deleteAgent = vi.fn<DeleteAgent>();
 		cleanupTestUtils.setSdkOperations({ delete: deleteAgent });
 
 		await runCursorSessionAgentCleanupCommand({ appendEntry }, "--dry-run", makeContext(entries));
@@ -380,11 +386,11 @@ describe("cursor-session-agent-cleanup", () => {
 		);
 	});
 
-	it.each([
-		...(["current-session", "legacy-session", "workspace", "identityless"] as const).flatMap((kind) =>
+	it.each(
+		(["current-session", "legacy-session", "workspace", "identityless"] as const).flatMap((kind) =>
 			[false, true].map((wrongDomainFirst) => ({ kind, wrongDomainFirst })),
 		),
-	])(
+	)(
 		"preserves default cleanup ownership for $kind; prior wrong-domain classification=$wrongDomainFirst",
 		async ({ kind, wrongDomainFirst }) => {
 			const base = mkdtempSync(join(tmpdir(), "cursor-cleanup-default-"));
@@ -421,11 +427,11 @@ describe("cursor-session-agent-cleanup", () => {
 					}),
 				),
 			]);
-			const getter = vi.fn(() => defaultRoot);
+			const getter = vi.fn<() => string>(() => defaultRoot);
 			const stores = installCursorSessionStoreMock(getter);
-			const deleteAgent = vi.fn().mockResolvedValue(undefined);
+			const deleteAgent = vi.fn<DeleteAgent>().mockResolvedValue(undefined);
 			cleanupTestUtils.setSdkOperations({ delete: deleteAgent });
-			const appendEntry = vi.fn((_type: string, value?: unknown) => {
+			const appendEntry = vi.fn<AppendEntry>((_type: string, value?: unknown) => {
 				const data = cleanupTestUtils.parseCleanupEntryData(value);
 				if (!data) {
 					throw new Error("Invalid cleanup test entry");
@@ -433,27 +439,35 @@ describe("cursor-session-agent-cleanup", () => {
 				entries.push(cleanupEntry(`cleanup-${entries.length}`, data, entries.at(-1)?.id));
 			});
 			const ctx = makeContext(entries);
+			function expectNoStoreAccess() {
+				expect(getter).not.toHaveBeenCalled();
+				expect(stores.openSqliteStore).not.toHaveBeenCalled();
+				expect(deleteAgent).not.toHaveBeenCalled();
+			}
+			function expectWrongDomainFailure() {
+				const error: unknown = expect.any(String);
+				expect(appendEntry).toHaveBeenLastCalledWith(
+					CURSOR_SESSION_AGENT_CLEANUP_ENTRY_TYPE,
+					expect.objectContaining({
+						failedAgentIds: [{ agentId: "agent-old", error, retryable: false }],
+					}),
+				);
+			}
+			function expectDefaultDeletion() {
+				expect(deleteAgent).toHaveBeenCalledExactlyOnceWith("agent-old", expect.objectContaining({ cwd }));
+				expect(stores.openedOptions[0]?.stateRoot).toBe(toNamespacedPath(storeIdentity?.stateRoot ?? defaultRoot));
+			}
 			try {
 				if (wrongDomainFirst) {
 					await runCursorSessionAgentCleanupCommand({ appendEntry }, "--yes", ctx, base);
-					expect(getter).not.toHaveBeenCalled();
-					expect(stores.openSqliteStore).not.toHaveBeenCalled();
-					expect(deleteAgent).not.toHaveBeenCalled();
-					expect(appendEntry).toHaveBeenLastCalledWith(
-						CURSOR_SESSION_AGENT_CLEANUP_ENTRY_TYPE,
-						expect.objectContaining({
-							failedAgentIds: [{ agentId: "agent-old", error: expect.any(String), retryable: false }],
-						}),
-					);
+					expectNoStoreAccess();
+					expectWrongDomainFailure();
 				}
 				await runCursorSessionAgentCleanupCommand({ appendEntry }, "--yes", ctx);
 				if (wrongDomainFirst) {
-					expect(getter).not.toHaveBeenCalled();
-					expect(stores.openSqliteStore).not.toHaveBeenCalled();
-					expect(deleteAgent).not.toHaveBeenCalled();
+					expectNoStoreAccess();
 				} else {
-					expect(deleteAgent).toHaveBeenCalledExactlyOnceWith("agent-old", expect.objectContaining({ cwd }));
-					expect(stores.openedOptions[0]?.stateRoot).toBe(toNamespacedPath(storeIdentity?.stateRoot ?? defaultRoot));
+					expectDefaultDeletion();
 				}
 				expect(readCursorSessionAgentCleanupPlan(entries, entries, cleanupScope).candidateAgentIds).not.toContain(
 					"agent-old",
@@ -485,8 +499,8 @@ describe("cursor-session-agent-cleanup", () => {
 				}),
 			),
 		]);
-		const deleteAgent = vi.fn();
-		const appendEntry = vi.fn();
+		const deleteAgent = vi.fn<DeleteAgent>();
+		const appendEntry = vi.fn<AppendEntry>();
 		const ctx = makeContext(entries);
 		cleanupTestUtils.setSdkOperations({ delete: deleteAgent });
 
@@ -509,7 +523,7 @@ describe("cursor-session-agent-cleanup", () => {
 			const manager = SessionManager.create(tempDir, tempDir, { id: "cleanup-durable" });
 			manager.appendMessage({ role: "user", content: "root", timestamp: 1 });
 			manager.appendMessage(makeAssistantMessage("root"));
-			const sessionFile = manager.getSessionFile()!;
+			const sessionFile = required(manager.getSessionFile());
 			scopeTestUtils.set(tempDir, sessionFile, manager.getSessionId());
 			const scoped = { scopeKey: sessionFile, sessionFile, sessionId: manager.getSessionId(), cwd: tempDir };
 			manager.appendCustomEntry(CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE, resumeData("agent-old", scoped));
@@ -521,7 +535,7 @@ describe("cursor-session-agent-cleanup", () => {
 				}),
 			);
 			const order: string[] = [];
-			const deleteAgent = vi.fn(async () => {
+			const deleteAgent = vi.fn<DeleteAgent>(async () => {
 				const latest = manager.getBranch().at(-1);
 				expect(latest?.type).toBe("custom");
 				expect(latest?.type === "custom" ? parseCleanupPhase(latest.data) : undefined).toBe("intent");
@@ -531,10 +545,10 @@ describe("cursor-session-agent-cleanup", () => {
 			const pi = {
 				appendEntry: (customType: string, data: unknown) => {
 					manager.appendCustomEntry(customType, data);
-					order.push(`append:${parseCleanupPhase(data)}`);
+					order.push(`append:${required(parseCleanupPhase(data))}`);
 				},
 			};
-			const ctx = { cwd: tempDir, sessionManager: manager, ui: { notify: vi.fn() } };
+			const ctx = { cwd: tempDir, sessionManager: manager, ui: { notify: vi.fn<Notify>() } };
 
 			await runCursorSessionAgentCleanupCommand(pi, "--yes", ctx);
 
@@ -553,7 +567,7 @@ describe("cursor-session-agent-cleanup", () => {
 			const manager = SessionManager.create(tempDir, tempDir, { id: "cleanup-fsync-fail" });
 			manager.appendMessage({ role: "user", content: "root", timestamp: 1 });
 			manager.appendMessage(makeAssistantMessage("root"));
-			const sessionFile = manager.getSessionFile()!;
+			const sessionFile = required(manager.getSessionFile());
 			scopeTestUtils.set(tempDir, sessionFile, manager.getSessionId());
 			const scoped = { scopeKey: sessionFile, sessionFile, sessionId: manager.getSessionId(), cwd: tempDir };
 			manager.appendCustomEntry(CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE, resumeData("agent-old", scoped));
@@ -564,7 +578,7 @@ describe("cursor-session-agent-cleanup", () => {
 					cleanupCandidates: [{ agentId: "agent-old" }],
 				}),
 			);
-			const deleteAgent = vi.fn();
+			const deleteAgent = vi.fn<DeleteAgent>();
 			cleanupTestUtils.setSdkOperations({ delete: deleteAgent });
 			const pi = {
 				appendEntry: (customType: string, data: unknown) => {
@@ -574,7 +588,7 @@ describe("cursor-session-agent-cleanup", () => {
 					}
 				},
 			};
-			const ctx = { cwd: tempDir, sessionManager: manager, ui: { notify: vi.fn() } };
+			const ctx = { cwd: tempDir, sessionManager: manager, ui: { notify: vi.fn<Notify>() } };
 
 			await runCursorSessionAgentCleanupCommand(pi, "--yes", ctx);
 
@@ -613,22 +627,26 @@ describe("cursor-session-agent-cleanup", () => {
 					}),
 				),
 			]);
-			const appendEntry = vi.fn((_type: string, value?: unknown) => {
+			const appendEntry = vi.fn<AppendEntry>((_type: string, value?: unknown) => {
 				entries.push(
-					cleanupEntry(`c${entries.length}`, value as CursorSessionAgentCleanupEntryData, entries.at(-1)?.id ?? null),
+					cleanupEntry(
+						`c${entries.length}`,
+						required(cleanupTestUtils.parseCleanupEntryData(value)),
+						entries.at(-1)?.id ?? null,
+					),
 				);
 			});
-			const deleteAgent = vi.fn();
+			const deleteAgent = vi.fn<DeleteAgent>();
 			cleanupTestUtils.setSdkOperations({ delete: deleteAgent });
 			const ctx = {
 				cwd: linkDir,
 				sessionManager: {
-					getEntries: vi.fn(() => entries),
-					getBranch: vi.fn(() => entries),
-					getSessionFile: vi.fn(() => sessionFile),
-					getSessionId: vi.fn(() => "session-1"),
+					getEntries: vi.fn<() => SessionEntry[]>(() => entries),
+					getBranch: vi.fn<() => SessionEntry[]>(() => entries),
+					getSessionFile: vi.fn<() => string>(() => sessionFile),
+					getSessionId: vi.fn<() => string>(() => "session-1"),
 				},
-				ui: { notify: vi.fn() },
+				ui: { notify: vi.fn<Notify>() },
 			};
 
 			await runCursorSessionAgentCleanupCommand({ appendEntry }, "--yes", ctx);
@@ -653,18 +671,18 @@ describe("cursor-session-agent-cleanup", () => {
 			const scopeKey = cursorSessionScopeKeyForManager(sessionManager);
 			const old = resumeData("agent-old", { scopeKey });
 			const active = resumeData("agent-active", { scopeKey, cleanupCandidates: [{ agentId: "agent-old" }] });
-			if (!sessionManager.getSessionFile()) {
+			if (sessionManager.getSessionFile() === undefined) {
 				delete old.sessionFile;
 				delete active.sessionFile;
 			}
 			const entries = linearEntries([resumeEntry("r1", old), resumeEntry("r2", active)]);
 			const appendEntry =
 				failure === "append failure"
-					? vi.fn(() => {
+					? vi.fn<AppendEntry>(() => {
 							throw new Error("disk full");
 						})
-					: vi.fn();
-			const deleteAgent = vi.fn();
+					: vi.fn<AppendEntry>();
+			const deleteAgent = vi.fn<DeleteAgent>();
 			const ctx = {
 				...makeContext(entries),
 				sessionManager: { ...sessionManager, getEntries: () => entries, getBranch: () => entries },
@@ -683,7 +701,7 @@ describe("cursor-session-agent-cleanup", () => {
 			resumeEntry("r1", resumeData("agent-old")),
 			resumeEntry("r2", resumeData("agent-active", { cleanupCandidates: [{ agentId: "agent-old" }] })),
 		]);
-		const appendEntry = vi.fn();
+		const appendEntry = vi.fn<AppendEntry>();
 		const ctx = makeContext(entries);
 		vi.stubEnv("PI_CURSOR_TEAM_ID", "bad");
 		try {
@@ -700,22 +718,23 @@ describe("cursor-session-agent-cleanup", () => {
 			resumeEntry("r1", resumeData("agent-old")),
 			resumeEntry("r2", resumeData("agent-active", { cleanupCandidates: [{ agentId: "agent-old" }] })),
 		]);
-		const appendEntry = vi.fn((_type: string, value?: unknown) => {
-			const data = value as CursorSessionAgentCleanupEntryData;
+		const appendEntry = vi.fn<AppendEntry>((_type: string, value?: unknown) => {
+			const data = required(cleanupTestUtils.parseCleanupEntryData(value));
 			if (data.phase === "result") {
 				throw new Error("disk full");
 			}
 			entries.push(cleanupEntry("c-intent", data, entries.at(-1)?.id ?? null));
 		});
-		const deleteAgent = vi.fn().mockResolvedValue(undefined);
+		const deleteAgent = vi.fn<DeleteAgent>().mockResolvedValue(undefined);
 		const ctx = makeContext(entries);
 		cleanupTestUtils.setSdkOperations({ delete: deleteAgent });
 
 		await runCursorSessionAgentCleanupCommand({ appendEntry }, "--yes", ctx);
 
+		const store: unknown = expect.any(Object);
 		expect(deleteAgent).toHaveBeenCalledWith("agent-old", {
 			cwd: "/tmp/project",
-			store: expect.any(Object),
+			store,
 		});
 		expect(readCursorSessionAgentCleanupPlan(entries, entries.slice(0, 2), cleanupScope).candidateAgentIds).toEqual([]);
 		expect(ctx.ui.notify).toHaveBeenCalledWith(
@@ -730,13 +749,17 @@ describe("cursor-session-agent-cleanup", () => {
 			resumeEntry("r2", resumeData("agent-active", { cleanupCandidates: [{ agentId: "agent-old" }] })),
 		]);
 		let appendId = 0;
-		const appendEntry = vi.fn((_type: string, value?: unknown) => {
+		const appendEntry = vi.fn<AppendEntry>((_type: string, value?: unknown) => {
 			entries.push(
-				cleanupEntry(`c${++appendId}`, value as CursorSessionAgentCleanupEntryData, entries.at(-1)?.id ?? null),
+				cleanupEntry(
+					`c${++appendId}`,
+					required(cleanupTestUtils.parseCleanupEntryData(value)),
+					entries.at(-1)?.id ?? null,
+				),
 			);
 		});
 		cleanupTestUtils.setAppendDurability((data) => data.phase === "intent");
-		cleanupTestUtils.setSdkOperations({ delete: vi.fn().mockRejectedValue(new Error("still busy")) });
+		cleanupTestUtils.setSdkOperations({ delete: vi.fn<DeleteAgent>().mockRejectedValue(new Error("still busy")) });
 		const ctx = makeContext(entries);
 
 		await runCursorSessionAgentCleanupCommand({ appendEntry }, "--yes", ctx);
@@ -760,12 +783,16 @@ describe("cursor-session-agent-cleanup", () => {
 			),
 		]);
 		let appendId = 0;
-		const appendEntry = vi.fn((_type: string, value?: unknown) => {
+		const appendEntry = vi.fn<AppendEntry>((_type: string, value?: unknown) => {
 			entries.push(
-				cleanupEntry(`c${++appendId}`, value as CursorSessionAgentCleanupEntryData, entries.at(-1)?.id ?? null),
+				cleanupEntry(
+					`c${++appendId}`,
+					required(cleanupTestUtils.parseCleanupEntryData(value)),
+					entries.at(-1)?.id ?? null,
+				),
 			);
 		});
-		const deleteAgent = vi.fn(async (agentId: string) => {
+		const deleteAgent = vi.fn<DeleteAgent>(async (agentId: string) => {
 			if (agentId === "agent-old-2") {
 				throw new Error("still busy");
 			}
@@ -790,8 +817,8 @@ describe("cursor-session-agent-cleanup", () => {
 
 	it("does not call delete when no exact recorded candidates exist", async () => {
 		const entries = [resumeEntry("r1", resumeData("agent-active"))];
-		const appendEntry = vi.fn();
-		const deleteAgent = vi.fn();
+		const appendEntry = vi.fn<AppendEntry>();
+		const deleteAgent = vi.fn<DeleteAgent>();
 		cleanupTestUtils.setSdkOperations({ delete: deleteAgent });
 
 		await runCursorSessionAgentCleanupCommand({ appendEntry }, "--yes", makeContext(entries));

@@ -33,7 +33,7 @@ process.exit(23);
 			expect(readFileSync(sibling, "utf8")).toBe("unrelated sibling\n");
 		} finally {
 			vi.unstubAllEnvs();
-			if (allocatedRoot) {
+			if (allocatedRoot !== undefined && allocatedRoot.length > 0) {
 				rmSync(allocatedRoot, { recursive: true, force: true });
 			}
 			rmSync(scratch, { recursive: true, force: true });

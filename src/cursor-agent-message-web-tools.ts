@@ -62,7 +62,10 @@ export function collectCursorTranscriptWebToolCalls(
 ): CursorTranscriptCompletedToolCall[] {
 	const toolCalls: CursorTranscriptCompletedToolCall[] = [];
 	for (const [messageIndex, message] of messages.entries()) {
-		const messageId = message.uuid || `${message.agent_id || "cursor-agent"}:${messageIndex}`;
+		const messageId =
+			message.uuid !== ""
+				? message.uuid
+				: `${message.agent_id !== "" ? message.agent_id : "cursor-agent"}:${messageIndex}`;
 		const steps = getAgentConversationSteps(message.message);
 		for (const [stepIndex, step] of steps.entries()) {
 			const webTool = getStepWebToolPayload(step);
@@ -104,7 +107,7 @@ function getStepWebToolPayload(step: unknown): CursorTranscriptWebToolPayload | 
 		getOneofCaseValue(tool, "webSearchToolCall") ??
 		getOneofCaseValue(toolCall, "webSearchToolCall") ??
 		toolCallRecord?.webSearchToolCall;
-	if (webSearchPayload) {
+	if (asRecord(webSearchPayload)) {
 		return { kind: "webSearch", payload: webSearchPayload };
 	}
 
@@ -112,7 +115,7 @@ function getStepWebToolPayload(step: unknown): CursorTranscriptWebToolPayload | 
 		getOneofCaseValue(tool, "webFetchToolCall") ??
 		getOneofCaseValue(toolCall, "webFetchToolCall") ??
 		toolCallRecord?.webFetchToolCall;
-	if (webFetchPayload) {
+	if (asRecord(webFetchPayload)) {
 		return { kind: "webFetch", payload: webFetchPayload };
 	}
 	return undefined;
@@ -128,7 +131,7 @@ function convertCursorTranscriptWebTool(
 	const rawArgs = asRecord(payload.args) ?? {};
 	const args = normalizeWebToolArgs(webTool.kind, rawArgs);
 	const result = normalizeWebToolResult(payload.result);
-	if (!result) {
+	if (result === undefined) {
 		return undefined;
 	}
 	return {
@@ -144,18 +147,14 @@ function normalizeWebToolArgs(
 ): Record<string, unknown> {
 	const args = { ...rawArgs };
 	if (kind === "webSearch") {
-		const query =
-			getString(args, "searchTerm") ??
-			getString(args, "search_term") ??
-			getString(args, "query") ??
-			getString(args, "q");
-		if (query && !args.searchTerm) {
+		const query = getString(args, "search_term") ?? getString(args, "query") ?? getString(args, "q");
+		if (query !== undefined && query !== "" && (typeof args.searchTerm !== "string" || args.searchTerm === "")) {
 			args.searchTerm = query;
 		}
 		return args;
 	}
-	const url = getString(args, "url") ?? getString(args, "uri") ?? getString(args, "href");
-	if (url && !args.url) {
+	const url = getString(args, "uri") ?? getString(args, "href");
+	if (url !== undefined && url !== "" && (typeof args.url !== "string" || args.url === "")) {
 		args.url = url;
 	}
 	return args;
@@ -205,5 +204,6 @@ function transcriptWebSuccessText(success: unknown): string {
 	if (text && text.length > 0) {
 		return text.join("\n");
 	}
-	return stringifyUnknown(success).trim() || "Cursor web activity completed.";
+	const fallback = stringifyUnknown(success).trim();
+	return fallback === "" ? "Cursor web activity completed." : fallback;
 }

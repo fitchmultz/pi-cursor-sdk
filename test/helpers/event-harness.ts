@@ -1,9 +1,8 @@
-import { vi } from "vitest";
+import { vi, type MockInstance } from "vitest";
 import type {
 	BeforeAgentStartEvent,
 	BeforeAgentStartEventResult,
 	ExtensionContext,
-	ExtensionHandler,
 	SessionBeforeTreeEvent,
 	SessionBeforeCompactEvent,
 	SessionCompactEvent,
@@ -30,17 +29,60 @@ import type {
 	MockFn,
 } from "./pi-harness-types.js";
 
-type HarnessStoredHandler =
-	| ExtensionHandler<ToolCallEvent, ToolCallEventResult>
-	| ExtensionHandler<BeforeAgentStartEvent, BeforeAgentStartEventResult>
-	| ExtensionHandler<ToolResultEvent, HarnessToolResultCombinedResult>
-	| ExtensionHandler<SessionBeforeTreeEvent, HarnessSessionBeforeTreeCombinedResult>
-	| ExtensionHandler<
-			HarnessEventMap[Exclude<
-				HarnessEventName,
-				"tool_call" | "before_agent_start" | "tool_result" | "session_before_tree"
-			>]
-	  >;
+export function isMockInstance<T extends (...args: never[]) => unknown>(
+	value: T,
+	spy: MockInstance<T>,
+): value is MockFn<T> {
+	return Object.is(value, spy);
+}
+
+function createHarnessOnMock(impl: HarnessOn): MockFn<HarnessOn> {
+	const box: { fn: HarnessOn } = { fn: impl };
+	const spy = vi.spyOn(box, "fn");
+	if (!isMockInstance(box.fn, spy)) {
+		throw new Error("Expected vi.spyOn to install mock instance in place");
+	}
+	return box.fn;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return value !== null && typeof value === "object";
+}
+
+type BeforeAgentStartMessage = NonNullable<BeforeAgentStartEventResult["message"]>;
+
+function isContentBlock(value: unknown): value is ToolResultEvent["content"][number] {
+	if (!isRecord(value)) {
+		return false;
+	}
+	if (value.type === "text") {
+		return typeof value.text === "string";
+	}
+	return value.type === "image" && typeof value.data === "string" && typeof value.mimeType === "string";
+}
+
+function isToolResultContent(value: unknown): value is ToolResultEvent["content"] {
+	return Array.isArray(value) && value.every(isContentBlock);
+}
+
+function isBeforeAgentStartMessage(value: unknown): value is BeforeAgentStartMessage {
+	if (!isRecord(value)) {
+		return false;
+	}
+	return (
+		typeof value.customType === "string" &&
+		typeof value.display === "boolean" &&
+		(typeof value.content === "string" || isToolResultContent(value.content))
+	);
+}
+
+function callStoredHandler(handler: object, event: unknown, ctx: ExtensionContext): unknown {
+	if (typeof handler !== "function") {
+		throw new Error("Expected stored extension handler to be a function");
+	}
+	const result: unknown = Reflect.apply(handler, undefined, [event, ctx]);
+	return result;
+}
 
 function createBeforeAgentStartContext(baseCtx: ExtensionContext, getSystemPrompt: () => string): ExtensionContext {
 	return {
@@ -52,7 +94,7 @@ function createBeforeAgentStartContext(baseCtx: ExtensionContext, getSystemPromp
 async function invokeBeforeAgentStartHandlers(
 	payload: BeforeAgentStartEvent,
 	ctx: ExtensionContext,
-	handlers: readonly HarnessStoredHandler[],
+	handlers: readonly object[],
 ): Promise<HarnessBeforeAgentStartCombinedResult | undefined> {
 	let currentSystemPrompt = payload.systemPrompt;
 	const messages: NonNullable<BeforeAgentStartEventResult["message"]>[] = [];
@@ -63,17 +105,14 @@ async function invokeBeforeAgentStartHandlers(
 			systemPrompt: currentSystemPrompt,
 		};
 		const chainedCtx = createBeforeAgentStartContext(ctx, () => currentSystemPrompt);
-		const result = await (handler as ExtensionHandler<BeforeAgentStartEvent, BeforeAgentStartEventResult>)(
-			event,
-			chainedCtx,
-		);
-		if (!result) {
+		const result = await callStoredHandler(handler, event, chainedCtx);
+		if (!isRecord(result)) {
 			continue;
 		}
-		if (result.message) {
+		if (isBeforeAgentStartMessage(result.message)) {
 			messages.push(result.message);
 		}
-		if (result.systemPrompt !== undefined) {
+		if (typeof result.systemPrompt === "string") {
 			currentSystemPrompt = result.systemPrompt;
 			systemPromptModified = true;
 		}
@@ -90,19 +129,16 @@ async function invokeBeforeAgentStartHandlers(
 async function invokeToolResultHandlers(
 	payload: ToolResultEvent,
 	ctx: ExtensionContext,
-	handlers: readonly HarnessStoredHandler[],
+	handlers: readonly object[],
 ): Promise<HarnessToolResultCombinedResult | undefined> {
 	const currentEvent: ToolResultEvent = { ...payload };
 	let modified = false;
 	for (const handler of handlers) {
-		const result = await (handler as ExtensionHandler<ToolResultEvent, HarnessToolResultCombinedResult>)(
-			currentEvent,
-			ctx,
-		);
-		if (!result) {
+		const result = await callStoredHandler(handler, currentEvent, ctx);
+		if (!isRecord(result)) {
 			continue;
 		}
-		if (result.content !== undefined) {
+		if (isToolResultContent(result.content)) {
 			currentEvent.content = result.content;
 			modified = true;
 		}
@@ -110,7 +146,7 @@ async function invokeToolResultHandlers(
 			currentEvent.details = result.details;
 			modified = true;
 		}
-		if (result.isError !== undefined) {
+		if (typeof result.isError === "boolean") {
 			currentEvent.isError = result.isError;
 			modified = true;
 		}
@@ -128,25 +164,72 @@ async function invokeToolResultHandlers(
 async function invokeSessionBeforeTreeHandlers(
 	payload: SessionBeforeTreeEvent,
 	ctx: ExtensionContext,
-	handlers: readonly HarnessStoredHandler[],
+	handlers: readonly object[],
 ): Promise<HarnessSessionBeforeTreeCombinedResult | undefined> {
 	let result: HarnessSessionBeforeTreeCombinedResult | undefined;
 	for (const handler of handlers) {
-		const handlerResult = await (
-			handler as ExtensionHandler<SessionBeforeTreeEvent, HarnessSessionBeforeTreeCombinedResult>
-		)(payload, ctx);
-		if (handlerResult) {
-			result = handlerResult;
-			if (result.cancel) {
-				return result;
+		const handlerResult = await callStoredHandler(handler, payload, ctx);
+		if (isRecord(handlerResult)) {
+			const next: HarnessSessionBeforeTreeCombinedResult = {
+				...(typeof handlerResult.cancel === "boolean" && { cancel: handlerResult.cancel }),
+				...(isRecord(handlerResult.summary) &&
+					typeof handlerResult.summary.summary === "string" && {
+						summary: {
+							summary: handlerResult.summary.summary,
+							...(handlerResult.summary.details !== undefined && { details: handlerResult.summary.details }),
+						},
+					}),
+				...(typeof handlerResult.customInstructions === "string" && {
+					customInstructions: handlerResult.customInstructions,
+				}),
+				...(typeof handlerResult.replaceInstructions === "boolean" && {
+					replaceInstructions: handlerResult.replaceInstructions,
+				}),
+				...(typeof handlerResult.label === "string" && { label: handlerResult.label }),
+			};
+			result = next;
+			if (next.cancel === true) {
+				return next;
 			}
 		}
 	}
 	return result;
 }
 
+async function invokeToolCallHandlers(
+	payload: ToolCallEvent,
+	ctx: ExtensionContext,
+	handlers: readonly object[],
+): Promise<ToolCallEventResult | undefined> {
+	let toolCallResult: ToolCallEventResult | undefined;
+	for (const handler of handlers) {
+		const raw = await callStoredHandler(handler, payload, ctx);
+		if (isRecord(raw)) {
+			const next: ToolCallEventResult = {
+				...(typeof raw.block === "boolean" && { block: raw.block }),
+				...(typeof raw.reason === "string" && { reason: raw.reason }),
+			};
+			toolCallResult = next;
+			if (next.block === true) {
+				return next;
+			}
+		}
+	}
+	return toolCallResult;
+}
+
+async function runVoidHandlers(
+	payload: unknown,
+	ctx: ExtensionContext,
+	eventHandlers: readonly object[],
+): Promise<void> {
+	for (const handler of eventHandlers) {
+		await callStoredHandler(handler, payload, ctx);
+	}
+}
+
 function createHarnessEventApi(): EventHarness {
-	const handlers = new Map<HarnessEventName, HarnessStoredHandler[]>();
+	const handlers = new Map<string, object[]>();
 	let sessionManager = createExtensionTestContext().sessionManager;
 	const createContext = (overrides: ExtensionContextOverrides) => {
 		const ctx = createExtensionTestContext({
@@ -157,10 +240,19 @@ function createHarnessEventApi(): EventHarness {
 		return ctx;
 	};
 
-	const on = vi.fn(((event: HarnessEventName, handler: HarnessStoredHandler) => {
+	const on = createHarnessOnMock((event: string, handler: object) => {
 		const existing = handlers.get(event) ?? [];
 		handlers.set(event, [...existing, handler]);
-	}) as HarnessOn);
+		return () => {
+			const current = handlers.get(event);
+			if (current) {
+				handlers.set(
+					event,
+					current.filter((entry) => entry !== handler),
+				);
+			}
+		};
+	});
 
 	const invokeEventWithContext = async <E extends HarnessEventName>(
 		event: E,
@@ -168,45 +260,32 @@ function createHarnessEventApi(): EventHarness {
 		ctx: ExtensionContext,
 	): Promise<HarnessEventInvokeResult<E>> => {
 		const eventHandlers = handlers.get(event) ?? [];
-		if (event === "before_agent_start") {
-			return (await invokeBeforeAgentStartHandlers(
-				payload as BeforeAgentStartEvent,
-				ctx,
-				eventHandlers,
-			)) as HarnessEventInvokeResult<E>;
-		}
-		if (event === "tool_result") {
-			return (await invokeToolResultHandlers(
-				payload as ToolResultEvent,
-				ctx,
-				eventHandlers,
-			)) as HarnessEventInvokeResult<E>;
-		}
-		if (event === "session_before_tree") {
-			return (await invokeSessionBeforeTreeHandlers(
-				payload as SessionBeforeTreeEvent,
-				ctx,
-				eventHandlers,
-			)) as HarnessEventInvokeResult<E>;
-		}
-		if (event === "tool_call") {
-			const toolCallPayload = payload as ToolCallEvent;
-			let toolCallResult: ToolCallEventResult | undefined;
-			for (const handler of eventHandlers) {
-				const result = await (handler as ExtensionHandler<ToolCallEvent, ToolCallEventResult>)(toolCallPayload, ctx);
-				if (result) {
-					toolCallResult = result;
-					if (result.block) {
-						return toolCallResult as HarnessEventInvokeResult<E>;
-					}
-				}
-			}
-			return toolCallResult as HarnessEventInvokeResult<E>;
-		}
-		for (const handler of eventHandlers) {
-			await (handler as ExtensionHandler<HarnessEventMap[E]>)(payload, ctx);
-		}
-		return undefined as HarnessEventInvokeResult<E>;
+		const invokeVoid = (eventPayload: unknown, eventCtx: ExtensionContext): Promise<undefined> =>
+			runVoidHandlers(eventPayload, eventCtx, eventHandlers).then(() => undefined);
+		const dispatch: {
+			[K in HarnessEventName]: (
+				eventPayload: HarnessEventMap[K],
+				eventCtx: ExtensionContext,
+			) => Promise<HarnessEventInvokeResult<K>>;
+		} = {
+			before_agent_start: (p, c) => invokeBeforeAgentStartHandlers(p, c, eventHandlers),
+			tool_result: (p, c) => invokeToolResultHandlers(p, c, eventHandlers),
+			session_before_tree: (p, c) => invokeSessionBeforeTreeHandlers(p, c, eventHandlers),
+			tool_call: (p, c) => invokeToolCallHandlers(p, c, eventHandlers),
+			session_start: invokeVoid,
+			session_info_changed: invokeVoid,
+			model_select: invokeVoid,
+			before_provider_headers: invokeVoid,
+			agent_start: invokeVoid,
+			agent_end: invokeVoid,
+			turn_start: invokeVoid,
+			turn_end: invokeVoid,
+			session_shutdown: invokeVoid,
+			session_before_compact: invokeVoid,
+			session_compact: invokeVoid,
+			session_tree: invokeVoid,
+		};
+		return await dispatch[event](payload, ctx);
 	};
 
 	const invokeEvent = async <E extends HarnessEventName>(
@@ -262,22 +341,20 @@ function createHarnessEventApi(): EventHarness {
 			{
 				type: "turn_end",
 				turnIndex: 1,
-				message: makeAssistantMessage("") as TurnEndEvent["message"],
+				message: makeAssistantMessage(""),
 				toolResults: [],
-				...{
-					messageEntryId: "assistant-1",
-					toolResultEntryIds: [],
-					entries: [],
-					continue: false,
-					context: {
-						contextEntries: [],
-						contextMessages: [],
-						llmMessages: [],
-						pendingMessages: [],
-						canContinue: true,
-					},
-					outcome: "completed" as const,
+				messageEntryId: "assistant-1",
+				toolResultEntryIds: [],
+				entries: [],
+				continue: false,
+				context: {
+					contextEntries: [],
+					contextMessages: [],
+					llmMessages: [],
+					pendingMessages: [],
+					canContinue: true,
 				},
+				outcome: "completed" as const,
 				...eventOverrides,
 			},
 			ctxOverrides,
@@ -404,7 +481,7 @@ function createHarnessEventApi(): EventHarness {
 
 	return {
 		getSessionName: vi.fn(() => undefined),
-		on: on as MockFn<HarnessOn>,
+		on,
 		invokeEvent,
 		invokeEventWithContext,
 		runSessionStart,

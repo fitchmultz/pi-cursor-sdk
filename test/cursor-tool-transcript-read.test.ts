@@ -121,6 +121,9 @@ describe("formatCursorToolTranscript read and shell", () => {
 				{ cwd },
 			);
 			const native = display.result.content[0]?.text;
+			if (native === undefined) {
+				throw new Error("Expected truncated read text");
+			}
 			expect(native).toMatch(/^[\s\S]{4000}\n\.\.\. \(\d+ more chars truncated\)$/);
 			expect(formatTranscript()).toBe(`read long.txt\n\n${native}\n`);
 		} finally {

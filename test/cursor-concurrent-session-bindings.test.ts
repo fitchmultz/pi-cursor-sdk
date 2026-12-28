@@ -1,6 +1,8 @@
+import type { Run, SDKAgent } from "@cursor/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	asMockCursorRun,
+	type CursorDeltaHandler,
 	asMockSdkAgent,
 	collectEvents,
 	createPiHarness,
@@ -56,15 +58,17 @@ function agentParams(scope = scopeA) {
 }
 function completedAgent() {
 	return asMockSdkAgent({
-		send: vi.fn(async (_payload, options) => {
-			options?.onDelta?.({ update: { type: "text-delta", text: "Session A" } });
-			return asMockCursorRun({
-				id: "run-a",
-				agentId: "agent-a",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ status: "finished", result: "Session A" }),
-			});
-		}),
+		send: vi.fn<(message: unknown, options?: { onDelta?: CursorDeltaHandler }) => Promise<Run>>(
+			async (_payload, options) => {
+				options?.onDelta?.({ update: { type: "text-delta", text: "Session A" } });
+				return asMockCursorRun({
+					id: "run-a",
+					agentId: "agent-a",
+					status: "finished",
+					wait: vi.fn<Run["wait"]>().mockResolvedValue({ id: "run-a", status: "finished", result: "Session A" }),
+				});
+			},
+		),
 	});
 }
 beforeEach(resetCursorProviderTestState);
@@ -96,10 +100,10 @@ describe("owned session snapshots and cleanup", () => {
 	it("threads A's entry snapshot through asynchronous create and persists lineage only to A", async () => {
 		const a = binding();
 		await start(a);
-		const enteredCreate = Promise.withResolvers<void>();
+		const enteredCreate = Promise.withResolvers<undefined>();
 		const releaseCreate = Promise.withResolvers<ReturnType<typeof completedAgent>>();
 		mockedCreate.mockImplementationOnce(async () => {
-			enteredCreate.resolve();
+			enteredCreate.resolve(undefined);
 			return releaseCreate.promise;
 		});
 		const { openedOptions } = installCursorSessionStoreMock();
@@ -131,19 +135,23 @@ describe("owned session snapshots and cleanup", () => {
 		const b = binding();
 		await start(a);
 		await start(b, scopeB);
-		const disposeA = vi.fn().mockResolvedValue(undefined);
-		const disposeB = vi.fn().mockResolvedValue(undefined);
+		const disposeA = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const disposeB = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 		const leaseA = await acquireSessionCursorAgent({
 			...agentParams(),
 			scope: getCursorSessionScopeSnapshot(a),
-			createAgent: vi.fn().mockResolvedValue(asMockSdkAgent({ send: vi.fn(), [Symbol.asyncDispose]: disposeA })),
+			createAgent: vi
+				.fn<() => Promise<SDKAgent>>()
+				.mockResolvedValue(asMockSdkAgent({ send: vi.fn<SDKAgent["send"]>(), [Symbol.asyncDispose]: disposeA })),
 		});
 		await acquireSessionCursorAgent({
 			...agentParams(scopeB),
 			scope: getCursorSessionScopeSnapshot(b),
-			createAgent: vi.fn().mockResolvedValue(asMockSdkAgent({ send: vi.fn(), [Symbol.asyncDispose]: disposeB })),
+			createAgent: vi
+				.fn<() => Promise<SDKAgent>>()
+				.mockResolvedValue(asMockSdkAgent({ send: vi.fn<SDKAgent["send"]>(), [Symbol.asyncDispose]: disposeB })),
 		});
-		const configure = vi.fn();
+		const configure = vi.fn<(options: unknown) => void>();
 		configureCursorSdkHttp1({ Cursor: { configure } }, { value: true, source: "user", trustLevel: "user" });
 		await b.runSessionShutdown({ reason: "quit" });
 		expect(disposeB).toHaveBeenCalledOnce();
@@ -160,7 +168,7 @@ describe("owned session snapshots and cleanup", () => {
 		const a = binding();
 		binding();
 		await start(a);
-		const configure = vi.fn();
+		const configure = vi.fn<(options: unknown) => void>();
 		configureCursorSdkHttp1({ Cursor: { configure } }, { value: true, source: "user", trustLevel: "user" });
 		await a.runSessionShutdown({ reason: "quit" });
 		expect(configure).toHaveBeenLastCalledWith({ local: { useHttp1ForAgent: null } });
@@ -171,17 +179,21 @@ describe("owned session snapshots and cleanup", () => {
 		const b = binding();
 		await start(a);
 		await start(b, scopeB);
-		const disposeA = vi.fn().mockResolvedValue(undefined);
-		const disposeB = vi.fn().mockResolvedValue(undefined);
+		const disposeA = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const disposeB = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 		await acquireSessionCursorAgent({
 			...agentParams(),
 			scope: getCursorSessionScopeSnapshot(a),
-			createAgent: vi.fn().mockResolvedValue(asMockSdkAgent({ send: vi.fn(), [Symbol.asyncDispose]: disposeA })),
+			createAgent: vi
+				.fn<() => Promise<SDKAgent>>()
+				.mockResolvedValue(asMockSdkAgent({ send: vi.fn<SDKAgent["send"]>(), [Symbol.asyncDispose]: disposeA })),
 		});
 		await acquireSessionCursorAgent({
 			...agentParams(scopeB),
 			scope: getCursorSessionScopeSnapshot(b),
-			createAgent: vi.fn().mockResolvedValue(asMockSdkAgent({ send: vi.fn(), [Symbol.asyncDispose]: disposeB })),
+			createAgent: vi
+				.fn<() => Promise<SDKAgent>>()
+				.mockResolvedValue(asMockSdkAgent({ send: vi.fn<SDKAgent["send"]>(), [Symbol.asyncDispose]: disposeB })),
 		});
 		await start(b, { ...scopeB, file: "/tmp/changed-child.jsonl" });
 		expect(disposeB).toHaveBeenCalledOnce();

@@ -1,11 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { McpServerConfig } from "@cursor/sdk";
 import type { Context, ToolResultMessage } from "@earendil-works/pi-ai";
-import {
-	type CallToolResult,
-	Server as McpProtocolServer,
-	WebStandardStreamableHTTPServerTransport,
-} from "@modelcontextprotocol/server";
+import { type CallToolResult, McpServer, WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
 import { bridgeToolExecutionAbortTracker } from "./cursor-pi-tool-bridge-abort.js";
 import {
 	buildCursorPiBridgeToolCallId,
@@ -38,8 +34,8 @@ import {
 import { asRecord, getFirstStringByKeys } from "./cursor-record-utils.js";
 
 export interface CursorPiToolBridgeRunHost {
-	registerRun(pathname: string, run: CursorPiToolBridgeRunImpl): Promise<string>;
-	unregisterRun(pathname: string, run: CursorPiToolBridgeRunImpl): Promise<void>;
+	registerRun: (pathname: string, run: CursorPiToolBridgeRunImpl) => Promise<string>;
+	unregisterRun: (pathname: string, run: CursorPiToolBridgeRunImpl) => Promise<void>;
 }
 
 const MCP_SERVER_VERSION = "0.1.0";
@@ -84,7 +80,7 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 	private readonly pendingByPiToolCallId = new Map<string, PendingBridgeCall>();
 	private toolRequestHandler: ToolRequestHandlerState;
 	private debugRecorder: CursorPiToolBridgeRunOptions["debugRecorder"];
-	private mcpServer?: McpProtocolServer;
+	private mcpServer?: McpServer;
 	private mcpTransport?: WebStandardStreamableHTTPServerTransport;
 	private toolCallCounter = 0;
 	private disposal?: Promise<void>;
@@ -249,7 +245,7 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 			return false;
 		}
 		const toolName = getFirstStringByKeys(record, ["name", "toolName", "mcpToolName"], { nonEmpty: true });
-		if (toolName && this.knownMcpToolNames.has(toolName)) {
+		if (toolName !== undefined && this.knownMcpToolNames.has(toolName)) {
 			return true;
 		}
 
@@ -257,7 +253,12 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 		const cursorMcpCallId = getFirstStringByKeys(record, ["call_id", "callId", "id", "toolCallId", "requestId"], {
 			nonEmpty: true,
 		});
-		if (cursorMcpCallId && this.knownCursorMcpCallIds.has(cursorMcpCallId) && isMcpEnvelope) {
+		if (
+			cursorMcpCallId !== undefined &&
+			cursorMcpCallId !== "" &&
+			this.knownCursorMcpCallIds.has(cursorMcpCallId) &&
+			isMcpEnvelope
+		) {
 			return true;
 		}
 
@@ -306,7 +307,7 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 	}
 
 	private async createMcpServer(): Promise<void> {
-		const server = new McpProtocolServer(
+		const mcp = new McpServer(
 			{ name: "pi-cursor-sdk-tool-bridge", version: MCP_SERVER_VERSION },
 			{ capabilities: { tools: {} } },
 		);
@@ -316,15 +317,15 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 
 		// ponytail: server-side receipts only, not SDK/model consumption or ongoing
 		// connection health; upgrade when Cursor exposes public MCP lifecycle callbacks.
-		server.oninitialized = () => {
+		mcp.server.oninitialized = () => {
 			this.emitDiagnostic({ event: "mcp_initialized", runId: this.id });
 		};
-		server.setRequestHandler("tools/list", async () => {
+		mcp.server.setRequestHandler("tools/list", async () => {
 			const tools = this.snapshot.tools.map(snapshotToolToMcpTool);
 			this.emitDiagnostic({ event: "mcp_tools_list", runId: this.id, toolCount: tools.length });
 			return { tools };
 		});
-		server.setRequestHandler("tools/call", async (request, context) => {
+		mcp.server.setRequestHandler("tools/call", async (request, context) => {
 			return this.enqueueToolRequest(
 				request.params.name,
 				request.params.arguments,
@@ -333,9 +334,9 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 			);
 		});
 
-		this.mcpServer = server;
+		this.mcpServer = mcp;
 		this.mcpTransport = transport;
-		await server.connect(transport);
+		await mcp.connect(transport);
 	}
 
 	private enqueueToolRequest(
@@ -345,7 +346,7 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 		signal?: AbortSignal,
 	): Promise<CallToolResult> {
 		const piToolName = this.snapshot.mcpToolNameToPiToolName.get(mcpToolName);
-		if (!piToolName) {
+		if (piToolName === undefined || piToolName === "") {
 			return Promise.resolve({
 				content: [{ type: "text", text: `Unknown pi bridge tool: ${mcpToolName}` }],
 				isError: true,
@@ -379,7 +380,7 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 					this.rejectAndAbortPending(pending, new Error("Cursor MCP bridge tool request was aborted"), "cancelled");
 				},
 			};
-			if (signal?.aborted) {
+			if (signal?.aborted === true) {
 				pending.onAbort();
 				return;
 			}
@@ -391,7 +392,7 @@ export class CursorPiToolBridgeRunImpl implements CursorPiToolBridgeRun {
 				const reason = `Cursor pi bridge CallTool timed out after ${this.callTimeoutMs} ms`;
 				this.rejectAndAbortPending(pending, new Error(reason));
 			}, this.callTimeoutMs);
-			pending.timeout.unref?.();
+			pending.timeout.unref();
 			const handlerState = this.toolRequestHandler;
 			if (handlerState.kind === "detached") {
 				this.rejectPending(pending, new Error("Cursor pi tool bridge has no active live run"), "cancelled");

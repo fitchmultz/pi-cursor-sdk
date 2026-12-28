@@ -1,5 +1,6 @@
+import type { Run, RunResult, SDKAgent } from "@cursor/sdk";
 import { Type } from "typebox";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	resetCursorProviderTestState,
 	mockedCreate,
@@ -19,6 +20,7 @@ import {
 	mockCreatedAgent,
 	asMockSdkAgent,
 	asMockCursorRun,
+	sdkUserMessageText,
 	getPiToolsMcpUrlFromAgentCreateOptions,
 } from "./helpers/cursor-provider-harness.js";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
@@ -27,9 +29,9 @@ describe("streamCursor session agent", () => {
 	beforeEach(resetCursorProviderTestState);
 
 	it("recreates the session agent on the next turn after a send error", async () => {
-		const mockDispose = vi.fn().mockResolvedValue(undefined);
+		const mockDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 		let sendCallCount = 0;
-		const mockSend = vi.fn().mockImplementation(async () => {
+		const mockSend = vi.fn<() => Promise<Run>>().mockImplementation(async () => {
 			sendCallCount += 1;
 			if (sendCallCount === 1) {
 				throw new Error("boom");
@@ -38,8 +40,10 @@ describe("streamCursor session agent", () => {
 				id: "run-2",
 				agentId: "agent-2",
 				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-2", status: "finished", result: "Recovered" }),
-				cancel: vi.fn(),
+				wait: vi
+					.fn<() => Promise<RunResult>>()
+					.mockResolvedValue({ id: "run-2", status: "finished", result: "Recovered" }),
+				cancel: vi.fn<() => Promise<void>>(),
 				supports: () => true,
 				unsupportedReason: () => undefined,
 			});
@@ -65,7 +69,7 @@ describe("streamCursor session agent", () => {
 
 	it("reuses the session agent and prefers current registry capabilities with real MCP catalog descriptions", async () => {
 		process.env.PI_CURSOR_TOOL_MANIFEST = "1";
-		const mockDispose = vi.fn().mockResolvedValue(undefined);
+		const mockDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 		// Owner-deployment registry fixtures, not official Pi builtins or a claim
 		// about native delegation schemas. The bridge must retain supplied metadata.
 		const tools = [
@@ -78,39 +82,34 @@ describe("streamCursor session agent", () => {
 		];
 		registerBridgeForProviderTest({ active: tools.map((tool) => tool.name), tools });
 		let catalogChecked = false;
-		const mockSend = vi.fn().mockImplementation(async (message: { text?: string }) => {
+		let listedCatalog: Array<{ name: string; inputSchema: unknown; description?: string | undefined }> | undefined;
+		const mockSend = vi.fn<SDKAgent["send"]>().mockImplementation(async (message) => {
 			if (!catalogChecked) {
 				const { client, transport } = await connectMcpClient(
 					getPiToolsMcpUrlFromAgentCreateOptions(getCreatedAgentOptions()),
 				);
 				try {
 					const listed = await client.listTools();
-					expect(listed.tools.map((tool) => tool.name)).toEqual(["pi__delegate", "pi__agent_runs"]);
-					for (const [index, tool] of tools.entries()) {
-						assert.isDefined(listed.tools[index]);
-						expect(listed.tools[index].inputSchema).toEqual(tool.parameters);
-						expect(listed.tools[index].description).toContain(tool.description);
-						expect(listed.tools[index].description).toContain(tool.promptGuidelines![0]);
-						expect(listed.tools[index].description).toContain(
-							`Call MCP name ${listed.tools[index].name} (pi tool: ${tool.name}).`,
-						);
-					}
+					listedCatalog = listed.tools;
 					catalogChecked = true;
 				} finally {
 					await client.close();
 					await transport.close();
 				}
 			}
-			expect(message.text).toContain(
+			const text = sdkUserMessageText(message);
+			expect(text).toContain(
 				"For MCP work and delegation, prefer matching exposed pi__* tools using their listed names, schemas, and prompt guidelines",
 			);
-			expect(message.text).not.toMatch(/pi__subagent|pi__mcp\b/);
+			expect(text).not.toMatch(/pi__subagent|pi__mcp\b/);
 			return asMockCursorRun({
 				id: "run-1",
 				agentId: "agent-1",
 				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: message.text ?? "" }),
-				cancel: vi.fn(),
+				wait: vi
+					.fn<() => Promise<RunResult>>()
+					.mockResolvedValue({ id: "run-1", status: "finished", result: text ?? "" }),
+				cancel: vi.fn<() => Promise<void>>(),
 				supports: () => true,
 				unsupportedReason: () => undefined,
 			});
@@ -124,6 +123,21 @@ describe("streamCursor session agent", () => {
 		const firstContext = makeContext();
 		const firstEvents = await collectEvents(streamCursor(makeModel(), firstContext, { apiKey: "test-key" }));
 		expect(firstEvents.at(-1), JSON.stringify(firstEvents.at(-1))).toMatchObject({ type: "done" });
+		const catalog = listedCatalog;
+		if (catalog === undefined) {
+			throw new Error("Expected MCP listed tool catalog");
+		}
+		expect(catalog.map((entry) => entry.name)).toEqual(["pi__delegate", "pi__agent_runs"]);
+		for (const [index, tool] of tools.entries()) {
+			const listedTool = catalog[index];
+			if (listedTool === undefined) {
+				throw new Error(`Expected listed MCP tool at index ${index}`);
+			}
+			expect(listedTool.inputSchema).toEqual(tool.parameters);
+			expect(listedTool.description).toContain(tool.description);
+			expect(listedTool.description).toContain(tool.promptGuidelines?.[0] ?? "");
+			expect(listedTool.description).toContain(`Call MCP name ${listedTool.name} (pi tool: ${tool.name}).`);
+		}
 		expect(mockDispose).not.toHaveBeenCalled();
 
 		const followUpContext = makeContext();
@@ -154,27 +168,29 @@ describe("streamCursor session agent", () => {
 		expect(mockDispose).not.toHaveBeenCalled();
 		expect(mockedCreate).toHaveBeenCalledTimes(1);
 		expect(mockSend).toHaveBeenCalledTimes(2);
-		const firstPrompt = mockSend.mock.calls[0]?.[0] as { text?: string };
-		const secondPrompt = mockSend.mock.calls[1]?.[0] as { text?: string };
-		expect(firstPrompt.text).toContain("Cursor SDK tool boundary:");
-		expect(firstPrompt.text).toContain("User: Hello");
-		expect(firstPrompt.text).toContain("pi__agent_runs, pi__delegate");
-		expect(secondPrompt.text).toContain("User: Follow up");
-		expect(secondPrompt.text).not.toContain("User: Hello");
-		expect(secondPrompt.text).toContain("prefer matching exposed pi__* tools");
+		const firstPrompt = sdkUserMessageText(mockSend.mock.calls[0]?.[0]);
+		const secondPrompt = sdkUserMessageText(mockSend.mock.calls[1]?.[0]);
+		expect(firstPrompt).toContain("Cursor SDK tool boundary:");
+		expect(firstPrompt).toContain("User: Hello");
+		expect(firstPrompt).toContain("pi__agent_runs, pi__delegate");
+		expect(secondPrompt).toContain("User: Follow up");
+		expect(secondPrompt).not.toContain("User: Hello");
+		expect(secondPrompt).toContain("prefer matching exposed pi__* tools");
 	});
 
 	it("recreates the session agent when context diverges and sends a full bootstrap prompt", async () => {
-		const mockDispose = vi.fn().mockResolvedValue(undefined);
-		const mockSend = vi.fn().mockImplementation(async () => ({
-			id: "run-1",
-			agentId: "agent-1",
-			status: "finished",
-			wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "ok" }),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		}));
+		const mockDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const mockSend = vi.fn<SDKAgent["send"]>().mockImplementation(async () =>
+			asMockCursorRun({
+				id: "run-1",
+				agentId: "agent-1",
+				status: "finished",
+				wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished", result: "ok" }),
+				cancel: vi.fn<() => Promise<void>>(),
+				supports: () => true,
+				unsupportedReason: () => undefined,
+			}),
+		);
 		mockedCreate.mockImplementation(async () =>
 			asMockSdkAgent({
 				agentId: `agent-${mockedCreate.mock.calls.length + 1}`,
@@ -192,22 +208,24 @@ describe("streamCursor session agent", () => {
 
 		expect(mockedCreate).toHaveBeenCalledTimes(2);
 		expect(mockDispose).toHaveBeenCalledTimes(1);
-		const secondPrompt = mockSend.mock.calls[1]?.[0] as { text?: string };
-		expect(secondPrompt.text).toContain("Cursor SDK tool boundary:");
-		expect(secondPrompt.text).toContain("User: Hello edited");
+		const secondPrompt = sdkUserMessageText(mockSend.mock.calls[1]?.[0]);
+		expect(secondPrompt).toContain("Cursor SDK tool boundary:");
+		expect(secondPrompt).toContain("User: Hello edited");
 	});
 
 	it("recreates the session agent when branch-shrunk context diverges", async () => {
-		const mockDispose = vi.fn().mockResolvedValue(undefined);
-		const mockSend = vi.fn().mockImplementation(async () => ({
-			id: "run-1",
-			agentId: "agent-1",
-			status: "finished",
-			wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "ok" }),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		}));
+		const mockDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const mockSend = vi.fn<SDKAgent["send"]>().mockImplementation(async () =>
+			asMockCursorRun({
+				id: "run-1",
+				agentId: "agent-1",
+				status: "finished",
+				wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished", result: "ok" }),
+				cancel: vi.fn<() => Promise<void>>(),
+				supports: () => true,
+				unsupportedReason: () => undefined,
+			}),
+		);
 		mockedCreate.mockImplementation(async () =>
 			asMockSdkAgent({
 				agentId: `agent-${mockedCreate.mock.calls.length + 1}`,
@@ -248,25 +266,27 @@ describe("streamCursor session agent", () => {
 
 		expect(mockedCreate).toHaveBeenCalledTimes(2);
 		expect(mockDispose).toHaveBeenCalledTimes(1);
-		const thirdPrompt = mockSend.mock.calls[2]?.[0] as { text?: string };
-		expect(thirdPrompt.text).toContain("Cursor SDK tool boundary:");
-		expect(thirdPrompt.text).toContain("User: Hello");
+		const thirdPrompt = sdkUserMessageText(mockSend.mock.calls[2]?.[0]);
+		expect(thirdPrompt).toContain("Cursor SDK tool boundary:");
+		expect(thirdPrompt).toContain("User: Hello");
 	});
 
 	it("recreates the session agent when the API key changes between turns", async () => {
-		const mockSend = vi.fn().mockResolvedValue({
-			id: "run-1",
-			agentId: "agent-1",
-			status: "finished",
-			wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		});
+		const mockSend = vi.fn<() => Promise<Run>>().mockResolvedValue(
+			asMockCursorRun({
+				id: "run-1",
+				agentId: "agent-1",
+				status: "finished",
+				wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished" }),
+				cancel: vi.fn<() => Promise<void>>(),
+				supports: () => true,
+				unsupportedReason: () => undefined,
+			}),
+		);
 		mockCreatedAgent({
 			agentId: "agent-1",
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "key-a" }));
@@ -287,8 +307,8 @@ describe("streamCursor session agent", () => {
 		let resolveTurn2Run: (result: { id: string; status: "finished"; result: string }) => void = () => {};
 		let sendCallCount = 0;
 		const mockSend = vi
-			.fn()
-			.mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler; onStep: CursorStepHandler }) => {
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler; onStep: CursorStepHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg, opts) => {
 				sendCallCount += 1;
 				if (sendCallCount === 1) {
 					opts.onDelta({ update: { type: "text-delta", text: "Hello" } });
@@ -296,8 +316,10 @@ describe("streamCursor session agent", () => {
 						id: "run-1",
 						agentId: "agent-1",
 						status: "finished",
-						wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "Hello" }),
-						cancel: vi.fn(),
+						wait: vi
+							.fn<() => Promise<RunResult>>()
+							.mockResolvedValue({ id: "run-1", status: "finished", result: "Hello" }),
+						cancel: vi.fn<() => Promise<void>>(),
 						supports: () => true,
 						unsupportedReason: () => undefined,
 					});
@@ -308,13 +330,13 @@ describe("streamCursor session agent", () => {
 					id: "run-2",
 					agentId: "agent-1",
 					status: "running",
-					wait: vi.fn(
+					wait: vi.fn<() => Promise<RunResult>>(
 						() =>
-							new Promise<{ id: string; status: "finished"; result: string }>((resolve) => {
+							new Promise<RunResult>((resolve) => {
 								resolveTurn2Run = resolve;
 							}),
 					),
-					cancel: vi.fn(),
+					cancel: vi.fn<() => Promise<void>>(),
 					supports: () => true,
 					unsupportedReason: () => undefined,
 				});
@@ -322,7 +344,7 @@ describe("streamCursor session agent", () => {
 		mockCreatedAgent({
 			agentId: "agent-1",
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const firstContext = makeContext();
@@ -378,9 +400,13 @@ describe("streamCursor session agent", () => {
 			expect(toolCalls[0]?.name).toBe("read");
 			expect(toolCalls[0]?.arguments).toEqual({ path: "README.md" });
 
+			const firstToolCall = toolCalls[0];
+			if (!firstToolCall) {
+				throw new Error("Expected single bridged read tool call");
+			}
 			const readToolResultMessage = {
 				role: "toolResult" as const,
-				toolCallId: toolCalls[0]!.id,
+				toolCallId: firstToolCall.id,
 				toolName: "read",
 				content: [{ type: "text" as const, text: "file contents" }],
 				isError: false,
@@ -404,28 +430,30 @@ describe("streamCursor session agent", () => {
 
 	it("injects bootstrap callable-surface manifest into the first send when enabled", async () => {
 		process.env.PI_CURSOR_TOOL_MANIFEST = "1";
-		const mockSend = vi.fn().mockResolvedValue({
-			id: "run-1",
-			agentId: "agent-1",
-			status: "finished",
-			wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "ok" }),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		});
+		const mockSend = vi.fn<SDKAgent["send"]>().mockResolvedValue(
+			asMockCursorRun({
+				id: "run-1",
+				agentId: "agent-1",
+				status: "finished",
+				wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished", result: "ok" }),
+				cancel: vi.fn<() => Promise<void>>(),
+				supports: () => true,
+				unsupportedReason: () => undefined,
+			}),
+		);
 		mockCreatedAgent({
 			agentId: "agent-1",
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 
-		const firstPrompt = mockSend.mock.calls[0]?.[0] as { text?: string };
-		expect(firstPrompt.text).toContain("Callable tool surfaces this run:");
-		expect(firstPrompt.text).toContain("Cursor SDK tool boundary:");
-		expect(firstPrompt.text).toContain("See callable surfaces below.");
-		expect(firstPrompt.text).toContain("Cursor host/MCP");
-		expect(firstPrompt.text).not.toContain("pi__cursor_ask_question");
+		const firstPrompt = sdkUserMessageText(mockSend.mock.calls[0]?.[0]);
+		expect(firstPrompt).toContain("Callable tool surfaces this run:");
+		expect(firstPrompt).toContain("Cursor SDK tool boundary:");
+		expect(firstPrompt).toContain("See callable surfaces below.");
+		expect(firstPrompt).toContain("Cursor host/MCP");
+		expect(firstPrompt).not.toContain("pi__cursor_ask_question");
 	});
 });

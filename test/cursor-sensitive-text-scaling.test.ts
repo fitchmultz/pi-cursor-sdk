@@ -1,8 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { scrubSensitiveText } from "../shared/cursor-sensitive-text.mjs";
-const artifactSecretsModule = "../scripts/platform-smoke/artifact-secrets.mjs";
-const { redactSecrets, scanForSecrets, SECRET_PATTERNS } = await import(artifactSecretsModule);
+import { redactSecrets, scanForSecrets, SECRET_PATTERNS } from "../scripts/platform-smoke/artifact-secrets.mjs";
 
 // Pin the pre-change artifact contract independently of the production registry.
 const legacyArtifactCredentials: Array<[RegExp, string, string]> = [

@@ -10,8 +10,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { SessionManager, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { Agent, type AgentUsage, type SDKAgent } from "@cursor/sdk";
+import assert from "node:assert/strict";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	captureCursorUsageRecorder,
@@ -27,6 +28,17 @@ import {
 	makeModel,
 } from "./helpers/pi-harness.js";
 import { registerCursorUsageCommand, renderCursorUsageView } from "../src/cursor-usage-command.js";
+import { required } from "./helpers/required.js";
+import { asMockSdkAgent } from "./helpers/sdk-fixtures.js";
+import { asRecord, getField } from "../src/cursor-record-utils.js";
+
+function parseEntry(line: string) {
+	return required(asRecord(JSON.parse(line)));
+}
+function usageJournal(root: string) {
+	return join(root, required(readdirSync(root).find((name) => name.endsWith(".journal"))));
+}
+
 const roots: string[] = [];
 afterEach(() => {
 	for (const root of roots.splice(0)) {
@@ -46,20 +58,20 @@ function setup(relativeSessionDir = false) {
 	manager.appendMessage({ role: "user", content: "not exported", timestamp: 1 });
 	manager.appendMessage(makeAssistantMessage());
 	const harness = createPiHarness();
-	const pi = harness as unknown as ExtensionAPI;
+	const pi = harness;
 	harness.appendEntry.mockImplementation((kind, data) => {
 		manager.appendCustomEntry(kind, data);
 	});
 	registerCursorUsageLedger(pi);
 	registerCursorUsageCommand(pi);
-	const notify = vi.fn();
+	const notify = vi.fn<ReturnType<typeof createExtensionTestContext>["ui"]["notify"]>();
 	const ctx = () => {
 		const base = createExtensionTestContext({ cwd: root });
 		return { ...base, sessionManager: manager, ui: { ...base.ui, notify } };
 	};
-	const start = (agent: SDKAgent, options = {}) =>
+	const start = (sdkAgent: SDKAgent, options = {}) =>
 		captureCursorUsageRecorder(pi, ctx()).start({
-			agent,
+			agent: sdkAgent,
 			runtime: "local",
 			model: makeModel(),
 			modelSelection: { id: "test-model" },
@@ -84,12 +96,12 @@ function setup(relativeSessionDir = false) {
 	};
 }
 function agent(getUsage: SDKAgent["getUsage"] = async () => bill()): SDKAgent {
-	return { agentId: "agent-test", getUsage } as SDKAgent;
+	return asMockSdkAgent({ agentId: "agent-test", getUsage });
 }
 describe("origin usage recorder and supported view", () => {
 	it("records an absolute origin when Pi creates a session in a relative directory", async () => {
 		const s = setup(true);
-		const sessionFile = s.manager.getSessionFile()!;
+		const sessionFile = required(s.manager.getSessionFile());
 		expect(isAbsolute(sessionFile)).toBe(false);
 		await s.start(agent());
 
@@ -103,18 +115,18 @@ describe("origin usage recorder and supported view", () => {
 
 	it("isolates legacy relative claims without resolving them against cwd or breaking valid branch history", async () => {
 		const s = setup();
-		const rootLeaf = s.manager.getLeafId()!;
+		const rootLeaf = required(s.manager.getLeafId());
 		await s.start(agent());
-		const sessionFile = s.manager.getSessionFile()!;
+		const sessionFile = required(s.manager.getSessionFile());
 		const lines = readFileSync(sessionFile, "utf8")
 			.trimEnd()
 			.split("\n")
 			.map((line) => {
-				const entry = JSON.parse(line);
+				const entry = parseEntry(line);
 				if (entry.customType !== "pi-cursor-sdk:usage-origin-v1") {
 					return line;
 				}
-				entry.data.origin.sessionFile = relative(process.cwd(), sessionFile);
+				required(asRecord(getField(entry.data, "origin"))).sessionFile = relative(process.cwd(), sessionFile);
 				return JSON.stringify(entry);
 			});
 		writeFileSync(sessionFile, `${lines.join("\n")}\n`);
@@ -127,13 +139,12 @@ describe("origin usage recorder and supported view", () => {
 
 		// A valid sibling branch remains readable even with a legacy relative claim off-branch.
 		s.manager.branch(rootLeaf);
-		await s.start({ agentId: "agent-valid", getUsage: async () => bill() } as SDKAgent);
+		await s.start(asMockSdkAgent({ agentId: "agent-valid", getUsage: async () => bill() }));
 		const activeView = readCursorUsageView(s.pi, s.ctx());
 		expect(activeView.persistenceStatus).toBe("ok");
 		expect(activeView.lineageGaps).toEqual([]);
-		expect(activeView.records).toContainEqual(
-			expect.objectContaining({ kind: "start", data: expect.objectContaining({ agentId: "agent-valid" }) }),
-		);
+		const data: unknown = expect.objectContaining({ agentId: "agent-valid" });
+		expect(activeView.records).toContainEqual(expect.objectContaining({ kind: "start", data }));
 	});
 
 	it("preserves an optional Pi image-output rate when reopening the usage journal", async () => {
@@ -142,13 +153,13 @@ describe("origin usage recorder and supported view", () => {
 		const cost = { ...model.cost, imageOutput: 12 };
 		await s.start(agent(), { model: { ...model, cost } });
 
-		s.replace(SessionManager.open(s.manager.getSessionFile()!));
+		s.replace(SessionManager.open(required(s.manager.getSessionFile())));
 		const view = readCursorUsageView(s.pi, s.ctx());
 		expect(view.records.find((record) => record.kind === "start")).toMatchObject({ data: { model: { cost } } });
 	});
 	it("keeps raw cache correction, reported snapshots, repeated/revised aggregate bills and restart separate", async () => {
 		const s = setup();
-		const snapshots = vi.fn().mockResolvedValue(bill());
+		const snapshots = vi.fn<SDKAgent["getUsage"]>().mockResolvedValue(bill());
 		const turn = await s.start(agent(snapshots));
 		turn.observeRawTurn({ inputTokens: 4232, outputTokens: 3, cacheReadTokens: 4096, cacheWriteTokens: 0 });
 		await turn.recordRun({ runId: "run-client", requestId: "request-client" });
@@ -174,7 +185,7 @@ describe("origin usage recorder and supported view", () => {
 		view = readCursorUsageView(s.pi, s.ctx());
 		expect(view.agents[0]?.wholeAgent?.cost?.chargedCents).toBe(0.05);
 		expect(view.agents[0]?.aggregateOnly?.outputTokens).toBe(500000);
-		const reopened = SessionManager.open(s.manager.getSessionFile()!);
+		const reopened = SessionManager.open(required(s.manager.getSessionFile()));
 		s.replace(reopened);
 		const next = await s.start(agent(snapshots), { resumed: true, newlyCreated: false });
 		await next.recordSnapshot();
@@ -186,7 +197,7 @@ describe("origin usage recorder and supported view", () => {
 	});
 	it("retains unknown inherited history, unavailable then late terminal/billing facts without fiction", async () => {
 		const s = setup();
-		const fetch = vi.fn().mockRejectedValue(new Error("private credential"));
+		const fetch = vi.fn<SDKAgent["getUsage"]>().mockRejectedValue(new Error("private credential"));
 		const turn = await s.start(agent(fetch), { resumed: true, newlyCreated: false });
 		expect(renderCursorUsageView(readCursorUsageView(s.pi, s.ctx()))).toContain(
 			"Latest known billed tokens: pending; SDK charged cents: pending; aggregate-only tokens: pending",
@@ -217,18 +228,18 @@ describe("origin usage recorder and supported view", () => {
 	});
 	it("late completion persists to its original journal without writing a switched session or sibling branch", async () => {
 		const s = setup();
-		const oldLeaf = s.manager.getLeafId()!;
+		const oldLeaf = required(s.manager.getLeafId());
 		let resolveBill!: (value: AgentUsage) => void;
 		const turn = await s.start(
 			agent(
 				() =>
-					new Promise((resolve) => {
-						resolveBill = resolve;
+					new Promise((fulfill) => {
+						resolveBill = fulfill;
 					}),
 			),
 		);
 		const old = s.manager;
-		const oldFile = old.getSessionFile()!;
+		const oldFile = required(old.getSessionFile());
 		const pending = turn.recordTerminal({ status: "success" });
 		await Promise.resolve();
 		await Promise.resolve();
@@ -248,7 +259,7 @@ describe("origin usage recorder and supported view", () => {
 		s.manager.appendMessage({ role: "user", content: "sibling", timestamp: 2 });
 		await s.harness.invokeEventWithContext(
 			"session_tree",
-			{ type: "session_tree", oldLeafId: oldLeaf, newLeafId: s.manager.getLeafId()! },
+			{ type: "session_tree", oldLeafId: oldLeaf, newLeafId: required(s.manager.getLeafId()) },
 			s.ctx(),
 		);
 		const before = s.harness.appendEntry.mock.calls.length;
@@ -259,12 +270,9 @@ describe("origin usage recorder and supported view", () => {
 	it("failed persistence never advances recognized facts and exposes a guarded warning", async () => {
 		const s = setup();
 		const turn = await s.start(agent());
-		const path = join(
-			s.root,
-			readdirSync(s.root).find((name) => name.endsWith(".journal"))!,
-		);
+		const path = usageJournal(s.root);
 		const original = readFileSync(path, "utf8");
-		writeFileSync(path, `${original}{\"version\":1`);
+		writeFileSync(path, `${original}{"version":1`);
 		await expect(turn.recordSnapshot()).rejects.toThrow("incomplete journal frame");
 		turn.notePersistenceFailure(new Error("secret"));
 		turn.notePersistenceFailure(new Error("secret"));
@@ -276,7 +284,7 @@ describe("origin usage recorder and supported view", () => {
 		expect(view.records.filter((record) => record.kind === "billing")).toHaveLength(0);
 		expect(view.incompleteJournals).toEqual([s.manager.getSessionId()]);
 		const bytes = readFileSync(path);
-		const command = s.harness._commands.get("cursor-usage")!;
+		const command = required(s.harness._commands.get("cursor-usage"));
 		const exported = join(s.root, "torn-export.json");
 		await command.handler(`export ${exported}`, {
 			...createExtensionCommandContext({ cwd: s.root }),
@@ -288,7 +296,7 @@ describe("origin usage recorder and supported view", () => {
 		});
 		expect(readFileSync(path)).toEqual(bytes);
 		await expect(s.start(agent())).rejects.toThrow("incomplete journal frame");
-		s.replace(SessionManager.forkFrom(s.manager.getSessionFile()!, s.root, s.root));
+		s.replace(SessionManager.forkFrom(required(s.manager.getSessionFile()), s.root, s.root));
 		const recovered = await s.start(agent());
 		await recovered.recordSnapshot();
 		const recoveryView = readCursorUsageView(s.pi, s.ctx());
@@ -298,11 +306,11 @@ describe("origin usage recorder and supported view", () => {
 	});
 	it("abandon persists a terminal without fetching; the eventual terminal observes billing", async () => {
 		const s = setup();
-		const fetch = vi.fn(async () => bill());
+		const fetch = vi.fn<SDKAgent["getUsage"]>(async () => bill());
 		const turn = await s.start(agent(fetch));
 		expect(await turn.recordTerminal({ status: "abandon" })).toBeUndefined();
 		expect(fetch).not.toHaveBeenCalled();
-		s.replace(SessionManager.open(s.manager.getSessionFile()!));
+		s.replace(SessionManager.open(required(s.manager.getSessionFile())));
 		expect(readCursorUsageView(s.pi, s.ctx()).records.filter((record) => record.kind === "terminal")).toMatchObject([
 			{ status: "abandon" },
 		]);
@@ -311,12 +319,9 @@ describe("origin usage recorder and supported view", () => {
 	});
 	it("stores growing snapshots linearly in real journals and native mirrors, including row revisions and deletion", async () => {
 		const s = setup();
-		const fetch = vi.fn();
+		const fetch = vi.fn<SDKAgent["getUsage"]>();
 		const turn = await s.start(agent(fetch));
-		const path = join(
-			s.root,
-			readdirSync(s.root).find((name) => name.endsWith(".journal"))!,
-		);
+		const path = usageJournal(s.root);
 		const tokens = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 2 };
 		const rows: AgentUsage["runs"] = [];
 		let halfJournal = 0;
@@ -330,11 +335,11 @@ describe("origin usage recorder and supported view", () => {
 			await turn.recordSnapshot();
 			if (i === 16) {
 				halfJournal = readFileSync(path).length;
-				halfSession = readFileSync(s.manager.getSessionFile()!).length;
+				halfSession = readFileSync(required(s.manager.getSessionFile())).length;
 			}
 		}
 		expect(readFileSync(path).length).toBeLessThan(halfJournal * 2.4);
-		expect(readFileSync(s.manager.getSessionFile()!).length).toBeLessThan(halfSession * 2.4);
+		expect(readFileSync(required(s.manager.getSessionFile())).length).toBeLessThan(halfSession * 2.4);
 		expect(readCursorUsageView(s.pi, s.ctx()).agents[0]?.wholeAgent?.runs).toHaveLength(32);
 		const revised = {
 			usage: tokens,
@@ -343,7 +348,7 @@ describe("origin usage recorder and supported view", () => {
 		};
 		fetch.mockResolvedValue(revised);
 		await turn.recordSnapshot();
-		s.replace(SessionManager.open(s.manager.getSessionFile()!));
+		s.replace(SessionManager.open(required(s.manager.getSessionFile())));
 		expect(readCursorUsageView(s.pi, s.ctx()).agents[0]?.wholeAgent).toEqual(revised);
 		fetch.mockRejectedValue(new Error("unavailable"));
 		await turn.recordSnapshot();
@@ -356,15 +361,9 @@ describe("origin usage recorder and supported view", () => {
 		const s = setup();
 		const turn = await s.start(agent());
 		await turn.recordSnapshot();
-		const path = join(
-			s.root,
-			readdirSync(s.root).find((name) => name.endsWith(".journal"))!,
-		);
+		const path = usageJournal(s.root);
 		expect(readCursorUsageView(s.pi, s.ctx()).records.filter((record) => record.kind === "billing")).toHaveLength(1);
-		const frames = readFileSync(path, "utf8")
-			.trimEnd()
-			.split("\n")
-			.map((line) => JSON.parse(line));
+		const frames = readFileSync(path, "utf8").trimEnd().split("\n").map(parseEntry);
 		const billing = frames.find((frame) => frame.kind === "billing");
 		expect(billing).toBeDefined();
 		appendFileSync(
@@ -382,18 +381,12 @@ describe("origin usage recorder and supported view", () => {
 		const s = setup();
 		const turn = await s.start(agent());
 		await turn.recordSnapshot();
-		const path = join(
-			s.root,
-			readdirSync(s.root).find((name) => name.endsWith(".journal"))!,
-		);
-		const frames = readFileSync(path, "utf8")
-			.trimEnd()
-			.split("\n")
-			.map((line) => JSON.parse(line));
+		const path = usageJournal(s.root);
+		const frames = readFileSync(path, "utf8").trimEnd().split("\n").map(parseEntry);
 		if (kind === "date without a time") {
-			frames[0].timestamp = "2030-01-01";
+			required(frames[0]).timestamp = "2030-01-01";
 		} else {
-			frames[1].observation.deletedRunIds = ["old-run", "old-run"];
+			required(asRecord(frames[1]?.observation)).deletedRunIds = ["old-run", "old-run"];
 		}
 		writeFileSync(path, frames.map((frame) => JSON.stringify(frame)).join("\n") + "\n");
 		expect(() => readCursorUsageView(s.pi, s.ctx())).toThrow("current Cursor usage journal unavailable or invalid");
@@ -401,10 +394,7 @@ describe("origin usage recorder and supported view", () => {
 	it.each(["malformed", "symlink", "directory"])("rejects %s journal safely", async (kind) => {
 		const s = setup();
 		await s.start(agent());
-		const path = join(
-			s.root,
-			readdirSync(s.root).find((name) => name.endsWith(".journal"))!,
-		);
+		const path = usageJournal(s.root);
 		if (kind === "directory") {
 			rmSync(path);
 			mkdirSync(path);
@@ -416,16 +406,16 @@ describe("origin usage recorder and supported view", () => {
 		} else {
 			writeFileSync(path, `${readFileSync(path, "utf8")}{}\n{"torn":`);
 		}
-		expect(() => readCursorUsageView(s.pi, s.ctx())).toThrow();
+		expect(() => readCursorUsageView(s.pi, s.ctx())).toThrow("current Cursor usage journal unavailable or invalid");
 		if (kind === "symlink") {
-			expect(readFileSync(join(s.root, "target"), "utf8")).toBe("untouched");
+			assert.equal(readFileSync(join(s.root, "target"), "utf8"), "untouched");
 		}
 	});
 	it("forks preserve source lineage and whole-agent facts without attributing shared spend to the new branch", async () => {
 		const s = setup();
 		const original = await s.start(agent());
 		await original.recordSnapshot();
-		const sourceFile = s.manager.getSessionFile()!;
+		const sourceFile = required(s.manager.getSessionFile());
 		s.replace(SessionManager.forkFrom(sourceFile, s.root, s.root));
 		const inherited = await s.start(agent(), { resumed: true, newlyCreated: false });
 		await inherited.recordSnapshot();
@@ -450,7 +440,7 @@ describe("origin usage recorder and supported view", () => {
 	});
 	it("keeps journal-only facts on the claimed descendant after mirror failure and reopen, not a sibling", async () => {
 		const s = setup();
-		const ancestor = s.manager.getLeafId()!;
+		const ancestor = required(s.manager.getLeafId());
 		s.harness.appendEntry.mockImplementation((kind, data) => {
 			if (kind === "pi-cursor-sdk:usage-v1") {
 				throw new Error("optional mirror failed");
@@ -461,7 +451,7 @@ describe("origin usage recorder and supported view", () => {
 		await turn.recordSnapshot();
 		s.manager.appendMessage(makeAssistantMessage());
 		s.manager.appendMessage({ role: "user", content: "later", timestamp: 2 });
-		s.replace(SessionManager.open(s.manager.getSessionFile()!));
+		s.replace(SessionManager.open(required(s.manager.getSessionFile())));
 		expect(readCursorUsageView(s.pi, s.ctx()).agents[0]?.wholeAgent?.usage).toEqual(cached);
 		s.manager.branch(ancestor);
 		s.manager.appendMessage({ role: "user", content: "sibling", timestamp: 3 });
@@ -472,23 +462,18 @@ describe("origin usage recorder and supported view", () => {
 	});
 	it("uses append chronology for backward and equal wall-clock snapshot revisions", async () => {
 		const s = setup();
-		const fetch = vi.fn().mockResolvedValue(bill());
+		const fetch = vi.fn<SDKAgent["getUsage"]>().mockResolvedValue(bill());
 		const turn = await s.start(agent(fetch));
 		await turn.recordSnapshot();
 		fetch.mockResolvedValue(bill(cached, 0.1));
 		await turn.recordSnapshot();
 		fetch.mockResolvedValue(bill(cached, 0.05));
 		await turn.recordSnapshot();
-		const path = join(
-			s.root,
-			readdirSync(s.root).find((name) => name.endsWith(".journal"))!,
-		);
-		const frames = readFileSync(path, "utf8")
-			.trim()
-			.split("\n")
-			.map((line) => JSON.parse(line));
-		frames[1].timestamp = "2030-01-01T00:00:00Z";
-		frames[2].timestamp = frames[3].timestamp = "1990-01-01T00:00:00Z";
+		const path = usageJournal(s.root);
+		const frames = readFileSync(path, "utf8").trim().split("\n").map(parseEntry);
+		required(frames[1]).timestamp = "2030-01-01T00:00:00Z";
+		required(frames[2]).timestamp = "1990-01-01T00:00:00Z";
+		required(frames[3]).timestamp = "1990-01-01T00:00:00Z";
 		writeFileSync(path, frames.map((frame) => JSON.stringify(frame)).join("\n") + "\n");
 		expect(readCursorUsageView(s.pi, s.ctx()).agents[0]?.wholeAgent?.cost?.chargedCents).toBe(0.05);
 	});
@@ -537,18 +522,13 @@ describe("origin usage recorder and supported view", () => {
 		const s = setup();
 		const turn = await s.start(agent());
 		await turn.recordSnapshot();
-		const source = s.manager.getSessionFile()!;
+		const source = required(s.manager.getSessionFile());
 		const target = mkdtempSync(join(tmpdir(), "cursor-usage-fork-"));
 		roots.push(target);
 		s.replace(SessionManager.forkFrom(source, target, target));
 		let view = readCursorUsageView(s.pi, s.ctx());
 		expect(view.agents[0]?.wholeAgent?.usage).toEqual(cached);
-		rmSync(
-			join(
-				s.root,
-				readdirSync(s.root).find((name) => name.endsWith(".journal"))!,
-			),
-		);
+		rmSync(usageJournal(s.root));
 		view = readCursorUsageView(s.pi, s.ctx());
 		expect(view.agents[0]?.latestAggregate).toEqual({ usage: cached, cost: bill().cost });
 		expect(view.lineageGaps).toHaveLength(1);
@@ -563,10 +543,10 @@ describe("origin usage recorder and supported view", () => {
 	});
 	it("keeps available aggregate revisions when missing mirrors cannot reconstruct all run history", async () => {
 		const s = setup();
-		const fetch = vi.fn().mockResolvedValue(bill());
+		const fetch = vi.fn<SDKAgent["getUsage"]>().mockResolvedValue(bill());
 		const turn = await s.start(agent(fetch));
 		await turn.recordSnapshot();
-		const append = s.harness.appendEntry.getMockImplementation()!;
+		const append = required(s.harness.appendEntry.getMockImplementation());
 		s.harness.appendEntry.mockImplementation((kind, data) => {
 			if (kind !== "pi-cursor-sdk:usage-v1") {
 				append(kind, data);
@@ -583,12 +563,7 @@ describe("origin usage recorder and supported view", () => {
 		await turn.recordSnapshot();
 		fetch.mockRejectedValue(new Error("unavailable"));
 		await turn.recordSnapshot();
-		rmSync(
-			join(
-				s.root,
-				readdirSync(s.root).find((name) => name.endsWith(".journal"))!,
-			),
-		);
+		rmSync(usageJournal(s.root));
 		const view = readCursorUsageView(s.pi, s.ctx());
 		expect(view.persistenceStatus).toBe("incomplete");
 		expect(view.agents[0]?.wholeAgent).toBeUndefined();
@@ -609,24 +584,29 @@ describe("origin usage recorder and supported view", () => {
 			"unavailable; incomplete run history; latest known billed tokens 139; charged cents 0.1",
 		);
 		const exported = join(s.root, "incomplete-export.json");
-		await s.harness._commands
-			.get("cursor-usage")!
-			.handler(`export ${exported}`, { ...createExtensionCommandContext({ cwd: s.root }), sessionManager: s.manager });
-		const exportedAgent = JSON.parse(readFileSync(exported, "utf8")).agents[0];
+		await required(s.harness._commands.get("cursor-usage")).handler(`export ${exported}`, {
+			...createExtensionCommandContext({ cwd: s.root }),
+			sessionManager: s.manager,
+		});
+		const agents = parseEntry(readFileSync(exported, "utf8")).agents;
+		assert.ok(Array.isArray(agents));
+		const exportedAgent = required(asRecord(agents[0]));
 		expect(exportedAgent.latestAggregate).toEqual({ usage: lower.usage, cost: lower.cost });
 		expect(exportedAgent).not.toHaveProperty("wholeAgent");
 		expect(exportedAgent).not.toHaveProperty("aggregateOnly");
-		expect(exportedAgent.observationsByOrigin[0]).not.toHaveProperty("wholeAgent");
+		const observations = exportedAgent.observationsByOrigin;
+		assert.ok(Array.isArray(observations));
+		expect(observations[0]).not.toHaveProperty("wholeAgent");
 	});
 	it("preserves valid other-branch claims copied by a native fork", async () => {
 		const s = setup();
-		const ancestor = s.manager.getLeafId()!;
+		const ancestor = required(s.manager.getLeafId());
 		const turn = await s.start(agent());
 		await turn.recordSnapshot();
 		s.manager.branch(ancestor);
 		s.manager.appendMessage({ role: "user", content: "fork from sibling", timestamp: 2 });
-		await s.start({ ...agent(), agentId: "agent-sibling" } as SDKAgent);
-		s.replace(SessionManager.forkFrom(s.manager.getSessionFile()!, s.root, s.root));
+		await s.start({ ...agent(), agentId: "agent-sibling" });
+		s.replace(SessionManager.forkFrom(required(s.manager.getSessionFile()), s.root, s.root));
 		const view = readCursorUsageView(s.pi, s.ctx());
 		expect(view.unclaimedRecords).toEqual([]);
 		expect(view.otherBranchRecords).toHaveLength(2);
@@ -635,7 +615,7 @@ describe("origin usage recorder and supported view", () => {
 	});
 	it("retains first-turn orphan intent as unclaimed facts when its native claim is lost", async () => {
 		const s = setup();
-		const beforeClaim = readFileSync(s.manager.getSessionFile()!, "utf8");
+		const beforeClaim = readFileSync(required(s.manager.getSessionFile()), "utf8");
 		const turn = await s.start(agent());
 		await turn.recordSnapshot();
 		const recoveredFile = join(s.root, "recovered-same-native-id.jsonl");
@@ -645,8 +625,8 @@ describe("origin usage recorder and supported view", () => {
 		expect(view.records).toEqual([]);
 		expect(view.agents).toEqual([]);
 		expect(view.unclaimedRecords).toHaveLength(2);
-		await s.start({ ...agent(), agentId: "agent-sibling" } as SDKAgent);
-		s.replace(SessionManager.forkFrom(s.manager.getSessionFile()!, s.root, s.root));
+		await s.start({ ...agent(), agentId: "agent-sibling" });
+		s.replace(SessionManager.forkFrom(required(s.manager.getSessionFile()), s.root, s.root));
 		const inherited = readCursorUsageView(s.pi, s.ctx());
 		expect(inherited.records).toHaveLength(1);
 		expect(inherited.unclaimedRecords).toEqual([]);
@@ -666,7 +646,7 @@ describe("origin usage recorder and supported view", () => {
 	});
 	it("help and missing export arguments are useful in non-UI mode without changing stdout", async () => {
 		const s = setup();
-		const command = s.harness._commands.get("cursor-usage")!;
+		const command = required(s.harness._commands.get("cursor-usage"));
 		const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 		const stdout = vi.spyOn(process.stdout, "write");
 		try {
@@ -689,7 +669,7 @@ describe("origin usage recorder and supported view", () => {
 		try {
 			const ctx = createExtensionCommandContext({ cwd: s.root });
 			vi.spyOn(ctx.modelRegistry, "getApiKeyForProvider").mockResolvedValue("test-key");
-			await s.harness._commands.get("cursor-usage")!.handler("refresh", { ...ctx, sessionManager: s.manager });
+			await required(s.harness._commands.get("cursor-usage")).handler("refresh", { ...ctx, sessionManager: s.manager });
 			const expected = teamId === undefined ? { apiKey: "test-key" } : { apiKey: "test-key", teamId };
 			expect(usage.mock.calls).toStrictEqual([["agent-test", expected]]);
 			const view = readCursorUsageView(s.pi, s.ctx());
@@ -704,16 +684,19 @@ describe("origin usage recorder and supported view", () => {
 	it("refreshes retired agents through one public bounded observation and exports without replacing files", async () => {
 		const s = setup();
 		await s.start(agent());
-		const fetch = vi.fn(async () => ({ status: "observed-pending-settlement" as const, snapshot: bill() }));
+		const fetch = vi.fn<Parameters<typeof refreshCursorUsageView>[2]>(async () => ({
+			status: "observed-pending-settlement" as const,
+			snapshot: bill(),
+		}));
 		const view = await refreshCursorUsageView(s.pi, s.ctx(), fetch);
 		expect(fetch).toHaveBeenCalledTimes(1);
 		expect(view.agents[0]?.wholeAgent?.cost?.chargedCents).toBe(0.2);
 		const path = join(s.root, "export.json");
-		const command = s.harness._commands.get("cursor-usage")!;
+		const command = required(s.harness._commands.get("cursor-usage"));
 		const commandCtx = { ...createExtensionCommandContext({ cwd: s.root }), sessionManager: s.manager };
 		await command.handler(`export ${path}`, commandCtx);
 		const content = readFileSync(path, "utf8");
-		expect(JSON.parse(content).records).toHaveLength(2);
+		expect(parseEntry(content).records).toHaveLength(2);
 		expect(content).not.toContain("not exported");
 		await command.handler(`export ${path}`, commandCtx);
 		expect(readFileSync(path, "utf8")).toBe(content);

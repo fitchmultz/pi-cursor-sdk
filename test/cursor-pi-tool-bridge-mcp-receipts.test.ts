@@ -1,3 +1,5 @@
+import { asRecord } from "../src/cursor-record-utils.js";
+import { required } from "./helpers/required.js";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,7 +16,7 @@ describe("installed MCP server initialization and catalog diagnostic receipts", 
 		readFileSync(file, "utf8")
 			.trim()
 			.split("\n")
-			.map((line) => JSON.parse(line) as Record<string, unknown>);
+			.map((line) => required(asRecord(JSON.parse(line))));
 	const receipts = (runId: string) =>
 		records().filter(
 			(record) => record.runId === runId && (record.event === "mcp_initialized" || record.event === "mcp_tools_list"),
@@ -59,7 +61,7 @@ describe("installed MCP server initialization and catalog diagnostic receipts", 
 				headers: {
 					"content-type": "application/json",
 					accept: "application/json, text/event-stream",
-					"mcp-session-id": transport.sessionId!,
+					"mcp-session-id": required(transport.sessionId),
 					"mcp-protocol-version": "2025-11-25",
 				},
 				body: JSON.stringify({
@@ -111,7 +113,7 @@ describe("installed MCP server initialization and catalog diagnostic receipts", 
 			for (const privateValue of [
 				url,
 				new URL(url).pathname,
-				transport.sessionId!,
+				required(transport.sessionId),
 				"private-header-token",
 				"private-protocol-id",
 				"private-client-name",
@@ -175,7 +177,7 @@ describe("installed MCP server initialization and catalog diagnostic receipts", 
 			});
 			expect(initialize.status).toBe(200);
 			expect(await initialize.text()).toContain('"protocolVersion":"2025-11-25"');
-			headers["mcp-session-id"] = initialize.headers.get("mcp-session-id")!;
+			headers["mcp-session-id"] = required(initialize.headers.get("mcp-session-id"));
 			headers["mcp-protocol-version"] = "2025-11-25";
 			expect(receipts(run.id)).toEqual([]);
 

@@ -138,12 +138,10 @@ describe("buildCursorModelSelection", () => {
 			const expectedIds = contexts.map((context) => `${id}@${context}`);
 			expect(models.map((model) => model.id).sort()).toEqual([...expectedIds].sort());
 
-			const supportedLevels = xhigh
-				? (["low", "medium", "high", "xhigh"] as const)
-				: (["low", "medium", "high"] as const);
-			const unsupportedLevels = xhigh
-				? (["off", "minimal", "max"] as const)
-				: (["off", "minimal", "xhigh", "max"] as const);
+			const supportedLevels =
+				xhigh !== undefined ? (["low", "medium", "high", "xhigh"] as const) : (["low", "medium", "high"] as const);
+			const unsupportedLevels =
+				xhigh !== undefined ? (["off", "minimal", "max"] as const) : (["off", "minimal", "xhigh", "max"] as const);
 			for (const context of contexts) {
 				const modelId = `${id}@${context}`;
 				const model = models.find((entry) => entry.id === modelId);
@@ -300,7 +298,10 @@ describe("buildCursorModelSelection", () => {
 			for (const context of ["256k", "500k"]) {
 				for (const suffix of ["", ":fast", ":slow"]) {
 					const modelId = `${id}@${context}${suffix}`;
-					const metadata = getCursorModelMetadata(modelId)!;
+					const metadata = getCursorModelMetadata(modelId);
+					if (!metadata) {
+						throw new Error(`Expected metadata for ${modelId}`);
+					}
 					const original = structuredClone(metadata);
 					expect(metadata.catalogDefaultContext).toBe("500k");
 					expect(metadata.contextWindow).toBe(Number(context.slice(0, -1)) * 1000);
@@ -315,7 +316,11 @@ describe("buildCursorModelSelection", () => {
 						});
 					}
 					const selection = buildCursorModelSelection(modelId, "medium", false);
-					selection.params![0]!.value = "mutated result";
+					const firstParam = selection.params?.[0];
+					if (!firstParam) {
+						throw new Error("Expected selection params");
+					}
+					firstParam.value = "mutated result";
 					expect(metadata).toEqual(original);
 				}
 			}
@@ -330,8 +335,12 @@ describe("buildCursorModelSelection", () => {
 			value: "256k",
 		});
 		const refreshed = grok47Fixture();
-		const variant = refreshed.variants!.find(({ isDefault }) => isDefault)!;
-		variant.params.find(({ id }) => id === "context")!.value = "256k";
+		const defaultVariant = refreshed.variants?.find(({ isDefault }) => isDefault === true);
+		const contextParam = defaultVariant?.params.find(({ id }) => id === "context");
+		if (!contextParam) {
+			throw new Error("Expected default variant context param");
+		}
+		contextParam.value = "256k";
 		register([refreshed]);
 		expect(buildCursorModelSelection("grok-4.7@256k", "medium", true).params).not.toContainEqual({
 			id: "context",
@@ -341,8 +350,12 @@ describe("buildCursorModelSelection", () => {
 			id: "context",
 			value: "500k",
 		});
-		for (const variant of refreshed.variants!) {
-			delete variant.isDefault;
+		const refreshedVariants = refreshed.variants;
+		if (!refreshedVariants) {
+			throw new Error("Expected variants in refreshed fixture");
+		}
+		for (const itemVariant of refreshedVariants) {
+			delete itemVariant.isDefault;
 		}
 		register([refreshed]);
 		expect(getCursorModelMetadata("grok-4.7@500k")?.catalogDefaultContext).toBe("256k");
@@ -357,7 +370,11 @@ describe("buildCursorModelSelection", () => {
 		if (missing === "missing-variants") {
 			delete item.variants;
 		} else {
-			for (const variant of item.variants!) {
+			const itemVariants = item.variants;
+			if (!itemVariants) {
+				throw new Error("Expected variants in grok47 fixture");
+			}
+			for (const variant of itemVariants) {
 				variant.params = variant.params.filter(({ id }) => id !== "context");
 			}
 		}

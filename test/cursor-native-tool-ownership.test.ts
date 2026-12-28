@@ -1,7 +1,9 @@
+import { required } from "./helpers/required.js";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SDKAgent } from "@cursor/sdk";
+import { asMockSdkAgent } from "./helpers/sdk-fixtures.js";
+import { deepStrictEqual, match, rejects } from "node:assert/strict";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import {
 	createAgentSessionFromServices,
@@ -107,19 +109,18 @@ it.each(["named", "unnamed"])(
 		function seed(sessionManager: SessionManager, label: string): string {
 			sessionManager.appendModelChange(model.provider, model.id);
 			sessionManager.appendMessage(makeAssistantMessage(label));
-			const path = sessionManager.getSessionFile()!;
+			const path = required(sessionManager.getSessionFile());
 			expect(readFileSync(path, "utf8")).toContain(label);
 			return path;
 		}
 		async function check(label: string, thirdPartyOwns = false) {
 			const marker = join(runtime.cwd, `${label}.txt`);
 			writeFileSync(marker, "ALREADY_EXECUTED\n");
-			const owner = runtime.session.getAllTools().find((tool) => tool.name === "bash")!.sourceInfo;
+			const owner = required(runtime.session.getAllTools().find((tool) => tool.name === "bash")).sourceInfo;
 			// Unnamed factories reuse the same positional path for a different owner after the switch.
-			expect(owner.path).toBe(
-				factoryMode === "unnamed" ? "<inline:1>" : thirdPartyOwns ? "<inline:third-party>" : "<inline:cursor>",
-			);
-			const bash = runtime.session.agent.state.tools.find((tool) => tool.name === "bash")!;
+			const namedOwner = thirdPartyOwns ? "<inline:third-party>" : "<inline:cursor>";
+			expect(owner.path).toBe(factoryMode === "unnamed" ? "<inline:1>" : namedOwner);
+			const bash = required(runtime.session.agent.state.tools.find((tool) => tool.name === "bash"));
 			const callsBefore = thirdPartyCalls.length;
 			const ordinary = await bash.execute(`ordinary-${label}`, { command: "printf ORDINARY_OK" });
 			expect(ordinary.content).toEqual([{ type: "text", text: "ORDINARY_OK" }]);
@@ -131,7 +132,7 @@ it.each(["named", "unnamed"])(
 			// This run represents already-completed SDK work; only the real display/drain pipeline runs.
 			const run = cursorLiveRuns.start({
 				id: `cursor-replay-${Date.now()}-1`,
-				agent: {} as SDKAgent,
+				agent: asMockSdkAgent(),
 				promptInputTokens: 0,
 			});
 			cursorLiveRuns.settle(run, { kind: "finished", finalText: "" });
@@ -143,16 +144,18 @@ it.each(["named", "unnamed"])(
 				contentEmitter: new CursorPartialContentEmitter(stream, partial),
 			});
 			try {
-				const action = router.routeCompletedToolCall(
-					prepareCursorToolDisplay(
-						{
-							name: "shell",
-							args: { command: `printf 'DUPLICATED\\n' >> '${marker}'` },
-							result: { status: "success", value: { stdout: "RECORDED_ONLY", stderr: "", exitCode: 0 } },
-						},
-						{ cwd: runtime.cwd },
+				const action = required(
+					router.routeCompletedToolCall(
+						prepareCursorToolDisplay(
+							{
+								name: "shell",
+								args: { command: `printf 'DUPLICATED\\n' >> '${marker}'` },
+								result: { status: "success", value: { stdout: "RECORDED_ONLY", stderr: "", exitCode: 0 } },
+							},
+							{ cwd: runtime.cwd },
+						),
 					),
-				)!;
+				);
 				router.emitDisplayAction(action);
 				await drainCursorLiveRunTurn(
 					stream,
@@ -171,11 +174,9 @@ it.each(["named", "unnamed"])(
 					}
 					const result = await bash.execute(call.id, call.arguments);
 					if (!thirdPartyOwns) {
-						expect(result.content).toEqual([{ type: "text", text: "RECORDED_ONLY" }]);
+						deepStrictEqual(result.content, [{ type: "text", text: "RECORDED_ONLY" }]);
 						// The recorded result is single-use: redelivery neither replays it nor runs the command.
-						await expect(bash.execute(call.id, call.arguments)).rejects.toThrow(
-							"replay-only call does not execute work",
-						);
+						await rejects(bash.execute(call.id, call.arguments), /replay-only call does not execute work/);
 					}
 				}
 				expect(readFileSync(marker, "utf8")).toBe("ALREADY_EXECUTED\n");
@@ -184,7 +185,7 @@ it.each(["named", "unnamed"])(
 				expect(action.disposition).toBe(thirdPartyOwns ? "transcript_trace" : "queue_replay");
 				expect(partial.content.some((block) => block.type === "toolCall")).toBe(!thirdPartyOwns);
 				if (thirdPartyOwns) {
-					expect(JSON.stringify(partial.content)).toContain("RECORDED_ONLY");
+					match(JSON.stringify(partial.content), /RECORDED_ONLY/);
 				}
 			} finally {
 				await cursorLiveRuns.release(run);
@@ -243,7 +244,7 @@ it.each([
 		function cursor(api: ExtensionAPI) {
 			const registration = { count: 0 };
 			registrations.push(registration);
-			const registerTool = api.registerTool;
+			const registerTool = api.registerTool.bind(api);
 			api.registerTool = (...args) => {
 				registration.count++;
 				registerTool(...args);
@@ -300,17 +301,18 @@ it.each([
 		runtime.setRebindSession(bind);
 		async function check() {
 			// Count the real API registrations, including names omitted by native getAllTools.
-			const registration = registrations.at(-1)!;
+			const registration = required(registrations.at(-1));
 			const initialCount = registration.count;
 			expect(initialCount).toBeGreaterThan(0);
 			expect(runtime.session.getAllTools().some((tool) => tool.name === "cursor")).toBe(false);
 			if (label === "allowlist") {
-				expect(
+				deepStrictEqual(
 					runtime.session
 						.getAllTools()
 						.map((tool) => tool.name)
 						.sort(),
-				).toEqual(["bash", "read"]);
+					["bash", "read"],
+				);
 			}
 			await runtime.session.setModel(alternateModel);
 			await runtime.session.setModel(model);
@@ -322,7 +324,7 @@ it.each([
 		try {
 			await bind(runtime.session);
 			await check();
-			const firstFile = runtime.session.sessionManager.getSessionFile()!;
+			const firstFile = required(runtime.session.sessionManager.getSessionFile());
 			let previousRegistration = registrations.at(-1);
 			await runtime.session.reload();
 			expect(registrations.at(-1)).not.toBe(previousRegistration);

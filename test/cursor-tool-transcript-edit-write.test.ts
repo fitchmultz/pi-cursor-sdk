@@ -59,14 +59,25 @@ describe("formatCursorToolTranscript edit and write", () => {
 					title: "Cursor edit",
 					summary: ".tool-demo-temp.txt added 1 line",
 					// Producer regression: activity edit details now carry structured diff when SDK result has it (primary for coloring).
-					diffString: expect.stringContaining("--- a/.tool-demo-temp.txt"),
-					diff: expect.stringContaining("--- a/.tool-demo-temp.txt"),
 					linesAdded: 1,
 					linesRemoved: 0,
 				},
 			},
 			isError: false,
 		});
+		const editDetails = editDisplay.result.details;
+		if (
+			typeof editDetails !== "object" ||
+			editDetails === null ||
+			!("diffString" in editDetails) ||
+			typeof editDetails.diffString !== "string" ||
+			!("diff" in editDetails) ||
+			typeof editDetails.diff !== "string"
+		) {
+			throw new Error("Expected activity edit details with diffString and diff");
+		}
+		expect(editDetails.diffString).toContain("--- a/.tool-demo-temp.txt");
+		expect(editDetails.diff).toContain("--- a/.tool-demo-temp.txt");
 		expect(editDisplay.args).not.toHaveProperty("edits");
 		expect(editDisplay.result.content[0]?.text).toContain("edit .tool-demo-temp.txt");
 	});

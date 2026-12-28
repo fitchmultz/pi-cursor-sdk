@@ -12,32 +12,50 @@ import { dirname, resolve } from "node:path";
 import { ensureUbuntuContainerImage } from "./crabbox-runner.mjs";
 import { renderAll } from "./render-ansi.mjs";
 
+import { isRecord, isList, parseJson } from "./jsonl-text.mjs";
+/** @import {CrabboxConfig} from "./crabbox-runner.mjs" */
+
+/**
+ * @param {string|null|undefined} value
+ * @returns {value is string}
+ */
+function hasText(value) {
+	return value !== undefined && value !== null && value.length > 0;
+}
 let failures = 0;
 
+/** @param {string} label */
 function ok(label) {
 	console.log(`  \u2713 ${label}`);
 }
+/** @param {string} label */
 function warn(label) {
 	console.log(`  \u26a0 ${label}`);
 }
+/** @param {string} label */
 function fail(label) {
 	console.error(`  \u2717 ${label}`);
 	failures++;
 }
-function env(name) {
-	return process.env[name] ?? "";
+/**
+ * @param {string} name
+ * @param {string} [fallback=""]
+ */
+function env(name, fallback = "") {
+	const value = process.env[name];
+	return hasText(value) ? value : fallback;
 }
 
+/**
+ * @param {string} actual
+ * @param {string} minimum
+ */
 function versionAtLeast(actual, minimum) {
-	const actualParts = String(actual ?? "")
-		.split(".")
-		.map((part) => Number.parseInt(part, 10));
-	const minimumParts = String(minimum ?? "")
-		.split(".")
-		.map((part) => Number.parseInt(part, 10));
+	const actualParts = actual.split(".").map((part) => Number.parseInt(part, 10));
+	const minimumParts = minimum.split(".").map((part) => Number.parseInt(part, 10));
 	for (let index = 0; index < Math.max(actualParts.length, minimumParts.length); index++) {
-		const actualPart = Number.isFinite(actualParts[index]) ? actualParts[index] : 0;
-		const minimumPart = Number.isFinite(minimumParts[index]) ? minimumParts[index] : 0;
+		const actualPart = Number.isFinite(actualParts[index]) ? (actualParts[index] ?? 0) : 0;
+		const minimumPart = Number.isFinite(minimumParts[index]) ? (minimumParts[index] ?? 0) : 0;
 		if (actualPart > minimumPart) {
 			return true;
 		}
@@ -48,12 +66,18 @@ function versionAtLeast(actual, minimum) {
 	return true;
 }
 
+/** @param {NodeJS.ProcessEnv} [extra] */
 function safeChildEnv(extra = {}) {
 	const childEnv = { ...process.env, ...extra };
 	delete childEnv.CURSOR_API_KEY;
 	return childEnv;
 }
 
+/**
+ * @param {string} cmd
+ * @param {string[]} args
+ * @param {import("node:child_process").ExecFileSyncOptions} [opts]
+ */
 function silent(cmd, args, opts = {}) {
 	try {
 		return execFileSync(cmd, args, { timeout: 15_000, stdio: "pipe", ...opts, env: safeChildEnv(opts.env) })
@@ -64,6 +88,10 @@ function silent(cmd, args, opts = {}) {
 	}
 }
 
+/**
+ * @param {string} cmd
+ * @param {import("node:child_process").ExecSyncOptions} [opts]
+ */
 function shell(cmd, opts = {}) {
 	try {
 		return execSync(cmd, { timeout: 15_000, stdio: "pipe", ...opts, env: safeChildEnv(opts.env) })
@@ -74,10 +102,12 @@ function shell(cmd, opts = {}) {
 	}
 }
 
+/** @param {string} command */
 function commandPath(command) {
 	return shell(`command -v ${command}`);
 }
 
+/** @param {string} artifactRoot */
 async function runRenderProbe(artifactRoot) {
 	const probeDir = resolve(artifactRoot, `.doctor-render-${process.pid}-${Date.now()}`);
 	try {
@@ -113,6 +143,7 @@ async function runRenderProbe(artifactRoot) {
 	}
 }
 
+/** @param {string} startPath */
 function findGitRoot(startPath) {
 	let dir = startPath;
 	for (let i = 0; i < 8; i++) {
@@ -128,10 +159,10 @@ function findGitRoot(startPath) {
 	return null;
 }
 
-async function runChecks(config) {
+function checkEnvironment() {
 	// ── Phase 1: environment variables ──
 	console.log("\n── Environment variables ──");
-	const requiredVars = ["CURSOR_API_KEY"];
+
 	const optionalVars = [
 		"PLATFORM_SMOKE_CRABBOX",
 		"PLATFORM_SMOKE_MAC_HOST",
@@ -139,29 +170,28 @@ async function runChecks(config) {
 		"PLATFORM_SMOKE_MAC_WORK_ROOT",
 		"PLATFORM_SMOKE_UBUNTU_IMAGE",
 	];
-	for (const name of requiredVars) {
-		const v = env(name);
-		v
-			? ok(
-					`${name} = ${name === "CURSOR_API_KEY" ? "(present, redacted)" : v.length > 50 ? v.slice(0, 50) + "..." : v}`,
-				)
-			: fail(`${name} missing`);
+	if (env("CURSOR_API_KEY").length > 0) {
+		ok("CURSOR_API_KEY = (present, redacted)");
+	} else {
+		fail("CURSOR_API_KEY missing");
 	}
 	for (const name of optionalVars) {
 		const v = env(name);
-		ok(`${name} = ${v || "(default)"}`);
+		ok(`${name} = ${v.length > 0 ? v : "(default)"}`);
 	}
-
+}
+/** @param {CrabboxConfig} config */
+function checkCrabbox(config) {
 	// ── Phase 2: Crabbox binary ──
 	console.log("\n── Crabbox binary ──");
-	const cbox = env("PLATFORM_SMOKE_CRABBOX") || "crabbox";
-	const cboxPath = env("PLATFORM_SMOKE_CRABBOX") || commandPath("crabbox");
-	if (!cboxPath) {
+	const cbox = env("PLATFORM_SMOKE_CRABBOX", "crabbox");
+	const cboxPath = env("PLATFORM_SMOKE_CRABBOX").length > 0 ? cbox : commandPath("crabbox");
+	if (!hasText(cboxPath)) {
 		fail(
 			`crabbox not found on PATH; install with ${config.requiredCrabbox?.install ?? "Homebrew"} or set PLATFORM_SMOKE_CRABBOX`,
 		);
 	} else {
-		if (env("PLATFORM_SMOKE_CRABBOX")) {
+		if (env("PLATFORM_SMOKE_CRABBOX").length > 0) {
 			try {
 				accessSync(cboxPath, constants.X_OK);
 				ok(`binary: ${cboxPath} (env override)`);
@@ -171,58 +201,73 @@ async function runChecks(config) {
 		} else {
 			ok(`binary: ${cboxPath} (PATH)`);
 		}
-		const ver = silent(cbox, ["--version"]);
-		const actualVersion = ver?.split("\n")[0]?.trim();
-		if (actualVersion) {
-			ok(`version: ${actualVersion}`);
-		}
-		const requiredVersion = config.requiredCrabbox?.version;
-		const minimumVersion = config.requiredCrabbox?.minVersion;
-		if (requiredVersion) {
-			if (!actualVersion) {
-				fail(`could not verify Crabbox version for ${cbox}`);
-			} else if (actualVersion !== requiredVersion) {
-				fail(`Crabbox version mismatch: expected ${requiredVersion}, got ${actualVersion}`);
-			} else {
-				ok(`required version: ${actualVersion}`);
-			}
-		}
-		if (!requiredVersion && minimumVersion) {
-			if (!actualVersion) {
-				fail(`could not verify Crabbox version for ${cbox}`);
-			} else if (!versionAtLeast(actualVersion, minimumVersion)) {
-				fail(`Crabbox version ${actualVersion} is below required minimum ${minimumVersion}`);
-			} else {
-				ok(`minimum version: ${actualVersion} >= ${minimumVersion}`);
-			}
-		}
-		const requiredCommit = config.requiredCrabbox?.commit;
-		if (!requiredVersion && !minimumVersion && requiredCommit) {
-			const gitRoot = findGitRoot(dirname(cboxPath));
-			const actualCommit = gitRoot ? silent("git", ["-C", gitRoot, "rev-parse", "HEAD"]) : null;
-			if (!actualCommit) {
-				fail(`could not verify Crabbox source commit for ${cboxPath}`);
-			} else if (actualCommit !== requiredCommit) {
-				fail(`Crabbox commit mismatch: expected ${requiredCommit}, got ${actualCommit}`);
-			} else {
-				ok(`commit: ${actualCommit}`);
-			}
-		}
+		checkVersion(cbox, cboxPath, config);
 	}
 
+	return { cbox, cboxPath };
+}
+/**
+ * @param {string} cbox
+ * @param {string} cboxPath
+ * @param {CrabboxConfig} config
+ */
+function checkVersion(cbox, cboxPath, config) {
+	const ver = silent(cbox, ["--version"]);
+	const actualVersion = ver?.split("\n")[0]?.trim();
+	if (hasText(actualVersion)) {
+		ok(`version: ${actualVersion}`);
+	}
+	const { version, minVersion, commit: requiredCommit } = config.requiredCrabbox ?? {};
+	if (hasText(version)) {
+		if (!hasText(actualVersion)) {
+			fail(`could not verify Crabbox version for ${cbox}`);
+		} else if (actualVersion !== version) {
+			fail(`Crabbox version mismatch: expected ${version}, got ${actualVersion}`);
+		} else {
+			ok(`required version: ${actualVersion}`);
+		}
+	} else if (hasText(minVersion)) {
+		if (!hasText(actualVersion)) {
+			fail(`could not verify Crabbox version for ${cbox}`);
+		} else if (!versionAtLeast(actualVersion, minVersion)) {
+			fail(`Crabbox version ${actualVersion} is below required minimum ${minVersion}`);
+		} else {
+			ok(`minimum version: ${actualVersion} >= ${minVersion}`);
+		}
+	} else if (hasText(requiredCommit)) {
+		const gitRoot = findGitRoot(dirname(cboxPath));
+		const actualCommit = gitRoot !== null ? silent("git", ["-C", gitRoot, "rev-parse", "HEAD"]) : null;
+		if (!hasText(actualCommit)) {
+			fail(`could not verify Crabbox source commit for ${cboxPath}`);
+		} else if (actualCommit !== requiredCommit) {
+			fail(`Crabbox commit mismatch: expected ${requiredCommit}, got ${actualCommit}`);
+		} else {
+			ok(`commit: ${actualCommit}`);
+		}
+	}
+}
+/**
+ * @param {CrabboxConfig} config
+ * @param {string} cbox
+ * @param {string|null} cboxPath
+ */
+function checkProviders(config, cbox, cboxPath) {
 	// ── Phase 3: Crabbox providers ──
 	console.log("\n── Crabbox providers ──");
-	if (cboxPath) {
+	if (hasText(cboxPath)) {
 		const providerList = silent(cbox, ["providers"]);
-		if (providerList) {
+		if (hasText(providerList)) {
 			for (const provider of ["ssh", "local-container"]) {
-				new RegExp(`^${provider}$`, "m").test(providerList)
-					? ok(`provider listed: ${provider}`)
-					: fail(`crabbox providers missing required provider: ${provider}`);
+				if (providerList.split(/\r?\n/).includes(provider)) {
+					ok(`provider listed: ${provider}`);
+				} else {
+					fail(`crabbox providers missing required provider: ${provider}`);
+				}
 			}
 		} else {
 			fail("crabbox providers failed");
 		}
+		/** @type {string|undefined} */
 		let ubuntuImage;
 		try {
 			ubuntuImage = ensureUbuntuContainerImage(config);
@@ -230,98 +275,122 @@ async function runChecks(config) {
 		} catch (error) {
 			fail(`could not prepare Ubuntu container image: ${error instanceof Error ? error.message : String(error)}`);
 		}
-		if (ubuntuImage) {
-			const lcDoc = silent(cbox, [
-				"doctor",
-				"--provider",
-				"local-container",
-				"--target",
-				"linux",
-				"--local-container-image",
-				ubuntuImage,
-				"--json",
-			]);
-			if (lcDoc) {
-				try {
-					const d = JSON.parse(lcDoc);
-					d.ok ? ok("local-container provider OK") : fail(`local-container: ${d.error ?? "not ok"}`);
-				} catch {
-					fail("could not parse crabbox doctor --json for local-container");
-				}
-			} else {
-				fail("crabbox doctor --provider local-container --json failed");
-			}
+		if (hasText(ubuntuImage)) {
+			checkContainer(cbox, ubuntuImage);
 		}
-		const sshHost = env("PLATFORM_SMOKE_MAC_HOST") || "localhost";
-		const sshUser = env("PLATFORM_SMOKE_MAC_USER") || env("USER");
-		const sshRoot = env("PLATFORM_SMOKE_MAC_WORK_ROOT") || `/Users/${env("USER")}/crabbox/pi-cursor-sdk`;
-		const sshDoc = silent(cbox, [
-			"doctor",
-			"--provider",
-			"ssh",
-			"--target",
-			"macos",
-			"--static-host",
-			sshHost,
-			"--static-user",
-			sshUser,
-			"--static-port",
-			"22",
-			"--static-work-root",
-			sshRoot,
-			"--doctor-probe-ssh",
-			"--json",
-		]);
-		if (sshDoc) {
-			try {
-				const d = JSON.parse(sshDoc);
-				d.ok
-					? ok("ssh (static) provider OK")
-					: fail(`ssh doctor: ${d.checks?.find((c) => c.status !== "ok")?.check ?? "some checks not ok"}`);
-			} catch {
-				fail("could not parse crabbox ssh doctor JSON");
-			}
-		} else {
-			fail("crabbox doctor --provider ssh --target macos --json failed");
-		}
+		checkSshProvider(cbox);
 	}
-
+}
+/**
+ * @param {string} cbox
+ * @param {string} ubuntuImage
+ */
+function checkContainer(cbox, ubuntuImage) {
+	const lcDoc = silent(cbox, [
+		"doctor",
+		"--provider",
+		"local-container",
+		"--target",
+		"linux",
+		"--local-container-image",
+		ubuntuImage,
+		"--json",
+	]);
+	if (hasText(lcDoc)) {
+		try {
+			const d = parseJson(lcDoc);
+			if (isRecord(d) && d.ok === true) {
+				ok("local-container provider OK");
+			} else {
+				fail(`local-container: ${isRecord(d) && typeof d.error === "string" ? d.error : "not ok"}`);
+			}
+		} catch {
+			fail("could not parse crabbox doctor --json for local-container");
+		}
+	} else {
+		fail("crabbox doctor --provider local-container --json failed");
+	}
+}
+/** @param {string} cbox */
+function checkSshProvider(cbox) {
+	const sshHost = env("PLATFORM_SMOKE_MAC_HOST", "localhost");
+	const sshUser = env("PLATFORM_SMOKE_MAC_USER", env("USER"));
+	const sshRoot = env("PLATFORM_SMOKE_MAC_WORK_ROOT", `/Users/${env("USER")}/crabbox/pi-cursor-sdk`);
+	const sshDoc = silent(cbox, [
+		"doctor",
+		"--provider",
+		"ssh",
+		"--target",
+		"macos",
+		"--static-host",
+		sshHost,
+		"--static-user",
+		sshUser,
+		"--static-port",
+		"22",
+		"--static-work-root",
+		sshRoot,
+		"--doctor-probe-ssh",
+		"--json",
+	]);
+	if (hasText(sshDoc)) {
+		try {
+			const d = parseJson(sshDoc);
+			if (isRecord(d) && d.ok === true) {
+				ok("ssh (static) provider OK");
+			} else {
+				const checks = isRecord(d) && isList(d.checks) ? d.checks : [];
+				const check = checks.filter(isRecord).find((c) => c.status !== "ok")?.check;
+				fail(`ssh doctor: ${typeof check === "string" ? check : "some checks not ok"}`);
+			}
+		} catch {
+			fail("could not parse crabbox ssh doctor JSON");
+		}
+	} else {
+		fail("crabbox doctor --provider ssh --target macos --json failed");
+	}
+}
+function checkHost() {
 	// ── Phase 4: Docker ──
 	console.log("\n── Docker ──");
 	const dockerVer = shell("docker info --format '{{.ServerVersion}}'");
-	dockerVer ? ok(`Docker ${dockerVer}`) : fail("Docker not running or not available");
+	if (hasText(dockerVer)) {
+		ok(`Docker ${dockerVer}`);
+	} else {
+		fail("Docker not running or not available");
+	}
 
 	// ── Phase 5: macOS SSH ──
 	console.log("\n── macOS SSH ──");
-	const host = env("PLATFORM_SMOKE_MAC_HOST") || "localhost";
-	const user = env("PLATFORM_SMOKE_MAC_USER") || env("USER");
+	const host = env("PLATFORM_SMOKE_MAC_HOST", "localhost");
+	const user = env("PLATFORM_SMOKE_MAC_USER", env("USER"));
 	const sshOut = shell(
 		`ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no ${user}@${host} 'whoami && node --version && npm --version && git --version && rsync --version | head -1 && tar --version | head -1'`,
 	);
-	if (sshOut) {
+	if (hasText(sshOut)) {
 		const lines = sshOut.trim().split("\n");
-		ok(`SSH to ${host}: ${lines[0]}`);
-		if (lines[1]) {
+		ok(`SSH to ${host}: ${lines[0] ?? ""}`);
+		if (hasText(lines[1])) {
 			ok(`remote Node ${lines[1]}`);
 		} else {
 			fail("remote node probe missing output");
 		}
-		if (lines[2]) {
+		if (hasText(lines[2])) {
 			ok(`remote npm ${lines[2]}`);
 		} else {
 			fail("remote npm probe missing output");
 		}
-		if (lines[3]) {
+		if (hasText(lines[3])) {
 			ok(`remote ${lines[3]}`);
 		} else {
 			fail("remote git probe missing output");
 		}
-		if (lines[4]) {
+		if (hasText(lines[4])) {
 			ok(`remote ${lines[4]}`);
 		} else {
 			fail("remote rsync probe missing output");
 		}
-		if (lines[5]) {
+		if (hasText(lines[5])) {
 			ok(`remote ${lines[5]}`);
 		} else {
 			fail("remote tar probe missing output");
@@ -329,35 +398,48 @@ async function runChecks(config) {
 	} else {
 		fail(`SSH to ${host} failed`);
 	}
-
+}
+/** @param {CrabboxConfig} config */
+function checkNode(config) {
 	// ── Phase 6: Node.js ──
 	console.log("\n── Node.js ──");
 	const nv = shell("node --version");
-	if (nv) {
-		const major = parseInt(nv.replace("v", "").split(".")[0], 10);
-		major >= (config?.nodeValidationMajor ?? 24)
-			? ok(`Node ${nv} (>= ${config?.nodeValidationMajor ?? 24})`)
-			: fail(`Node ${nv} — need ${config?.nodeValidationMajor ?? 24}+`);
+	if (hasText(nv)) {
+		const major = Number.parseInt(nv.replace("v", ""), 10);
+		const floor = config.nodeValidationMajor ?? 24;
+		if (major >= floor) {
+			ok(`Node ${nv} (>= ${floor})`);
+		} else {
+			fail(`Node ${nv} — need ${floor}+`);
+		}
 	} else {
 		fail("node not found");
 	}
 
 	// ── Phase 7: Tools ──
 	console.log("\n── Tools ──");
-	for (const [name, command] of [
+	/** @type {[string,string][]} */
+	const commands = [
 		["npm", "npm --version"],
 		["git", "git --version"],
 		["rsync", "rsync --version"],
 		["tar", "tar --version"],
 		["C compiler", "cc --version"],
-	]) {
+	];
+	for (const [name, command] of commands) {
 		const out = shell(command);
-		out ? ok(`${name}: ${out.split("\n")[0]}`) : fail(`${name} not found`);
+		if (hasText(out)) {
+			ok(`${name}: ${out.split("\n")[0] ?? ""}`);
+		} else {
+			fail(`${name} not found`);
+		}
 	}
-
+}
+/** @param {CrabboxConfig} config */
+async function checkArtifacts(config) {
 	// ── Phase 8: Artifact root ──
 	console.log("\n── Artifact root ──");
-	const artRoot = resolve(process.cwd(), config?.artifactRoot ?? ".artifacts/platform-smoke");
+	const artRoot = resolve(process.cwd(), config.artifactRoot ?? ".artifacts/platform-smoke");
 	try {
 		mkdirSync(artRoot, { recursive: true });
 		const tf = resolve(artRoot, ".doctor-write-test");
@@ -365,7 +447,7 @@ async function runChecks(config) {
 		unlinkSync(tf);
 		ok(`writable: ${artRoot}`);
 	} catch (e) {
-		fail(`cannot write to ${artRoot}: ${e.message}`);
+		fail(`cannot write to ${artRoot}: ${e instanceof Error ? e.message : String(e)}`);
 	}
 
 	// ── Phase 9: Host-side visual render probe ──
@@ -376,13 +458,18 @@ async function runChecks(config) {
 	} else {
 		fail(renderProbe.message);
 	}
-
+}
+function checkGit() {
 	// ── Phase 10: Git status ──
 	console.log("\n── Git status ──");
 	const branch = shell("git branch --show-current");
-	branch ? ok(`branch: ${branch}`) : warn("could not determine branch");
+	if (hasText(branch)) {
+		ok(`branch: ${branch}`);
+	} else {
+		warn("could not determine branch");
+	}
 	const st = shell("git status --short");
-	if (st) {
+	if (hasText(st)) {
 		const changed = st.trim().split("\n").length;
 		warn(`${changed} uncommitted change(s)`);
 	} else {
@@ -394,7 +481,7 @@ async function runChecks(config) {
 	let anyForbidden = false;
 	for (const pat of [".env", "*.tgz"]) {
 		const found = shell(`find . -maxdepth 2 -name "${pat}" 2>/dev/null`);
-		if (found) {
+		if (hasText(found)) {
 			fail(`found: ${found.trim()}`);
 			anyForbidden = true;
 		}
@@ -410,13 +497,14 @@ async function runChecks(config) {
 		}
 	}
 	ok("no tracked .env.*");
-
+}
+function checkLiveDependencies() {
 	// ── Phase 12: Cursor auth ──
 	console.log("\n── Cursor auth ──");
 	const key = env("CURSOR_API_KEY");
-	if (key && key.length > 10) {
+	if (key.length > 10) {
 		ok(`CURSOR_API_KEY present (${key.length} chars, redacted)`);
-	} else if (key) {
+	} else if (key.length > 0) {
 		fail("CURSOR_API_KEY too short (likely invalid)");
 	} else {
 		fail("CURSOR_API_KEY missing — live Cursor suites will not run");
@@ -432,20 +520,32 @@ async function runChecks(config) {
 				"node -e \"try { require('node-pty'); console.log('node-pty ok') } catch(e) { console.error(e.message); process.exit(1) }\"",
 				{ timeout: 15_000 },
 			);
-			if (ptyResult && ptyResult.includes("node-pty ok")) {
+			if (hasText(ptyResult) && ptyResult.includes("node-pty ok")) {
 				ok("node-pty loads successfully");
 			} else {
 				fail(
-					`node-pty not functional: ${ptyResult?.slice(0, 200) || "null"}. This blocks live PTY suites but not platform-build.`,
+					`node-pty not functional: ${hasText(ptyResult) ? ptyResult.slice(0, 200) : "null"}. This blocks live PTY suites but not platform-build.`,
 				);
 			}
 		} catch (e) {
-			fail(`node-pty self-test error: ${e.message}. This blocks live PTY suites but not platform-build.`);
+			fail(
+				`node-pty self-test error: ${e instanceof Error ? e.message : String(e)}. This blocks live PTY suites but not platform-build.`,
+			);
 		}
 	} else {
 		warn("node-pty not installed — live PTY suites will not run. Run: npm ci");
 	}
-
+}
+/** @param {CrabboxConfig} config */
+export async function runDoctor(config) {
+	checkEnvironment();
+	const { cbox, cboxPath } = checkCrabbox(config);
+	checkProviders(config, cbox, cboxPath);
+	checkHost();
+	checkNode(config);
+	await checkArtifacts(config);
+	checkGit();
+	checkLiveDependencies();
 	// ── Phase 14: Summary ──
 	console.log(`\n=== Results: ${failures} failure(s) ===`);
 	if (failures > 0) {
@@ -455,8 +555,4 @@ async function runChecks(config) {
 	} else {
 		console.log("All checks passed. Ready for platform smoke.");
 	}
-}
-
-export async function runDoctor(config) {
-	await runChecks(config);
 }

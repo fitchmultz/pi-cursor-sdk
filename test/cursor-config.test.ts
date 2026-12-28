@@ -1,3 +1,5 @@
+import { getField } from "../src/cursor-record-utils.js";
+import { required } from "./helpers/required.js";
 import { spawn } from "node:child_process";
 import {
 	chmodSync,
@@ -50,10 +52,10 @@ import {
 function runConfigWriter(path: string, gatePath: string, key: string) {
 	const child = spawn(process.execPath, [resolve("test/fixtures/cursor-config-writer.mjs"), path, gatePath, key]);
 	let output = "";
-	child.stdout?.on("data", (chunk) => {
+	child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
 		output += chunk;
 	});
-	child.stderr?.on("data", (chunk) => {
+	child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
 		output += chunk;
 	});
 	const result = new Promise<{ code: number | null; output: string }>((done, reject) => {
@@ -100,11 +102,12 @@ describe("Cursor SDK config resolver", () => {
 			expect(() => resolveCursorTeamId({}, path)).toThrow(/teamId.*positive safe integer/);
 			expect(resolveCursorTeamId({ PI_CURSOR_TEAM_ID: "42" }, path)).toBe(42);
 		}
-		if (process.platform !== "win32") {
-			const loopPath = join(agentDir, "loop-cursor-sdk.json");
-			symlinkSync(loopPath, loopPath);
-			expect(() => resolveCursorTeamId({}, loopPath)).toThrow(/Failed to read Cursor SDK config/);
-		}
+	});
+	it.skipIf(process.platform === "win32")("reports unreadable user config on a symlink loop", () => {
+		mkdirSync(agentDir);
+		const loopPath = join(agentDir, "loop-cursor-sdk.json");
+		symlinkSync(loopPath, loopPath);
+		expect(() => resolveCursorTeamId({}, loopPath)).toThrow(/Failed to read Cursor SDK config/);
 	});
 
 	it("validates named subagents individually without forwarding unsupported fields", () => {
@@ -138,7 +141,7 @@ describe("Cursor SDK config resolver", () => {
 			toString: expected,
 			optional: { description: "D", prompt: "P" },
 		});
-		expect(Object.hasOwn(parsed!.subagents!, "constructor")).toBe(true);
+		expect(Object.hasOwn(required(required(parsed).subagents), "constructor")).toBe(true);
 	});
 
 	it("replaces the whole user subagent set only with a usable trusted project set", () => {
@@ -149,10 +152,10 @@ describe("Cursor SDK config resolver", () => {
 			source: "project",
 			trustLevel: "trusted-project",
 		});
-		for (const project of [{ subagents: {} }, { subagents: { invalid: { description: "", prompt: "P" } } }]) {
-			expect(resolveCursorSdkConfig({ env: {}, user, project: parseCursorSdkConfig(project) }).subagents.value).toEqual(
-				user.subagents,
-			);
+		for (const candidate of [{ subagents: {} }, { subagents: { invalid: { description: "", prompt: "P" } } }]) {
+			expect(
+				resolveCursorSdkConfig({ env: {}, user, project: parseCursorSdkConfig(candidate) }).subagents.value,
+			).toEqual(user.subagents);
 		}
 		expect(
 			resolveCursorSdkConfig({
@@ -360,7 +363,9 @@ describe("Cursor SDK config resolver", () => {
 
 		updateCursorSdkConfig(getCursorSdkProjectConfigPath(newCwd), () => ({ runtime: "local" }));
 
-		expect(statSync(getCursorSdkProjectConfigPath(newCwd)).mode & 0o777).toBe(0o666 & ~process.umask());
+		const reference = join(newCwd, "ordinary-file");
+		writeFileSync(reference, "", { mode: 0o666 });
+		expect(statSync(getCursorSdkProjectConfigPath(newCwd)).mode & 0o777).toBe(statSync(reference).mode & 0o777);
 	});
 
 	it("preserves current fast precedence through the resolver", () => {
@@ -492,7 +497,7 @@ describe("Cursor SDK config resolver", () => {
 				mkdirSync(path);
 				return { ...current, runtime: "cloud" };
 			}),
-		).toThrow();
+		).toThrow(/directory|EISDIR|EPERM|ENOTDIR/i);
 		expect(existsSync(`${path}.lock`)).toBe(false);
 		expect(readdirSync(agentDir).filter((name) => name.includes(".tmp"))).toEqual([]);
 	});
@@ -699,7 +704,8 @@ describe("Cursor SDK config resolver", () => {
 
 		updateCursorSdkConfig(path, (current) => mergeCursorSdkConfigForUpdate(current, { runtime: "cloud" }));
 
-		expect(JSON.parse(readFileSync(path, "utf8")).cloud.environment).toEqual({ type: "poll" });
+		const persisted: unknown = JSON.parse(readFileSync(path, "utf8"));
+		expect(getField(getField(persisted, "cloud"), "environment")).toEqual({ type: "poll" });
 		expect(loadCursorSdkUserConfig(path).cloud?.environment).toEqual({ type: "poll" });
 	});
 
@@ -796,10 +802,10 @@ describe("Cursor SDK config resolver", () => {
 				project,
 			}).local,
 		).toMatchObject({
-			autoReview: expect.objectContaining({ value: true, source: "environment" }),
-			sandboxEnabled: expect.objectContaining({ value: true, source: "environment" }),
-			force: expect.objectContaining({ value: true, source: "environment" }),
-			resume: expect.objectContaining({ value: true, source: "environment" }),
+			autoReview: { value: true, source: "environment" },
+			sandboxEnabled: { value: true, source: "environment" },
+			force: { value: true, source: "environment" },
+			resume: { value: true, source: "environment" },
 		});
 		expect(
 			resolveCursorSdkConfig({
@@ -814,10 +820,10 @@ describe("Cursor SDK config resolver", () => {
 				project,
 			}).local,
 		).toMatchObject({
-			autoReview: expect.objectContaining({ value: false, source: "cli" }),
-			sandboxEnabled: expect.objectContaining({ value: false, source: "cli" }),
-			force: expect.objectContaining({ value: false, source: "cli" }),
-			resume: expect.objectContaining({ value: false, source: "cli" }),
+			autoReview: { value: false, source: "cli" },
+			sandboxEnabled: { value: false, source: "cli" },
+			force: { value: false, source: "cli" },
+			resume: { value: false, source: "cli" },
 		});
 	});
 });

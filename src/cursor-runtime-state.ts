@@ -78,7 +78,18 @@ function getCursorRuntimeArgumentCompletions(prefix: string): AutocompleteItem[]
 	if (parts.length === 2 && (parts[0] === "local" || parts[0] === "cloud")) {
 		const runtime = parts[0];
 		const matches = fuzzyFilter(CURSOR_RUNTIME_SAVE_FLAG_COMPLETIONS, parts[1] ?? "", (item) => item.label);
-		return matches.length > 0 ? matches.map((item) => ({ ...item, value: `${runtime} ${item.value}` })) : null;
+		if (matches.length === 0) {
+			return null;
+		}
+		const expanded: AutocompleteItem[] = [];
+		for (const item of matches) {
+			expanded.push({
+				value: `${runtime} ${item.value}`,
+				label: item.label,
+				...(item.description !== undefined ? { description: item.description } : {}),
+			});
+		}
+		return expanded;
 	}
 	return null;
 }
@@ -109,7 +120,12 @@ type CursorStatusRefresh = (ctx: ExtensionContext) => void;
 // PI_CURSOR_LOCAL_FORCE is one-shot per process across 0.5.50+ extension reloads, independent of each
 // CLI owner's --cursor-local-force. The variable stays configured after consumption; only sends stop forcing.
 type EnvLocalForceState = { consumed: boolean };
-const envLocalForce = processState<EnvLocalForceState>("pi-cursor-sdk.env-local-force.v1", () => ({ consumed: false }));
+const envLocalForce = processState<EnvLocalForceState>(
+	"pi-cursor-sdk.env-local-force.v1",
+	() => ({ consumed: false }),
+	(value): value is EnvLocalForceState =>
+		typeof value === "object" && value !== null && "consumed" in value && typeof value.consumed === "boolean",
+);
 
 function isCursorRuntimeEntryData(value: unknown): value is CursorRuntimeEntryData {
 	const record = asRecord(value);
@@ -123,7 +139,11 @@ function isCursorRuntimeEntryData(value: unknown): value is CursorRuntimeEntryDa
 }
 
 function stringFlagValue(value: boolean | string | undefined): string | undefined {
-	return typeof value === "string" && value.trim() ? value.trim() : undefined;
+	if (typeof value !== "string") {
+		return undefined;
+	}
+	const trimmed = value.trim();
+	return trimmed.length > 0 ? trimmed : undefined;
 }
 
 export function getCursorCliConfig(scopeKey?: string): CursorExplicitSdkConfig {
@@ -144,7 +164,7 @@ export function getCursorSessionConfig(scopeKey?: string): CursorSdkConfig {
 		getCursorSessionSettings(scopeKey);
 	const useHttp1ForAgent = getResolvedSessionCursorHttp1Enabled(scopeKey);
 	return {
-		...(sessionCursorRuntime
+		...(sessionCursorRuntime !== undefined
 			? {
 					runtime: sessionCursorRuntime,
 					...(sessionCursorCloudAcknowledged ? { cloud: { acknowledged: true } } : {}),
@@ -213,7 +233,13 @@ export function formatCursorStatus(
 	mode: "agent" | "plan" | "invalid",
 	useHttp1ForAgent = false,
 ): string {
-	const parts = [`cursor:${runtime}`, fast === true ? "fast:on" : fast === false ? "fast:off" : "fast:n/a"];
+	let fastLabel = "fast:n/a";
+	if (fast === true) {
+		fastLabel = "fast:on";
+	} else if (fast === false) {
+		fastLabel = "fast:off";
+	}
+	const parts = [`cursor:${runtime}`, fastLabel];
 	if (runtime === "local" && useHttp1ForAgent) {
 		parts.push("http1");
 	}
@@ -262,47 +288,68 @@ export function restoreSessionCursorRuntimeState(branch: readonly SessionEntry[]
 	}
 }
 
-export function restoreCursorCliState(pi: Pick<ExtensionAPI, "getFlag">, scopeKey?: string): void {
-	const cli = getCursorSessionSettings(scopeKey).cli;
-	const runtime = stringFlagValue(pi.getFlag("cursor-runtime"));
+function buildCliCloudEnvironment(
+	environmentType: string | undefined,
+	environmentName: string | undefined,
+): NonNullable<CursorExplicitSdkConfig["cloud"]>["environment"] | undefined {
+	const hasEnvironment =
+		(environmentType !== undefined && environmentType.length > 0) ||
+		(environmentName !== undefined && environmentName.length > 0);
+	if (!hasEnvironment) {
+		return undefined;
+	}
+	return {
+		...(environmentType !== undefined ? { type: environmentType } : {}),
+		...(environmentName !== undefined ? { name: environmentName } : {}),
+	};
+}
+
+function resolveCliCloudConfig(pi: Pick<ExtensionAPI, "getFlag">): NonNullable<CursorExplicitSdkConfig["cloud"]> {
 	const repo = stringFlagValue(pi.getFlag("cursor-cloud-repo"));
 	const branch = stringFlagValue(pi.getFlag("cursor-cloud-branch"));
 	const contextHandoff = stringFlagValue(pi.getFlag("cursor-cloud-context"));
-	const environmentType = stringFlagValue(pi.getFlag("cursor-cloud-env-type"));
-	const environmentName = stringFlagValue(pi.getFlag("cursor-cloud-env-name"));
-	const cloudEnvNames = stringFlagValue(pi.getFlag("cursor-cloud-env"));
-	const cloud: NonNullable<CursorExplicitSdkConfig["cloud"]> = {
-		...(repo ? { repo } : {}),
-		...(branch ? { branch } : {}),
-		...(contextHandoff ? { contextHandoff } : {}),
+	const environment = buildCliCloudEnvironment(
+		stringFlagValue(pi.getFlag("cursor-cloud-env-type")),
+		stringFlagValue(pi.getFlag("cursor-cloud-env-name")),
+	);
+	return {
+		...(repo !== undefined ? { repo } : {}),
+		...(branch !== undefined ? { branch } : {}),
+		...(contextHandoff !== undefined ? { contextHandoff } : {}),
 		...(pi.getFlag("cursor-cloud-direct-push") === true ? { directPush: true } : {}),
 		...(pi.getFlag("cursor-cloud-auto-create-pr") === true ? { autoCreatePR: true } : {}),
 		...(pi.getFlag("cursor-cloud-skip-reviewer-request") === true ? { skipReviewerRequest: true } : {}),
 		...(pi.getFlag("cursor-cloud-allow-local-state") === true ? { allowLocalState: true } : {}),
 		...(pi.getFlag("cursor-cloud-env-from-files") === true ? { envFromFiles: true } : {}),
-		...(environmentType || environmentName
-			? {
-					environment: {
-						...(environmentType ? { type: environmentType } : {}),
-						...(environmentName ? { name: environmentName } : {}),
-					},
-				}
-			: {}),
+		...(environment !== undefined ? { environment } : {}),
 		...(pi.getFlag("cursor-cloud-ack") === true ? { acknowledged: true } : {}),
 	};
-	const local: NonNullable<CursorExplicitSdkConfig["local"]> = {
+}
+
+function resolveCliLocalConfig(pi: Pick<ExtensionAPI, "getFlag">): NonNullable<CursorExplicitSdkConfig["local"]> {
+	let resume: boolean | undefined;
+	if (pi.getFlag("cursor-no-local-resume") === true) {
+		resume = false;
+	} else if (pi.getFlag("cursor-local-resume") === true) {
+		resume = true;
+	}
+	return {
 		...(pi.getFlag("cursor-auto-review") === true ? { autoReview: true } : {}),
 		...(pi.getFlag("cursor-sandbox") === true ? { sandboxOptions: { enabled: true } } : {}),
-		...(pi.getFlag("cursor-no-local-resume") === true
-			? { resume: false }
-			: pi.getFlag("cursor-local-resume") === true
-				? { resume: true }
-				: {}),
+		...(resume !== undefined ? { resume } : {}),
 	};
+}
+
+export function restoreCursorCliState(pi: Pick<ExtensionAPI, "getFlag">, scopeKey?: string): void {
+	const cli = getCursorSessionSettings(scopeKey).cli;
+	const runtime = stringFlagValue(pi.getFlag("cursor-runtime"));
+	const cloudEnvNames = stringFlagValue(pi.getFlag("cursor-cloud-env"));
+	const cloud = resolveCliCloudConfig(pi);
+	const local = resolveCliLocalConfig(pi);
 	cli.config = {
-		...(runtime ? { runtime } : {}),
-		...(Object.keys(cloud).length ? { cloud } : {}),
-		...(Object.keys(local).length ? { local } : {}),
+		...(runtime !== undefined ? { runtime } : {}),
+		...(Object.keys(cloud).length > 0 ? { cloud } : {}),
+		...(Object.keys(local).length > 0 ? { local } : {}),
 	};
 	cli.cloudEnvNames = cloudEnvNames;
 	if (cli.localForce !== "consumed") {
@@ -449,6 +496,163 @@ async function confirmCloudAcknowledgement(
 	return confirmed;
 }
 
+function buildRuntimeSaveConfigCallback(
+	ctx: ExtensionContext,
+	raw: CursorRuntime,
+	saveUser: boolean,
+	saveProject: boolean,
+	cloudAcknowledged: boolean,
+): (() => void) | undefined {
+	if (saveUser) {
+		return () =>
+			updateCursorSdkConfig(
+				getCursorSdkUserConfigPath(),
+				(current) =>
+					mergeCursorSdkConfigForUpdate(current, {
+						runtime: raw,
+						...(cloudAcknowledged ? { cloud: { acknowledged: true } } : {}),
+					}),
+				{ newFileMode: 0o600 },
+			);
+	}
+	if (saveProject) {
+		return () =>
+			updateCursorSdkConfig(getCursorSdkProjectConfigPath(ctx.cwd), (current) =>
+				mergeCursorSdkConfigForUpdate(current, { runtime: raw }),
+			);
+	}
+	return undefined;
+}
+
+function notifyRuntimeSaveOutcome(
+	ctx: ExtensionContext,
+	outcome: CursorPreferenceSaveOutcome,
+	effectiveResolution: ReturnType<typeof resolveCursorStatusRuntime>,
+	raw: CursorRuntime,
+	saveUser: boolean,
+	saveProject: boolean,
+): void {
+	const hasSaveConfig = saveUser || saveProject;
+	const effective = (verb: "is" | "remains"): string =>
+		effectiveResolution.kind === "valid"
+			? ` Effective runtime ${verb} ${formatResolvedCursorRuntime(effectiveResolution.runtime)}.`
+			: ` ${effectiveResolution.message}`;
+	switch (outcome.kind) {
+		case "failed": {
+			const reason = outcome.error instanceof Error ? outcome.error.message : String(outcome.error);
+			ctx.ui.notify(
+				hasSaveConfig
+					? `Failed to save Cursor runtime preference to ${saveUser ? "user" : "project"} config: ${reason}.${effective("remains")}`
+					: `Persisting the session runtime entry failed. ${reason}.${effective("is")}`,
+				"error",
+			);
+			return;
+		}
+		case "globalOnly":
+			ctx.ui.notify(
+				`${saveUser ? "User" : "Project"} config was saved, but persisting the session runtime entry failed. ${outcome.error instanceof Error ? outcome.error.message : String(outcome.error)}.${effective("is")}`,
+				"error",
+			);
+			return;
+		case "saved": {
+			let saved = "";
+			if (saveUser) {
+				saved = " Saved to user config.";
+			} else if (saveProject) {
+				saved = " Saved to project config; cloud acknowledgement remains session/user-scoped.";
+			}
+			ctx.ui.notify(
+				raw === "cloud"
+					? `Cursor runtime request saved for this session and cloud risk acknowledged.${effective("is")}${saved}`
+					: `Cursor runtime request saved for this session.${effective("is")}${saved}`,
+				"info",
+			);
+			return;
+		}
+		default: {
+			const _exhaustive: never = outcome;
+			return _exhaustive;
+		}
+	}
+}
+
+function parseRuntimeCommandArgs(
+	args: string,
+):
+	| { kind: "show" }
+	| { kind: "invalid" }
+	| { kind: "set"; runtime: CursorRuntime; saveUser: boolean; saveProject: boolean } {
+	const tokens = args.trim().split(/\s+/).filter(Boolean);
+	const raw = tokens[0];
+	if (raw === undefined || raw.length === 0) {
+		return { kind: "show" };
+	}
+	const saveUser = tokens.includes("--save-user");
+	const saveProject = tokens.includes("--save-project");
+	const extra = tokens.slice(1).filter((token) => token !== "--save-user" && token !== "--save-project");
+	if ((raw !== "local" && raw !== "cloud") || extra.length > 0 || (saveUser && saveProject)) {
+		return { kind: "invalid" };
+	}
+	return { kind: "set", runtime: raw, saveUser, saveProject };
+}
+
+async function handleCursorRuntimeCommand(
+	pi: Pick<ExtensionAPI, "appendEntry" | "registerCommand">,
+	refreshStatus: CursorStatusRefresh,
+	args: string,
+	ctx: ExtensionContext,
+): Promise<void> {
+	const scopeKey = cursorSettingsScopeForContext(ctx);
+	const usage = "Usage: /cursor-runtime local|cloud [--save-user|--save-project]";
+	const parsed = parseRuntimeCommandArgs(args);
+	const currentResolution = resolveCursorStatusRuntime(ctx);
+	if (parsed.kind === "show") {
+		ctx.ui.notify(
+			currentResolution.kind === "invalid"
+				? `${currentResolution.message} ${usage}`
+				: `Cursor runtime is ${formatResolvedCursorRuntime(currentResolution.runtime)}. ${usage}`,
+			currentResolution.kind === "invalid" ? "error" : "info",
+		);
+		return;
+	}
+	if (parsed.kind === "invalid") {
+		ctx.ui.notify(`Invalid Cursor runtime arguments. ${usage}`, "error");
+		return;
+	}
+	if (currentResolution.kind === "invalid") {
+		ctx.ui.notify(
+			`${currentResolution.message} Fix the explicit override before changing the session runtime.`,
+			"error",
+		);
+		return;
+	}
+	const scope = getCursorSessionScopeSnapshot(pi);
+	if (parsed.saveProject && (scope.cwd !== ctx.cwd || !scope.projectTrusted)) {
+		ctx.ui.notify(
+			"Cannot save Cursor project config without explicit project-trust provenance. Ensure .pi/settings.json or another Pi project resource exists, trust the project, then restart pi; or restart with --approve. Project-local package installs must use --approve on every run that reads or writes .pi/cursor-sdk.json.",
+			"error",
+		);
+		return;
+	}
+	const cloudAcknowledged =
+		parsed.runtime === "cloud" &&
+		(await confirmCloudAcknowledgement(ctx, resolveEffectiveCursorConfigForContext(ctx).cloud.acknowledged.value));
+	if (parsed.runtime === "cloud" && !cloudAcknowledged) {
+		return;
+	}
+	const saveConfig = buildRuntimeSaveConfigCallback(
+		ctx,
+		parsed.runtime,
+		parsed.saveUser,
+		parsed.saveProject,
+		cloudAcknowledged,
+	);
+	const outcome = persistCursorRuntimePreference(pi, parsed.runtime, cloudAcknowledged, scopeKey, saveConfig);
+	const effectiveResolution = resolveCursorStatusRuntime(ctx);
+	refreshStatus(ctx);
+	notifyRuntimeSaveOutcome(ctx, outcome, effectiveResolution, parsed.runtime, parsed.saveUser, parsed.saveProject);
+}
+
 function registerCursorRuntimeCommand(
 	pi: Pick<ExtensionAPI, "appendEntry" | "registerCommand">,
 	refreshStatus: CursorStatusRefresh,
@@ -456,112 +660,7 @@ function registerCursorRuntimeCommand(
 	pi.registerCommand("cursor-runtime", {
 		description: "Set Cursor runtime for this session: local or cloud",
 		getArgumentCompletions: getCursorRuntimeArgumentCompletions,
-		handler: async (args, ctx) => {
-			const scopeKey = cursorSettingsScopeForContext(ctx);
-			const usage = "Usage: /cursor-runtime local|cloud [--save-user|--save-project]";
-			const tokens = args.trim().split(/\s+/).filter(Boolean);
-			const raw = tokens[0];
-			const saveUser = tokens.includes("--save-user");
-			const saveProject = tokens.includes("--save-project");
-			const extra = tokens.slice(1).filter((token) => token !== "--save-user" && token !== "--save-project");
-			const currentResolution = resolveCursorStatusRuntime(ctx);
-			if (!raw) {
-				ctx.ui.notify(
-					currentResolution.kind === "invalid"
-						? `${currentResolution.message} ${usage}`
-						: `Cursor runtime is ${formatResolvedCursorRuntime(currentResolution.runtime)}. ${usage}`,
-					currentResolution.kind === "invalid" ? "error" : "info",
-				);
-				return;
-			}
-			if ((raw !== "local" && raw !== "cloud") || extra.length > 0 || (saveUser && saveProject)) {
-				ctx.ui.notify(`Invalid Cursor runtime arguments. ${usage}`, "error");
-				return;
-			}
-			if (currentResolution.kind === "invalid") {
-				ctx.ui.notify(
-					`${currentResolution.message} Fix the explicit override before changing the session runtime.`,
-					"error",
-				);
-				return;
-			}
-			if (
-				saveProject &&
-				(getCursorSessionScopeSnapshot(pi).cwd !== ctx.cwd || !getCursorSessionScopeSnapshot(pi).projectTrusted)
-			) {
-				ctx.ui.notify(
-					"Cannot save Cursor project config without explicit project-trust provenance. Ensure .pi/settings.json or another Pi project resource exists, trust the project, then restart pi; or restart with --approve. Project-local package installs must use --approve on every run that reads or writes .pi/cursor-sdk.json.",
-					"error",
-				);
-				return;
-			}
-			const cloudAcknowledged =
-				raw === "cloud" &&
-				(await confirmCloudAcknowledgement(ctx, resolveEffectiveCursorConfigForContext(ctx).cloud.acknowledged.value));
-			if (raw === "cloud" && !cloudAcknowledged) {
-				return;
-			}
-			const saveConfig = saveUser
-				? () =>
-						updateCursorSdkConfig(
-							getCursorSdkUserConfigPath(),
-							(current) =>
-								mergeCursorSdkConfigForUpdate(current, {
-									runtime: raw,
-									...(cloudAcknowledged ? { cloud: { acknowledged: true } } : {}),
-								}),
-							{ newFileMode: 0o600 },
-						)
-				: saveProject
-					? () =>
-							updateCursorSdkConfig(getCursorSdkProjectConfigPath(ctx.cwd), (current) =>
-								mergeCursorSdkConfigForUpdate(current, { runtime: raw }),
-							)
-					: undefined;
-			const outcome = persistCursorRuntimePreference(pi, raw, cloudAcknowledged, scopeKey, saveConfig);
-			const effectiveResolution = resolveCursorStatusRuntime(ctx);
-			refreshStatus(ctx);
-			const effective = (verb: "is" | "remains") =>
-				effectiveResolution.kind === "valid"
-					? ` Effective runtime ${verb} ${formatResolvedCursorRuntime(effectiveResolution.runtime)}.`
-					: ` ${effectiveResolution.message}`;
-			switch (outcome.kind) {
-				case "failed": {
-					const reason = outcome.error instanceof Error ? outcome.error.message : String(outcome.error);
-					ctx.ui.notify(
-						saveConfig
-							? `Failed to save Cursor runtime preference to ${saveUser ? "user" : "project"} config: ${reason}.${effective("remains")}`
-							: `Persisting the session runtime entry failed. ${reason}.${effective("is")}`,
-						"error",
-					);
-					return;
-				}
-				case "globalOnly":
-					ctx.ui.notify(
-						`${saveUser ? "User" : "Project"} config was saved, but persisting the session runtime entry failed. ${outcome.error instanceof Error ? outcome.error.message : String(outcome.error)}.${effective("is")}`,
-						"error",
-					);
-					return;
-				case "saved": {
-					const saved = saveUser
-						? " Saved to user config."
-						: saveProject
-							? " Saved to project config; cloud acknowledgement remains session/user-scoped."
-							: "";
-					ctx.ui.notify(
-						raw === "cloud"
-							? `Cursor runtime request saved for this session and cloud risk acknowledged.${effective("is")}${saved}`
-							: `Cursor runtime request saved for this session.${effective("is")}${saved}`,
-						"info",
-					);
-					return;
-				}
-				default: {
-					const _exhaustive: never = outcome;
-					return _exhaustive;
-				}
-			}
-		},
+		handler: (args, ctx) => handleCursorRuntimeCommand(pi, refreshStatus, args, ctx),
 	});
 }
 

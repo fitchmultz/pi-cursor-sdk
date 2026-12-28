@@ -14,15 +14,15 @@ interface CursorSdkSessionProcessErrorGuardToken {
 }
 
 export interface CursorSdkProcessErrorGuard {
-	suppressAbortErrors(): void;
-	dispose(): void;
+	suppressAbortErrors: () => void;
+	dispose: () => void;
 }
 
 export interface CursorSdkSessionProcessErrorGuard {
-	dispose(): void;
+	dispose: () => void;
 }
 
-type GenericProcessEmit = (event: string | symbol, ...args: unknown[]) => boolean;
+type GenericProcessEmit = (this: NodeJS.Process, event: string | symbol, ...args: unknown[]) => boolean;
 
 // Cursor SDK controlled-exec tasks can reject after their originating provider turn
 // has ended. The exact closed-writable failure is therefore session-scoped; existing
@@ -30,7 +30,7 @@ type GenericProcessEmit = (event: string | symbol, ...args: unknown[]) => boolea
 const activeProviderTurns = new Set<CursorSdkProcessErrorGuardToken>();
 const activeSessions = new Set<CursorSdkSessionProcessErrorGuardToken>();
 const lifecycleSessionGuards = new Map<object, CursorSdkSessionProcessErrorGuard>();
-let originalProcessEmit: GenericProcessEmit | undefined;
+let originalProcessEmit: typeof process.emit | undefined;
 let cursorProcessEmit: GenericProcessEmit | undefined;
 let bunUnhandledRejectionListenerInstalled = false;
 
@@ -106,18 +106,30 @@ function shouldSuppressProcessError(event: string | symbol, args: readonly unkno
 	return isCursorProvenance(classification.source);
 }
 
+function readProcessEmit(): unknown {
+	return Reflect.get(process, "emit");
+}
+
+function isProcessEmit(value: unknown): value is typeof process.emit {
+	return typeof value === "function";
+}
+
 function installProcessEmitPatch(): void {
+	const currentEmitUnknown: unknown = readProcessEmit();
 	if (cursorProcessEmit) {
-		if (process.emit === cursorProcessEmit) {
+		if (currentEmitUnknown === cursorProcessEmit) {
 			return;
 		}
-		if (process.emit !== originalProcessEmit) {
+		if (currentEmitUnknown !== originalProcessEmit) {
 			return;
 		}
 		cursorProcessEmit = undefined;
 		originalProcessEmit = undefined;
 	}
-	const forwardEmit = process.emit as GenericProcessEmit;
+	if (!isProcessEmit(currentEmitUnknown)) {
+		return;
+	}
+	const forwardEmit: typeof process.emit = currentEmitUnknown;
 	originalProcessEmit = forwardEmit;
 	cursorProcessEmit = function patchedCursorSdkProcessErrorEmit(
 		this: NodeJS.Process,
@@ -127,13 +139,18 @@ function installProcessEmitPatch(): void {
 		if (shouldSuppressProcessError(event, args)) {
 			return true;
 		}
-		return forwardEmit.call(this, event, ...args);
+		const emitted: unknown = Reflect.apply(forwardEmit, this, [event, ...args]);
+		return emitted === true;
 	};
-	process.emit = cursorProcessEmit as typeof process.emit;
+	Object.defineProperty(process, "emit", {
+		value: cursorProcessEmit,
+		configurable: true,
+		writable: true,
+	});
 }
 
 function isBunRuntime(): boolean {
-	return typeof (process.versions as { bun?: string }).bun === "string";
+	return typeof Object.getOwnPropertyDescriptor(process.versions, "bun")?.value === "string";
 }
 
 function handleBunUnhandledRejection(error: unknown): void {
@@ -142,7 +159,7 @@ function handleBunUnhandledRejection(error: unknown): void {
 	}
 	// Without another rejection listener, retain Bun's default fatal behavior.
 	if (process.listenerCount("unhandledRejection") === 1) {
-		throw error;
+		throw error instanceof Error ? error : new Error(String(error));
 	}
 }
 
@@ -167,10 +184,11 @@ function uninstallProcessHooksIfIdle(): void {
 		return;
 	}
 	uninstallBunUnhandledRejectionListenerIfIdle();
-	if (!originalProcessEmit || !cursorProcessEmit || process.emit !== cursorProcessEmit) {
+	const currentEmit: unknown = readProcessEmit();
+	if (originalProcessEmit === undefined || !cursorProcessEmit || currentEmit !== cursorProcessEmit) {
 		return;
 	}
-	process.emit = originalProcessEmit as typeof process.emit;
+	process.emit = originalProcessEmit;
 	originalProcessEmit = undefined;
 	cursorProcessEmit = undefined;
 }

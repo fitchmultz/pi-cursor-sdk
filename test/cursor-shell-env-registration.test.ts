@@ -3,11 +3,13 @@ import type { ExtensionHandler, SessionStartEvent } from "@earendil-works/pi-cod
 import { registerCursorShellEnv } from "../src/cursor-shell-env-registration.js";
 import { createHostBashFixture } from "./helpers/bash-fixture.js";
 
+import { createExtensionTestContext } from "./helpers/pi-harness.js";
+
 type SessionStartHandler = ExtensionHandler<SessionStartEvent>;
 
 // The handler reads only `pi.getSettings`, so the event and ctx stay stubs.
-const SESSION_START = {} as SessionStartEvent;
-const SESSION_CTX = {} as Parameters<SessionStartHandler>[1];
+const SESSION_START: SessionStartEvent = { type: "session_start", reason: "startup" };
+const SESSION_CTX = createExtensionTestContext();
 
 function runHandler(handler: SessionStartHandler | undefined): void | Promise<void> {
 	assert.isDefined(handler);
@@ -40,7 +42,7 @@ describe("Cursor shell override follows Pi settings without failing extension lo
 	it("reads settings on session_start instead of during extension load", async () => {
 		const bash = createHostBashFixture();
 		try {
-			const getSettings = vi.fn(() => ({ shellPath: bash.shellPath }));
+			const getSettings = vi.fn<() => { shellPath?: string }>(() => ({ shellPath: bash.shellPath }));
 			const { handlers, pi } = harnessWithSettings(getSettings);
 			registerCursorShellEnv(pi);
 			// Registration alone must not touch settings: Pi throws when they are

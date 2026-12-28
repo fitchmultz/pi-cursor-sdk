@@ -1,3 +1,12 @@
+import type { writeFileSync } from "node:fs";
+import type { SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns } from "node:child_process";
+
+export type CloudSmokeSpawnSync = (
+	command: string,
+	args: readonly string[],
+	options: SpawnSyncOptionsWithStringEncoding,
+) => Pick<SpawnSyncReturns<string>, "status" | "stdout" | "stderr" | "error">;
+
 export const CLOUD_SMOKE_REPO_NAME_PREFIX: "pi-cursor-cloud-smoke-";
 export const CLOUD_SMOKE_OWNERSHIP_TOKEN_PATTERN: RegExp;
 
@@ -28,7 +37,7 @@ export function runTimedCommand(
 		label?: string;
 		maxBuffer?: number;
 		timeoutMs?: number;
-		spawnSync?: typeof import("node:child_process").spawnSync;
+		spawnSync?: CloudSmokeSpawnSync;
 	},
 ): string;
 
@@ -44,8 +53,8 @@ export function createThrowawayRepository(
 		githubCli?: string;
 		randomUUID?: () => string;
 		runCommand?: (commandName: string, commandArgs: readonly string[], options?: Record<string, unknown>) => string;
-		spawnSync?: typeof import("node:child_process").spawnSync;
-		writeFileSync?: typeof import("node:fs").writeFileSync;
+		spawnSync?: CloudSmokeSpawnSync;
+		writeFileSync?: typeof writeFileSync;
 		env?: NodeJS.ProcessEnv;
 		timeoutMs?: number;
 		verificationAttempts?: number;
@@ -67,7 +76,7 @@ export function deleteThrowawayRepository(
 		verificationDelayMs?: number;
 		sleep?: (milliseconds: number) => unknown;
 		runCommand?: (commandName: string, commandArgs: readonly string[], options?: Record<string, unknown>) => string;
-		spawnSync?: typeof import("node:child_process").spawnSync;
+		spawnSync?: CloudSmokeSpawnSync;
 	},
 ): { deleted: true; httpStatus: 404 };
 
@@ -78,6 +87,6 @@ export function validatePrUrl(
 		cwd?: string;
 		githubCli?: string;
 		runCommand?: (commandName: string, commandArgs: readonly string[], options?: Record<string, unknown>) => string;
-		spawnSync?: typeof import("node:child_process").spawnSync;
+		spawnSync?: CloudSmokeSpawnSync;
 	},
 ): { url: string; state: string };

@@ -32,25 +32,70 @@ const SQLITE_BUSY = 5;
 // no shell, safe for install paths containing spaces on every platform.
 const tscPath = join(process.cwd(), "node_modules", "typescript", "bin", "tsc");
 
+/**
+ * @param {unknown} error
+ * @returns {string}
+ */
+function formatErrorMessage(error) {
+	if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string") {
+		return error.message;
+	}
+	return String(error);
+}
+
+/**
+ * @param {unknown} error
+ * @param {"stdout" | "stderr"} field
+ * @returns {string | Uint8Array | undefined}
+ */
+function getStreamOutput(error, field) {
+	if (typeof error !== "object" || error === null) {
+		return;
+	}
+	if (field === "stdout") {
+		if ("stdout" in error && (typeof error.stdout === "string" || error.stdout instanceof Uint8Array)) {
+			return error.stdout;
+		}
+		return;
+	}
+	if ("stderr" in error && (typeof error.stderr === "string" || error.stderr instanceof Uint8Array)) {
+		return error.stderr;
+	}
+	return;
+}
+
+/**
+ * @param {string} path
+ * @param {string} label
+ * @returns {Promise<void>}
+ */
 async function discard(path, label) {
 	try {
 		await rm(path, RM_OPTIONS);
 	} catch (error) {
 		// Cleanup is always best-effort: it must not turn a successful publication
 		// into failure or replace the compiler/publish error that matters.
-		console.warn(`could not remove ${label} ${path}: ${error?.message ?? error}`);
+		console.warn(`could not remove ${label} ${path}: ${formatErrorMessage(error)}`);
 	}
 }
 
+/**
+ * @param {number} pid
+ * @returns {boolean}
+ */
 function isOwnerGone(pid) {
 	try {
 		process.kill(pid, 0);
 		return false;
 	} catch (error) {
-		return error?.code === "ESRCH";
+		return typeof error === "object" && error !== null && "code" in error && error.code === "ESRCH";
 	}
 }
 
+/**
+ * @param {string} cwd
+ * @returns {Promise<void>}
+ */
 async function reapStrandedStaging(cwd) {
 	// Signal 0 proves only that the owner was gone at probe time. Pid reuse
 	// between this probe and removal is inherent to pid-based reaping.
@@ -67,6 +112,11 @@ async function reapStrandedStaging(cwd) {
 	}
 }
 
+/**
+ * @param {string} cwd
+ * @param {string} stagingDir
+ * @returns {Promise<void>}
+ */
 async function compileToStaging(cwd, stagingDir) {
 	try {
 		const { stderr, stdout } = await execFile(
@@ -74,18 +124,20 @@ async function compileToStaging(cwd, stagingDir) {
 			[tscPath, "-p", "tsconfig.build.json", "--outDir", stagingDir],
 			{ cwd, maxBuffer: 10 * 1024 * 1024 },
 		);
-		if (stdout) {
+		if (stdout !== "") {
 			process.stdout.write(stdout);
 		}
-		if (stderr) {
+		if (stderr !== "") {
 			process.stderr.write(stderr);
 		}
 	} catch (error) {
-		if (error?.stdout) {
-			process.stdout.write(error.stdout);
+		const stdout = getStreamOutput(error, "stdout");
+		if (stdout !== undefined && stdout.length > 0) {
+			process.stdout.write(stdout);
 		}
-		if (error?.stderr) {
-			process.stderr.write(error.stderr);
+		const stderr = getStreamOutput(error, "stderr");
+		if (stderr !== undefined && stderr.length > 0) {
+			process.stderr.write(stderr);
 		}
 		await discard(stagingDir, "staging");
 		throw error;
@@ -96,6 +148,10 @@ async function compileToStaging(cwd, stagingDir) {
 // transaction with OS file locks (POSIX advisory locks, LockFileEx on Windows) that the OS
 // releases when this process exits, even after a crash, so a dead holder never blocks the next
 // build. There is no deadline: a live holder only runs the bounded renames below.
+/**
+ * @param {string} lockPath
+ * @returns {DatabaseSync}
+ */
 function lockPublication(lockPath) {
 	const lock = new DatabaseSync(lockPath, { timeout: LOCK_BUSY_TIMEOUT_MS });
 	for (;;) {
@@ -104,7 +160,13 @@ function lockPublication(lockPath) {
 			return lock;
 		} catch (error) {
 			// SQLITE_BUSY after the busy timeout means another build still holds the lock.
-			if ((error?.errcode & 0xff) === SQLITE_BUSY) {
+			const isBusy =
+				typeof error === "object" &&
+				error !== null &&
+				"errcode" in error &&
+				typeof error.errcode === "number" &&
+				(error.errcode & 0xff) === SQLITE_BUSY;
+			if (isBusy) {
 				continue;
 			}
 			lock.close();
@@ -115,6 +177,11 @@ function lockPublication(lockPath) {
 
 // Renames one tree within the bounded retry policy: at most 50 retries (~2.5s) while the
 // source still exists, so persistent filesystem errors fail instead of hanging.
+/**
+ * @param {string} from
+ * @param {string} to
+ * @returns {Promise<void>}
+ */
 async function renameWithRetry(from, to) {
 	for (let retry = 0; ; retry++) {
 		try {
@@ -132,22 +199,35 @@ async function renameWithRetry(from, to) {
 
 // Returns whether the previous build is back in dist/. If not, it stays where it is and its
 // path is reported; it is never deleted.
+/**
+ * @param {string} previousDir
+ * @param {string} distDir
+ * @returns {Promise<boolean>}
+ */
 async function restorePrevious(previousDir, distDir) {
 	try {
 		await renameWithRetry(previousDir, distDir);
 		return true;
 	} catch (error) {
 		console.error(
-			`could not restore dist/; the previous build is retained at ${previousDir}: ${error?.message ?? error}`,
+			`could not restore dist/; the previous build is retained at ${previousDir}: ${formatErrorMessage(error)}`,
 		);
 		return false;
 	}
 }
 
+/**
+ * @param {string} stagingDir
+ * @param {string} distDir
+ * @returns {Promise<void>}
+ */
 async function publishStaging(stagingDir, distDir) {
+	/** @type {DatabaseSync | undefined} */
 	let lock;
+	/** @type {string | undefined} */
 	let previousDir;
-	let canDiscardPrevious = true;
+	/** @type {boolean} */
+	let canDiscardPrevious = false;
 	try {
 		lock = lockPublication(`${distDir}.lock`);
 		// Move the previous build aside instead of deleting it, so a failed publication can
@@ -160,8 +240,9 @@ async function publishStaging(stagingDir, distDir) {
 		try {
 			// Two renames, not an atomic swap: dist/ stays absent until this rename publishes.
 			await renameWithRetry(stagingDir, distDir);
+			canDiscardPrevious = true;
 		} catch (error) {
-			if (previousDir) {
+			if (previousDir !== undefined) {
 				canDiscardPrevious = await restorePrevious(previousDir, distDir);
 			}
 			throw error;
@@ -171,12 +252,15 @@ async function publishStaging(stagingDir, distDir) {
 		// Safe after success too: rename moved stagingDir, so force makes this a no-op.
 		await discard(stagingDir, "staging");
 		// dist/ holds this build or the restored previous build; a failed restore keeps it.
-		if (previousDir && canDiscardPrevious) {
+		if (previousDir !== undefined && canDiscardPrevious) {
 			await discard(previousDir, "previous build");
 		}
 	}
 }
 
+/**
+ * @returns {Promise<void>}
+ */
 async function main() {
 	const cwd = process.cwd();
 	if (!existsSync(tscPath)) {
@@ -190,7 +274,7 @@ async function main() {
 	await publishStaging(stagingDir, join(cwd, "dist"));
 }
 
-main().catch((error) => {
+main().catch((/** @type {unknown} */ error) => {
 	console.error(error instanceof Error ? error.message : String(error));
 	process.exitCode = 1;
 });

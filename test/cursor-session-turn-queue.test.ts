@@ -14,7 +14,9 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 }
 
 async function flushQueue(): Promise<void> {
-	await new Promise((resolve) => setTimeout(resolve, 0));
+	await new Promise<void>((resolve) => {
+		setTimeout(resolve, 0);
+	});
 }
 
 describe("cursor session turn queue", () => {

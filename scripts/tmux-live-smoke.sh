@@ -6,7 +6,6 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/scripts/lib/cursor-smoke-shell.sh"
 
 SMOKE_DIR="${SMOKE_DIR:-}"
-SMOKE_DIR_CREATED=0
 SHELL_BIN="${SHELL:-/bin/bash}"
 
 PI_BIN=""
@@ -26,38 +25,22 @@ TMUX_SESSIONS=()
 SELF_TEST_TEMP_DIR=""
 
 cleanup() {
-	local session pid
-	for pid in "${smoke_watcher_pid:-}" "${smoke_child_pid:-}"; do
-		[[ -n "$pid" ]] || continue
-		kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
-	done
-	for pid in "${smoke_watcher_pid:-}" "${smoke_child_pid:-}"; do
-		[[ -n "$pid" ]] || continue
-		kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
-		wait "$pid" 2>/dev/null || true
-	done
+	local session
+	smoke_stop_children
 	if [[ -n "${TMUX_BIN:-}" ]]; then
 		for session in "${TMUX_SESSIONS[@]:-}"; do
 			[[ -n "$session" ]] || continue
-			"$TMUX_BIN" kill-session -t "$session" 2>/dev/null || true
+			"$TMUX_BIN" kill-session -t "=$session" 2>/dev/null || true
 		done
 	fi
 	if [[ -n "${SELF_TEST_TEMP_DIR:-}" ]]; then
 		rm -rf -- "$SELF_TEST_TEMP_DIR"
 	fi
-	if (( SMOKE_DIR_CREATED )) && [[ -n "${SMOKE_DIR:-}" ]]; then
-		rm -rf -- "$SMOKE_DIR"
-	fi
 }
 
-interrupt_smoke() {
-	local status="$1"
-	trap '' INT TERM
-	exit "$status"
-}
 trap cleanup EXIT
-trap 'interrupt_smoke 130' INT
-trap 'interrupt_smoke 143' TERM
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 print_help() {
 	printf '%s\n' 'Partial live smoke runner for pi-cursor-sdk (see docs/development.md).
@@ -205,7 +188,7 @@ exec %s
 		# Pane text alone is not success: pi must also have persisted its assistant answer.
 		"$RG_BIN" -q -u --glob '*.jsonl' '"role":"assistant".*SUM=42' "$session_dir" 2>/dev/null || missing="${missing} persisted assistant SUM=42 JSONL"
 		if [[ -z "$missing" ]]; then
-			"$TMUX_BIN" kill-session -t "$session" 2>/dev/null || true
+			"$TMUX_BIN" kill-session -t "=$session" 2>/dev/null || true
 			log "$name PASS"
 			return 0
 		fi
@@ -218,7 +201,7 @@ exec %s
 			[[ -z "$dead_signal" ]] || pi_exit="signal $dead_signal"
 			# Include history: tmux scrolls a dead pane's first output lines off the visible screen.
 			"$TMUX_BIN" capture-pane -p -S - -t "$session" >"$capture" 2>/dev/null || true
-			"$TMUX_BIN" kill-session -t "$session" 2>/dev/null || true
+			"$TMUX_BIN" kill-session -t "=$session" 2>/dev/null || true
 			printf '[smoke] %s: pi exited (%s) before TUI evidence; missing:%s\n' "$name" "$pi_exit" "$missing" >&2
 			printf '[smoke] %s capture tail:\n' "$name" >&2
 			tail_file "$capture" 120 >&2
@@ -228,7 +211,7 @@ exec %s
 		sleep 2
 		elapsed=$((elapsed + 2))
 		if (( elapsed >= timeout_secs )); then
-			"$TMUX_BIN" kill-session -t "$session" 2>/dev/null || true
+			"$TMUX_BIN" kill-session -t "=$session" 2>/dev/null || true
 			printf '[smoke] %s timed out after %ss; missing:%s\n' "$name" "$timeout_secs" "$missing" >&2
 			printf '[smoke] %s capture tail:\n' "$name" >&2
 			tail_file "$capture" 120 >&2
@@ -268,14 +251,14 @@ printf '\''%%s\n'\'' "$code" > %q
 		elapsed=$((elapsed + 2))
 		if (( elapsed >= timeout_secs )); then
 			"$TMUX_BIN" capture-pane -pt "$session" >"$SMOKE_DIR/${name}.capture.txt" || true
-			"$TMUX_BIN" kill-session -t "$session" 2>/dev/null || true
+			"$TMUX_BIN" kill-session -t "=$session" 2>/dev/null || true
 			fail "$name timed out after ${timeout_secs}s (see ${name}.capture.txt)"
 		fi
 	done
 
 	local code
 	code="$(cat "$marker")"
-	"$TMUX_BIN" kill-session -t "$session" 2>/dev/null || true
+	"$TMUX_BIN" kill-session -t "=$session" 2>/dev/null || true
 	if [[ "$code" != "0" ]]; then
 		if [[ "$dump_stderr_on_fail" == "1" ]]; then
 			cat "$stderr" >&2 || true
@@ -509,7 +492,6 @@ fi
 
 if [[ -z "$SMOKE_DIR" ]]; then
 	SMOKE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pi-cursor-sdk-live-smoke.XXXXXX")"
-	SMOKE_DIR_CREATED=1
 fi
 mkdir -p "$SMOKE_DIR"
 printf '%s\n' "$SMOKE_DIR" >"$SMOKE_DIR/smoke-dir.txt"

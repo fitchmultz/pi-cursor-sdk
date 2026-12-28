@@ -8,7 +8,7 @@ declare module "vitest" {
 	}
 }
 
-export default function setup(project: TestProject) {
+export default function setup(project: TestProject): () => void {
 	const fixture = createTrustIsolatedPackedFixture();
 	project.provide("trustFixture", fixture);
 	return () => rmSync(fixture.fixtureRoot, { recursive: true, force: true });

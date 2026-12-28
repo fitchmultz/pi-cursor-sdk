@@ -39,14 +39,23 @@ function buildToolDisplayContext(toolCall: unknown, options: TranscriptOptions):
 		input.name === "read" &&
 		result.status !== "error" &&
 		typeof path === "string" &&
-		path &&
-		!getString(asRecord(result.value), "content")
+		path.length > 0 &&
+		(getString(asRecord(result.value), "content") ?? "").length === 0
 			? readFilePreview(path, options)
 			: undefined;
 	return { ...input, result, options, localReadPreview };
 }
 
-export function prepareCursorToolDisplay(toolCall: unknown, options: TranscriptOptions = {}) {
+export interface PreparedCursorToolDisplay {
+	toolCall: unknown;
+	display: ReturnType<typeof buildCursorPiToolDisplayFromSpec>;
+	formatTranscript: () => string;
+}
+
+export function prepareCursorToolDisplay(
+	toolCall: unknown,
+	options: TranscriptOptions = {},
+): PreparedCursorToolDisplay {
 	const context = buildToolDisplayContext(toolCall, options);
 	return {
 		toolCall,
@@ -72,5 +81,5 @@ export function getCursorCreatePlanText(toolCall: unknown): string | undefined {
 	const result = normalizeResult(getToolResult(toolCall));
 	const plan = getString(args, "plan") ?? getString(asRecord(result.value), "plan");
 	const trimmed = plan?.trim();
-	return trimmed || undefined;
+	return trimmed !== undefined && trimmed.length > 0 ? trimmed : undefined;
 }

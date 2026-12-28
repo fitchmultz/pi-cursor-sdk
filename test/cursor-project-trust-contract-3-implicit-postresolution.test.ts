@@ -1,3 +1,4 @@
+import { deepStrictEqual } from "node:assert";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, inject, describe, expect, it } from "vitest";
@@ -17,7 +18,7 @@ describe("non-interactive project trust CLI/provider contract", () => {
 		runPi = makeRunPi(() => ({ runRoot, projectDir, agentDir, homeDir, markerPath, probeExtensionPath }));
 		// Standalone extension config is not a Pi trust resource. No ancestor skills
 		// or inherited trust decisions may silently change the scenario under test.
-		expect(inspectNativeTrust(projectDir, homeDir, agentDir)).toEqual({ requiresTrust: false, decision: null });
+		deepStrictEqual(inspectNativeTrust(projectDir, homeDir, agentDir), { requiresTrust: false, decision: null });
 	});
 
 	afterEach(() => {

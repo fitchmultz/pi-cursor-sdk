@@ -72,6 +72,7 @@ export interface ToolDisplayContext {
 }
 
 const nativeToolNames = { read: "read", shell: "bash", grep: "grep", glob: "find", ls: "ls" } as const;
+const NATIVE_TOOL_NAME_MAP: ReadonlyMap<string, string> = new Map(Object.entries(nativeToolNames));
 
 /** Duplicate debug records need the replay name without building the result or reading a preview. */
 export function getCursorDisplayToolName({
@@ -79,8 +80,9 @@ export function getCursorDisplayToolName({
 	name,
 	args,
 }: Pick<ToolDisplayContext, "rawName" | "name" | "args">): string {
-	if (Object.hasOwn(nativeToolNames, name)) {
-		return nativeToolNames[name as keyof typeof nativeToolNames];
+	const nativeName = NATIVE_TOOL_NAME_MAP.get(name);
+	if (nativeName !== undefined) {
+		return nativeName;
 	}
 	if (name === "edit" && buildNativeEditDisplayArgs(rawName, args, {})) {
 		return "edit";
@@ -111,7 +113,7 @@ function buildCursorActivityDisplayArgs(
 	return {
 		...args,
 		activityTitle,
-		...(trimmedSummary ? { activitySummary: trimmedSummary } : {}),
+		...(trimmedSummary !== undefined && trimmedSummary.length > 0 ? { activitySummary: trimmedSummary } : {}),
 	};
 }
 
@@ -197,7 +199,8 @@ function buildGenerateImageReplayDisplay(context: ToolDisplayContext): CursorPiT
 
 function buildGenericPiToolDisplay(context: ToolDisplayContext): CursorPiToolDisplay {
 	const { rawName, name, args, result, options } = context;
-	const displayName = rawName.trim() || name;
+	const trimmedRaw = rawName.trim();
+	const displayName = trimmedRaw.length > 0 ? trimmedRaw : name;
 	const activityTitle = getCursorToolActivityTitle(displayName);
 	const contentText = formatFallback(name, args, result, options);
 	const fallbackBody = contentText.includes("\n\n") ? contentText.slice(contentText.indexOf("\n\n") + 2) : "";
@@ -228,8 +231,10 @@ function buildEditActivitySummary(displayPath: string | undefined, value: Record
 	const linesAdded = getNumber(value, "linesAdded");
 	const linesRemoved = getNumber(value, "linesRemoved");
 	const parts = [
-		linesAdded ? `added ${linesAdded} line${linesAdded === 1 ? "" : "s"}` : undefined,
-		linesRemoved ? `removed ${linesRemoved} line${linesRemoved === 1 ? "" : "s"}` : undefined,
+		linesAdded !== undefined && linesAdded !== 0 ? `added ${linesAdded} line${linesAdded === 1 ? "" : "s"}` : undefined,
+		linesRemoved !== undefined && linesRemoved !== 0
+			? `removed ${linesRemoved} line${linesRemoved === 1 ? "" : "s"}`
+			: undefined,
 	].filter((part): part is string => Boolean(part));
 	if (parts.length > 0) {
 		return `${path} ${parts.join(", ")}`;
@@ -457,11 +462,12 @@ const TOOL_DISPLAY_IMPLEMENTATIONS: Record<CursorNormalizedToolName, ToolDisplay
 	},
 };
 
+const TOOL_DISPLAY_IMPLEMENTATION_MAP: ReadonlyMap<string, ToolDisplaySpec> = new Map(
+	Object.entries(TOOL_DISPLAY_IMPLEMENTATIONS),
+);
+
 function getToolDisplaySpec(name: string): ToolDisplaySpec | undefined {
-	if (Object.hasOwn(TOOL_DISPLAY_IMPLEMENTATIONS, name)) {
-		return TOOL_DISPLAY_IMPLEMENTATIONS[name as CursorNormalizedToolName];
-	}
-	return undefined;
+	return TOOL_DISPLAY_IMPLEMENTATION_MAP.get(name);
 }
 
 export function formatCursorToolTranscriptFromSpec(context: ToolDisplayContext): string {

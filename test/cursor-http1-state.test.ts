@@ -1,3 +1,4 @@
+import { required } from "./helpers/required.js";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -47,10 +48,15 @@ function customEntry(id: string, customType: string, data: Record<string, unknow
 
 function createHarness(branch: SessionEntry[] = []) {
 	const pi = createPiHarness();
+	const ui = {
+		notify: vi.fn<(message: string, type?: "info" | "warning" | "error") => void>(),
+		setStatus: vi.fn<(key: string, value: string | undefined) => void>(),
+	};
 	const ctx = createExtensionTestContext({
+		ui,
 		model: makeModel("gpt-5.5@1m"),
 		sessionManager: {
-			getBranch: vi.fn(() => branch),
+			getBranch: vi.fn<() => SessionEntry[]>(() => branch),
 		},
 	});
 	registerCursorRuntimeControls(pi);
@@ -60,7 +66,12 @@ function createHarness(branch: SessionEntry[] = []) {
 		ui: ctx.ui,
 		sessionManager: ctx.sessionManager,
 	});
-	return { pi, ctx, commandCtx, commands: pi._commands };
+	return {
+		pi,
+		ctx: { ...ctx, ui: { ...ctx.ui, ...ui } },
+		commandCtx: { ...commandCtx, ui: { ...commandCtx.ui, ...ui } },
+		commands: pi._commands,
+	};
 }
 
 describe("Cursor HTTP/1.1 state", () => {
@@ -91,7 +102,7 @@ describe("Cursor HTTP/1.1 state", () => {
 		const { pi, ctx, commandCtx, commands } = createHarness();
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-		await commands.get("cursor-http")!.handler("", commandCtx);
+		await required(commands.get("cursor-http")).handler("", commandCtx);
 
 		expect(ctx.ui.notify).toHaveBeenCalledWith(
 			"Cursor HTTP/1.1/SSE transport is enabled (source: environment). Usage: /cursor-http [on|off|toggle]",
@@ -109,7 +120,7 @@ describe("Cursor HTTP/1.1 state", () => {
 		const { pi, ctx, commandCtx, commands } = createHarness();
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-		await commands.get("cursor-http")!.handler("on", commandCtx);
+		await required(commands.get("cursor-http")).handler("on", commandCtx);
 
 		expect(getStoredCursorHttp1Enabled()).toBe(true);
 		expect(pi.appendEntry).toHaveBeenCalledWith(CURSOR_HTTP1_ENTRY_TYPE, { enabled: true });
@@ -119,7 +130,7 @@ describe("Cursor HTTP/1.1 state", () => {
 		});
 		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:off · http1");
 
-		await commands.get("cursor-http")!.handler("toggle", commandCtx);
+		await required(commands.get("cursor-http")).handler("toggle", commandCtx);
 
 		expect(getStoredCursorHttp1Enabled()).toBe(false);
 		expect(JSON.parse(readFileSync(getCursorSdkUserConfigPath(), "utf-8"))).toMatchObject({
@@ -136,7 +147,7 @@ describe("Cursor HTTP/1.1 state", () => {
 			throw new Error("journal failed");
 		});
 
-		await commands.get("cursor-http")!.handler("off", commandCtx);
+		await required(commands.get("cursor-http")).handler("off", commandCtx);
 
 		expect(JSON.parse(readFileSync(getCursorSdkUserConfigPath(), "utf-8"))).toEqual({
 			local: { useHttp1ForAgent: false },
@@ -157,7 +168,7 @@ describe("Cursor HTTP/1.1 state", () => {
 		]);
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-		await commands.get("cursor-http")!.handler("off", commandCtx);
+		await required(commands.get("cursor-http")).handler("off", commandCtx);
 
 		expect(ctx.ui.notify).toHaveBeenCalledWith(
 			expect.stringContaining("Failed to save Cursor HTTP/1.1 preference"),
@@ -210,7 +221,7 @@ describe("Cursor HTTP/1.1 state", () => {
 	it("rejects invalid command arguments", async () => {
 		const { commandCtx, commands } = createHarness();
 
-		await commands.get("cursor-http")!.handler("maybe", commandCtx);
+		await required(commands.get("cursor-http")).handler("maybe", commandCtx);
 
 		expect(commandCtx.ui.notify).toHaveBeenCalledWith(
 			'Invalid Cursor HTTP transport mode "maybe". Usage: /cursor-http [on|off|toggle]',

@@ -32,7 +32,16 @@ describe("countCursorAgentMessages", () => {
 			const store = new JsonlLocalAgentStore(cwd);
 			const { checkpointStore } = await createAgentPlatform({ localStore: store, workspaceRef: cwd });
 			// Each list call creates a new store adapter. Supply only the decoded turns; the SDK handles pagination.
-			const adapter: AgentCheckpointStore = Object.getPrototypeOf(checkpointStore);
+			const adapter: unknown = Object.getPrototypeOf(checkpointStore);
+			function isConversationAdapter(value: unknown): value is Pick<AgentCheckpointStore, "getFullConversation"> {
+				return (
+					typeof value === "object" &&
+					value !== null &&
+					"getFullConversation" in value &&
+					typeof value.getFullConversation === "function"
+				);
+			}
+			assert.isOk(isConversationAdapter(adapter));
 			const turns = Array.from({ length: 5000 }, (_, index) => ({
 				agentConversationTurn: { requestId: String(index) },
 			}));

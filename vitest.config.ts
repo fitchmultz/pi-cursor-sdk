@@ -29,6 +29,7 @@ class TrustFirst extends BaseSequencer {
 
 export default defineConfig({
 	test: {
+		expect: { requireAssertions: true },
 		maxWorkers: Math.max(4, Math.floor(availableParallelism() / 2)),
 		sequence: { sequencer: TrustFirst },
 		projects: [

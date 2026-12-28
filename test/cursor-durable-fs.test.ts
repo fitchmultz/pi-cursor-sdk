@@ -1,3 +1,4 @@
+import { required } from "./helpers/required.js";
 import {
 	appendFileSync,
 	closeSync,
@@ -24,21 +25,23 @@ import {
 let tempDir: string | undefined;
 
 afterEach(() => {
-	if (tempDir) {
+	if (tempDir !== undefined) {
 		rmSync(tempDir, { recursive: true, force: true });
 	}
 	tempDir = undefined;
 });
 
 describe("cursor-durable-fs", () => {
+	it.skipIf(process.platform === "win32")("checks missing and existing directories before flush", () => {
+		tempDir = mkdtempSync(join(tmpdir(), "cursor-durable-fs-directory-"));
+		const missing = join(tempDir, "missing");
+		expect(() => fsyncDirectoryIfSupported(missing)).toThrow(/ENOENT/);
+		expect(() => fsyncDirectoryIfSupported(required(tempDir))).not.toThrow();
+	});
 	it("skips the Windows directory open and flush while still writing the journal", () => {
 		tempDir = mkdtempSync(join(tmpdir(), "cursor-durable-fs-directory-"));
 		const missing = join(tempDir, "missing");
-		if (process.platform !== "win32") {
-			expect(() => fsyncDirectoryIfSupported(missing)).toThrow(/ENOENT/);
-			expect(() => fsyncDirectoryIfSupported(tempDir!)).not.toThrow();
-		}
-		const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+		const platform = required(Object.getOwnPropertyDescriptor(process, "platform"));
 		Object.defineProperty(process, "platform", { value: "win32" });
 		try {
 			expect(() => fsyncDirectoryIfSupported(missing)).not.toThrow();
@@ -144,7 +147,9 @@ describe("cursor-durable-fs", () => {
 			const link = join(tempDir, "link.txt");
 			symlinkSync(target, link);
 
-			expect(() => openExistingRegularFileNoFollow(link, 0)).toThrow();
+			expect(() => openExistingRegularFileNoFollow(link, 0)).toThrow(
+				/not a regular file|ELOOP|symlink|symbolic link|EMLINK|too many levels/i,
+			);
 			expect(fsyncExistingRegularFile(link)).toBe(false);
 
 			expect(readFileSync(target, "utf8")).toBe("original");

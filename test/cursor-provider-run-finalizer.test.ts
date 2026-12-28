@@ -1,32 +1,62 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import type { AssistantMessage, AssistantMessageEventStream } from "@earendil-works/pi-ai";
-import type { LocalAgentStore, SDKAgent } from "@cursor/sdk";
+import {
+	createAssistantMessageEventStream,
+	type AssistantMessage,
+	type AssistantMessageEventStream,
+} from "@earendil-works/pi-ai";
+import type { RunResult } from "@cursor/sdk";
 import { buildIncompleteCursorToolRunOutcome } from "../src/cursor-incomplete-tool-visibility.js";
 import { CursorRunFinalizer } from "../src/cursor-provider-run-finalizer.js";
 import { CursorSdkTurnCoordinator } from "../src/cursor-provider-turn-coordinator.js";
+import type * as TurnFinalizeModule from "../src/cursor-provider-turn-finalize.js";
 import type {
 	LiveCursorProviderTurnRuntime,
 	LocalCursorProviderTurnPrepareResult,
 	StartedCursorProviderTurn,
 } from "../src/cursor-provider-turn-types.js";
 import { installCursorSdkProcessErrorGuard } from "../src/cursor-sdk-process-error-guard.js";
-import type { CursorSdkEventDebugSink } from "../src/cursor-sdk-event-debug.js";
+import { CursorSdkEventDebugSink } from "../src/cursor-sdk-event-debug.js";
 import { cursorLiveRuns } from "../src/cursor-provider-live-run-drain.js";
 import type { CursorSessionAgentResumePublication } from "../src/cursor-session-agent-resume.js";
 import { captureProviderTestOwnership, createProviderTestTurnUsage } from "./helpers/cursor-provider-ownership.js";
-import { asMockCursorRun } from "./helpers/cursor-provider-harness.js";
+import { asMockCursorRun, asMockSdkAgent } from "./helpers/cursor-provider-harness.js";
+import { makeLocalAgentStore } from "./helpers/cursor-session-store.js";
 import { collectAssistantEvents, makeAssistantMessage, makeContext, makeModel } from "./helpers/pi-harness.js";
 
 const { mockAwaitFinalizeCursorRunOutcome } = vi.hoisted(() => {
 	const waitCompletion = new Promise<void>(() => {});
-	return { mockAwaitFinalizeCursorRunOutcome: vi.fn(() => waitCompletion) };
+	return {
+		mockAwaitFinalizeCursorRunOutcome: vi.fn<(...args: unknown[]) => Promise<void>>(() => waitCompletion),
+	};
 });
 
 vi.mock("../src/cursor-provider-turn-finalize.js", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../src/cursor-provider-turn-finalize.js")>()),
+	...(await importOriginal<typeof TurnFinalizeModule>()),
 	awaitFinalizeCursorRunOutcome: mockAwaitFinalizeCursorRunOutcome,
 }));
+
+function makeDebugSink(): { sink: CursorSdkEventDebugSink; cleanup: () => void } {
+	const dir = mkdtempSync(join(tmpdir(), "pi-cursor-finalizer-debug-"));
+	const sink = CursorSdkEventDebugSink.maybeCreate({
+		cwd: dir,
+		modelId: "composer-2.5",
+		provider: "cursor",
+		env: { PI_CURSOR_SDK_EVENT_DEBUG: "1", PI_CURSOR_SDK_EVENT_DEBUG_DIR: dir },
+	});
+	if (!sink) {
+		rmSync(dir, { recursive: true, force: true });
+		throw new Error("Expected CursorSdkEventDebugSink");
+	}
+	return {
+		sink,
+		cleanup: () => {
+			rmSync(dir, { recursive: true, force: true });
+		},
+	};
+}
 
 function makePrepared(
 	stream: AssistantMessageEventStream,
@@ -34,8 +64,8 @@ function makePrepared(
 	commitSend = (): CursorSessionAgentResumePublication | undefined => undefined,
 	trackRunCompletion = (_completion: Promise<unknown>) => {},
 ): StartedCursorProviderTurn & LocalCursorProviderTurnPrepareResult {
-	const agent = { agentId: "agent-1" } as SDKAgent;
-	const store = {} as LocalAgentStore;
+	const agent = asMockSdkAgent({ agentId: "agent-1" });
+	const store = makeLocalAgentStore();
 	const storeIdentity = { version: 1 as const, stateRoot: "/tmp/store" };
 	return {
 		usage: createProviderTestTurnUsage(),
@@ -126,7 +156,7 @@ describe("CursorRunFinalizer", () => {
 	it.each([false, true])(
 		"settles live-run ownership before debug writes after wait failure (aborted: %s)",
 		async (aborted) => {
-			const trackRunCompletion = vi.fn();
+			const trackRunCompletion = vi.fn<(completion: Promise<unknown>) => void>();
 			mockAwaitFinalizeCursorRunOutcome.mockRejectedValueOnce(new Error("run wait failed"));
 			const stream = createAssistantMessageEventStream();
 			const partial = makeAssistantMessage("");
@@ -145,26 +175,26 @@ describe("CursorRunFinalizer", () => {
 					}),
 				},
 			};
-			const captureRunArtifacts = vi.fn(() => new Promise<void>(() => {}));
-			const debugSink = {
-				recordWaitResult: () => {
-					throw new Error("debug wait write failed");
-				},
-				recordError: () => {
-					throw new Error("debug error write failed");
-				},
-				captureRunArtifacts,
-			} as unknown as CursorSdkEventDebugSink;
+			const { sink: debugSink, cleanup } = makeDebugSink();
+			vi.spyOn(debugSink, "recordWaitResult").mockImplementation(() => {
+				throw new Error("debug wait write failed");
+			});
+			vi.spyOn(debugSink, "recordError").mockImplementation(() => {
+				throw new Error("debug error write failed");
+			});
+			const captureRunArtifacts = vi
+				.spyOn(debugSink, "captureRunArtifacts")
+				.mockImplementation(() => new Promise<void>(() => {}));
 			const { finalizer, guard } = makeFinalizer(stream, partial, debugSink, aborted ? AbortSignal.abort() : undefined);
 			try {
-				finalizer.startLiveRunCompletion({
+				const liveCompletion = finalizer.startLiveRunCompletion({
 					send: {
 						run: asMockCursorRun({
 							id: "run-1",
 							agentId: "agent-1",
 							status: "running",
-							wait: vi.fn(),
-							cancel: vi.fn(),
+							wait: vi.fn<() => Promise<RunResult>>(),
+							cancel: vi.fn<() => Promise<void>>(),
 						}),
 						cursorAgentMessageOffset: 0,
 					},
@@ -175,6 +205,7 @@ describe("CursorRunFinalizer", () => {
 				expect(mockAwaitFinalizeCursorRunOutcome).toHaveBeenCalledTimes(1);
 				expect(trackRunCompletion).toHaveBeenCalledTimes(1);
 				await expect(trackRunCompletion.mock.calls[0]?.[0]).resolves.toBeUndefined();
+				await liveCompletion;
 				// A thrown wait() has no RunResult: the run keeps only the terminal kind and its message.
 				expect(prepared.runtime.liveRun.outcome).toEqual(
 					aborted
@@ -185,6 +216,7 @@ describe("CursorRunFinalizer", () => {
 			} finally {
 				guard.dispose();
 				await cursorLiveRuns.release(prepared.runtime.liveRun);
+				cleanup();
 			}
 		},
 	);
@@ -196,11 +228,10 @@ describe("CursorRunFinalizer", () => {
 			throw new Error("commit failed before terminal event");
 		};
 		const prepared = makePrepared(stream, partial, commitSend);
-		const debugSink = {
-			recordError: () => {
-				throw new Error("debug provider error write failed");
-			},
-		} as unknown as CursorSdkEventDebugSink;
+		const { sink: debugSink, cleanup } = makeDebugSink();
+		vi.spyOn(debugSink, "recordError").mockImplementation(() => {
+			throw new Error("debug provider error write failed");
+		});
 		const { finalizer, guard } = makeFinalizer(stream, partial, debugSink);
 		try {
 			await expect(
@@ -214,10 +245,11 @@ describe("CursorRunFinalizer", () => {
 			stream.end();
 			const events = await collectAssistantEvents(stream);
 			expect(
-				events.some((event) => event.type === "error" && event.error.errorMessage?.includes("commit failed")),
+				events.some((event) => event.type === "error" && event.error.errorMessage?.includes("commit failed") === true),
 			).toBe(true);
 		} finally {
 			guard.dispose();
+			cleanup();
 		}
 	});
 
@@ -225,12 +257,11 @@ describe("CursorRunFinalizer", () => {
 		const stream = createAssistantMessageEventStream();
 		const partial = makeAssistantMessage("");
 		const prepared = makePrepared(stream, partial);
-		const debugSink = {
-			recordFinalPartial: () => {},
-			finalize: async () => {
-				throw new Error("debug finalize failed");
-			},
-		} as unknown as CursorSdkEventDebugSink;
+		const { sink: debugSink, cleanup } = makeDebugSink();
+		vi.spyOn(debugSink, "recordFinalPartial").mockImplementation(() => {});
+		vi.spyOn(debugSink, "finalize").mockImplementation(async () => {
+			throw new Error("debug finalize failed");
+		});
 		const { finalizer, guard } = makeFinalizer(stream, partial, debugSink);
 		try {
 			await finalizer.applyTerminalEvent({ kind: "direct", prepared, outcome: finishedOutcome() });
@@ -243,6 +274,7 @@ describe("CursorRunFinalizer", () => {
 			expect(events.some((event) => event.type === "error")).toBe(false);
 		} finally {
 			guard.dispose();
+			cleanup();
 		}
 	});
 });

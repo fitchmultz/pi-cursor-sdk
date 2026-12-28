@@ -2,7 +2,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildSummary, createEventJsonlSink, parseDebugSdkEventsArgs } from "../scripts/debug-sdk-events.mjs";
 import { installCursorSdkOutputFilter, suppressCursorSdkOutput } from "../scripts/lib/cursor-sdk-output-filter.mjs";
 
@@ -27,7 +27,7 @@ function collectStrings(value: unknown, strings: string[] = []): string[] {
 		}
 		return strings;
 	}
-	if (value && typeof value === "object") {
+	if (value !== null && typeof value === "object") {
 		for (const entry of Object.values(value)) {
 			collectStrings(entry, strings);
 		}
@@ -109,10 +109,12 @@ describe("debug-sdk-events maintainer probe", () => {
 			const streamEvents = readFileSync(join(artifactDir, "stream-events.jsonl"), "utf8");
 			expect(streamEvents).not.toContain("stale");
 			expect(streamEvents.trim().split("\n")).toHaveLength(1);
-			expect(JSON.parse(streamEvents.trim()).event.type).toBe("assistant");
+			const parsedStream: unknown = JSON.parse(streamEvents.trim());
+			expect(parsedStream).toMatchObject({ event: { type: "assistant" } });
 
 			const deltaEvents = readFileSync(join(artifactDir, "on-delta.jsonl"), "utf8");
-			expect(JSON.parse(deltaEvents.trim()).update.type).toBe("text-delta");
+			const parsedDelta: unknown = JSON.parse(deltaEvents.trim());
+			expect(parsedDelta).toMatchObject({ update: { type: "text-delta" } });
 
 			expect(sink.getSummaryState().counts.stream).toEqual({ assistant: 1 });
 			expect(readFileSync(join(artifactDir, "on-step.jsonl"), "utf8").trim()).not.toBe("");
@@ -124,17 +126,20 @@ describe("debug-sdk-events maintainer probe", () => {
 
 	it("retains the script creation-only mute without hiding its final summary", async () => {
 		const terminalWrites: string[] = [];
-		const originalStdoutWrite = process.stdout.write;
-		process.stdout.write = ((
-			chunk: string | Uint8Array,
-			encodingOrCallback?: BufferEncoding | ((error?: Error | null) => void),
-			callback?: (error?: Error | null) => void,
-		) => {
-			terminalWrites.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
-			const done = typeof encodingOrCallback === "function" ? encodingOrCallback : callback;
-			done?.();
-			return true;
-		}) as typeof process.stdout.write;
+		const stdoutWriteSpy = vi
+			.spyOn(process.stdout, "write")
+			.mockImplementation(
+				(
+					chunk: string | Uint8Array,
+					encodingOrCallback?: BufferEncoding | ((error?: Error | null) => void),
+					callback?: (error?: Error | null) => void,
+				) => {
+					terminalWrites.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
+					const done = typeof encodingOrCallback === "function" ? encodingOrCallback : callback;
+					done?.();
+					return true;
+				},
+			);
 
 		const restore = installCursorSdkOutputFilter();
 		try {
@@ -148,7 +153,7 @@ describe("debug-sdk-events maintainer probe", () => {
 			);
 		} finally {
 			restore();
-			process.stdout.write = originalStdoutWrite;
+			stdoutWriteSpy.mockRestore();
 		}
 
 		const output = terminalWrites.join("");

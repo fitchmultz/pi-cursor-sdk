@@ -67,9 +67,9 @@ describe("cursor-session-agent-lineage", () => {
 		await pi.runSessionStart({
 			cwd: "/tmp/project",
 			sessionManager: {
-				getSessionId: vi.fn(() => "session-1"),
-				getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-				getEntries: vi.fn(() => []),
+				getSessionId: vi.fn<() => string>(() => "session-1"),
+				getSessionFile: vi.fn<() => string>(() => "/tmp/session.jsonl"),
+				getEntries: vi.fn<() => SessionEntry[]>(() => []),
 			},
 		});
 
@@ -77,7 +77,17 @@ describe("cursor-session-agent-lineage", () => {
 		recordCursorSessionAgentLineage("agent-1");
 
 		expect(pi.appendEntry).toHaveBeenCalledTimes(1);
-		expect(pi.appendEntry).toHaveBeenCalledWith(CURSOR_SESSION_AGENT_LINEAGE_ENTRY_TYPE, {
+		expect(pi.appendEntry.mock.calls[0]?.[0]).toBe(CURSOR_SESSION_AGENT_LINEAGE_ENTRY_TYPE);
+		const appendedData = pi.appendEntry.mock.calls[0]?.[1];
+		if (
+			typeof appendedData !== "object" ||
+			appendedData === null ||
+			!("timestamp" in appendedData) ||
+			typeof appendedData.timestamp !== "string"
+		) {
+			throw new Error("Expected lineage entry payload with string timestamp");
+		}
+		expect(appendedData).toEqual({
 			version: 1,
 			runtime: "local",
 			agentId: "agent-1",
@@ -85,7 +95,7 @@ describe("cursor-session-agent-lineage", () => {
 			sessionFile: "/tmp/session.jsonl",
 			scopeKey: "/tmp/session.jsonl",
 			cwd: "/tmp/project",
-			timestamp: expect.any(String),
+			timestamp: appendedData.timestamp,
 		});
 	});
 
@@ -102,9 +112,9 @@ describe("cursor-session-agent-lineage", () => {
 		await pi.runSessionStart({
 			cwd: "/tmp/project",
 			sessionManager: {
-				getSessionId: vi.fn(() => "clone-session"),
-				getSessionFile: vi.fn(() => "/tmp/clone.jsonl"),
-				getEntries: vi.fn(() => [donor, own]),
+				getSessionId: vi.fn<() => string>(() => "clone-session"),
+				getSessionFile: vi.fn<() => string>(() => "/tmp/clone.jsonl"),
+				getEntries: vi.fn<() => SessionEntry[]>(() => [donor, own]),
 			},
 		});
 
@@ -129,9 +139,9 @@ describe("cursor-session-agent-lineage", () => {
 		await pi.runSessionStart({
 			cwd: "/tmp/project",
 			sessionManager: {
-				getSessionId: vi.fn(() => "session-1"),
-				getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-				getEntries: vi.fn(() => [...entries]),
+				getSessionId: vi.fn<() => string>(() => "session-1"),
+				getSessionFile: vi.fn<() => string>(() => "/tmp/session.jsonl"),
+				getEntries: vi.fn<() => SessionEntry[]>(() => [...entries]),
 			},
 		});
 		recordCursorSessionAgentLineage("agent-1");
@@ -146,9 +156,9 @@ describe("cursor-session-agent-lineage", () => {
 		await pi2.runSessionStart({
 			cwd: "/tmp/project",
 			sessionManager: {
-				getSessionId: vi.fn(() => "session-1"),
-				getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-				getEntries: vi.fn(() => [...entries]),
+				getSessionId: vi.fn<() => string>(() => "session-1"),
+				getSessionFile: vi.fn<() => string>(() => "/tmp/session.jsonl"),
+				getEntries: vi.fn<() => SessionEntry[]>(() => [...entries]),
 			},
 		});
 		recordCursorSessionAgentLineage("agent-1");
@@ -167,9 +177,9 @@ describe("cursor-session-agent-lineage", () => {
 		await pi.runSessionStart({
 			cwd: "/tmp/project",
 			sessionManager: {
-				getSessionId: vi.fn(() => "session-1"),
-				getSessionFile: vi.fn(() => undefined),
-				getEntries: vi.fn(() => []),
+				getSessionId: vi.fn<() => string>(() => "session-1"),
+				getSessionFile: vi.fn<() => undefined>(() => undefined),
+				getEntries: vi.fn<() => SessionEntry[]>(() => []),
 			},
 		});
 		pi.appendEntry.mockImplementationOnce(() => {

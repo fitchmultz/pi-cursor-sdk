@@ -14,6 +14,7 @@ const root = mkdtempSync(join(tmpdir(), "platform-live-runner-"));
 const repo = join(root, "repo");
 const prepDir = join(root, "prep");
 const home = join(root, "home");
+/** @param {string} mode */
 const pidFile = (mode) => join(root, `${mode}.pid`);
 // No inherited credentials: only what npm, the runner's shells and the PTY need.
 const env = {
@@ -22,6 +23,32 @@ const env = {
 	npm_config_offline: "true",
 	PATH: [dirname(process.execPath), "/usr/bin", "/bin"].join(delimiter),
 };
+
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+function isRecord(value) {
+	return value !== null && typeof value === "object";
+}
+
+/**
+ * @param {string} raw
+ * @returns {{ ok: boolean; observation: string; ptyExit: Record<string, unknown> }}
+ */
+function parseLiveStatus(raw) {
+	/** @type {unknown} */
+	const parsed = JSON.parse(raw);
+	if (
+		!isRecord(parsed) ||
+		typeof parsed.ok !== "boolean" ||
+		typeof parsed.observation !== "string" ||
+		!isRecord(parsed.ptyExit)
+	) {
+		throw new Error(`Invalid live-status.json: ${raw}`);
+	}
+	return { ok: parsed.ok, observation: parsed.observation, ptyExit: parsed.ptyExit };
+}
 
 before(() => {
 	const piPackage = join(repo, "node_modules", "@earendil-works", "pi-coding-agent");
@@ -50,10 +77,23 @@ after(() => {
 	// Only the exit-ignoring pi outlives its runner; the others' pids are already gone and may be reused.
 	try {
 		process.kill(Number(readFileSync(pidFile("evidence-ignore-exit"), "utf8")), "SIGKILL");
-	} catch {}
+	} catch {
+		// Process may already have exited.
+	}
 	rmSync(root, { recursive: true, force: true });
 });
 
+/**
+ * @param {string} mode
+ * @returns {Promise<{
+ *   status: number | null;
+ *   stderr: string;
+ *   elapsedMs: number;
+ *   read: (name: string) => string;
+ *   liveStatus: { ok: boolean; observation: string; ptyExit: Record<string, unknown> };
+ *   exitSteps: string[];
+ * }>}
+ */
 function runLiveSuite(mode) {
 	const outDir = join(root, mode);
 	const startedAt = Date.now();
@@ -89,30 +129,38 @@ function runLiveSuite(mode) {
 		},
 	);
 	let stderr = "";
-	child.stderr.on("data", (chunk) => {
-		stderr += chunk;
+	child.stderr.on("data", (/** @type {Buffer | string} */ chunk) => {
+		stderr += chunk.toString();
 	});
-	return new Promise((settle) =>
+	return new Promise((settle) => {
 		child.on("close", (status) => {
+			/** @param {string} name */
 			const read = (name) => readFileSync(join(outDir, "artifacts", name), "utf8");
 			const exitSteps = read("pty.events.jsonl")
 				.trim()
 				.split("\n")
-				.map((line) => JSON.parse(line).type)
-				.filter((type) => ["quit_command_sent", "eof_sent", "interrupt_exit_sent", "kill_sent", "exit"].includes(type));
+				.flatMap((line) => {
+					/** @type {unknown} */
+					const parsed = JSON.parse(line);
+					const type = isRecord(parsed) && typeof parsed.type === "string" ? parsed.type : undefined;
+					return type !== undefined &&
+						["quit_command_sent", "eof_sent", "interrupt_exit_sent", "kill_sent", "exit"].includes(type)
+						? [type]
+						: [];
+				});
 			settle({
 				status,
 				stderr,
 				elapsedMs: Date.now() - startedAt,
 				read,
-				liveStatus: JSON.parse(read("live-status.json")),
+				liveStatus: parseLiveStatus(read("live-status.json")),
 				exitSteps,
 			});
-		}),
-	);
+		});
+	});
 }
 
-test(
+await test(
 	"pi answering but outliving every exit step fails the run while the answer stays observed",
 	{
 		timeout: 90_000,
@@ -133,7 +181,7 @@ test(
 	},
 );
 
-test(
+await test(
 	"pi answering and then quitting passes with the answer and the exit both recorded",
 	{ timeout: 60_000 },
 	async () => {
@@ -165,7 +213,7 @@ const EARLY_EXITS = [
 ];
 
 for (const { name, mode, reported, ptyExit } of EARLY_EXITS) {
-	test(name, { timeout: 60_000 }, async () => {
+	await test(name, { timeout: 60_000 }, async () => {
 		const run = await runLiveSuite(mode);
 		assert.equal(run.status, 1, run.stderr);
 		assert.ok(run.stderr.includes(`pi exited (${reported}) before final marker HTTP1_LIVE_OK`), run.stderr);

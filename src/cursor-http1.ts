@@ -20,7 +20,19 @@ type Http1Configuration = { cursor?: CursorHttp1Sdk["Cursor"] | undefined };
 // shutdown can reset it from any copy. Keep its key and shape, and mutate it in place: each copy keeps the
 // object it first read. Store only the handle. Released copies do not record the HTTP/1.1 preference
 // in this object, and each turn reapplies its resolved setting.
-const configuration = processState<Http1Configuration>("pi-cursor-sdk.http1-configuration.v1", () => ({}));
+const configuration = processState<Http1Configuration>(
+	"pi-cursor-sdk.http1-configuration.v1",
+	() => ({}),
+	(value): value is Http1Configuration =>
+		typeof value === "object" &&
+		value !== null &&
+		(!("cursor" in value) ||
+			value.cursor === undefined ||
+			((typeof value.cursor === "object" || typeof value.cursor === "function") &&
+				value.cursor !== null &&
+				"configure" in value.cursor &&
+				typeof value.cursor.configure === "function")),
+);
 
 export function isCursorHttp1EntryData(value: unknown): value is CursorHttp1EntryData {
 	return typeof asRecord(value)?.enabled === "boolean";

@@ -22,7 +22,7 @@ export function resolveCursorSdkPlatformPackageDirectory(
 
 export function resolveBundledCursorRipgrepPath(fromModuleUrl: string | URL = import.meta.url): string | undefined {
 	const packageDirectory = resolveCursorSdkPlatformPackageDirectory(fromModuleUrl);
-	if (!packageDirectory) {
+	if (packageDirectory === undefined || packageDirectory.length === 0) {
 		return undefined;
 	}
 	try {
@@ -36,12 +36,12 @@ export function resolveBundledCursorRipgrepPath(fromModuleUrl: string | URL = im
 
 export function ensureCursorRipgrepPath(): string | undefined {
 	const configuredPath = process.env[RIPGREP_ENV];
-	if (configuredPath && isAbsolute(configuredPath)) {
+	if (configuredPath !== undefined && configuredPath.length > 0 && isAbsolute(configuredPath)) {
 		return configuredPath;
 	}
 
 	const bundledPath = resolveBundledCursorRipgrepPath();
-	if (bundledPath) {
+	if (bundledPath !== undefined && bundledPath.length > 0) {
 		process.env[RIPGREP_ENV] = bundledPath;
 	}
 	return bundledPath;

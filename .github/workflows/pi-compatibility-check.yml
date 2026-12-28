@@ -121,8 +121,8 @@ jobs:
             clang "${c23_flags[@]}" --analyze -Xanalyzer -analyzer-output=text -Xanalyzer -analyzer-werror "$src" -o /dev/null
           done
           cat <<'EOF' > "$tmp_dir/compat_c23_fallback_test.c"
-          #include <limits.h>
           #include <stddef.h>
+          #include <stdint.h>
           #include "compat_c23.h"
           int main(void) {
               size_t out = 0;

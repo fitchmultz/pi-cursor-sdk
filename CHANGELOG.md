@@ -12,14 +12,14 @@
 - ci: batch npm version checks and Cursor catalog refreshes weekly (PIF-450) (#616) ([53477d9](https://github.com/fitchmultz/pi-cursor-sdk/commit/53477d9888995e8f44c7472cfa0877c72ea07a03))
 
 ### What's Changed
-* ci: batch npm version checks and Cursor catalog refreshes weekly (PIF-450) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/616
-* fix: harden script lifetimes, C23 extractor, strict TS 7.1.2, and Oxlint/Oxfmt baseline (PIF-454) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/617
-* perf: remove duplicate tool settle, cache durable frames, optimize replay queues and SDK loading by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/618
-* chore: adopt FitchHub standards v1.5, Oxlint/Oxfmt v6.2, and ISO C23 v1.2 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/619
-* Build the extension before runtime checks on fresh checkouts by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/620
-* chore(ci): move CI and platform-smoke pins from Node 24 to Node 26 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/621
-* chore(smoke): pin cimg/node base image to 26.15.1 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/622
 
+- ci: batch npm version checks and Cursor catalog refreshes weekly (PIF-450) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/616
+- fix: harden script lifetimes, C23 extractor, strict TS 7.1.2, and Oxlint/Oxfmt baseline (PIF-454) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/617
+- perf: remove duplicate tool settle, cache durable frames, optimize replay queues and SDK loading by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/618
+- chore: adopt FitchHub standards v1.5, Oxlint/Oxfmt v6.2, and ISO C23 v1.2 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/619
+- Build the extension before runtime checks on fresh checkouts by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/620
+- chore(ci): move CI and platform-smoke pins from Node 24 to Node 26 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/621
+- chore(smoke): pin cimg/node base image to 26.15.1 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/622
 
 **Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.72...v0.5.73
 

@@ -138,11 +138,8 @@ function blockEvents(events: readonly AssistantMessageEvent[]): BlockEvent[] {
 			case "toolcall_start":
 			case "toolcall_delta":
 			case "toolcall_end":
+			default:
 				return [];
-			default: {
-				const exhaustive: never = event;
-				return exhaustive;
-			}
 		}
 	});
 }

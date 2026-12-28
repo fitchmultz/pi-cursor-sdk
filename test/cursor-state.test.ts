@@ -110,7 +110,7 @@ function createCursorRuntimeHarness(
 	});
 	const notify = vi.fn<ExtensionContext["ui"]["notify"]>();
 	const setStatus = vi.fn<ExtensionContext["ui"]["setStatus"]>();
-	const getBranch = vi.fn<ExtensionContext["sessionManager"]["getBranch"]>(() => options.branch ?? []);
+	const getBranch = vi.fn<() => SessionEntry[]>(() => options.branch ?? []);
 	const ctx = createExtensionTestContext({
 		cwd: options.cwd ?? process.cwd(),
 		mode: options.mode ?? "tui",

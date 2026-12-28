@@ -818,7 +818,7 @@ describe("extension registration and discovery", () => {
 			hasUI: true,
 			model: makeHarnessModel("anthropic", "anthropic-messages", "claude-sonnet-4-5"),
 			ui: { notify, setStatus: vi.fn<Ui["setStatus"]>() },
-			sessionManager: { getBranch: vi.fn<TestContext["sessionManager"]["getBranch"]>(() => []) },
+			sessionManager: { getBranch: vi.fn<() => ReturnType<TestContext["sessionManager"]["getBranch"]>>(() => []) },
 		});
 		expect(notify).not.toHaveBeenCalled();
 
@@ -853,7 +853,7 @@ describe("extension registration and discovery", () => {
 			ui: { notify, setStatus: vi.fn<Ui["setStatus"]>() },
 			sessionManager: {
 				getSessionFile: vi.fn<TestContext["sessionManager"]["getSessionFile"]>(() => "/tmp/session-one.jsonl"),
-				getBranch: vi.fn<TestContext["sessionManager"]["getBranch"]>(() => []),
+				getBranch: vi.fn<() => ReturnType<TestContext["sessionManager"]["getBranch"]>>(() => []),
 			},
 		});
 		await pi.runTurnStart({
@@ -862,7 +862,7 @@ describe("extension registration and discovery", () => {
 			ui: { notify, setStatus: vi.fn<Ui["setStatus"]>() },
 			sessionManager: {
 				getSessionFile: vi.fn<TestContext["sessionManager"]["getSessionFile"]>(() => "/tmp/session-one.jsonl"),
-				getBranch: vi.fn<TestContext["sessionManager"]["getBranch"]>(() => []),
+				getBranch: vi.fn<() => ReturnType<TestContext["sessionManager"]["getBranch"]>>(() => []),
 			},
 		});
 		await pi.runSessionStart({
@@ -871,7 +871,7 @@ describe("extension registration and discovery", () => {
 			ui: { notify, setStatus: vi.fn<Ui["setStatus"]>() },
 			sessionManager: {
 				getSessionFile: vi.fn<TestContext["sessionManager"]["getSessionFile"]>(() => "/tmp/session-two.jsonl"),
-				getBranch: vi.fn<TestContext["sessionManager"]["getBranch"]>(() => []),
+				getBranch: vi.fn<() => ReturnType<TestContext["sessionManager"]["getBranch"]>>(() => []),
 			},
 		});
 
@@ -899,7 +899,7 @@ describe("extension registration and discovery", () => {
 		await pi.runSessionStart({
 			hasUI: false,
 			ui: { notify, setStatus: vi.fn<Ui["setStatus"]>() },
-			sessionManager: { getBranch: vi.fn<TestContext["sessionManager"]["getBranch"]>(() => []) },
+			sessionManager: { getBranch: vi.fn<() => ReturnType<TestContext["sessionManager"]["getBranch"]>>(() => []) },
 		});
 
 		expect(notify).not.toHaveBeenCalled();

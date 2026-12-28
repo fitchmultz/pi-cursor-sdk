@@ -67,7 +67,7 @@ function createCursorRuntimeHarness(
 	const notify = vi.fn<ExtensionContext["ui"]["notify"]>();
 	const setStatus = vi.fn<ExtensionContext["ui"]["setStatus"]>();
 	const isProjectTrusted = vi.fn<() => boolean>(() => options.projectTrusted ?? true);
-	const getBranch = vi.fn<ExtensionContext["sessionManager"]["getBranch"]>(() => options.branch ?? []);
+	const getBranch = vi.fn<() => SessionEntry[]>(() => options.branch ?? []);
 	const ctx = createExtensionTestContext({
 		cwd: options.cwd ?? process.cwd(),
 		hasUI: options.hasUI ?? true,

@@ -406,7 +406,7 @@ function checkNode(config) {
 	const nv = shell("node --version");
 	if (hasText(nv)) {
 		const major = Number.parseInt(nv.replace("v", ""), 10);
-		const floor = config.nodeValidationMajor ?? 24;
+		const floor = config.nodeValidationMajor ?? 26;
 		if (major >= floor) {
 			ok(`Node ${nv} (>= ${floor})`);
 		} else {

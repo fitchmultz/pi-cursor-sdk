@@ -6,7 +6,7 @@ Run a Cursor agent from [Pi](https://pi.dev). By default, the agent works in you
 
 ## Get started
 
-You'll need Pi 1.9 or later, Node.js 24.22.3+ on the 24.x line or 26.13.1+, and a Cursor SDK API key. Use a user key from **Cursor Dashboard → API Keys** or a service account key from Team settings. Team Admin keys and Desktop or CLI sign-ins don't work here.
+You'll need Pi 1.9 or later, Node.js 26.13.1+ (supported and qualified in CI), and a Cursor SDK API key. Node.js 24.22.3+ on the 24.x line is best-effort only, with no support guarantee, and is not qualified in CI. Use a user key from **Cursor Dashboard → API Keys** or a service account key from Team settings. Team Admin keys and Desktop or CLI sign-ins don't work here.
 
 ```sh
 pi install npm:pi-cursor-sdk

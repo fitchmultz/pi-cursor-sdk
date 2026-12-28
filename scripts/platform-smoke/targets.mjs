@@ -291,7 +291,7 @@ export async function runTargetSuites(config, targetName, suiteNames) {
 async function executePlatformBuild(config, targetName, suiteDir, slug, leaseSession) {
 	const startedAt = Date.now();
 	const packageName = config.packageName ?? "pi-cursor-sdk";
-	const command = buildPlatformBuildCommand(packageName, config.nodeValidationMajor ?? 24);
+	const command = buildPlatformBuildCommand(packageName, config.nodeValidationMajor ?? 26);
 	writeCommand(suiteDir, command);
 	const leased = await withTargetLease(
 		{ config, targetName, suiteName: "platform-build", suiteDir, slug, leaseSession },
@@ -325,7 +325,7 @@ async function executePlatformBuild(config, targetName, suiteDir, slug, leaseSes
 		writeFileSync(resolve(suiteDir, "redaction-violations.json"), JSON.stringify(violations, null, 2));
 	}
 
-	const checks = buildChecks(result, packageName, config.nodeValidationMajor ?? 24, violations);
+	const checks = buildChecks(result, packageName, config.nodeValidationMajor ?? 26, violations);
 	if (stopResult) {
 		checks.push(stopLeaseCheck(stopResult));
 	}
@@ -507,7 +507,7 @@ function posixSection(name, command) {
 /**
  * Build a shell command that runs the full platform-build pipeline and packed-install contract.
  */
-export function buildPlatformBuildCommand(packageName = "pi-cursor-sdk", nodeValidationMajor = 24) {
+export function buildPlatformBuildCommand(packageName = "pi-cursor-sdk", nodeValidationMajor = 26) {
 	/** @type {string[]} */
 	const lines = [];
 	lines.push("set -o pipefail");

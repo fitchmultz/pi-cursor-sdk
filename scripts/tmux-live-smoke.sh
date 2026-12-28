@@ -53,7 +53,6 @@ cleanup() {
 interrupt_smoke() {
 	local status="$1"
 	trap '' INT TERM
-	cleanup
 	exit "$status"
 }
 trap cleanup EXIT

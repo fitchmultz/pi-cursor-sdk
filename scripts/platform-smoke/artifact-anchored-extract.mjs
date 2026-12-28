@@ -78,10 +78,12 @@ export function selectArtifactCompiler() {
 	return;
 }
 
-/** @param {readonly string[]} args */
-export function compileArtifactExtractor(args) {
+/**
+ * @param {readonly string[]} args
+ * @param {{ compiler: string, isClang: boolean }} [selected]
+ */
+export function compileArtifactExtractor(args, selected = selectArtifactCompiler()) {
 	const options = { encoding: "utf8", timeout: 30_000, maxBuffer: 1024 * 1024 };
-	const selected = selectArtifactCompiler();
 	if (selected) {
 		return spawnSync(selected.compiler, [...C23_COMPILER_FLAGS, ...args], options);
 	}

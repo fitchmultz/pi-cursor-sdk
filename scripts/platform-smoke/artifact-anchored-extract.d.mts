@@ -1,8 +1,13 @@
 import type { SpawnSyncReturns } from "node:child_process";
 
-export function selectArtifactCompiler(): { compiler: string; isClang: boolean } | undefined;
+export type SelectedArtifactCompiler = { compiler: string; isClang: boolean };
 
-export function compileArtifactExtractor(args: readonly string[]): SpawnSyncReturns<string> | undefined;
+export function selectArtifactCompiler(): SelectedArtifactCompiler | undefined;
+
+export function compileArtifactExtractor(
+	args: readonly string[],
+	selected?: SelectedArtifactCompiler,
+): SpawnSyncReturns<string> | undefined;
 
 type AnchoredArtifactFile = {
 	path: string;

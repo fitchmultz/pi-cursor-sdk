@@ -309,7 +309,10 @@ describe.skipIf(process.platform === "win32")("owned command lifetimes", () => {
 			if (selected?.isClang === true) {
 				sanitizerArgs.push("-fsanitize=function");
 			}
-			const built = compileArtifactExtractor([...sanitizerArgs, "test/fixtures/artifact-verification.c", "-o", binary]);
+			const built = compileArtifactExtractor(
+				[...sanitizerArgs, "test/fixtures/artifact-verification.c", "-o", binary],
+				selected,
+			);
 			expect(built?.status, built?.stderr).toBe(0);
 			const path = Buffer.from("parent/file");
 			const header = Buffer.alloc(20);

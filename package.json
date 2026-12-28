@@ -1,6 +1,6 @@
 {
 	"name": "pi-cursor-sdk",
-	"version": "0.5.72",
+	"version": "0.5.73",
 	"description": "pi provider extension backed by @cursor/sdk local and cloud agents",
 	"keywords": [
 		"ai",

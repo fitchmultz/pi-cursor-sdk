@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import type { LocalAgentStore } from "@cursor/sdk";
+import { makeLocalAgentStore } from "./helpers/cursor-session-store.js";
 import { SqliteLocalAgentStore } from "@cursor/sdk/sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -39,10 +39,8 @@ describe("custom persistent store native filesystem boundary", () => {
 	it.each(["relative", "/", "~/root", "/tmp/../root", "/tmp/./root", "/tmp/null\0root"])(
 		"fails closed for invalid persistent root %s but ignores it for fileless storage",
 		async (storeRoot) => {
-			const open = vi.fn(
-				async () => ({ dispose: async () => {} }) as unknown as LocalAgentStore & { dispose(): Promise<void> },
-			);
-			const getter = vi.fn(() => join(home, "default"));
+			const open = vi.fn<() => Promise<ReturnType<typeof makeLocalAgentStore>>>(async () => makeLocalAgentStore());
+			const getter = vi.fn<() => string>(() => join(home, "default"));
 			storeTests.setSdkOperations({ getDefaultStateRoot: getter, openSqliteStore: open });
 			await expect(
 				openCursorSessionStoreForScope({ cwd: home, scopeKey: "bad", persistent: true, storeRoot }),
@@ -96,21 +94,17 @@ describe("custom persistent store native filesystem boundary", () => {
 		mkdirSync(outside, { mode: 0o700 });
 		const marker = join(outside, "keep");
 		writeFileSync(marker, "untouched");
-		const blocked =
-			component === "ancestor"
-				? dirname(custom)
-				: component === "root"
-					? custom
-					: component === "workspace"
-						? workspace
-						: component === "pi-sessions"
-							? dirname(session)
-							: component.includes("session")
-								? session
-								: join(session, component);
+		const components = new Map([
+			["ancestor", dirname(custom)],
+			["root", custom],
+			["workspace", workspace],
+			["pi-sessions", dirname(session)],
+		]);
+		const blocked = components.get(component) ?? (component.includes("session") ? session : join(session, component));
 		rmSync(blocked, { recursive: true, force: true });
 		const isFile = component.startsWith("index");
-		symlinkSync(component.startsWith("dangling") ? join(home, "absent") : isFile ? marker : outside, blocked);
+		const target = isFile ? marker : outside;
+		symlinkSync(component.startsWith("dangling") ? join(home, "absent") : target, blocked);
 		const open = vi.spyOn(SqliteLocalAgentStore, "open");
 		await expect(
 			openCursorSessionStoreForScope({ cwd: home, scopeKey: "safe", persistent: true, storeRoot: custom }),
@@ -149,7 +143,7 @@ describe("custom persistent store native filesystem boundary", () => {
 	it("disposes a late public store when its guarded directory identity changed during open, then releases its lease", async () => {
 		const custom = join(realpathSync(home), "custom");
 		let swap = true;
-		const disposed = vi.fn(async () => {});
+		const disposed = vi.fn<() => Promise<void>>(async () => {});
 		storeTests.setSdkOperations({
 			getDefaultStateRoot: () => {
 				throw new Error("custom must not derive default");
@@ -159,7 +153,7 @@ describe("custom persistent store native filesystem boundary", () => {
 					renameSync(stateRoot, `${stateRoot}-held`);
 					mkdirSync(stateRoot, { mode: 0o700 });
 				}
-				return { dispose: disposed } as unknown as LocalAgentStore & { dispose(): Promise<void> };
+				return { ...makeLocalAgentStore(), dispose: disposed };
 			},
 		});
 		await expect(

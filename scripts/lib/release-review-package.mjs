@@ -4,6 +4,30 @@ import { basename, join } from "node:path";
 import { sealedNodePath } from "./cursor-smoke-env.mjs";
 import { hash, run } from "./release-review-io.mjs";
 
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+function isRecord(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * @param {unknown} actual
+ * @param {string} expected
+ * @param {string} [message]
+ * @returns {void}
+ */
+function assertStringEqual(actual, expected, message) {
+	assert.equal(actual, expected, message);
+}
+
+/**
+ * @param {string} root
+ * @param {{ name: string, version: string }} manifest
+ * @param {string} directory
+ * @returns {{ tarball: string, receipt: string }}
+ */
 export function packPublishedPackage(root, manifest, directory) {
 	const destination = join(directory, "previous-tarball");
 	mkdirSync(destination);
@@ -28,15 +52,30 @@ export function packPublishedPackage(root, manifest, directory) {
 		],
 		{ cwd: root, env, output },
 	);
+	/** @type {unknown} */
 	const data = JSON.parse(readFileSync(output, "utf8"));
-	const entries = Array.isArray(data) ? data : Object.values(data);
+	/** @type {unknown[]} */
+	let entries = [];
+	if (Array.isArray(data)) {
+		entries = data;
+	} else if (isRecord(data)) {
+		entries = Object.values(data);
+	}
 	assert.equal(entries.length, 1, "Expected one previously published npm tarball");
 	const [packed] = entries;
-	assert.equal(packed.name, manifest.name);
-	assert.equal(packed.version, manifest.version);
-	assert.equal(basename(packed.filename), packed.filename);
+	assert.ok(
+		isRecord(packed) &&
+			typeof packed.name === "string" &&
+			typeof packed.version === "string" &&
+			typeof packed.filename === "string" &&
+			typeof packed.integrity === "string",
+		"Expected npm pack metadata entry",
+	);
+	assertStringEqual(packed.name, manifest.name);
+	assertStringEqual(packed.version, manifest.version);
+	assertStringEqual(basename(packed.filename), packed.filename);
 	const tarball = join(destination, packed.filename);
-	assert.equal(
+	assertStringEqual(
 		`sha512-${hash(tarball, "sha512", "base64")}`,
 		packed.integrity,
 		"Previous npm tarball integrity differs",

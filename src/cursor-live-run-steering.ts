@@ -13,14 +13,27 @@ export interface CursorBackgroundFollowUp {
 	seen: ReadonlySet<string>;
 }
 
+async function deliverSteer(run: Pick<Run, "steer">, text: string): Promise<boolean> {
+	try {
+		const ack: unknown = await run.steer?.(text);
+		return (
+			ack === "complete_delivered" ||
+			(typeof ack === "object" && ack !== null && "outcome" in ack && ack.outcome === "queued")
+		);
+	} catch {
+		// Unsupported injection leaves delivery with the caller.
+		return false;
+	}
+}
+
 /** Owned by a single SDK run. Never block the delivery of a tool result on a steer
  * acknowledgement: the SDK may need that result (or another tool batch) first. */
 export class CursorLiveRunSteering {
 	private readonly seen: Set<string>;
 	private pending?: Promise<void>;
-	private readonly released = Promise.withResolvers<void>();
+	private readonly released = Promise.withResolvers<undefined>();
 	private closed = false;
-	private history?: CursorHistoryContext;
+	private history?: CursorHistoryContext & Context;
 	followUp?: CursorBackgroundFollowUp;
 
 	constructor(previous?: ReadonlySet<string>) {
@@ -58,30 +71,29 @@ export class CursorLiveRunSteering {
 				persistedIndexes.push(index);
 			}
 		}
-		if (!messages.length) {
+		if (messages.length === 0) {
 			return;
 		}
 		const deliver = async () => {
 			const prompt = buildCursorBackgroundPrompt(messages);
 			// A media-only notice can leave nothing Cursor accepts. Keep the history anchor without an empty turn.
-			if (!prompt.text && !prompt.images.length) {
-				if (persistedIndexes.length) {
+			if (prompt.text === "" && prompt.images.length === 0) {
+				if (persistedIndexes.length > 0) {
 					this.history = cursorHistoryContext(context, request);
 				}
 				return;
 			}
-			if (!this.closed && !this.followUp && run?.steer && !prompt.images.length) {
-				try {
-					const ack = await run.steer(prompt.text);
-					if (ack === "complete_delivered" || (typeof ack === "object" && ack?.outcome === "queued")) {
-						if (persistedIndexes.length) {
-							this.history = cursorHistoryContext(context, request);
-						}
-						return;
-					}
-				} catch {
-					// Unsupported injection leaves delivery with the caller.
+			if (
+				!this.closed &&
+				!this.followUp &&
+				run?.steer &&
+				prompt.images.length === 0 &&
+				(await deliverSteer(run, prompt.text))
+			) {
+				if (persistedIndexes.length > 0) {
+					this.history = cursorHistoryContext(context, request);
 				}
+				return;
 			}
 			this.followUp ??= { messages: [], persistedIndexes: new Set(), seen: this.seen };
 			this.followUp.messages.push(...messages);
@@ -94,17 +106,17 @@ export class CursorLiveRunSteering {
 
 	release(): void {
 		this.closed = true;
-		this.released.resolve();
+		this.released.resolve(undefined);
 	}
 
 	/** The drain rechecks its signal and run ownership after waking. Releasing
 	 * a run must also unblock the SDK finalizer if the acknowledgement never arrives. */
 	async waitForIdle(signal?: AbortSignal): Promise<void> {
-		if (!this.pending || signal?.aborted) {
+		if (!this.pending || signal?.aborted === true) {
 			return;
 		}
-		const aborted = Promise.withResolvers<void>();
-		const listener = signal && addAbortListener(signal, () => aborted.resolve());
+		const aborted = Promise.withResolvers<undefined>();
+		const listener = signal && addAbortListener(signal, () => aborted.resolve(undefined));
 		try {
 			await Promise.race([this.pending, this.released.promise, aborted.promise]);
 		} finally {
@@ -112,7 +124,7 @@ export class CursorLiveRunSteering {
 		}
 	}
 
-	async finish(): Promise<CursorHistoryContext | undefined> {
+	async finish(): Promise<(CursorHistoryContext & Context) | undefined> {
 		this.closed = true;
 		await this.waitForIdle();
 		return this.history;

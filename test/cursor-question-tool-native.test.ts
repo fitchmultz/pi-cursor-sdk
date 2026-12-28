@@ -3,20 +3,104 @@ import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type {
-	JsonAgentSessionEvent,
-	RpcCommand,
-	RpcExtensionUIRequest,
-	RpcExtensionUIResponse,
-	RpcResponse,
-} from "@earendil-works/pi-coding-agent";
+import type { RpcCommand, RpcExtensionUIResponse } from "@earendil-works/pi-coding-agent";
 import { expect, it, vi } from "vitest";
 import { attachJsonlLineReader } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/rpc/jsonl.js";
 import { CURSOR_ASK_QUESTION_BLOCKED_EVENT, CURSOR_ASK_QUESTION_TOOL_NAME } from "../src/cursor-question-tool.js";
 import { isolatedPiEnv, piCli } from "./helpers/project-trust-contract-fixture.js";
 
-type RpcOutput = RpcResponse | RpcExtensionUIRequest | JsonAgentSessionEvent;
-type UiRequest<Method extends RpcExtensionUIRequest["method"]> = Extract<RpcExtensionUIRequest, { method: Method }>;
+type ObservedSelectRequest = {
+	type: "extension_ui_request";
+	id: string;
+	method: "select";
+	title: string;
+	options: string[];
+};
+type ObservedInputRequest = {
+	type: "extension_ui_request";
+	id: string;
+	method: "input";
+	title: string;
+	placeholder?: string;
+};
+type ObservedSetStatusRequest = {
+	type: "extension_ui_request";
+	id: string;
+	method: "setStatus";
+	statusKey: string;
+	statusText?: string;
+};
+type ObservedUiRequest = ObservedSelectRequest | ObservedInputRequest | ObservedSetStatusRequest;
+type ObservedResponse = {
+	type: "response";
+	id?: string;
+	command: string;
+	success: boolean;
+	error?: string;
+};
+type ObservedToolExecutionEnd = {
+	type: "tool_execution_end";
+	toolCallId: string;
+	toolName: string;
+	isError: boolean;
+	result: unknown;
+};
+type RpcOutput = ObservedResponse | ObservedUiRequest | ObservedToolExecutionEnd;
+type UiRequest<Method extends ObservedUiRequest["method"]> = Extract<ObservedUiRequest, { method: Method }>;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null;
+}
+
+function isObservedUiRequest(value: Record<string, unknown>): value is ObservedUiRequest {
+	if (typeof value.id !== "string" || typeof value.method !== "string") {
+		return false;
+	}
+	if (value.method === "select") {
+		return (
+			typeof value.title === "string" &&
+			Array.isArray(value.options) &&
+			value.options.every((option) => typeof option === "string")
+		);
+	}
+	if (value.method === "input") {
+		return (
+			typeof value.title === "string" && (value.placeholder === undefined || typeof value.placeholder === "string")
+		);
+	}
+	if (value.method === "setStatus") {
+		return (
+			typeof value.statusKey === "string" && (value.statusText === undefined || typeof value.statusText === "string")
+		);
+	}
+	return false;
+}
+
+function isRpcOutput(value: unknown): value is RpcOutput {
+	if (!isRecord(value) || typeof value.type !== "string") {
+		return false;
+	}
+	if (value.type === "response") {
+		return (
+			typeof value.command === "string" &&
+			typeof value.success === "boolean" &&
+			(value.id === undefined || typeof value.id === "string") &&
+			(value.error === undefined || typeof value.error === "string")
+		);
+	}
+	if (value.type === "extension_ui_request") {
+		return isObservedUiRequest(value);
+	}
+	if (value.type === "tool_execution_end") {
+		return (
+			typeof value.toolCallId === "string" &&
+			typeof value.toolName === "string" &&
+			typeof value.isError === "boolean" &&
+			"result" in value
+		);
+	}
+	return false;
+}
 
 // Real Pi CLI in RPC mode: the installed host owns the dialog subprotocol, abort command, agent loop and tool signal.
 // Only the model is an offline fixture that calls cursor_ask_question with the prompt's JSON arguments.
@@ -50,18 +134,21 @@ it.each([
 			{ cwd: root, env: { ...isolatedPiEnv(join(root, "home"), join(root, "agent")), PI_CURSOR_ASK_QUESTION: "1" } },
 		);
 		let stderr = "";
-		child.stderr.on("data", (chunk) => {
-			stderr += chunk;
+		child.stderr.on("data", (chunk: Buffer | string) => {
+			stderr += String(chunk);
 		});
 		child.stdin.on("error", (error) => {
 			stderr += `\nstdin: ${error.message}`;
 		});
 		const lines: RpcOutput[] = [];
 		const stopReading = attachJsonlLineReader(child.stdout, (line) => {
-			lines.push(JSON.parse(line) as RpcOutput);
+			const parsed: unknown = JSON.parse(line);
+			if (isRpcOutput(parsed)) {
+				lines.push(parsed);
+			}
 		});
 		const send = (message: RpcCommand | RpcExtensionUIResponse) => child.stdin.write(`${JSON.stringify(message)}\n`);
-		const uiRequests = <Method extends RpcExtensionUIRequest["method"]>(method: Method) =>
+		const uiRequests = <Method extends ObservedUiRequest["method"]>(method: Method) =>
 			lines.filter((line): line is UiRequest<Method> => line.type === "extension_ui_request" && line.method === method);
 		const waitFor = <T>(find: () => T | undefined, pending: string, timeout: number) =>
 			vi.waitFor(
@@ -87,11 +174,14 @@ it.each([
 			});
 			const select = await waitFor(() => uiRequests("select")[0], "Pi did not open the first question dialog", 15_000);
 			expect(select).toMatchObject({ title: "First?", options: ["A", "B", "Type a custom answer"] });
+			let inputDialog: UiRequest<"input"> | undefined;
 			if (dialog === "input") {
 				send({ type: "extension_ui_response", id: select.id, value: "Type a custom answer" });
-				const input = await waitFor(() => uiRequests("input")[0], "Pi did not open the custom answer dialog", 15_000);
-				expect(input).toMatchObject({ title: "First?", placeholder: "Type your answer" });
+				inputDialog = await waitFor(() => uiRequests("input")[0], "Pi did not open the custom answer dialog", 15_000);
 			}
+			expect(inputDialog ? { title: inputDialog.title, placeholder: inputDialog.placeholder } : undefined).toEqual(
+				dialog === "input" ? { title: "First?", placeholder: "Type your answer" } : undefined,
+			);
 
 			send({ id: "abort", type: "abort" });
 			const abort = await waitFor(

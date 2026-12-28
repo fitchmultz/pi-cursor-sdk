@@ -5,21 +5,17 @@ import {
 } from "../src/cursor-sdk-process-error-guard.js";
 import { makeCursorSdkStallCutReason } from "./helpers/cursor-sdk-stall-error.js";
 
-const emitProcessEvent = (event: string | symbol, ...args: unknown[]): boolean =>
-	(process.emit as (event: string | symbol, ...args: unknown[]) => boolean).call(process, event, ...args);
-
 function makeCursorSdkStalledRepeatedlyRetriableError(): Error {
 	const error = new Error("Connection stalled repeatedly");
 	error.name = "RetriableError";
 	error.stack =
-		"RetriableError: Connection stalled repeatedly\n" + "    at /repo/node_modules/@cursor/sdk/dist/esm/110.js:1:1";
+		"RetriableError: Connection stalled repeatedly\n    at /repo/node_modules/@cursor/sdk/dist/esm/110.js:1:1";
 	return error;
 }
 
 function makeCursorSdkRawAbortDomException(): DOMException {
 	const error = new DOMException("This operation was aborted", "AbortError");
-	error.stack =
-		"AbortError: This operation was aborted\n" + "    at /repo/node_modules/@cursor/sdk/dist/esm/110.js:1:1";
+	error.stack = "AbortError: This operation was aborted\n    at /repo/node_modules/@cursor/sdk/dist/esm/110.js:1:1";
 	return error;
 }
 
@@ -32,7 +28,7 @@ function makeCursorSdkRawAbortError(): Error {
 	return error;
 }
 
-function processListenerCalled(event: "uncaughtException" | "unhandledRejection", error: unknown): boolean {
+function processListenerCalled(event: "uncaughtException" | "unhandledRejection", error: Error): boolean {
 	let called = false;
 	const listener = () => {
 		called = true;
@@ -40,9 +36,10 @@ function processListenerCalled(event: "uncaughtException" | "unhandledRejection"
 	process.once(event, listener);
 	try {
 		if (event === "uncaughtException") {
-			emitProcessEvent(event, error as Error, "uncaughtException");
+			const processEvents: NodeJS.EventEmitter = process;
+			processEvents.emit("uncaughtException", error, "uncaughtException");
 		} else {
-			emitProcessEvent(event, error, Promise.resolve());
+			process.emit("unhandledRejection", error, Promise.resolve());
 		}
 		return called;
 	} finally {

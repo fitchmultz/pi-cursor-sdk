@@ -3,9 +3,9 @@ import { isUtf8 } from "node:buffer";
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
+import { setImmediate as nextTick, setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import test from "node:test";
+import registerTest from "node:test";
 import { createAssistantMessageEventStream, InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import {
 	concurrentFixture,
@@ -28,6 +28,167 @@ import {
 
 setupNativeCursorHarness();
 
+// Register every test before awaiting any of them. Otherwise Node can run the harness's
+// after hook between tests and remove the offline SDK resolver.
+/** @type {Promise<void>[]} */
+const pending = [];
+/**
+ * @param {string} title
+ * @param {import("node:test").TestOptions} options
+ * @param {import("node:test").TestFn} run
+ */
+function test(title, options, run) {
+	pending.push(registerTest(title, options, run));
+}
+
+/**
+ * @typedef {import("@earendil-works/pi-coding-agent").AgentSession} NativeSession
+ * @typedef {import("@earendil-works/pi-coding-agent").SessionEntry} SessionEntry
+ * @typedef {import("@earendil-works/pi-ai").AssistantMessage} AssistantMessage
+ * @typedef {import("@earendil-works/pi-agent-core").AgentMessage} AgentMessage
+ * @typedef {import("@earendil-works/pi-coding-agent").SessionManager} Manager
+ * @typedef {{flags: Array<[string, boolean | string]>}} WorkingSession
+ * @typedef {{state: WorkingSession; assertHeld(): void; release(): Promise<void>}} WorkingSessionHold
+ */
+
+/**
+ * Only the fork exposes working-session handoffs.
+ * @param {NativeSession} session
+ * @returns {session is NativeSession & {acquireWorkingSession(options: {boundary: "settled"}): Promise<WorkingSessionHold>}}
+ */
+function supportsWorkingSession(session) {
+	return "acquireWorkingSession" in session && typeof session.acquireWorkingSession === "function";
+}
+
+/** @param {{dispose(): void | Promise<void>}} session */
+async function disposeSession(session) {
+	await session.dispose();
+}
+
+/**
+ * @template T
+ * @param {T | undefined | null} value
+ * @returns {T}
+ */
+function required(value) {
+	assert.ok(value !== undefined && value !== null);
+	return value;
+}
+
+/** @param {Manager} manager */
+function sessionFile(manager) {
+	return required(manager.getSessionFile());
+}
+
+function lastSend() {
+	return required(state.sends.at(-1));
+}
+
+/** @param {string} agentId */
+function createdAgent(agentId) {
+	return required(state.created.find((agent) => agent.agentId === agentId));
+}
+
+/** @param {AgentMessage[]} messages */
+function finalAssistant(messages) {
+	const message = required(messages.at(-1));
+	assert.equal(message.role, "assistant");
+	return message;
+}
+
+/** @param {NativeSession} session */
+function assertStopped(session) {
+	const message = finalAssistant(session.messages);
+	assert.equal(message.stopReason, "stop", message.errorMessage);
+}
+
+/** @param {SessionEntry[]} entries */
+function lastAssistantEntry(entries) {
+	const entry = required(entries.findLast((e) => e.type === "message" && e.message.role === "assistant"));
+	assert.equal(entry.type, "message");
+	assert.equal(entry.message.role, "assistant");
+	return entry.message;
+}
+
+/** @param {SessionEntry[]} entries */
+function firstUserId(entries) {
+	return required(entries.find((entry) => entry.type === "message" && entry.message.role === "user")).id;
+}
+
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+function isRecord(value) {
+	return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** @param {unknown} value */
+function record(value) {
+	assert.ok(isRecord(value));
+	return value;
+}
+
+/** @param {unknown} value */
+function records(value) {
+	assert.ok(Array.isArray(value));
+	return value.map(record);
+}
+
+/** @param {string} path */
+async function readJsonLines(path) {
+	return (await readFile(path, "utf8"))
+		.trim()
+		.split("\n")
+		.map((line) => record(JSON.parse(line)));
+}
+
+/**
+ * @param {SessionEntry[]} entries
+ * @param {string} customType
+ */
+function customData(entries, customType) {
+	return entries.flatMap((e) => (e.type === "custom" && e.customType === customType ? [record(e.data)] : []));
+}
+
+/** @param {Manager} manager */
+function capabilityNotices(manager) {
+	return customData(manager.getEntries(), "pi-cursor-sdk:capability-notice");
+}
+
+/** @returns {PromiseWithResolvers<void>} */
+function deferred() {
+	return Promise.withResolvers();
+}
+
+async function bootstrapCapture() {
+	const proof = process.env.PI_CURSOR_BOOTSTRAP_PROOF_DIR;
+	const capture =
+		proof === undefined || proof === ""
+			? undefined
+			: record(JSON.parse(await readFile(join(proof, "sdk-capture-ansi.json"), "utf8")));
+	const plugin =
+		capture?.plugin ??
+		"[local-plugins-bootstrap] loadUserLocalPlugin outside rejected: symlink target /outside is outside /local-root {}\n";
+	const parser =
+		capture?.parserWarning ??
+		"shell-parser: tree-sitter natives are unavailable in this artifact; shell command analysis degrades to parsingFailed";
+	assert.ok(typeof plugin === "string");
+	assert.ok(typeof parser === "string");
+	return { plugin, parser, capture };
+}
+
+/**
+ * Preserve identity for comparisons and restoration. Invoke only on the original owner.
+ * @template T
+ * @template {keyof T} K
+ * @param {T} owner
+ * @param {K} key
+ */
+function methodReference(owner, key) {
+	return owner[key];
+}
+
 test(
 	"working sessions keep an armed CLI force but not a consumed force or a corrected invalid mode",
 	{ timeout: 60000 },
@@ -44,8 +205,12 @@ test(
 				flags: { "cursor-local-force": true, "cursor-mode": "review", "cursor-no-fast": true },
 				beforeExtensions: [probe],
 			});
-			if (!session.extensionRunner.getFlagValues().get("fixture-can-reset") || !session.acquireWorkingSession) {
-				return t.skip("Host has no working-session flag reset");
+			if (
+				session.extensionRunner.getFlagValues().get("fixture-can-reset") !== true ||
+				!supportsWorkingSession(session)
+			) {
+				t.skip("Host has no working-session flag reset");
+				return;
 			}
 			const capture = async () => {
 				const hold = await session.acquireWorkingSession({ boundary: "settled" });
@@ -61,51 +226,68 @@ test(
 			assert.equal(before.get("cursor-mode"), "");
 			assert.equal(before.get("cursor-local-force"), true);
 			await session.prompt("consume the CLI force");
-			assert.equal(session.messages.at(-1).stopReason, "stop");
-			assert.equal(state.sends.at(-1).force, true);
+			assertStopped(session);
+			assert.equal(lastSend().force, true);
 			const workingSession = await capture();
 			const after = new Map(workingSession.flags);
 			assert.equal(after.get("cursor-local-force"), false);
 			assert.equal(after.get("cursor-no-fast"), true);
-			const { session: restored } = await createAgentSession({ workingSession });
+			/** @type {import("@earendil-works/pi-coding-agent").CreateAgentSessionOptions & {workingSession: WorkingSession}} */
+			const options = { workingSession };
+			const { session: restored } = await createAgentSession(options);
 			try {
 				await restored.bindExtensions({ mode: "rpc" });
 				await restored.prompt("continue after restore");
-				assert.equal(restored.messages.at(-1).stopReason, "stop");
-				assert.equal(state.sends.at(-1).force, undefined);
-				assert.equal(state.sends.at(-1).mode, "plan");
+				assertStopped(restored);
+				assert.equal(lastSend().force, undefined);
+				assert.equal(lastSend().mode, "plan");
 			} finally {
 				await restored.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-				await Promise.resolve(restored.dispose());
+				await disposeSession(restored);
 			}
 			const fresh = await create("new-owner", {
 				cwd,
-				manager: SessionManager.open(manager.getSessionFile()),
+				manager: SessionManager.open(sessionFile(manager)),
 				flags: { "cursor-local-force": true },
 			});
 			await fresh.session.prompt("new explicit request on the same journal");
-			assert.equal(fresh.session.messages.at(-1).stopReason, "stop");
-			assert.equal(state.sends.at(-1).force, true);
+			assertStopped(fresh.session);
+			assert.equal(lastSend().force, true);
 		});
 	},
 );
 
 // Capture beneath the process-owned sink by installing before extension
 // initialization. Keep capture installed until all fixture sessions shut down.
+/**
+ * @typedef {(error?: Error | null) => void} WriteCallback
+ * @typedef {(bytes: string | Uint8Array, encoding?: BufferEncoding | WriteCallback, callback?: WriteCallback) => boolean} Write
+ * @param {(output: {collect: Write; retained: string[]}) => Promise<void>} run
+ */
 async function captureNativeOutput(run) {
-	const stdout = process.stdout.write,
-		stderr = process.stderr.write,
-		retained = [];
+	const stdout = methodReference(process.stdout, "write");
+	const stderr = methodReference(process.stderr, "write");
+	/** @type {string[]} */
+	const retained = [];
+	/** @type {Write} */
 	const collect = (bytes, encoding, callback) => {
-		retained.push(Buffer.from(bytes).toString());
+		const buffer = typeof bytes === "string" ? Buffer.from(bytes, "utf8") : Buffer.from(bytes);
+		retained.push(buffer.toString());
 		(typeof encoding === "function" ? encoding : callback)?.();
 		return true;
 	};
 	// Node's test worker also writes binary reporter frames here, including prior failures.
-	process.stdout.write = (bytes, encoding, callback) =>
-		typeof bytes !== "string" && !isUtf8(bytes)
-			? stdout.call(process.stdout, bytes, encoding, callback)
-			: collect(bytes, encoding, callback);
+	/** @type {Write} */
+	const write = (bytes, encoding, callback) => {
+		if (typeof bytes !== "string" && !isUtf8(bytes)) {
+			if (typeof encoding === "function") {
+				return stdout.call(process.stdout, bytes, undefined, encoding);
+			}
+			return stdout.call(process.stdout, bytes, encoding, callback);
+		}
+		return collect(bytes, encoding, callback);
+	};
+	process.stdout.write = write;
 	process.stderr.write = collect;
 	try {
 		await run({ collect, retained });
@@ -150,12 +332,13 @@ test(
 			additionalExtensionPaths: [fileURLToPath(new URL("../", import.meta.url))],
 			systemPromptOverride: () => "NATIVE_CURSOR_FLOW_SYSTEM",
 		});
+		/** @type {NativeSession | undefined} */
 		let session;
 		let fetchCalls = 0;
 		const originalFetch = globalThis.fetch;
 		// Allow only the extension-owned loopback MCP transport.
 		globalThis.fetch = (input, options) => {
-			const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+			const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
 			assert.equal(url.hostname, "127.0.0.1", "offline native flow must not access external services");
 			fetchCalls++;
 			return originalFetch(input, options);
@@ -187,11 +370,13 @@ test(
 						parameters: Type.Object({ value: Type.String() }),
 						execute: async (_id, args) => {
 							bridgeCalls++;
+							assert.ok(isRecord(args) && typeof args.value === "string");
 							return { content: [{ type: "text", text: args.value }], details: {} };
 						},
 					},
 				],
 			}));
+			/** @type {unknown[]} */
 			const errors = [];
 			await session.bindExtensions({ mode: "rpc", onError: (error) => errors.push(error) });
 			const model = runtime.getModel("cursor", "fixture");
@@ -209,15 +394,15 @@ test(
 			);
 			assert.ok(fetchCalls > 0);
 			assert.ok(state.bridgeCatalog.includes("pi__fixture_bridge"));
-			assert.equal(state.bridgeResults[0].isError, undefined);
+			assert.equal(record(state.bridgeResults[0]).isError, undefined);
 			assert.equal(state.created.length, 1, "bridge and native replay must drain the same Cursor agent/run");
 			let entries = manager.getEntries();
-			const results = entries
-				.filter((entry) => entry.type === "message" && entry.message.role === "toolResult")
-				.map((entry) => entry.message);
+			const results = entries.flatMap((entry) =>
+				entry.type === "message" && entry.message.role === "toolResult" ? [entry.message] : [],
+			);
 			assert.equal(state.bridgeResults.length, 1);
 			assert.deepEqual(
-				results.map((result) => result.toolName).sort(),
+				results.map((result) => result.toolName).sort((a, b) => a.localeCompare(b)),
 				["fixture_bridge", "read"],
 				"SDK bridge echoes must not create extra results or replay cards",
 			);
@@ -227,7 +412,7 @@ test(
 					(result) =>
 						result.toolName === "read" &&
 						!result.isError &&
-						result.content.some((block) => block.text?.includes("recorded offline read")),
+						result.content.some((block) => block.type === "text" && block.text.includes("recorded offline read")),
 				),
 				JSON.stringify({
 					active: session.getActiveToolNames(),
@@ -238,32 +423,36 @@ test(
 			);
 			await assert.rejects(readFile(join(root, "never-read.txt")), { code: "ENOENT" });
 			// The SDK finished with text behind the replayed read: replay must not end Pi's loop before that answer.
-			const finalTurn = session.messages.at(-1);
+			const finalTurn = finalAssistant(session.messages);
 			assert.equal(finalTurn.stopReason, "stop", JSON.stringify(finalTurn));
-			assert.match(finalTurn.content.map((block) => block.text ?? "").join(""), /OFFLINE_CURSOR_DONE_1/);
-			const firstSend = state.sends[0].message.text;
+			assert.match(
+				finalTurn.content.map((block) => (block.type === "text" ? block.text : "")).join(""),
+				/OFFLINE_CURSOR_DONE_1/,
+			);
+			const firstSend = required(state.sends[0]).message.text;
 			assert.match(firstSend, /NATIVE_CURSOR_FLOW_SYSTEM/);
 			await session.prompt("incremental followup");
 			assert.equal(state.created.length, 1);
-			assert.doesNotMatch(state.sends.at(-1).message.text, /NATIVE_CURSOR_FLOW_SYSTEM/);
-			assert.match(state.sends.at(-1).message.text, /incremental followup/);
+			assert.doesNotMatch(lastSend().message.text, /NATIVE_CURSOR_FLOW_SYSTEM/);
+			assert.match(lastSend().message.text, /incremental followup/);
 			entries = manager.getEntries();
-			const usage = entries.filter((entry) => entry.type === "message" && entry.message.role === "assistant").at(-1)
-				.message.usage;
+			const usage = lastAssistantEntry(entries).usage;
 			assert.equal(usage.input, 7);
 			assert.equal(usage.cacheRead, 3);
 			assert.equal(usage.output, 2);
 			assert.equal(usage.totalTokens, 12);
-			const branchTarget = entries.find((entry) => entry.type === "message" && entry.message.role === "user").id;
+			const branchTarget = firstUserId(entries);
 			// Esc while a replayed read executes leaves that SDK run pending on the branch the tree then leaves.
-			let aborting;
+			/** @type {{aborting?: Promise<void>}} */
+			const replay = {};
+			const current = session;
 			const unsubscribeAbort = session.subscribe((event) => {
-				if (event.type === "tool_execution_start" && !aborting) {
-					aborting = session.abort();
+				if (event.type === "tool_execution_start" && replay.aborting === undefined) {
+					replay.aborting = current.abort();
 				}
 			});
 			await session.prompt("REPLAY_FIXTURE before tree");
-			await aborting;
+			await replay.aborting;
 			unsubscribeAbort();
 			const sendsBeforeTree = state.sends.length;
 			await session.navigateTree(branchTarget, { summarize: false });
@@ -273,10 +462,8 @@ test(
 				sendsBeforeTree + 1,
 				"the request after tree navigation is sent, not answered by the run left on the old branch",
 			);
-			assert.equal([...state.sends.at(-1).message.text.matchAll(/(?:^|\n)User: ([^\n]*)/g)].at(-1)?.[1], "after tree");
-			const afterTree = SessionManager.open(manager.getSessionFile())
-				.getBranch()
-				.findLast((entry) => entry.type === "message" && entry.message.role === "assistant").message;
+			assert.equal([...lastSend().message.text.matchAll(/(?:^|\n)User: ([^\n]*)/g)].at(-1)?.[1], "after tree");
+			const afterTree = lastAssistantEntry(SessionManager.open(sessionFile(manager)).getBranch());
 			assert.deepEqual(
 				afterTree.content.filter((block) => block.type === "text").map((block) => block.text),
 				[`OFFLINE_CURSOR_DONE_${state.sends.length}`],
@@ -287,9 +474,9 @@ test(
 			assert.ok(compaction.summary.includes("OFFLINE_CURSOR_DONE"));
 			assert.ok(manager.getEntries().some((entry) => entry.type === "compaction"));
 			await session.prompt("after compaction");
-			assert.match(state.sends.at(-1).message.text, /NATIVE_CURSOR_FLOW_SYSTEM/);
+			assert.match(lastSend().message.text, /NATIVE_CURSOR_FLOW_SYSTEM/);
 			const running = session.prompt("CANCEL_FIXTURE");
-			while (!state.sends.at(-1).message.text.includes("CANCEL_FIXTURE")) {
+			while (!lastSend().message.text.includes("CANCEL_FIXTURE")) {
 				await delay(10, undefined, { signal: t.signal });
 			}
 			await session.steer("queued request boundary");
@@ -299,8 +486,8 @@ test(
 			assert.ok(state.cancelled.length > 0);
 			// Preserve the queued input until the next ordinary request boundary.
 			await session.prompt("resume after abort");
-			assert.match(state.sends.at(-1).message.text, /queued request boundary/);
-			const persisted = await readFile(manager.getSessionFile(), "utf8");
+			assert.match(lastSend().message.text, /queued request boundary/);
+			const persisted = await readFile(sessionFile(manager), "utf8");
 			assert.match(persisted, /cursor-sdk-agent-lineage/);
 			assert.match(persisted, /"type":"compaction"/);
 			assert.match(persisted, /queued request boundary/);
@@ -312,12 +499,12 @@ test(
 			assert.deepEqual(errors, []);
 			await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
 			assert.equal(state.disposed.length, state.created.length);
-			assert.ok(state.stores.every((store) => store.disposed));
+			assert.ok(state.stores.every((store) => store.disposed === true));
 		} finally {
 			if (session) {
 				await session.abort();
 				await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-				await Promise.resolve(session.dispose());
+				await disposeSession(session);
 			}
 			globalThis.fetch = originalFetch;
 			for (const key of Object.keys(process.env)) {
@@ -339,38 +526,26 @@ test(
 			concurrentFixture(t, async ({ create }) => {
 				const a = await create("notice-owner"),
 					b = await create("notice-sibling");
-				const proof = process.env.PI_CURSOR_BOOTSTRAP_PROOF_DIR;
-				const capture = proof && JSON.parse(await readFile(join(proof, "sdk-capture-ansi.json"), "utf8"));
-				const plugin =
-					capture?.plugin ??
-					"[local-plugins-bootstrap] loadUserLocalPlugin outside rejected: symlink target /outside is outside /local-root {}\n";
-				const parser =
-					capture?.parserWarning ??
-					"shell-parser: tree-sitter natives are unavailable in this artifact; shell command analysis degrades to parsingFailed";
+				const { plugin, parser } = await bootstrapCapture();
 				state.outputByCwd.set(a.cwd, [{ stream: "stderr", bytes: plugin + plugin + parser + "\n" }]);
 				await Promise.all([a.session.prompt("notice owner request"), b.session.prompt("notice sibling request")]);
-				const persisted = await readFile(a.manager.getSessionFile(), "utf8");
-				const notices = a.manager
-					.getEntries()
-					.filter((e) => e.type === "custom" && e.customType === "pi-cursor-sdk:capability-notice");
+				const persisted = await readFile(sessionFile(a.manager), "utf8");
+				const notices = capabilityNotices(a.manager);
 				assert.deepEqual(
-					notices.map((e) => e.data.kind),
+					notices.map((e) => e.kind),
 					["outsidePlugin", "parserUnavailable"],
 				);
-				assert.ok(notices.every((e) => e.data.message.length < 200));
+				assert.ok(notices.every((e) => typeof e.message === "string" && e.message.length < 200));
 				assert.doesNotMatch(
 					persisted,
 					/symlink target|\/outside|local-root|managed_skills|natives are unavailable in this artifact/,
 				);
-				assert.doesNotMatch(await readFile(b.manager.getSessionFile(), "utf8"), /capability-notice/);
+				assert.doesNotMatch(await readFile(sessionFile(b.manager), "utf8"), /capability-notice/);
 				assert.match(retained.join(""), /Cursor skipped a local plugin/);
 				assert.match(retained.join(""), /Cursor shell analysis is degraded/);
 				assert.doesNotMatch(retained.join(""), /local-plugins-bootstrap|managed_skills|shell-parser:/);
 				await a.session.prompt("after notices");
-				assert.doesNotMatch(
-					state.sends.at(-1).message.text,
-					/Cursor skipped a local plugin|Cursor shell analysis is degraded/,
-				);
+				assert.doesNotMatch(lastSend().message.text, /Cursor skipped a local plugin|Cursor shell analysis is degraded/);
 				await retainNativeEvidence("native-notice-owner", a.manager, a.cwd);
 				await retainNativeEvidence("native-notice-sibling", b.manager, b.cwd);
 			}),
@@ -385,14 +560,14 @@ test(
 		await captureNativeOutput(({ retained }) =>
 			concurrentFixture(t, async ({ create }) => {
 				const owner = await create("reload-output");
-				const sink = process.stderr.write;
+				const sink = methodReference(process.stderr, "write");
 				const loader = owner.session.resourceLoader;
-				const reload = loader.reload;
+				const reload = methodReference(loader, "reload");
 				let gapObserved = false;
 				loader.reload = async function (...args) {
 					// AgentSession.reload has shut down/inactivated the old runtime here,
 					// but has not constructed or started the replacement extension runtime.
-					await new Promise((resolve) => setImmediate(resolve));
+					await nextTick();
 					gapObserved = true;
 					process.stdout.write("12:34:56.789 INFO  LocalCursorRulesService load completed\n");
 					return reload.apply(this, args);
@@ -403,7 +578,11 @@ test(
 					loader.reload = reload;
 				}
 				assert.equal(gapObserved, true);
-				assert.equal(process.stderr.write, sink, "actual reloaded extension shares the original process sink");
+				assert.equal(
+					methodReference(process.stderr, "write"),
+					sink,
+					"actual reloaded extension shares the original process sink",
+				);
 				assert.doesNotMatch(retained.join(""), /LocalCursorRulesService load completed/);
 				const plugin =
 					"[local-plugins-bootstrap] loadUserLocalPlugin outside rejected: symlink target /outside is outside /local-root {}\n";
@@ -411,17 +590,15 @@ test(
 					"shell-parser: tree-sitter natives are unavailable in this artifact; shell command analysis degrades to parsingFailed";
 				state.outputByCwd.set(owner.cwd, [{ stream: "stderr", bytes: plugin + parser + "\n" }]);
 				await owner.session.prompt("notices after actual extension reload");
-				const notices = owner.manager
-					.getEntries()
-					.filter((e) => e.type === "custom" && e.customType === "pi-cursor-sdk:capability-notice");
+				const notices = capabilityNotices(owner.manager);
 				assert.deepEqual(
-					notices.map((e) => e.data.kind),
+					notices.map((e) => e.kind),
 					["outsidePlugin", "parserUnavailable"],
 				);
 				assert.doesNotMatch(retained.join(""), /local-plugins-bootstrap|shell-parser:/);
 				assert.match(retained.join(""), /Cursor skipped a local plugin/);
 				loader.reload = async () => {
-					await new Promise((resolve) => setImmediate(resolve));
+					await nextTick();
 					process.stdout.write("12:34:56.789 INFO  AgentSkillsCursorRulesService load completed\n");
 					throw new Error("offline reload failure");
 				};
@@ -430,7 +607,11 @@ test(
 				} finally {
 					loader.reload = reload;
 				}
-				assert.equal(process.stderr.write, sink, "failed reload without a replacement startup keeps the process sink");
+				assert.equal(
+					methodReference(process.stderr, "write"),
+					sink,
+					"failed reload without a replacement startup keeps the process sink",
+				);
 				process.stderr.write("[hooks] unrelated reload failure remains visible\n");
 				assert.doesNotMatch(retained.join(""), /Service load completed/);
 				assert.match(retained.join(""), /unrelated reload failure remains visible/);
@@ -456,18 +637,18 @@ for (const runtime of ["local", "cloud"]) {
           }
         }); }`,
 				);
-				let child;
-				let duringChild;
+				/** @type {{duringChild?: {child: Awaited<ReturnType<typeof create>>, parentAgent: string, results: number, cancelled: number, disposed: boolean}}} */
+				const fork = {};
 				const parent = await create("fork-parent", { afterExtensions: [pause] });
 				const before = { results: state.bridgeResults.length, cancelled: state.cancelled.length };
-				globalThis[key] = async () => {
-					const parentAgent = state.sends.at(-1).agentId;
+				const pauseFork = async () => {
+					const parentAgent = lastSend().agentId;
 					const manager = SessionManager.forkFrom(
-						parent.manager.getSessionFile(),
+						sessionFile(parent.manager),
 						join(root, "fork-child"),
 						join(root, "sessions"),
 					);
-					child = await create("fork-child", {
+					const child = await create("fork-child", {
 						manager,
 						flags:
 							runtime === "cloud"
@@ -484,56 +665,64 @@ for (const runtime of ["local", "cloud"]) {
 						"fork carries the real parent's completed Pi tool result",
 					);
 					await child.session.prompt("child fork continuation");
-					duringChild = {
+					fork.duringChild = {
+						child,
 						parentAgent,
 						results: state.bridgeResults.length,
 						cancelled: state.cancelled.length,
 						disposed: state.disposed.includes(parentAgent),
 					};
 				};
+				Object.assign(globalThis, { [key]: pauseFork });
 				try {
 					await parent.session.prompt("BRIDGE_FIXTURE");
+					const { duringChild } = fork;
 					assert.ok(duringChild, "native callback ran between Pi result and Cursor continuation");
+					const { child } = duringChild;
 					assert.equal(duringChild.results, before.results, "child must not resolve the parent's pending bridge call");
 					assert.equal(duringChild.cancelled, before.cancelled);
 					assert.equal(duringChild.disposed, false);
-					assert.equal(child.session.messages.at(-1).stopReason, "stop", child.session.messages.at(-1).errorMessage);
-					assert.equal(parent.session.messages.at(-1).stopReason, "stop");
+					assertStopped(child.session);
+					assertStopped(parent.session);
 					assert.equal(state.bridgeResults.length, before.results + 1, "parent itself resolves its pending result");
 					await parent.session.prompt("parent keeps its original pool");
-					assert.equal(state.sends.at(-1).agentId, duringChild.parentAgent);
+					assert.equal(lastSend().agentId, duringChild.parentAgent);
 					for (const owner of runtime === "local" ? [parent, child] : [parent]) {
 						const agents = state.created.filter((e) => e.options.local?.cwd === owner.cwd);
 						assert.equal(agents.length, 1);
-						assert.match(await readFile(owner.manager.getSessionFile(), "utf8"), new RegExp(agents[0].agentId));
+						assert.match(await readFile(sessionFile(owner.manager), "utf8"), new RegExp(required(agents[0]).agentId));
 					}
 					if (runtime === "cloud") {
-						const cloudSend = state.sends.findLast((e) => e.agentId.startsWith("bc-"));
-						const cloudAgent = state.created.find((e) => e.agentId === cloudSend.agentId);
-						assert.ok(cloudAgent.options.cloud);
-						assert.match(await readFile(child.manager.getSessionFile(), "utf8"), new RegExp(cloudAgent.agentId));
-						assert.ok(
-							(await cloudJournal(child.manager)).every((e) => e.sessionFile === child.manager.getSessionFile()),
-						);
+						const cloudSend = required(state.sends.findLast((e) => e.agentId.startsWith("bc-")));
+						const cloudAgent = createdAgent(cloudSend.agentId);
+						assert.ok(Boolean(cloudAgent.options.cloud));
+						assert.match(await readFile(sessionFile(child.manager), "utf8"), new RegExp(cloudAgent.agentId));
+						assert.ok((await cloudJournal(child.manager)).every((e) => e.sessionFile === sessionFile(child.manager)));
 					}
 				} finally {
-					delete globalThis[key];
+					Reflect.deleteProperty(globalThis, key);
 				}
 			});
 		},
 	);
 }
 
+/**
+ * @param {import("@earendil-works/pi-ai").ToolCall} toolCall
+ * @returns {import("@earendil-works/pi-agent-core").StreamFn}
+ */
 function modelToolStream(toolCall) {
 	let sent = false;
 	return (model) => {
+		const stopReason = sent ? "stop" : "toolUse";
+		/** @type {AssistantMessage} */
 		const message = {
 			role: "assistant",
 			api: model.api,
 			provider: model.provider,
 			model: model.id,
 			content: sent ? [{ type: "text", text: "adversary complete" }] : [toolCall],
-			stopReason: sent ? "stop" : "toolUse",
+			stopReason,
 			timestamp: Date.now(),
 			usage: {
 				input: 0,
@@ -546,7 +735,7 @@ function modelToolStream(toolCall) {
 		};
 		sent = true;
 		const stream = createAssistantMessageEventStream();
-		stream.push({ type: "done", reason: message.stopReason, message });
+		stream.push({ type: "done", reason: stopReason, message });
 		stream.end(message);
 		return stream;
 	};
@@ -572,10 +761,10 @@ for (const attack of ["foreign owner", "wrong tool"]) {
 				const b = await create("replay-B");
 				await writeFile(join(b.cwd, "native-fallback.txt"), "B filesystem must not be read");
 				const marker = join(a.cwd, "wrong-tool-side-effect");
-				let rejected;
-				let actualId;
-				globalThis[key] = async (id) => {
-					actualId = id;
+				/** @type {{actualId?: string; rejected?: AgentMessage | undefined}} */
+				const delivery = {};
+				const pauseReplay = async (/** @type {string} */ id) => {
+					delivery.actualId = id;
 					if (attack === "foreign owner") {
 						const originalStream = b.session.agent.streamFunction;
 						b.session.agent.streamFunction = modelToolStream({
@@ -586,13 +775,13 @@ for (const attack of ["foreign owner", "wrong tool"]) {
 						});
 						try {
 							await b.session.prompt("untrusted model presents A replay id");
-							rejected = b.session.messages.findLast((m) => m.role === "toolResult" && m.toolCallId === id);
+							delivery.rejected = b.session.messages.findLast((m) => m.role === "toolResult" && m.toolCallId === id);
 						} finally {
 							b.session.agent.streamFunction = originalStream;
 						}
 					} else {
 						const agent = new PiAgent({
-							initialState: { model: a.session.model, tools: a.session.agent.state.tools },
+							initialState: { model: required(a.session.model), tools: a.session.agent.state.tools },
 							streamFn: modelToolStream({
 								type: "toolCall",
 								id,
@@ -601,22 +790,27 @@ for (const attack of ["foreign owner", "wrong tool"]) {
 							}),
 						});
 						await agent.prompt("untrusted model presents read replay id as bash");
-						rejected = agent.state.messages.findLast((m) => m.role === "toolResult" && m.toolCallId === id);
+						delivery.rejected = agent.state.messages.findLast((m) => m.role === "toolResult" && m.toolCallId === id);
 					}
 				};
+				Object.assign(globalThis, { [key]: pauseReplay });
 				try {
 					await a.session.prompt("REPLAY_FIXTURE");
-					assert.ok(actualId, "ID comes from A's SDK completion and actual Pi tool_call, not a fabricated receipt");
+					const { actualId, rejected } = delivery;
+					assert.ok(
+						actualId !== undefined && actualId !== "",
+						"ID comes from A's SDK completion and actual Pi tool_call, not a fabricated receipt",
+					);
 					assert.ok(rejected);
+					assert.equal(rejected.role, "toolResult");
 					assert.equal(rejected.isError, true, JSON.stringify(rejected));
 					assert.doesNotMatch(JSON.stringify(rejected.content), /recorded offline read|B filesystem must not be read/);
 					await assert.rejects(readFile(marker), { code: "ENOENT" });
 					const rightful = a.manager
 						.getEntries()
-						.find(
-							(e) => e.type === "message" && e.message.role === "toolResult" && e.message.toolCallId === actualId,
-						)?.message;
-					assert.ok(rightful && !rightful.isError, JSON.stringify(rightful));
+						.flatMap((e) => (e.type === "message" && e.message.role === "toolResult" ? [e.message] : []))
+						.find((message) => message.toolCallId === actualId);
+					assert.ok(rightful !== undefined && !rightful.isError, JSON.stringify(rightful));
 					assert.match(
 						JSON.stringify(rightful.content),
 						/recorded offline read/,
@@ -639,11 +833,11 @@ for (const attack of ["foreign owner", "wrong tool"]) {
 						const ordinary = b.session.messages.findLast(
 							(m) => m.role === "toolResult" && m.toolCallId === "ordinary-native-read",
 						);
-						assert.ok(ordinary && !ordinary.isError);
+						assert.ok(ordinary?.role === "toolResult" && !ordinary.isError);
 						assert.match(JSON.stringify(ordinary.content), /B filesystem must not be read/);
 					}
 				} finally {
-					delete globalThis[key];
+					Reflect.deleteProperty(globalThis, key);
 				}
 			});
 		},
@@ -651,6 +845,7 @@ for (const attack of ["foreign owner", "wrong tool"]) {
 }
 
 const offlineCloudAgent = "bc-00000000-0000-0000-0000-000000000234";
+/** @param {Manager} manager */
 function appendCloudRecord(manager) {
 	return manager.appendCustomEntry(CLOUD_LIFECYCLE_ENTRY_TYPE, {
 		action: "record",
@@ -659,19 +854,15 @@ function appendCloudRecord(manager) {
 		timestamp: new Date().toISOString(),
 	});
 }
+/** @param {Manager} manager */
 async function cloudJournal(manager) {
-	const directory = dirname(manager.getSessionFile());
+	const directory = dirname(sessionFile(manager));
 	const paths = (await readdir(directory)).filter(
 		(p) => p.startsWith(CLOUD_LIFECYCLE_JOURNAL_PREFIX) && p.endsWith(".journal"),
 	);
 	const entries = [];
 	for (const path of paths) {
-		entries.push(
-			...(await readFile(join(directory, path), "utf8"))
-				.trim()
-				.split("\n")
-				.map((line) => JSON.parse(line)),
-		);
+		entries.push(...(await readJsonLines(join(directory, path))));
 	}
 	return entries.filter((entry) => entry.sessionId === manager.getSessionId());
 }
@@ -683,10 +874,11 @@ test(
 		await concurrentFixture(t, async ({ create }) => {
 			const a = await create("cloud-auth");
 			await a.session.prompt("persist original branch");
-			const originalLeaf = a.manager.getLeafId();
+			const originalLeaf = required(a.manager.getLeafId());
 			const targetLeaf = appendCloudRecord(a.manager);
 			a.manager.branch(originalLeaf);
-			const entered = Promise.withResolvers();
+			const entered = deferred();
+			/** @type {PromiseWithResolvers<string>} */
 			const auth = Promise.withResolvers();
 			const registry = a.session.extensionRunner.getModelRegistry();
 			registry.getApiKeyForProvider = () => {
@@ -717,16 +909,16 @@ for (const transition of ["branch", "reload", "shutdown"]) {
 			await concurrentFixture(t, async ({ create }) => {
 				const a = await create(`cloud-${transition}`);
 				await a.session.prompt("persist cloud command owner");
-				const originalLeaf = a.manager.getLeafId();
+				const originalLeaf = required(a.manager.getLeafId());
 				const recordLeaf = appendCloudRecord(a.manager);
-				const entered = Promise.withResolvers();
-				const release = Promise.withResolvers();
+				const entered = deferred();
+				const release = deferred();
 				state.cloudMutationWait = { entered, release };
 				const before = state.cloudMutations.length;
 				const command = a.session.prompt(`/cursor-cloud delete ${offlineCloudAgent} --yes`);
 				await entered.promise;
 				const postStartLeaf = a.manager.getLeafId();
-				const intent = (await cloudJournal(a.manager)).at(-1);
+				const intent = required((await cloudJournal(a.manager)).at(-1));
 				assert.equal(intent.action, "delete_intent");
 				assert.equal(intent.anchorEntryId, recordLeaf);
 				if (transition === "branch") {
@@ -744,8 +936,12 @@ for (const transition of ["branch", "reload", "shutdown"]) {
 					journal.map((e) => e.action),
 					["delete_intent", "delete"],
 				);
-				assert.equal(journal.at(-1).anchorEntryId, postStartLeaf, "completion retains its original post-start anchor");
-				assert.ok(journal.every((e) => e.sessionFile === a.manager.getSessionFile()));
+				assert.equal(
+					required(journal.at(-1)).anchorEntryId,
+					postStartLeaf,
+					"completion retains its original post-start anchor",
+				);
+				assert.ok(journal.every((e) => e.sessionFile === sessionFile(a.manager)));
 				assert.equal(state.cloudMutations.length, before + 1);
 				assert.equal(a.manager.getLeafId(), selectedLeaf, "no mirror into the replacement/current branch");
 			});
@@ -759,17 +955,15 @@ test(
 	async (t) => {
 		await concurrentFixture(t, async ({ create }) => {
 			let parentTurnEnded = false;
-			let child;
-			let childResult;
+			/** @type {{ child?: Awaited<ReturnType<typeof create>>, childResult?: AssistantMessage }} */
+			const launched = {};
 			const parent = await create("parent", {
 				tool: async () => {
 					assert.equal(parentTurnEnded, false, "host tools execute inside the parent turn");
-					child = await create("child");
+					const child = await create("child");
+					launched.child = child;
 					await child.session.prompt("child owned request");
-					childResult = child.manager
-						.getEntries()
-						.filter((entry) => entry.type === "message" && entry.message.role === "assistant")
-						.at(-1).message;
+					launched.childResult = lastAssistantEntry(child.manager.getEntries());
 					return { content: [{ type: "text", text: "child complete" }], details: {} };
 				},
 			});
@@ -779,22 +973,18 @@ test(
 				}
 			});
 			await parent.session.prompt("BRIDGE_FIXTURE");
+			const { child, childResult } = launched;
 			assert.ok(child);
+			assert.ok(childResult);
 			assert.equal(childResult.stopReason, "stop", childResult.errorMessage);
 			for (const owner of [parent, child]) {
-				const lineage = owner.manager
-					.getEntries()
-					.filter((entry) => entry.type === "custom" && entry.customType === "cursor-sdk-agent-lineage");
+				const lineage = customData(owner.manager.getEntries(), "cursor-sdk-agent-lineage");
 				assert.ok(lineage.length > 0);
-				assert.ok(
-					lineage.every(
-						(entry) => entry.data.scopeKey === owner.manager.getSessionFile() && entry.data.cwd === owner.cwd,
-					),
-				);
+				assert.ok(lineage.every((entry) => entry.scopeKey === sessionFile(owner.manager) && entry.cwd === owner.cwd));
 				const agents = state.created.filter((entry) => entry.options.local?.cwd === owner.cwd);
 				assert.equal(agents.length, 1);
-				assert.ok(state.stores.some((store) => store.workspaceRef === owner.cwd));
-				assert.ok((await readFile(owner.manager.getSessionFile(), "utf8")).includes(agents[0].agentId));
+				assert.ok(state.stores.some((store) => "workspaceRef" in store && store.workspaceRef === owner.cwd));
+				assert.ok((await readFile(sessionFile(owner.manager), "utf8")).includes(required(agents[0]).agentId));
 			}
 			await parent.session.prompt("parent followup");
 			assert.equal(state.created.filter((entry) => entry.options.local?.cwd === parent.cwd).length, 1);
@@ -814,8 +1004,8 @@ for (const cleanup of ["answer", "abort", "shutdown", "deadline"]) {
 				if (cleanup === "deadline") {
 					process.env.PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS = "500";
 				}
-				const entered = Promise.withResolvers();
-				const answer = Promise.withResolvers();
+				const entered = deferred();
+				const answer = deferred();
 				let actualToolCallId;
 				let executionAborts = 0;
 				const owner = await create(`pending-${cleanup}`, {
@@ -825,6 +1015,7 @@ for (const cleanup of ["answer", "abort", "shutdown", "deadline"]) {
 							executionAborts++;
 							answer.reject(new Error("owned execution aborted"));
 						};
+						assert.ok(signal);
 						signal.addEventListener("abort", abort, { once: true });
 						entered.resolve();
 						try {
@@ -836,39 +1027,39 @@ for (const cleanup of ["answer", "abort", "shutdown", "deadline"]) {
 					},
 				});
 				// ctx.abort() reaches Pi through session.abort(); the user abort below calls the original directly.
-				const userAbort = owner.session.abort;
+				const userAbort = owner.session.abort.bind(owner.session);
 				const extensionAbortRequests = t.mock.method(owner.session, "abort").mock;
 				const before = { sends: state.sends.length, results: state.bridgeResults.length };
-				const outputReady = Promise.withResolvers(),
-					outputEmitted = Promise.withResolvers();
-				const proof = process.env.PI_CURSOR_BOOTSTRAP_PROOF_DIR;
-				const capture = proof && JSON.parse(await readFile(join(proof, "sdk-capture-ansi.json"), "utf8"));
-				const plugin =
-					capture?.plugin ??
-					"[local-plugins-bootstrap] loadUserLocalPlugin outside rejected: symlink target /outside is outside /local-root {}\n";
-				const parser =
-					capture?.parserWarning ??
-					"shell-parser: tree-sitter natives are unavailable in this artifact; shell command analysis degrades to parsingFailed";
+				const outputReady = deferred(),
+					outputEmitted = deferred();
+				const { plugin, parser, capture } = await bootstrapCapture();
+				/** @type {import("./fixtures/native-cursor-sdk.mjs").FixtureOutputChunk[]} */
+				const bytes = [{ stream: "stderr", bytes: plugin + plugin + parser + "\n" }];
+				if (capture !== undefined) {
+					assert.ok(typeof capture.inventory === "string");
+					bytes.push({ stream: "stdout", bytes: capture.inventory });
+				}
 				state.waitOutputByCwd.set(owner.cwd, {
 					ready: outputReady.promise,
 					emitted: outputEmitted.resolve,
-					bytes: [
-						{ stream: "stderr", bytes: plugin + plugin + parser + "\n" },
-						...(capture ? [{ stream: "stdout", bytes: capture.inventory }] : []),
-					],
+					bytes,
 				});
 				const running = owner.session.prompt("BRIDGE_FIXTURE");
 				try {
 					await entered.promise;
-					const liveSink = process.stderr.write;
+					const liveSink = methodReference(process.stderr, "write");
 					assert.notEqual(liveSink, collect, "sink lease survives the actual Pi tool-use stream ending");
 					outputReady.resolve();
 					await outputEmitted.promise; // fixture run.wait is still deferred on the real pending bridge
-					assert.equal(process.stderr.write, liveSink, "diagnostic uses the same lease, not a replacement");
+					assert.equal(
+						methodReference(process.stderr, "write"),
+						liveSink,
+						"diagnostic uses the same lease, not a replacement",
+					);
 					assert.doesNotMatch(retained.join(""), /local-plugins-bootstrap|managed_skills|shell-parser:/);
 					assert.match(retained.join(""), /Cursor skipped a local plugin/);
 					assert.match(retained.join(""), /Cursor shell analysis is degraded/);
-					const send = state.sends[before.sends];
+					const send = required(state.sends[before.sends]);
 					if (cleanup !== "deadline") {
 						await delay(80, undefined, { signal: t.signal });
 						assert.equal(state.cancelled.includes(send.runId), false, "pending Pi execution is not idle abandonment");
@@ -878,7 +1069,7 @@ for (const cleanup of ["answer", "abort", "shutdown", "deadline"]) {
 					if (cleanup === "answer") {
 						answer.resolve();
 					} else if (cleanup === "abort") {
-						await userAbort.call(owner.session);
+						await userAbort();
 					} else if (cleanup === "shutdown") {
 						await owner.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
 					}
@@ -888,40 +1079,40 @@ for (const cleanup of ["answer", "abort", "shutdown", "deadline"]) {
 						assert.equal(executionAborts, 0);
 						assert.equal(extensionAbortRequests.callCount(), 0);
 						assert.equal(state.bridgeResults.length, before.results + 1);
-						assert.deepEqual(state.bridgeResults.at(-1).content, [{ type: "text", text: "delayed owned answer" }]);
-						assert.equal(owner.session.messages.at(-1).stopReason, "stop", owner.session.messages.at(-1).errorMessage);
-						const persisted = (await readFile(owner.manager.getSessionFile(), "utf8"))
-							.trim()
-							.split("\n")
-							.map((line) => JSON.parse(line));
-						const calls = persisted
-							.filter((e) => e.type === "message" && e.message.role === "assistant")
-							.flatMap((e) => e.message.content.filter((c) => c.type === "toolCall"));
-						const results = persisted
-							.filter((e) => e.type === "message" && e.message.role === "toolResult")
-							.map((e) => e.message);
+						assert.deepEqual(record(state.bridgeResults.at(-1)).content, [
+							{ type: "text", text: "delayed owned answer" },
+						]);
+						assertStopped(owner.session);
+						const persisted = await readJsonLines(sessionFile(owner.manager));
+						const messages = persisted.filter((e) => e.type === "message").map((e) => record(e.message));
+						const calls = messages
+							.filter((message) => message.role === "assistant")
+							.flatMap((message) => records(message.content).filter((c) => c.type === "toolCall"));
+						const results = messages.filter((message) => message.role === "toolResult");
 						assert.equal(calls.length, 1);
-						assert.equal(calls[0].id, actualToolCallId);
+						assert.equal(required(calls[0]).id, actualToolCallId);
 						assert.equal(results.length, 1);
-						assert.equal(results[0].toolCallId, actualToolCallId);
-						assert.equal(results[0].isError, false);
-						assert.match(JSON.stringify(results[0].content), /delayed owned answer/);
+						assert.equal(required(results[0]).toolCallId, actualToolCallId);
+						assert.equal(required(results[0]).isError, false);
+						assert.match(JSON.stringify(required(results[0]).content), /delayed owned answer/);
 						assert.equal(state.created.filter((e) => e.options.local?.cwd === owner.cwd).length, 1);
 						assert.ok(
 							persisted.some(
 								(e) =>
-									e.type === "custom" && e.customType === "cursor-sdk-agent-lineage" && e.data.agentId === send.agentId,
+									e.type === "custom" &&
+									e.customType === "cursor-sdk-agent-lineage" &&
+									record(e.data).agentId === send.agentId,
 							),
 						);
 						const facts = persisted
 							.filter((e) => e.type === "custom" && e.customType === "pi-cursor-sdk:usage-v1")
-							.map((e) => e.data);
+							.map((e) => record(e.data));
 						assert.ok(
 							facts.some(
 								(fact) =>
 									fact.kind === "run" &&
 									fact.runId === send.runId &&
-									fact.origin.sessionFile === owner.manager.getSessionFile(),
+									record(fact.origin).sessionFile === sessionFile(owner.manager),
 							),
 						);
 						assert.ok(facts.some((fact) => fact.kind === "terminal" && fact.status === "success"));
@@ -935,7 +1126,9 @@ for (const cleanup of ["answer", "abort", "shutdown", "deadline"]) {
 						assert.equal(state.cancelled.filter((id) => id === send.runId).length, 1);
 						assert.equal(state.disposed.filter((id) => id === send.agentId).length, 1);
 						assert.ok(
-							state.stores.filter((store) => store.workspaceRef === owner.cwd).every((store) => store.disposed),
+							state.stores
+								.filter((store) => "workspaceRef" in store && store.workspaceRef === owner.cwd)
+								.every((store) => store.disposed === true),
 						);
 					}
 					await retainNativeEvidence(
@@ -944,20 +1137,18 @@ for (const cleanup of ["answer", "abort", "shutdown", "deadline"]) {
 						owner.cwd,
 					);
 					assert.equal(
-						process.stderr.write,
+						methodReference(process.stderr, "write"),
 						liveSink,
 						"process sink survives provider completion/cancellation and session shutdown",
 					);
-					const notices = owner.manager
-						.getEntries()
-						.filter((e) => e.type === "custom" && e.customType === "pi-cursor-sdk:capability-notice");
+					const notices = capabilityNotices(owner.manager);
 					assert.deepEqual(
-						notices.map((e) => e.data.kind),
+						notices.map((e) => e.kind),
 						["outsidePlugin", "parserUnavailable"],
 					);
-					assert.ok(notices.every((e) => e.data.message.length < 200));
+					assert.ok(notices.every((e) => typeof e.message === "string" && e.message.length < 200));
 					assert.doesNotMatch(
-						await readFile(owner.manager.getSessionFile(), "utf8"),
+						await readFile(sessionFile(owner.manager), "utf8"),
 						/symlink target|natives are unavailable in this artifact/,
 					);
 				} finally {
@@ -980,7 +1171,7 @@ for (const scenario of ["overlay", "custom", "native", "revert", "missing", "ima
 			// live scenarios running until injection; the settled case must not wait.
 			const canSteer = !["missing", "image", "settled"].includes(scenario);
 			if (canSteer) {
-				state.waitForSteer = Promise.withResolvers();
+				state.waitForSteer = deferred();
 			}
 			const followUp = ["revert", "missing", "image", "settled"].includes(scenario);
 			if (scenario === "revert") {
@@ -1014,8 +1205,8 @@ for (const scenario of ["overlay", "custom", "native", "revert", "missing", "ima
 			);
 			const { session, manager } = await create("background", { afterExtensions: [probe] });
 			await session.prompt(native ? "REPLAY_FIXTURE" : "BRIDGE_FIXTURE REPLAY_FIXTURE");
-			assert.equal(session.messages.at(-1).stopReason, "stop", session.messages.at(-1).errorMessage);
-			const first = state.sends[0];
+			assertStopped(session);
+			const first = required(state.sends[0]);
 			const notice = overlay ? "lens observation" : "<notice>child finished</notice>";
 			assert.deepEqual(state.steers, canSteer ? [{ id: first.runId, text: notice }] : []);
 			assert.deepEqual(state.cancelled, []);
@@ -1025,35 +1216,36 @@ for (const scenario of ["overlay", "custom", "native", "revert", "missing", "ima
 			assert.equal(state.sends.length, followUp ? 2 : 1);
 			if (followUp) {
 				assert.equal(
-					session.messages
-						.at(-1)
+					finalAssistant(session.messages)
 						.content.filter((block) => block.type === "text")
 						.map((block) => block.text)
 						.join(""),
 					"OFFLINE_CURSOR_DONE_1\n\nOFFLINE_CURSOR_DONE_2",
 				);
-				const { text, images } = state.sends[1].message;
+				const message = required(state.sends[1]).message;
+				const { text } = message;
 				assert.ok(text.includes(notice));
 				assert.doesNotMatch(text, /REPLAY_FIXTURE|Historical tool/);
 				if (scenario === "image") {
-					assert.deepEqual(images, [{ data: "AQID", mimeType: "image/png" }]);
+					assert.ok("images" in message);
+					assert.deepEqual(message.images, [{ data: "AQID", mimeType: "image/png" }]);
 				}
 			}
-			const branch = SessionManager.open(manager.getSessionFile()).getBranch();
-			const handle = branch.findLast((e) => e.type === "custom" && e.customType === "cursor-sdk-agent-resume");
-			assert.equal(handle?.data.agentId, first.agentId);
+			const branch = SessionManager.open(sessionFile(manager)).getBranch();
+			const handle = customData(branch, "cursor-sdk-agent-resume").at(-1);
+			assert.equal(handle?.agentId, first.agentId);
 			assert.equal(
 				branch.filter((e) => e.type === "custom_message" && e.customType === "subagent-notify").length,
 				overlay ? 0 : 1,
 			);
 			assert.doesNotMatch(JSON.stringify(branch), /lens observation/);
 			await session.prompt("ordinary next request");
-			assert.equal(session.messages.at(-1).stopReason, "stop", session.messages.at(-1).errorMessage);
+			assertStopped(session);
 			assert.equal(state.created.length, 1);
 			assert.ok(state.sends.every((send) => send.agentId === first.agentId));
-			assert.match(state.sends.at(-1).message.text, /User: ordinary next request/);
+			assert.match(lastSend().message.text, /User: ordinary next request/);
 			assert.doesNotMatch(
-				state.sends.at(-1).message.text,
+				lastSend().message.text,
 				/Cursor SDK tool boundary|child finished|lens observation|REPLAY_FIXTURE/,
 			);
 		});
@@ -1078,8 +1270,9 @@ test(
     }`,
 			);
 			// The transport emits the native read only after the bridge notice was steered.
-			state.waitForSteer = Promise.withResolvers();
+			state.waitForSteer = deferred();
 			const { session, manager } = await create("repeated-overlay", { afterExtensions: [probe] });
+			/** @type {Array<[string,number]>} */
 			const batches = [];
 			session.subscribe((event) => {
 				if (event.type === "tool_execution_start") {
@@ -1087,7 +1280,7 @@ test(
 				}
 			});
 			await session.prompt("BRIDGE_FIXTURE REPLAY_FIXTURE");
-			assert.equal(session.messages.at(-1).stopReason, "stop", session.messages.at(-1).errorMessage);
+			assertStopped(session);
 			assert.deepEqual(batches, [
 				["fixture_bridge", 0],
 				["read", 1],
@@ -1095,12 +1288,13 @@ test(
 			assert.deepEqual(
 				manager
 					.getBranch()
-					.filter((e) => e.customType === "notice-injected-after")
-					.map((e) => e.data),
+					.flatMap((e) =>
+						"customType" in e && e.customType === "notice-injected-after" ? ["data" in e ? e.data : undefined] : [],
+					),
 				["fixture_bridge", "read"],
 			);
 			assert.equal(state.sends.length, 1, "no duplicate follow-up after batch two");
-			assert.deepEqual(state.steers, [{ id: state.sends[0].runId, text: "same observation" }]);
+			assert.deepEqual(state.steers, [{ id: required(state.sends[0]).runId, text: "same observation" }]);
 			assert.deepEqual(state.cancelled, []);
 		});
 	},
@@ -1111,9 +1305,9 @@ test(
 	{ timeout: 60000 },
 	async (t) => {
 		await concurrentFixture(t, async ({ create }) => {
-			const entered = Promise.withResolvers(),
-				answer = Promise.withResolvers(),
-				oldRunWait = Promise.withResolvers();
+			const entered = deferred(),
+				answer = deferred(),
+				oldRunWait = deferred();
 			const owner = await create("steer-after-result", {
 				tool: async () => {
 					entered.resolve();
@@ -1134,7 +1328,7 @@ test(
 			try {
 				await entered.promise;
 				state.waitOutputByCwd.delete(owner.cwd); // The old run's wait() is already deferred; the next run's is not.
-				const old = state.sends.at(-1);
+				const old = lastSend();
 				await owner.session.steer("STEER_AFTER_RESULT");
 				answer.resolve();
 				await running;
@@ -1143,20 +1337,21 @@ test(
 				assert.ok(state.cancelled.includes(old.runId), "the new input cancels the still-running SDK run");
 				assert.ok(state.disposed.includes(old.agentId), "cancellation abandons the old pooled agent");
 				assert.equal(state.sends.length, before.sends + 2);
-				const next = state.sends.at(-1);
+				const next = lastSend();
 				assert.notEqual(next.agentId, old.agentId);
 				assert.equal([...next.message.text.matchAll(/(?:^|\n)User: ([^\n]*)/g)].at(-1)?.[1], "STEER_AFTER_RESULT");
-				const messages = SessionManager.open(owner.manager.getSessionFile())
+				const messages = SessionManager.open(sessionFile(owner.manager))
 					.getBranch()
-					.filter((e) => e.type === "message" && e.message.role !== "system")
-					.map((e) => e.message);
+					.flatMap((e) => (e.type === "message" && e.message.role !== "system" ? [e.message] : []));
 				assert.deepEqual(
 					messages.map((m) => (m.role === "toolResult" ? `toolResult:${m.toolName}` : m.role)),
 					["user", "assistant", "toolResult:fixture_bridge", "user", "assistant"],
 					"the old run's queued read replay never reaches Pi",
 				);
-				assert.match(JSON.stringify(messages[3].content), /STEER_AFTER_RESULT/);
-				const reply = messages.at(-1);
+				const steering = required(messages[3]);
+				assert.ok("content" in steering);
+				assert.match(JSON.stringify(steering.content), /STEER_AFTER_RESULT/);
+				const reply = finalAssistant(messages);
 				assert.equal(reply.stopReason, "stop", reply.errorMessage);
 				assert.deepEqual(
 					reply.content.filter((b) => b.type === "text").map((b) => b.text),
@@ -1185,17 +1380,12 @@ for (const operation of ["compact", "tree", "bugreport"]) {
 				);
 				const a = await create("A", { flags: { "cursor-mode": "plan" } });
 				await a.session.prompt("first A");
-				assert.deepEqual(
-					Object.keys(state.created.find((agent) => agent.agentId === state.sends.at(-1).agentId).options.agents),
-					["reviewer"],
-				);
-				const branchTarget = a.manager
-					.getEntries()
-					.find((entry) => entry.type === "message" && entry.message.role === "user").id;
+				assert.deepEqual(Object.keys(required(createdAgent(lastSend().agentId).options.agents)), ["reviewer"]);
+				const branchTarget = firstUserId(a.manager.getEntries());
 				await a.session.prompt("second A");
 				const b = await create("B");
 				await b.session.prompt("B idle");
-				const beforeB = await readFile(b.manager.getSessionFile(), "utf8");
+				const beforeB = await readFile(sessionFile(b.manager), "utf8");
 				const before = state.sends.length;
 				const storesBefore = state.stores.length;
 				const derivationsBefore = state.defaultRootCwds.length;
@@ -1226,8 +1416,8 @@ for (const operation of ["compact", "tree", "bugreport"]) {
 				}
 				assert.ok(state.sends.length > before, "real host issued a direct auxiliary stream");
 				for (const send of state.sends.slice(before)) {
-					const agent = state.created.find((entry) => entry.agentId === send.agentId);
-					assert.equal(agent.options.local.cwd, a.cwd);
+					const agent = createdAgent(send.agentId);
+					assert.equal(agent.options.local?.cwd, a.cwd);
 					if (operation !== "bugreport") {
 						assertIsolatedSummary(agent, send);
 					} else {
@@ -1236,7 +1426,7 @@ for (const operation of ["compact", "tree", "bugreport"]) {
 							"plan",
 							"no public bug-report purpose hook: ordinary capabilities stay intact",
 						);
-						assert.deepEqual(Object.keys(agent.options.agents), ["reviewer"]);
+						assert.deepEqual(Object.keys(required(agent.options.agents)), ["reviewer"]);
 					}
 				}
 				if (operation !== "bugreport") {
@@ -1267,27 +1457,26 @@ for (const operation of ["compact", "tree", "bugreport"]) {
 					);
 					await assertSummaryStoresRemoved(summaryStores);
 				}
-				assert.equal(await readFile(b.manager.getSessionFile(), "utf8"), beforeB);
+				assert.equal(await readFile(sessionFile(b.manager), "utf8"), beforeB);
 				const metadataPaths = (await readdir(a.cwd, { recursive: true })).filter((path) =>
 					path.endsWith("metadata.json"),
 				);
 				assert.ok(metadataPaths.length > 0);
 				for (const path of metadataPaths) {
-					const metadata = JSON.parse(await readFile(join(a.cwd, path), "utf8"));
-					assert.equal(metadata.sessionFile, a.manager.getSessionFile());
+					const metadata = record(JSON.parse(await readFile(join(a.cwd, path), "utf8")));
+					assert.equal(metadata.sessionFile, sessionFile(a.manager));
 				}
 				assert.ok(
-					a.manager
-						.getEntries()
-						.filter((entry) => entry.type === "custom" && entry.customType === "cursor-sdk-agent-lineage")
-						.every((entry) => entry.data.scopeKey === a.manager.getSessionFile()),
+					customData(a.manager.getEntries(), "cursor-sdk-agent-lineage").every(
+						(entry) => entry.scopeKey === sessionFile(a.manager),
+					),
 				);
 				await a.session.prompt("A resumes after auxiliary");
-				const resumed = state.created.find((entry) => entry.agentId === state.sends.at(-1).agentId);
-				assert.equal(resumed.options.local.cwd, a.cwd);
+				const resumed = createdAgent(lastSend().agentId);
+				assert.equal(resumed.options.local?.cwd, a.cwd);
 				assert.equal(resumed.options.mode, "plan");
 				assert.ok(resumed.options.mcpServers?.pi_tools, "ordinary bridge restored after summary");
-				assert.deepEqual(Object.keys(resumed.options.agents), ["reviewer"]);
+				assert.deepEqual(Object.keys(required(resumed.options.agents)), ["reviewer"]);
 				await retainNativeEvidence(`auxiliary-${operation}`, a.manager, a.cwd);
 			});
 		},
@@ -1301,13 +1490,13 @@ test(
 		await concurrentFixture(t, async ({ create }) => {
 			const parent = await create("parent");
 			await parent.session.prompt("parent alive");
-			const parentAgent = state.sends.at(-1).agentId;
+			const parentAgent = lastSend().agentId;
 			const child = await create("unstarted", { bind: false });
 			await child.session.reload();
 			assert.equal(state.disposed.includes(parentAgent), false);
 			await parent.session.prompt("parent still alive");
-			assert.equal(state.sends.at(-1).agentId, parentAgent);
-			assert.equal(parent.session.messages.at(-1).stopReason, "stop");
+			assert.equal(lastSend().agentId, parentAgent);
+			assertStopped(parent.session);
 		});
 	},
 );
@@ -1324,8 +1513,8 @@ for (const failure of ["cancel", "error"]) {
 				await a.session.prompt("A second");
 				const b = await create("failure-B");
 				await b.session.prompt("B stays live");
-				const bAgent = state.sends.at(-1).agentId;
-				const beforeB = await readFile(b.manager.getSessionFile(), "utf8");
+				const bAgent = lastSend().agentId;
+				const beforeB = await readFile(sessionFile(b.manager), "utf8");
 				if (failure === "cancel") {
 					state.heldCwds.add(a.cwd);
 				} else {
@@ -1343,30 +1532,24 @@ for (const failure of ["cancel", "error"]) {
 				}
 				await observed;
 				for (const send of state.sends.slice(before)) {
-					assertIsolatedSummary(
-						state.created.find((e) => e.agentId === send.agentId),
-						send,
-					);
+					assertIsolatedSummary(createdAgent(send.agentId), send);
 				}
 				await assertSummaryStoresRemoved(state.stores.slice(storesBefore));
 				state.heldCwds.delete(a.cwd);
 				assert.equal(state.disposed.includes(bAgent), false);
-				assert.equal(await readFile(b.manager.getSessionFile(), "utf8"), beforeB);
+				assert.equal(await readFile(sessionFile(b.manager), "utf8"), beforeB);
 				await a.session.prompt("A resumes after failed compact");
-				assert.equal(a.session.messages.at(-1).stopReason, "stop");
+				assertStopped(a.session);
 				assert.ok(
-					state.created.find((e) => e.agentId === state.sends.at(-1).agentId).options.mcpServers?.pi_tools,
+					createdAgent(lastSend().agentId).options.mcpServers?.pi_tools,
 					"ordinary bridge remains available after failed/cancelled summary",
 				);
-				const resume = a.manager
-					.getEntries()
-					.filter((entry) => entry.type === "custom" && entry.customType === "cursor-sdk-agent-resume")
-					.at(-1);
+				const resume = customData(a.manager.getEntries(), "cursor-sdk-agent-resume").at(-1);
 				assert.ok(resume, "ordinary turn persists its own resume after unsuccessful compaction");
-				assert.equal(resume.data.scopeKey, a.manager.getSessionFile());
-				assert.equal(resume.data.agentId, state.sends.at(-1).agentId);
+				assert.equal(resume.scopeKey, sessionFile(a.manager));
+				assert.equal(resume.agentId, lastSend().agentId);
 				await b.session.prompt("B unchanged pool");
-				assert.equal(state.sends.at(-1).agentId, bAgent);
+				assert.equal(lastSend().agentId, bAgent);
 				await retainNativeEvidence(`summary-${failure}`, a.manager, a.cwd);
 			});
 		},
@@ -1387,6 +1570,10 @@ for (const scenario of [
 			await concurrentFixture(t, async ({ root, create }) => {
 				const cwd = join(root, "floor-owner");
 				const manager = SessionManager.create(cwd, join(root, "sessions"));
+				/**
+				 * @param {number} tokens
+				 * @returns {AssistantMessage}
+				 */
 				const measured = (tokens, timestamp = Date.now()) => ({
 					role: "assistant",
 					content: [{ type: "text", text: "historical answer" }],
@@ -1414,7 +1601,7 @@ for (const scenario of [
 				if (["retained clock skew", "equal checkpoint clock"].includes(scenario)) {
 					const checkpoint = manager.appendCompaction("short native checkpoint", retained, 100000);
 					if (scenario === "equal checkpoint clock") {
-						manager.appendMessage(measured(1234, Date.parse(manager.getEntry(checkpoint).timestamp)));
+						manager.appendMessage(measured(1234, Date.parse(required(manager.getEntry(checkpoint)).timestamp)));
 					}
 				}
 				if (scenario === "quoted wrapper") {
@@ -1435,11 +1622,9 @@ for (const scenario of [
 					afterExtensions.push(transform);
 				}
 				const owner = await create("floor-owner", { manager, afterExtensions });
-				state.usageByCwd.set(owner.cwd, { raw: undefined });
+				state.usageByCwd.set(owner.cwd, {});
 				await owner.session.prompt("short new request");
-				const answer = owner.manager
-					.getEntries()
-					.findLast((e) => e.type === "message" && e.message.role === "assistant").message;
+				const answer = lastAssistantEntry(owner.manager.getEntries());
 				assert.equal(answer.stopReason, "stop", answer.errorMessage);
 				assert.equal(
 					answer.usage.input + answer.usage.output + answer.usage.cacheRead + answer.usage.cacheWrite,
@@ -1466,10 +1651,14 @@ for (const scenario of [
 	);
 }
 
+/**
+ * @param {typeof state.created[number]} agent
+ * @param {typeof state.sends[number]} send
+ */
 function assertIsolatedSummary(agent, send) {
 	assert.deepEqual(agent.options.tools, [], "summary disables SDK tools, not just Pi declarations");
 	assert.equal(agent.options.mode, "agent");
-	assert.deepEqual(agent.options.local.settingSources, []);
+	assert.deepEqual(agent.options.local?.settingSources, []);
 	assert.equal(agent.options.mcpServers, undefined);
 	assert.equal(agent.options.agents, undefined, "summary has no configured native delegates");
 	assert.equal(send.mode, "agent");
@@ -1477,10 +1666,12 @@ function assertIsolatedSummary(agent, send) {
 	assert.ok(state.disposed.includes(agent.agentId), "summary agent disposed before native operation completes");
 }
 
+/** @param {typeof state.stores} stores */
 async function assertSummaryStoresRemoved(stores) {
 	assert.ok(stores.length > 0, "summary opens its own store");
 	for (const store of stores) {
 		assert.equal(store.disposed, true);
+		assert.ok(store.stateRoot !== undefined);
 		await assert.rejects(
 			readdir(store.stateRoot),
 			{ code: "ENOENT" },
@@ -1498,6 +1689,7 @@ for (const pressure of [false, true]) {
 				const owner = await create(`occupancy-${pressure}`, {
 					compaction: { enabled: true, reserveTokens: 16384, keepRecentTokens: 1 },
 				});
+				assert.ok(owner.session.model);
 				await owner.session.setModel({ ...owner.session.model, contextWindow: 128000 });
 				// SDK turn-ended input includes cache. Public AgentUsage categories are
 				// disjoint cumulative spend, not the current prompt's occupancy.
@@ -1514,18 +1706,26 @@ for (const pressure of [false, true]) {
 				for (let index = 0; index < (pressure ? 1 : 3); index++) {
 					await owner.session.prompt(`short occupancy turn ${index}`);
 				}
-				const persisted = (await readFile(owner.manager.getSessionFile(), "utf8"))
-					.trim()
-					.split("\n")
-					.map((line) => JSON.parse(line));
+				const persisted = await readJsonLines(sessionFile(owner.manager));
 				const compactions = persisted.filter((e) => e.type === "compaction");
 				const ordinary = persisted
-					.filter((e) => e.type === "message" && e.message.role === "assistant")
-					.map((e) => e.message);
+					.filter((e) => e.type === "message")
+					.map((e) => record(e.message))
+					.filter((message) => message.role === "assistant");
 				assert.equal(ordinary.length, pressure ? 1 : 3);
 				for (const message of ordinary) {
-					assert.equal(message.stopReason, "stop", message.errorMessage);
-					const usage = message.usage;
+					assert.equal(
+						message.stopReason,
+						"stop",
+						typeof message.errorMessage === "string" ? message.errorMessage : undefined,
+					);
+					const usage = record(message.usage);
+					assert.ok(
+						typeof usage.input === "number" &&
+							typeof usage.output === "number" &&
+							typeof usage.cacheRead === "number" &&
+							typeof usage.cacheWrite === "number",
+					);
 					assert.equal(usage.input + usage.output + usage.cacheRead + usage.cacheWrite, usage.totalTokens);
 					assert.equal(usage.totalTokens, pressure ? 125006 : 31);
 				}
@@ -1535,67 +1735,72 @@ for (const pressure of [false, true]) {
 					"native scheduler honors current occupancy, not agent spend",
 				);
 				if (!pressure) {
-					const records = persisted
+					const facts = persisted
 						.filter((e) => e.type === "custom" && e.customType === "pi-cursor-sdk:usage-v1")
-						.map((e) => e.data);
-					const starts = records.filter((record) => record.kind === "start" && record.data.purpose === "normal");
+						.map((e) => record(e.data));
+					const starts = facts.filter((fact) => fact.kind === "start" && record(fact.data).purpose === "normal");
 					assert.equal(starts.length, 3, "each native ordinary send has its own durable origin");
-					const ordinaryTurns = new Set(starts.map((record) => record.turnId));
-					for (const record of records.filter((record) => ordinaryTurns.has(record.turnId))) {
-						assert.equal(record.origin.sessionFile, owner.manager.getSessionFile());
-						assert.equal(record.origin.sessionId, owner.manager.getSessionId());
-						const claim = persisted.find((entry) => entry.id === record.origin.anchorId);
+					const ordinaryTurns = new Set(starts.map((fact) => fact.turnId));
+					for (const fact of facts.filter((candidate) => ordinaryTurns.has(candidate.turnId))) {
+						const origin = record(fact.origin);
+						assert.equal(origin.sessionFile, sessionFile(owner.manager));
+						assert.equal(origin.sessionId, owner.manager.getSessionId());
+						const claim = required(persisted.find((entry) => entry.id === origin.anchorId));
 						assert.equal(claim.customType, "pi-cursor-sdk:usage-origin-v1");
 						assert.equal(
-							claim.data.turnId,
-							record.turnId,
+							record(claim.data).turnId,
+							fact.turnId,
 							"usage is anchored to its actual native claim, not the latest mutable leaf",
 						);
 					}
-					const raw = records.filter((record) => record.kind === "raw" && ordinaryTurns.has(record.turnId));
+					const raw = facts.filter((fact) => fact.kind === "raw" && ordinaryTurns.has(fact.turnId));
 					assert.equal(raw.length, 3);
 					assert.ok(
-						raw.every(
-							(record) =>
-								record.reported.inputTokens === 25 &&
-								record.reported.totalTokens === 36 &&
-								record.corrected.inputTokens === 20 &&
-								record.corrected.totalTokens === 31,
-						),
+						raw.every((fact) => {
+							const reported = record(fact.reported);
+							const corrected = record(fact.corrected);
+							return (
+								reported.inputTokens === 25 &&
+								reported.totalTokens === 36 &&
+								corrected.inputTokens === 20 &&
+								corrected.totalTokens === 31
+							);
+						}),
 						"raw SDK telemetry and corrected context partition remain separately persisted",
 					);
-					const bills = records.filter((record) => record.kind === "billing" && ordinaryTurns.has(record.turnId));
+					const bills = facts
+						.filter((fact) => fact.kind === "billing" && ordinaryTurns.has(fact.turnId))
+						.map((fact) => record(fact.observation));
 					assert.equal(bills.length, 3);
-					assert.equal(bills.at(-1).observation.status, "observed-pending-settlement");
+					const bill = required(bills.at(-1));
+					assert.equal(bill.status, "observed-pending-settlement");
 					assert.equal(
-						bills.at(-1).observation.usage.totalTokens,
+						record(bill.usage).totalTokens,
 						900120,
 						"complete cumulative bills survive outside native occupancy",
 					);
 					assert.deepEqual(
-						bills.map((record) => record.observation.upsertRuns.length),
+						bills.map((observation) => records(observation.upsertRuns).length),
 						[1, 1, 1],
 						"each compact revision persists only its new billing UUID, not the full history",
 					);
-					assert.ok(bills.every((record) => record.observation.deletedRunIds.length === 0));
+					assert.ok(
+						bills.every(
+							(observation) => Array.isArray(observation.deletedRunIds) && observation.deletedRunIds.length === 0,
+						),
+					);
 					const result = await owner.session.compact();
 					assert.match(result.summary, /OFFLINE_CURSOR_DONE/);
-					const reopened = SessionManager.open(owner.manager.getSessionFile());
+					const reopened = SessionManager.open(sessionFile(owner.manager));
 					assert.equal(
 						reopened.getEntries().filter((e) => e.type === "compaction").length,
 						1,
 						"manual compaction remains persisted and functional",
 					);
 					assert.equal(
-						reopened
-							.getEntries()
-							.filter(
-								(e) =>
-									e.type === "custom" &&
-									e.customType === "pi-cursor-sdk:usage-v1" &&
-									e.data.kind === "raw" &&
-									ordinaryTurns.has(e.data.turnId),
-							).length,
+						customData(reopened.getEntries(), "pi-cursor-sdk:usage-v1").filter(
+							(data) => data.kind === "raw" && ordinaryTurns.has(data.turnId),
+						).length,
 						3,
 						"ordinary origin/raw facts survive native compaction and reopen",
 					);
@@ -1605,3 +1810,5 @@ for (const pressure of [false, true]) {
 		},
 	);
 }
+
+await Promise.all(pending);

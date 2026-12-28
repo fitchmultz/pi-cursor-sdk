@@ -4,11 +4,13 @@ import { dirname, join } from "node:path";
 import { getShellConfig } from "@earendil-works/pi-coding-agent";
 import { expect, it, vi } from "vitest";
 import { applyPiShellToCursorProcess } from "../src/cursor-shell-env.js";
-import { installedCursorModules } from "./helpers/cursor-sdk-installed-modules.js";
+import { installedCursorModules, requireFunction, requireRecord } from "./helpers/cursor-sdk-installed-modules.js";
 
 it("keeps Cursor's Windows shell when Pi finds Git Bash outside PATH", async () => {
 	const modules = await installedCursorModules();
-	const { G6: pickShell, Fn: createExecutor } = modules("../shell-exec/dist/api/index.js");
+	const shellApi = modules("../shell-exec/dist/api/index.js");
+	const pickShell = requireFunction(shellApi.G6);
+	const createExecutor = requireFunction(shellApi.Fn);
 	const root = mkdtempSync(join(tmpdir(), "cursor-shell-"));
 	try {
 		const programFiles = join(root, "Program Files");
@@ -25,7 +27,11 @@ it("keeps Cursor's Windows shell when Pi finds Git Bash outside PATH", async () 
 		// SHELL selects Bash, but the SDK then looks up its executable independently.
 		vi.stubEnv("SHELL", bash);
 		expect(pickShell()).toBe("bash");
-		await expect(createExecutor().getCwd()).rejects.toThrow("Can't find Bash");
+		const executor = requireRecord(createExecutor());
+		if (typeof executor.getCwd !== "function") {
+			throw new Error("Expected executor.getCwd to be a function");
+		}
+		await expect(Promise.resolve(Reflect.apply(executor.getCwd, executor, []))).rejects.toThrow("Can't find Bash");
 
 		vi.stubEnv("SHELL", undefined);
 		applyPiShellToCursorProcess(undefined);

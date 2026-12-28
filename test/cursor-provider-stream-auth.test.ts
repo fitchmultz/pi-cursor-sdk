@@ -1,4 +1,4 @@
-import { AuthenticationError } from "@cursor/sdk";
+import { AuthenticationError, type Run, type RunResult, type SDKAgent } from "@cursor/sdk";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { Type } from "typebox";
 import {
@@ -24,16 +24,14 @@ import { writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const emitProcessEvent = (event: string | symbol, ...args: unknown[]): boolean =>
-	(process.emit as (event: string | symbol, ...args: unknown[]) => boolean).call(process, event, ...args);
-
 // Synthetic auth input with a normalized frame from the retained .35 transport capture.
 function makeUnauthenticatedConnectError(): Error & { rawMessage: string; code: number; metadata: Headers } {
-	const error = new Error("[unauthenticated] Error") as Error & { rawMessage: string; code: number; metadata: Headers };
-	error.name = "ConnectError";
-	error.rawMessage = "Error";
-	error.code = 16;
-	error.metadata = new Headers({ authorization: "Bearer secret-key" });
+	const error = Object.assign(new Error("[unauthenticated] Error"), {
+		name: "ConnectError",
+		rawMessage: "Error",
+		code: 16,
+		metadata: new Headers({ authorization: "Bearer secret-key" }),
+	});
 	error.stack =
 		"ConnectError: [unauthenticated] Error\n" +
 		"    at file:///repo/node_modules/@connectrpc/connect/dist/esm/protocol-connect/error-json.js:53:19\n" +
@@ -61,8 +59,8 @@ describe("streamCursor auth and abort", () => {
 
 	it("aborts after agent creation without sending a prompt when already cancelled", async () => {
 		const controller = new AbortController();
-		const mockDispose = vi.fn().mockResolvedValue(undefined);
-		const mockSend = vi.fn();
+		const mockDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const mockSend = vi.fn<SDKAgent["send"]>();
 		mockedCreate.mockImplementation(async () => {
 			controller.abort();
 			return asMockSdkAgent({
@@ -116,18 +114,20 @@ describe("streamCursor auth and abort", () => {
 			const originalKey = process.env.CURSOR_API_KEY;
 			process.env.CURSOR_API_KEY = "env-key-123";
 			try {
-				const mockSend = vi.fn().mockResolvedValue({
-					id: "run-1",
-					agentId: "agent-1",
-					status: "finished",
-					wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-					cancel: vi.fn(),
-					supports: () => true,
-					unsupportedReason: () => undefined,
-				});
+				const mockSend = vi.fn<() => Promise<Run>>().mockResolvedValue(
+					asMockCursorRun({
+						id: "run-1",
+						agentId: "agent-1",
+						status: "finished",
+						wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished" }),
+						cancel: vi.fn<() => Promise<void>>(),
+						supports: () => true,
+						unsupportedReason: () => undefined,
+					}),
+				);
 				mockCreatedAgent({
 					send: mockSend,
-					[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+					[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 				});
 
 				const stream = streamCursor(makeModel(), makeContext(), { apiKey: placeholder });
@@ -205,12 +205,12 @@ describe("streamCursor auth and abort", () => {
 	});
 
 	it("labels unauthenticated ConnectError from run.wait as an auth failure", async () => {
-		const mockSend = vi.fn().mockResolvedValue(
+		const mockSend = vi.fn<() => Promise<Run>>().mockResolvedValue(
 			asMockCursorRun({
 				id: "run-auth-expired",
 				agentId: "agent-1",
 				status: "running",
-				wait: vi.fn().mockRejectedValue(makeUnauthenticatedConnectError()),
+				wait: vi.fn<() => Promise<RunResult>>().mockRejectedValue(makeUnauthenticatedConnectError()),
 			}),
 		);
 		mockCreatedAgent({ send: mockSend });
@@ -232,13 +232,14 @@ describe("streamCursor auth and abort", () => {
 			processListenerCalled = true;
 		};
 		process.once("uncaughtException", processListener);
-		const mockSend = vi.fn().mockResolvedValue(
+		const mockSend = vi.fn<() => Promise<Run>>().mockResolvedValue(
 			asMockCursorRun({
 				id: "run-auth-expired",
 				agentId: "agent-1",
 				status: "running",
-				wait: vi.fn().mockImplementation(async () => {
-					emitProcessEvent("uncaughtException", connectError, "uncaughtException");
+				wait: vi.fn<() => Promise<RunResult>>().mockImplementation(async () => {
+					const processEvents: NodeJS.EventEmitter = process;
+					processEvents.emit("uncaughtException", connectError, "uncaughtException");
 					throw connectError;
 				}),
 			}),
@@ -282,7 +283,7 @@ describe("streamCursor auth and abort", () => {
 		});
 
 		const controller = new AbortController();
-		const mockSend = vi.fn().mockImplementation(
+		const mockSend = vi.fn<() => Promise<Run>>().mockImplementation(
 			async () =>
 				new Promise<never>(() => {
 					// Intentionally never resolves so a send after abort would hang the test.
@@ -318,7 +319,7 @@ describe("streamCursor auth and abort", () => {
 		"treats caller abort during pending wait as cancelled when SDK resolves $sdkStatus",
 		async ({ sdkStatus, sdkResult }) => {
 			const controller = new AbortController();
-			const cancel = vi.fn().mockResolvedValue(undefined);
+			const cancel = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 			let waitStarted!: () => void;
 			const waiting = new Promise<void>((resolve) => {
 				waitStarted = resolve;
@@ -327,12 +328,12 @@ describe("streamCursor auth and abort", () => {
 			const waitPromise = new Promise<{ id: string; status: typeof sdkStatus; result?: string }>((resolve) => {
 				resolveWait = resolve;
 			});
-			const mockSend = vi.fn().mockResolvedValue(
+			const mockSend = vi.fn<() => Promise<Run>>().mockResolvedValue(
 				asMockCursorRun({
 					id: "run-1",
 					agentId: "agent-1",
 					status: "running",
-					wait: vi.fn(() => {
+					wait: vi.fn<() => Promise<RunResult>>(() => {
 						waitStarted();
 						return waitPromise;
 					}),
@@ -341,7 +342,7 @@ describe("streamCursor auth and abort", () => {
 			);
 			mockCreatedAgent({
 				send: mockSend,
-				[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+				[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 			});
 
 			const stream = streamCursor(makeModel(), makeContext(), {
@@ -364,10 +365,10 @@ describe("streamCursor auth and abort", () => {
 	it("removes abort listener when agent.send throws after listener registration", async () => {
 		const controller = new AbortController();
 		const removeListenerSpy = vi.spyOn(AbortSignal.prototype, "removeEventListener");
-		const mockSend = vi.fn().mockRejectedValue(new Error("send failed"));
+		const mockSend = vi.fn<() => Promise<Run>>().mockRejectedValue(new Error("send failed"));
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const stream = streamCursor(makeModel(), makeContext(), {
@@ -383,14 +384,16 @@ describe("streamCursor auth and abort", () => {
 
 	it("ends the abort registration with a completed direct turn", async () => {
 		const controller = new AbortController();
-		const cancel = vi.fn().mockResolvedValue(undefined);
+		const cancel = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 		mockCreatedAgent({
-			send: vi.fn().mockResolvedValue(
+			send: vi.fn<() => Promise<Run>>().mockResolvedValue(
 				asMockCursorRun({
 					id: "run-1",
 					agentId: "agent-1",
 					status: "finished",
-					wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
+					wait: vi
+						.fn<() => Promise<RunResult>>()
+						.mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
 					cancel,
 				}),
 			),
@@ -402,7 +405,9 @@ describe("streamCursor auth and abort", () => {
 		expect(hasEventType(events, "done")).toBe(true);
 
 		// Pi reuses one signal across an agent run, so a later task's abort must not reach this finished SDK run.
-		await new Promise((resolve) => setImmediate(resolve));
+		await new Promise<void>((resolve) => {
+			setImmediate(resolve);
+		});
 		controller.abort();
 		expect(cancel).not.toHaveBeenCalled();
 	});

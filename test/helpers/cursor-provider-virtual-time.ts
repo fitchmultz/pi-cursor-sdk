@@ -40,7 +40,7 @@ export function installCursorProviderVirtualTime(): void {
 				controller.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
 			}, delay);
 			queueMicrotask(() => {
-				void (async () => {
+				(async () => {
 					while (vi.isFakeTimers() && !controller.signal.aborted) {
 						const observed = compositeByTimeoutSignal.get(controller.signal) ?? controller.signal;
 						if (observed.aborted || getEventListeners(observed, "abort").length === 0) {
@@ -51,7 +51,9 @@ export function installCursorProviderVirtualTime(): void {
 					if (vi.isFakeTimers() && !controller.signal.aborted) {
 						clearTimeout(timer);
 					}
-				})();
+				})().catch((error: unknown) => {
+					controller.abort(error);
+				});
 			});
 			return controller.signal;
 		});

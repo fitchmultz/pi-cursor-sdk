@@ -109,19 +109,19 @@ export function limitItems<T>(items: T[], options: TranscriptOptions = {}): { it
 
 export function joinSections(header: string, body?: string): string {
 	const trimmedBody = body?.trimEnd();
-	return trimmedBody ? `${header}\n\n${trimmedBody}\n` : `${header}\n`;
+	return trimmedBody !== undefined && trimmedBody.length > 0 ? `${header}\n\n${trimmedBody}\n` : `${header}\n`;
 }
 
 export function formatError(error: unknown): string {
 	const text = stringifyUnknown(error).trim();
-	return text ? `Error: ${text}` : "Error";
+	return text.length > 0 ? `Error: ${text}` : "Error";
 }
 
 export function formatDisplayPath(path: string, cwd = process.cwd()): string {
 	let displayPath = path.trim();
 	if (isAbsolute(displayPath)) {
 		const relativePath = relative(cwd, displayPath);
-		if (!relativePath) {
+		if (relativePath.length === 0) {
 			return ".";
 		}
 		if (!relativePath.startsWith("..") && !isAbsolute(relativePath)) {
@@ -144,11 +144,16 @@ export function formatDiffHeaderLine(line: string, options: TranscriptOptions): 
 		return line;
 	}
 	const [, marker, prefix, rawPath] = match;
-	if (!rawPath || (!prefix && rawPath !== "/dev/null")) {
+	if (
+		marker === undefined ||
+		rawPath === undefined ||
+		rawPath.length === 0 ||
+		((prefix === undefined || prefix.length === 0) && rawPath !== "/dev/null")
+	) {
 		return line;
 	}
 	const displayPath = formatDiffPath(rawPath, options.cwd);
-	return `${marker} ${prefix}${displayPath}`;
+	return `${marker} ${prefix ?? ""}${displayPath}`;
 }
 
 export function formatDiffString(diff: string | undefined, options: TranscriptOptions): string | undefined {
@@ -229,13 +234,13 @@ export function formatPathArg(
 	key = "path",
 ): string | undefined {
 	const path = args[key];
-	return typeof path === "string" && path.trim() ? formatDisplayPath(path, options.cwd) : undefined;
+	return typeof path === "string" && path.trim().length > 0 ? formatDisplayPath(path, options.cwd) : undefined;
 }
 
 export function firstNonEmptyLine(text: string): string | undefined {
 	return text
 		.split("\n")
-		.find((line) => line.trim())
+		.find((line) => line.trim().length > 0)
 		?.trim();
 }
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
+/** @import { ChildProcess } from "node:child_process" */
 /**
  * RPC steering smoke: queue steer after a native-replay tool-use turn completes execution.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { EventEmitter } from "node:events";
 import { accessSync, chmodSync, constants, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
@@ -23,6 +23,22 @@ import { scrubSensitiveText } from "../shared/cursor-sensitive-text.mjs";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const DEBUG_ENV_NAMES = CURSOR_SDK_EVENT_DEBUG_ENV_NAMES;
 const DEFAULT_CHILD_CLOSE_TIMEOUT_MS = 30_000;
+
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+function isRecord(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * @param {unknown} error
+ * @returns {Error}
+ */
+function toError(error) {
+	return error instanceof Error ? error : new Error(String(error));
+}
 
 function printHelp() {
 	console.log(`RPC steering smoke for pi-cursor-sdk live runs.
@@ -49,45 +65,70 @@ Notes:
   - Prints a single JSON result line on success; errors go to stderr.`);
 }
 
+/**
+ * @param {string} message
+ * @returns {never}
+ */
 function fail(message) {
 	throw new Error(message);
 }
 
+/**
+ * @param {string} text
+ * @returns {string}
+ */
 function scrubForReport(text) {
 	let scrubbed = scrubSensitiveText(text);
 	for (const secret of apiKeySecretsFromProcess()) {
-		if (secret) {
+		if (secret !== undefined && secret !== "") {
 			scrubbed = scrubSensitiveText(scrubbed, secret);
 		}
 	}
 	return scrubbed;
 }
 
+/**
+ * @param {string} stdout
+ * @param {string} stderr
+ * @returns {string}
+ */
 function smokeOutputTail(stdout, stderr) {
 	return `stdoutTail=${scrubForReport(stdout.slice(-2000))}\nstderrTail=${scrubForReport(stderr.slice(-2000))}`;
 }
 
+/**
+ * @param {ChildProcess} child
+ * @param {number} timeoutMs
+ * @param {() => string} [outputSummary]
+ * @returns {Promise<number>}
+ */
 async function waitForChildCloseWithTimeout(child, timeoutMs, outputSummary = () => "") {
+	/** @type {NodeJS.Timeout | undefined} */
 	let timeout;
 	try {
-		return await Promise.race([
-			waitForChildClose(child),
-			new Promise((_, reject) => {
-				timeout = setTimeout(() => {
-					const summary = outputSummary();
-					reject(
-						new Error(
-							`pi did not exit and close its output within ${timeoutMs}ms after agent_settled${summary ? `\n${summary}` : ""}`,
-						),
-					);
-				}, timeoutMs);
-			}),
-		]);
+		/** @type {Promise<never>} */
+		const deadline = new Promise((_resolve, reject) => {
+			timeout = setTimeout(() => {
+				const summary = outputSummary();
+				reject(
+					new Error(
+						`pi did not exit and close its output within ${timeoutMs}ms after agent_settled${summary !== "" ? `\n${summary}` : ""}`,
+					),
+				);
+			}, timeoutMs);
+		});
+		return await Promise.race([waitForChildClose(child), deadline]);
 	} finally {
-		clearTimeout(timeout);
+		if (timeout !== undefined) {
+			clearTimeout(timeout);
+		}
 	}
 }
 
+/**
+ * @param {string} path
+ * @returns {boolean}
+ */
 function isExecutable(path) {
 	try {
 		accessSync(path, constants.X_OK);
@@ -97,8 +138,13 @@ function isExecutable(path) {
 	}
 }
 
+/**
+ * @param {string} command
+ * @param {string} [envPath]
+ * @returns {string}
+ */
 function resolveCommand(command, envPath = process.env.PATH ?? "") {
-	if (!command.trim()) {
+	if (command.trim() === "") {
 		fail("empty command name");
 	}
 	if (command.includes("/")) {
@@ -109,7 +155,7 @@ function resolveCommand(command, envPath = process.env.PATH ?? "") {
 		return path;
 	}
 	for (const entry of envPath.split(delimiter)) {
-		if (!entry) {
+		if (entry === "") {
 			continue;
 		}
 		const candidate = resolve(entry, command);
@@ -120,61 +166,105 @@ function resolveCommand(command, envPath = process.env.PATH ?? "") {
 	fail(`${command} is required on PATH`);
 }
 
+/**
+ * @returns {string}
+ */
 function resolvePiBin() {
-	const path = process.env.PI_BIN?.trim() || resolveCommand("pi");
+	const configured = process.env.PI_BIN?.trim();
+	const path = configured !== undefined && configured !== "" ? configured : resolveCommand("pi");
 	if (!path.startsWith("/")) {
 		fail(`PI_BIN must be an absolute path when provided: ${path}`);
 	}
 	return path;
 }
 
+/**
+ * @param {readonly unknown[]} events
+ * @returns {string}
+ */
 function assistantText(events) {
-	return events
-		.filter((event) => event.type === "message_end" && event.message?.role === "assistant")
-		.map((event) =>
-			(event.message.content ?? [])
-				.filter((block) => block.type === "text")
-				.map((block) => block.text)
-				.join("\n"),
-		)
-		.join("\n");
+	/** @type {string[]} */
+	const messages = [];
+	for (const event of events) {
+		if (!isRecord(event) || event.type !== "message_end" || !isRecord(event.message)) {
+			continue;
+		}
+		if (event.message.role !== "assistant" || !Array.isArray(event.message.content)) {
+			continue;
+		}
+		/** @type {string[]} */
+		const parts = [];
+		for (const block of event.message.content) {
+			if (isRecord(block) && block.type === "text" && typeof block.text === "string") {
+				parts.push(block.text);
+			}
+		}
+		messages.push(parts.join("\n"));
+	}
+	return messages.join("\n");
 }
 
+/**
+ * @param {readonly unknown[]} events
+ * @returns {boolean}
+ */
 function hasToolUseTurn(events) {
 	return events.some(
 		(event) =>
-			event.type === "message_end" && event.message?.role === "assistant" && event.message?.stopReason === "toolUse",
+			isRecord(event) &&
+			event.type === "message_end" &&
+			isRecord(event.message) &&
+			event.message.role === "assistant" &&
+			event.message.stopReason === "toolUse",
 	);
 }
 
+/**
+ * @param {readonly unknown[]} events
+ * @returns {boolean}
+ */
 function hasToolExecutionEnd(events) {
-	return events.some((event) => event.type === "tool_execution_end");
+	return events.some((event) => isRecord(event) && event.type === "tool_execution_end");
 }
 
-// Polls pi's stdout until one smoke phase is reached. Once pi has exited and closed its output no more
-// events can arrive, so the phase fails with pi's exit instead of polling out the timeout.
+/**
+ * @typedef {{ code: number | null; signal: NodeJS.Signals | null }} ProcessExitState
+ */
+
+/**
+ * Polls pi's stdout until one smoke phase is reached. Once pi has exited and closed its output no more
+ * events can arrive, so the phase fails with pi's exit instead of polling out the timeout.
+ *
+ * @param {() => string} getStdout
+ * @param {(events: unknown[]) => boolean} predicate
+ * @param {{
+ *   phase: string;
+ *   getExit: () => ProcessExitState | undefined;
+ *   getError: () => Error | undefined;
+ *   getStderr: () => string;
+ *   timeoutMs?: number;
+ * }} options
+ * @returns {Promise<unknown[]>}
+ */
 function waitFor(getStdout, predicate, { phase, getExit, getError, getStderr, timeoutMs = 300_000 }) {
 	const start = Date.now();
-	return new Promise((resolve, reject) => {
+	return new Promise((resolvePromise, rejectPromise) => {
 		const tick = () => {
 			const events = parseJsonLines(getStdout());
 			const error = getError();
-			if (!error && predicate(events)) {
-				resolve(events);
+			if (error === undefined && predicate(events)) {
+				resolvePromise(events);
 				return;
 			}
 			const exit = getExit();
-			if (exit || error) {
-				const status = exit ? `exited (${describeProcessExit(exit.code, exit.signal)})` : "RPC failed";
-				reject(
-					new Error(
-						`pi ${status} before ${phase}${error ? `: ${error.message}` : ""}\n${smokeOutputTail(getStdout(), getStderr())}`,
-					),
-				);
+			if (exit !== undefined || error !== undefined) {
+				const status = exit !== undefined ? `exited (${describeProcessExit(exit.code, exit.signal)})` : "RPC failed";
+				const detail = error !== undefined ? `: ${error.message}` : "";
+				rejectPromise(new Error(`pi ${status} before ${phase}${detail}\n${smokeOutputTail(getStdout(), getStderr())}`));
 				return;
 			}
 			if (Date.now() - start > timeoutMs) {
-				reject(
+				rejectPromise(
 					new Error(
 						`timeout after ${timeoutMs}ms waiting for ${phase}\nassistantText=${assistantText(events)}\n${smokeOutputTail(getStdout(), getStderr())}`,
 					),
@@ -187,6 +277,11 @@ function waitFor(getStdout, predicate, { phase, getExit, getError, getStderr, ti
 	});
 }
 
+/**
+ * @param {Record<string, string | undefined>} [baseEnv]
+ * @param {string} [nodePath]
+ * @returns {Record<string, string | undefined>}
+ */
 function buildPiRpcEnv(baseEnv = process.env, nodePath = process.execPath) {
 	return buildCursorSmokeEnv({
 		baseEnv,
@@ -198,6 +293,11 @@ function buildPiRpcEnv(baseEnv = process.env, nodePath = process.execPath) {
 	});
 }
 
+/**
+ * @param {string} sessionDir
+ * @param {string} piBin
+ * @returns {Promise<{ ok: true; sessionDir: string; steerOk: true; steerChain: true }>}
+ */
 async function runPiRpcSmoke(sessionDir, piBin) {
 	const args = [
 		"--approve",
@@ -222,27 +322,40 @@ async function runPiRpcSmoke(sessionDir, piBin) {
 	let closed = false;
 	let stdout = "";
 	let stderr = "";
-	child.stdout.on("data", (chunk) => {
-		stdout += chunk.toString();
+	child.stdout.on("data", (/** @type {Buffer | string} */ chunk) => {
+		stdout += String(chunk);
 	});
-	child.stderr.on("data", (chunk) => {
-		stderr += chunk.toString();
+	child.stderr.on("data", (/** @type {Buffer | string} */ chunk) => {
+		stderr += String(chunk);
 	});
 	// Node emits close after pi exits and its stdio closes, so every output chunk has arrived by then.
+	/** @type {ProcessExitState | undefined} */
 	let piExit;
 	child.once("close", (code, signal) => {
 		piExit = { code, signal };
 	});
 	// A child can exit between the writable check and the OS accepting the write.
 	// Keep asynchronous spawn/write errors on the same failure and cleanup path.
+	/** @type {Error | undefined} */
 	let rpcError;
+	/**
+	 * @param {Error} error
+	 * @returns {void}
+	 */
 	const recordError = (error) => {
 		rpcError ??= error;
 	};
 	child.once("error", recordError);
 	child.stdin.on("error", recordError);
+	/**
+	 * @param {string} phase
+	 */
 	const phaseOptions = (phase) => ({ phase, getExit: () => piExit, getError: () => rpcError, getStderr: () => stderr });
 
+	/**
+	 * @param {Record<string, unknown>} obj
+	 * @returns {void}
+	 */
 	const send = (obj) => {
 		if (!child.stdin.writable) {
 			fail("pi stdin closed before smoke command could be sent");
@@ -278,7 +391,7 @@ async function runPiRpcSmoke(sessionDir, piBin) {
 				return (
 					text.includes("STEER_OK=yes") &&
 					text.includes("STEER_CHAIN=ok") &&
-					events.some((event) => event.type === "agent_settled")
+					events.some((event) => isRecord(event) && event.type === "agent_settled")
 				);
 			},
 			phaseOptions("agent_settled with STEER_OK=yes and STEER_CHAIN=ok"),
@@ -302,11 +415,11 @@ async function runPiRpcSmoke(sessionDir, piBin) {
 			smokeOutputTail(stdout, stderr),
 		);
 		closed = true;
-		if (rpcError) {
-			throw rpcError;
+		if (rpcError !== undefined) {
+			throw toError(rpcError);
 		}
 		if (exitCode !== 0) {
-			const status = child.signalCode ? `was killed by ${child.signalCode}` : `exited ${exitCode}`;
+			const status = child.signalCode !== null ? `was killed by ${child.signalCode}` : `exited ${exitCode}`;
 			fail(`pi ${status}\nstderr=${scrubForReport(stderr.slice(-2000))}`);
 		}
 
@@ -323,6 +436,105 @@ async function runPiRpcSmoke(sessionDir, piBin) {
 	}
 }
 
+/**
+ * @param {string} tempDir
+ * @param {string} fakePi
+ * @param {string} fakeNodeMarker
+ * @param {string} hostilePath
+ * @returns {void}
+ */
+function assertHostileEnvIsolation(tempDir, fakePi, fakeNodeMarker, hostilePath) {
+	if (resolvePiBin() !== fakePi) {
+		fail("self-test failed: resolvePiBin should use PATH when PI_BIN is absent");
+	}
+	process.env.PI_BIN = fakePi;
+	if (resolvePiBin() !== fakePi) {
+		fail("self-test failed: resolvePiBin should honor absolute PI_BIN");
+	}
+	const hostileEnv = buildPiRpcEnv({
+		...Object.fromEntries(DEBUG_ENV_NAMES.map((name) => [name, join(tempDir, name)])),
+		PATH: hostilePath,
+		PI_CURSOR_REGISTER_NATIVE_TOOLS: "0",
+		PI_CURSOR_SETTING_SOURCES: "all",
+		PI_CURSOR_PI_TOOL_BRIDGE: "1",
+	});
+	if ((hostileEnv.PATH ?? "").split(delimiter)[0] !== dirname(process.execPath)) {
+		fail("self-test failed: sealed PATH should start with resolved node directory");
+	}
+	if (hostileEnv.PI_CURSOR_REGISTER_NATIVE_TOOLS !== "1") {
+		fail("self-test failed: native registration should be forced on");
+	}
+	if (hostileEnv.PI_CURSOR_SETTING_SOURCES !== "none") {
+		fail("self-test failed: setting sources should be forced off");
+	}
+	if (hostileEnv.PI_CURSOR_PI_TOOL_BRIDGE !== "0") {
+		fail("self-test failed: bridge should be forced off");
+	}
+	for (const name of DEBUG_ENV_NAMES) {
+		if (name in hostileEnv) {
+			fail(`self-test failed: ${name} should be cleared`);
+		}
+	}
+	const probe = spawnSync(fakePi, ["--version"], { cwd: root, env: hostileEnv, encoding: "utf8" });
+	if (probe.status !== 0) {
+		fail(`self-test failed: fake pi shim exited ${probe.status ?? "null"}; stderr=${probe.stderr}`);
+	}
+	let fakeNodeUsed = false;
+	try {
+		accessSync(fakeNodeMarker, constants.F_OK);
+		fakeNodeUsed = true;
+	} catch {
+		// Expected: sealed PATH should keep /usr/bin/env node away from the hostile fake node.
+	}
+	if (fakeNodeUsed) {
+		fail("self-test failed: steering child env used hostile fake node");
+	}
+}
+
+/**
+ * @param {string} tempDir
+ * @param {string} fakePi
+ * @returns {Promise<void>}
+ */
+async function assertEarlyExitAndTimeout(tempDir, fakePi) {
+	// Read the prompt before exiting so this probes an early exit, not a race with the first write.
+	const earlyExit = await Promise.race([
+		runPiRpcSmoke(join(tempDir, "early-exit-session"), fakePi).then(
+			() => "resolved",
+			(/** @type {unknown} */ error) => (error instanceof Error ? error.message : String(error)),
+		),
+		new Promise((/** @type {(value: string) => void} */ resolvePromise) => {
+			setTimeout(() => {
+				resolvePromise("still polling after 10000ms");
+			}, 10_000).unref();
+		}),
+	]);
+	if (!earlyExit.startsWith("pi exited (exit code 0) before the tool-use turn")) {
+		fail(`self-test failed: early pi exit should fail the first phase with that exit: ${earlyExit}`);
+	}
+	const hangingChild = spawn(process.execPath, ["-e", "setTimeout(() => {}, 5_000)"], {
+		stdio: "ignore",
+		...CHILD_PROCESS_TREE_SPAWN_OPTIONS,
+	});
+	let closeTimedOut = false;
+	try {
+		await waitForChildCloseWithTimeout(hangingChild, 10, () => smokeOutputTail("STEER_OK=yes", ""));
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		closeTimedOut =
+			message.includes("pi did not exit and close its output within 10ms after agent_settled") &&
+			message.includes("stdoutTail=STEER_OK=yes");
+	} finally {
+		await terminateChild(hangingChild);
+	}
+	if (!closeTimedOut) {
+		fail("self-test failed: post-agent_settled child close wait should be bounded and report output tail");
+	}
+}
+
+/**
+ * @returns {Promise<void>}
+ */
 async function runSelfTest() {
 	const tempDir = mkdtempSync(join(tmpdir(), "pi-cursor-sdk-steering-self-test-"));
 	try {
@@ -342,7 +554,7 @@ if (!process.argv.includes("--version")) process.stdin.once("data", () => proces
 		chmodSync(fakePi, 0o755);
 		chmodSync(fakeNode, 0o755);
 		const hostilePath = `${binDir}${delimiter}${process.env.PATH ?? ""}`;
-		if (buildPiRpcEnv({ PATH: "" }).PATH?.includes(delimiter)) {
+		if (buildPiRpcEnv({ PATH: "" }).PATH?.includes(delimiter) === true) {
 			fail("self-test failed: empty inherited PATH left an empty PATH segment");
 		}
 		if (resolveCommand("pi", hostilePath) !== fakePi) {
@@ -353,77 +565,8 @@ if (!process.argv.includes("--version")) process.stdin.once("data", () => proces
 		try {
 			delete process.env.PI_BIN;
 			process.env.PATH = hostilePath;
-			if (resolvePiBin() !== fakePi) {
-				fail("self-test failed: resolvePiBin should use PATH when PI_BIN is absent");
-			}
-			process.env.PI_BIN = fakePi;
-			if (resolvePiBin() !== fakePi) {
-				fail("self-test failed: resolvePiBin should honor absolute PI_BIN");
-			}
-			const hostileEnv = buildPiRpcEnv({
-				...Object.fromEntries(DEBUG_ENV_NAMES.map((name) => [name, join(tempDir, name)])),
-				PATH: hostilePath,
-				PI_CURSOR_REGISTER_NATIVE_TOOLS: "0",
-				PI_CURSOR_SETTING_SOURCES: "all",
-				PI_CURSOR_PI_TOOL_BRIDGE: "1",
-			});
-			if ((hostileEnv.PATH ?? "").split(delimiter)[0] !== dirname(process.execPath)) {
-				fail("self-test failed: sealed PATH should start with resolved node directory");
-			}
-			if (hostileEnv.PI_CURSOR_REGISTER_NATIVE_TOOLS !== "1") {
-				fail("self-test failed: native registration should be forced on");
-			}
-			if (hostileEnv.PI_CURSOR_SETTING_SOURCES !== "none") {
-				fail("self-test failed: setting sources should be forced off");
-			}
-			if (hostileEnv.PI_CURSOR_PI_TOOL_BRIDGE !== "0") {
-				fail("self-test failed: bridge should be forced off");
-			}
-			for (const name of DEBUG_ENV_NAMES) {
-				if (name in hostileEnv) {
-					fail(`self-test failed: ${name} should be cleared`);
-				}
-			}
-			const probe = spawnSync(fakePi, ["--version"], { cwd: root, env: hostileEnv, encoding: "utf8" });
-			if (probe.status !== 0) {
-				fail(`self-test failed: fake pi shim exited ${probe.status}; stderr=${probe.stderr}`);
-			}
-			let fakeNodeUsed = false;
-			try {
-				accessSync(fakeNodeMarker, constants.F_OK);
-				fakeNodeUsed = true;
-			} catch {
-				// Expected: sealed PATH should keep /usr/bin/env node away from the hostile fake node.
-			}
-			if (fakeNodeUsed) {
-				fail("self-test failed: steering child env used hostile fake node");
-			}
-			// Read the prompt before exiting so this probes an early exit, not a race with the first write.
-			const earlyExit = await Promise.race([
-				runPiRpcSmoke(join(tempDir, "early-exit-session"), fakePi).then(
-					() => "resolved",
-					(error) => (error instanceof Error ? error.message : String(error)),
-				),
-				new Promise((resolve) => setTimeout(() => resolve("still polling after 10000ms"), 10_000).unref()),
-			]);
-			if (!earlyExit.startsWith("pi exited (exit code 0) before the tool-use turn")) {
-				fail(`self-test failed: early pi exit should fail the first phase with that exit: ${earlyExit}`);
-			}
-			const hangingChild = new EventEmitter();
-			hangingChild.exitCode = null;
-			hangingChild.signalCode = null;
-			let closeTimedOut = false;
-			try {
-				await waitForChildCloseWithTimeout(hangingChild, 10, () => smokeOutputTail("STEER_OK=yes", ""));
-			} catch (error) {
-				const message = error instanceof Error ? error.message : String(error);
-				closeTimedOut =
-					message.includes("pi did not exit and close its output within 10ms after agent_settled") &&
-					message.includes("stdoutTail=STEER_OK=yes");
-			}
-			if (!closeTimedOut) {
-				fail("self-test failed: post-agent_settled child close wait should be bounded and report output tail");
-			}
+			assertHostileEnvIsolation(tempDir, fakePi, fakeNodeMarker, hostilePath);
+			await assertEarlyExitAndTimeout(tempDir, fakePi);
 		} finally {
 			if (originalPiBin === undefined) {
 				delete process.env.PI_BIN;
@@ -442,6 +585,9 @@ if (!process.argv.includes("--version")) process.stdin.once("data", () => proces
 	}
 }
 
+/**
+ * @returns {Promise<void>}
+ */
 async function main() {
 	if (process.argv.includes("-h") || process.argv.includes("--help")) {
 		printHelp();
@@ -459,10 +605,10 @@ async function main() {
 	console.log(JSON.stringify(await runPiRpcSmoke(sessionDir, piBin)));
 }
 
-main().catch((error) => {
+main().catch((/** @type {unknown} */ error) => {
 	let scrubbed = scrubSensitiveText(error instanceof Error ? error.message : String(error));
 	for (const secret of apiKeySecretsFromProcess()) {
-		if (secret) {
+		if (secret !== undefined && secret !== "") {
 			scrubbed = scrubSensitiveText(scrubbed, secret);
 		}
 	}

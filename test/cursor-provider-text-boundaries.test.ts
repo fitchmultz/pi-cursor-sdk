@@ -1,17 +1,9 @@
 // Install the external SDK transport mock before the static provider dependency graph evaluates.
-import "./helpers/cursor-provider-harness.js";
-import { readFileSync } from "node:fs";
-import type { SendOptions } from "@cursor/sdk";
-import type { AssistantMessageEvent } from "@earendil-works/pi-ai";
-import { AgentSession } from "@earendil-works/pi-coding-agent";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { streamCursor } from "./helpers/cursor-provider-ownership.js";
-import { __testUtils } from "../src/cursor-provider.js";
-import { getFinalAssistantText } from "../src/cursor-run-final-text.js";
 import {
 	asMockCursorRun,
 	collectEvents,
 	collectTextDeltas,
+	createExtensionTestContext,
 	getDoneEvent,
 	getErrorEvent,
 	makeContext,
@@ -19,23 +11,60 @@ import {
 	mockCreatedAgent,
 	registerNativeToolDisplayForTest,
 	resetCursorProviderTestState,
-	createExtensionTestContext,
-	type RegisteredTool,
 	toolResultMessage,
+	type RegisteredTool,
 } from "./helpers/cursor-provider-harness.js";
-import { installedCursorModules } from "./helpers/cursor-sdk-installed-modules.js";
+import { readFileSync } from "node:fs";
+import type { Run, RunResult, SDKAgent, SendOptions } from "@cursor/sdk";
+import type { AssistantMessageEvent } from "@earendil-works/pi-ai";
+import { AgentSession } from "@earendil-works/pi-coding-agent";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { streamCursor } from "./helpers/cursor-provider-ownership.js";
+import { __testUtils } from "../src/cursor-provider.js";
+import { getFinalAssistantText } from "../src/cursor-run-final-text.js";
+import { installedCursorModules, requireRecord } from "./helpers/cursor-sdk-installed-modules.js";
 import { installCursorProviderVirtualTime } from "./helpers/cursor-provider-virtual-time.js";
 
 type TextCallback =
 	| { channel: "onDelta"; args: Parameters<NonNullable<SendOptions["onDelta"]>>[0] }
 	| { channel: "onStep"; args: Parameters<NonNullable<SendOptions["onStep"]>>[0] };
-const fixture = JSON.parse(
-	readFileSync(new URL("./fixtures/cursor-text-boundaries-1.0.32.json", import.meta.url), "utf8"),
-) as {
-	sdkVersion: string;
-	callbacks: TextCallback[];
-	result: string;
-};
+
+function parseTextCallback(value: unknown): TextCallback {
+	const rec = requireRecord(value);
+	const args = requireRecord(rec.args);
+	if (rec.channel === "onDelta") {
+		const update = requireRecord(args.update);
+		if (update.type === "text-delta" && typeof update.text === "string") {
+			return { channel: "onDelta", args: { update: { type: "text-delta", text: update.text } } };
+		}
+		throw new Error(`Unexpected onDelta fixture callback: ${JSON.stringify(update)}`);
+	}
+	if (rec.channel === "onStep") {
+		const step = requireRecord(args.step);
+		const message = requireRecord(step.message);
+		if (step.type === "assistantMessage" && typeof message.text === "string") {
+			return { channel: "onStep", args: { step: { type: "assistantMessage", message: { text: message.text } } } };
+		}
+		throw new Error(`Unexpected onStep fixture callback: ${JSON.stringify(step)}`);
+	}
+	throw new Error(`Unexpected fixture channel: ${String(rec.channel)}`);
+}
+
+function loadTextBoundariesFixture(): { sdkVersion: string; callbacks: TextCallback[]; result: string } {
+	const raw = requireRecord(
+		JSON.parse(readFileSync(new URL("./fixtures/cursor-text-boundaries-1.0.32.json", import.meta.url), "utf8")),
+	);
+	if (typeof raw.sdkVersion !== "string" || typeof raw.result !== "string" || !Array.isArray(raw.callbacks)) {
+		throw new Error("Invalid cursor-text-boundaries fixture");
+	}
+	return {
+		sdkVersion: raw.sdkVersion,
+		callbacks: raw.callbacks.map(parseTextCallback),
+		result: raw.result,
+	};
+}
+
+const fixture = loadTextBoundariesFixture();
 const messages = fixture.callbacks.flatMap((callback) =>
 	callback.channel === "onStep" && callback.args.step.type === "assistantMessage"
 		? [callback.args.step.message.text]
@@ -53,19 +82,21 @@ async function emitCallbacks(options: SendOptions, callbacks: TextCallback[]): P
 }
 
 function installSend(callbacks: TextCallback[], result: string, status: "finished" | "cancelled" = "finished") {
-	const send = vi.fn(async (_message: unknown, options: SendOptions = {}) => {
-		await emitCallbacks(options, callbacks);
-		return asMockCursorRun({
-			id: "run-1",
-			agentId: "bc-11111111-1111-4111-8111-111111111111",
-			status,
-			wait: vi.fn().mockResolvedValue({ id: "run-1", status, result }),
-		});
-	});
+	const send = vi.fn<(_message: unknown, options?: SendOptions) => Promise<Run>>(
+		async (_message: unknown, options: SendOptions = {}) => {
+			await emitCallbacks(options, callbacks);
+			return asMockCursorRun({
+				id: "run-1",
+				agentId: "bc-11111111-1111-4111-8111-111111111111",
+				status,
+				wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status, result }),
+			});
+		},
+	);
 	mockCreatedAgent({
 		agentId: "bc-11111111-1111-4111-8111-111111111111",
 		send,
-		listArtifacts: vi.fn().mockResolvedValue([]),
+		listArtifacts: vi.fn<SDKAgent["listArtifacts"]>().mockResolvedValue([]),
 	});
 	return send;
 }
@@ -101,6 +132,12 @@ function blockEvents(events: readonly AssistantMessageEvent[]): BlockEvent[] {
 			case "text_end":
 			case "thinking_end":
 				return [[event.type, event.contentIndex, event.content]];
+			case "start":
+			case "done":
+			case "error":
+			case "toolcall_start":
+			case "toolcall_delta":
+			case "toolcall_end":
 			default:
 				return [];
 		}
@@ -117,30 +154,50 @@ describe("Cursor completed assistant-message boundaries", () => {
 
 	it("the installed SDK completes token groups into the historical capture's assistant-message shape", async () => {
 		const modules = await installedCursorModules();
-		const Accumulator = Object.values(modules("./src/agent/run-interaction-accumulator.ts")).find(
-			(value: any) => typeof value === "function" && typeof value.prototype?.apply === "function",
-		) as any;
-		expect(Accumulator).toBeTypeOf("function");
-		const completed: string[] = [];
-		const accumulator = new Accumulator({
-			onStep: ({ step }: any) => {
-				if (step.type === "assistantMessage") {
-					completed.push(step.message.text);
-				}
-			},
+		const Accumulator = Object.values(modules("./src/agent/run-interaction-accumulator.ts")).find((value) => {
+			if (typeof value !== "function") {
+				return false;
+			}
+			const proto: unknown = Reflect.get(value, "prototype");
+			return typeof proto === "object" && proto !== null && "apply" in proto && typeof proto.apply === "function";
 		});
+		expect(Accumulator).toBeTypeOf("function");
+		if (typeof Accumulator !== "function") {
+			throw new Error("Expected installed RunInteractionAccumulator constructor");
+		}
+		const completed: string[] = [];
+		const accumulator = requireRecord(
+			Reflect.construct(Accumulator, [
+				{
+					onStep: ({ step }: { step: unknown }) => {
+						const stepRec = requireRecord(step);
+						if (stepRec.type === "assistantMessage") {
+							const msgRec = requireRecord(stepRec.message);
+							if (typeof msgRec.text === "string") {
+								completed.push(msgRec.text);
+							}
+						}
+					},
+				},
+			]),
+		);
+		if (typeof accumulator.apply !== "function" || typeof accumulator.finalAssistantText !== "function") {
+			throw new Error("Expected apply and finalAssistantText methods on installed accumulator");
+		}
 		// Keep the original .32 capture/provenance. Only exercise the installed
 		// accumulator contract here; this is not a new live SDK capture.
 		for (const callback of fixture.callbacks) {
 			if (callback.channel === "onDelta") {
-				await accumulator.apply(callback.args.update);
+				await Promise.resolve(Reflect.apply(accumulator.apply, accumulator, [callback.args.update]));
 			}
 			if (callback.channel === "onStep" && callback.args.step.type === "assistantMessage") {
-				await accumulator.apply({ type: "tool-call-completed", toolCall: { type: "read" } });
+				await Promise.resolve(
+					Reflect.apply(accumulator.apply, accumulator, [{ type: "tool-call-completed", toolCall: { type: "read" } }]),
+				);
 			}
 		}
 		expect(completed).toEqual(messages);
-		expect(accumulator.finalAssistantText()).toBe(fixture.result);
+		expect(Reflect.apply(accumulator.finalAssistantText, accumulator, [])).toBe(fixture.result);
 	});
 
 	it.each(["cloud", "local", "local-live"])(
@@ -165,13 +222,17 @@ describe("Cursor completed assistant-message boundaries", () => {
 			);
 			expect(getFinalAssistantText(done.message)).toBe(fixture.result);
 			// The smoke uses this actual host RPC accessor, which concatenates text blocks.
-			const rpcText = AgentSession.prototype.getLastAssistantText.call({ messages: [done.message] } as AgentSession);
+			const getLastAssistantText: unknown = Object.getOwnPropertyDescriptor(
+				AgentSession.prototype,
+				"getLastAssistantText",
+			)?.value;
+			if (typeof getLastAssistantText !== "function") {
+				throw new Error("Expected AgentSession.prototype.getLastAssistantText");
+			}
+			const rpcText: unknown = Reflect.apply(getLastAssistantText, { messages: [done.message] }, []);
 			expect(rpcText).toBe(messages.join("\n\n"));
 			expect(
-				rpcText
-					?.split(/\r?\n/)
-					.filter((line) => line.trim())
-					.at(-1),
+				typeof rpcText === "string" ? rpcText.split(/\r?\n/).findLast((line) => line.trim().length > 0) : undefined,
 			).toBe("NO_MARKER");
 			expect(events.filter((event) => event.type === "text_start")).toHaveLength(messages.length);
 			expect(events.filter((event) => event.type === "text_end")).toHaveLength(messages.length);
@@ -355,37 +416,39 @@ describe("Cursor completed assistant-message boundaries", () => {
 		const completion = new Promise<{ id: string; status: "finished"; result: string }>((resolve) => {
 			finish = resolve;
 		});
-		const send = vi.fn(async (_message: unknown, sendOptions: SendOptions = {}) => {
-			options = sendOptions;
-			await emitCallbacks(options, [text("Working"), complete("Working")]);
-			await options.onDelta?.({
-				update: {
-					type: "tool-call-started",
-					callId: "c1",
-					modelCallId: "model-call-1",
-					toolCall: { type: "read", args: { path: "fixture.txt" } },
-				},
-			});
-			await options.onDelta?.({
-				update: {
-					type: "tool-call-completed",
-					callId: "c1",
-					modelCallId: "model-call-1",
-					toolCall: {
-						type: "read",
-						args: { path: "fixture.txt" },
-						result: { status: "success", value: { content: "RECORDED", fileSize: 8, totalLines: 1 } },
+		const send = vi.fn<(_message: unknown, sendOptions?: SendOptions) => Promise<Run>>(
+			async (_message: unknown, sendOptions: SendOptions = {}) => {
+				options = sendOptions;
+				await emitCallbacks(options, [text("Working"), complete("Working")]);
+				await options.onDelta?.({
+					update: {
+						type: "tool-call-started",
+						callId: "c1",
+						modelCallId: "model-call-1",
+						toolCall: { type: "read", args: { path: "fixture.txt" } },
 					},
-				},
-			});
-			return asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "running",
-				wait: vi.fn(() => completion),
-				cancel: vi.fn().mockResolvedValue(undefined),
-			});
-		});
+				});
+				await options.onDelta?.({
+					update: {
+						type: "tool-call-completed",
+						callId: "c1",
+						modelCallId: "model-call-1",
+						toolCall: {
+							type: "read",
+							args: { path: "fixture.txt" },
+							result: { status: "success", value: { content: "RECORDED", fileSize: 8, totalLines: 1 } },
+						},
+					},
+				});
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "running",
+					wait: vi.fn<() => Promise<RunResult>>(() => completion),
+					cancel: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+				});
+			},
+		);
 		mockCreatedAgent({ send });
 		const context = makeContext();
 		const firstEvents = await collectEvents(streamCursor(makeModel(), context, { apiKey: "test-key" }));
@@ -394,15 +457,17 @@ describe("Cursor completed assistant-message boundaries", () => {
 		expect(collectTextDeltas(firstEvents)).toBe("Working");
 		const call = first.content.find((block) => block.type === "toolCall");
 		expect(call).toBeDefined();
-		const result = await tools
-			.find((tool) => tool.name === "read")!
-			.execute(call!.id, call!.arguments, undefined, undefined, createExtensionTestContext());
+		const readTool = tools.find((tool) => tool.name === "read");
+		if (!readTool || !call) {
+			throw new Error("Expected registered read tool and toolCall block");
+		}
+		const result = await readTool.execute(call.id, call.arguments, undefined, undefined, createExtensionTestContext());
 		await emitCallbacks(options, [text("NO"), text("_MARKER"), complete("NO_MARKER")]);
 		finish({ id: "run-1", status: "finished", result: "NO_MARKER" });
 		const events = await collectEvents(
 			streamCursor(
 				makeModel(),
-				{ ...context, messages: [...context.messages, first, toolResultMessage(call!, result, 2)] },
+				{ ...context, messages: [...context.messages, first, toolResultMessage(call, result, 2)] },
 				{ apiKey: "test-key" },
 			),
 		);

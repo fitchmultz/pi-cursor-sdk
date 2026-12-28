@@ -9,7 +9,10 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { compileArtifactExtractor } from "../scripts/platform-smoke/artifact-anchored-extract.mjs";
+import {
+	compileArtifactExtractor,
+	selectArtifactCompiler,
+} from "../scripts/platform-smoke/artifact-anchored-extract.mjs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -142,7 +145,10 @@ function automation(dir: string, setup: string) {
 	export function isolatedEnvironment(root) { writeFileSync("root", root); ${setup} }
 	export function writeJson() { throw new Error("unexpected success"); }`,
 	);
-	writeFileSync(join(dir, "scripts/hosts.mjs"), "export const prepareHost = null, selectDevelopmentHost = null;");
+	writeFileSync(
+		join(dir, "scripts/hosts.mjs"),
+		'export function prepareHost() { throw new Error("unexpected"); }\nexport function selectDevelopmentHost() { throw new Error("unexpected"); }\n',
+	);
 	return [resolve("scripts/ci-compatibility.mjs"), "--automation", dir, "--select-only"];
 }
 
@@ -296,18 +302,33 @@ describe.skipIf(process.platform === "win32")("owned command lifetimes", () => {
 		}, 10_000);
 	}
 
-	it.each(["truncate", "swap"])(
-		"rejects a native %s during extraction under sanitizers",
-		(fault) => {
+	const nativeFaultCases: readonly {
+		readonly fault: string;
+		readonly label: string;
+		readonly extraFlags: readonly string[];
+	}[] = [
+		{ fault: "truncate", label: "native", extraFlags: [] },
+		{ fault: "swap", label: "native", extraFlags: [] },
+		{ fault: "truncate", label: "fallback", extraFlags: ["-DCOMPAT_C23_FORCE_FALLBACK"] },
+	];
+
+	it.each(nativeFaultCases)(
+		"rejects a native $fault during extraction under sanitizers ($label)",
+		({ fault, extraFlags }) => {
 			const dir = workspace();
 			const binary = join(dir, "extract");
-			const built = compileArtifactExtractor([
-				"-fsanitize=address,undefined",
-				"-fno-sanitize-recover=all",
-				"test/fixtures/artifact-verification.c",
-				"-o",
-				binary,
-			]);
+			const sanitizerArgs = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"];
+			const selected = selectArtifactCompiler();
+			if (!selected) {
+				throw new Error("Artifact extraction requires an ISO C23 compiler on PATH");
+			}
+			if (selected.isClang) {
+				sanitizerArgs.push("-fsanitize=function");
+			}
+			const built = compileArtifactExtractor(
+				[...sanitizerArgs, ...extraFlags, "test/fixtures/artifact-verification.c", "-o", binary],
+				selected,
+			);
 			expect(built?.status, built?.stderr).toBe(0);
 			const path = Buffer.from("parent/file");
 			const header = Buffer.alloc(20);

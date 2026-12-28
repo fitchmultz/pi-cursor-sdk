@@ -114,13 +114,21 @@ const CursorAskQuestionParamsSchema = Type.Object(
 function normalizeOption(option: RawQuestionOption, index: number): CursorQuestionOption | undefined {
 	if (typeof option === "string") {
 		const trimmed = option.trim();
-		return trimmed ? { label: trimmed, value: trimmed } : undefined;
+		return trimmed.length > 0 ? { label: trimmed, value: trimmed } : undefined;
 	}
-	const label = option.label?.trim() || option.value?.trim() || `Option ${index + 1}`;
+	const trimmedLabel = option.label?.trim();
+	const trimmedValue = option.value?.trim();
+	const trimmedDescription = option.description?.trim();
+	let label = `Option ${index + 1}`;
+	if (trimmedLabel !== undefined && trimmedLabel.length > 0) {
+		label = trimmedLabel;
+	} else if (trimmedValue !== undefined && trimmedValue.length > 0) {
+		label = trimmedValue;
+	}
 	return {
 		label,
-		value: option.value?.trim() || label,
-		...(option.description?.trim() ? { description: option.description.trim() } : {}),
+		value: trimmedValue !== undefined && trimmedValue.length > 0 ? trimmedValue : label,
+		...(trimmedDescription !== undefined && trimmedDescription.length > 0 ? { description: trimmedDescription } : {}),
 	};
 }
 
@@ -130,11 +138,12 @@ function normalizeOptions(options: RawQuestionOption[] | undefined): CursorQuest
 
 function normalizeQuestion(raw: RawQuestion, index: number): CursorQuestion | undefined {
 	const question = raw.question?.trim();
-	if (!question) {
+	if (question === undefined || question.length === 0) {
 		return undefined;
 	}
+	const trimmedId = raw.id?.trim();
 	return {
-		id: raw.id?.trim() || `question_${index + 1}`,
+		id: trimmedId !== undefined && trimmedId.length > 0 ? trimmedId : `question_${index + 1}`,
 		question,
 		options: normalizeOptions(raw.options),
 		allowCustom: raw.allowCustom !== false,
@@ -158,9 +167,9 @@ function summarizeAnswers(answers: CursorQuestionAnswerDetails[]): string {
 	}
 	return [
 		"User answered:",
-		...answers.map((answer) => {
-			const value = answer.cancelled || answer.answer === null ? "cancelled" : answer.answer;
-			return `- ${answer.id}: ${value}`;
+		...answers.map((item) => {
+			const value = item.cancelled || item.answer === null ? "cancelled" : item.answer;
+			return `- ${item.id}: ${value}`;
 		}),
 	].join("\n");
 }
@@ -204,33 +213,45 @@ function customAnswerChoice(labels: readonly string[]): string {
 
 // Every dialog gets the tool's signal: pi dismisses an open dialog on abort (and shows none once aborted), resolving
 // `undefined`, so the question is cancelled and no later question is asked.
+function formatQuestionOptionLabel(option: CursorQuestionOption): string {
+	return option.description !== undefined && option.description.length > 0
+		? `${option.label} — ${option.description}`
+		: option.label;
+}
+
+async function selectQuestionOption(
+	question: CursorQuestion,
+	ui: ExtensionContext["ui"],
+	signal: AbortSignal | undefined,
+): Promise<CursorQuestionAnswer | "custom"> {
+	const labels = question.options.map(formatQuestionOptionLabel);
+	const customChoice = question.allowCustom ? customAnswerChoice(labels) : undefined;
+	const choices = customChoice !== undefined && customChoice.length > 0 ? [...labels, customChoice] : labels;
+	const selected = await ui.select(question.question, choices, signal ? { signal } : {});
+	if (selected === undefined || selected.length === 0) {
+		return { kind: "cancelled", dialog: "select" };
+	}
+	if (selected === customChoice) {
+		return "custom";
+	}
+	const option = question.options[labels.indexOf(selected)];
+	return { kind: "selected", label: option?.label ?? selected, value: option?.value ?? selected };
+}
+
 async function askOneQuestion(
 	question: CursorQuestion,
 	ui: ExtensionContext["ui"],
 	signal: AbortSignal | undefined,
 ): Promise<CursorQuestionAnswer> {
 	if (question.options.length > 0) {
-		const labels = question.options.map((option) =>
-			option.description ? `${option.label} — ${option.description}` : option.label,
-		);
-		const customChoice = question.allowCustom ? customAnswerChoice(labels) : undefined;
-		const selected = await ui.select(
-			question.question,
-			customChoice ? [...labels, customChoice] : labels,
-			signal ? { signal } : {},
-		);
-		if (!selected) {
-			return { kind: "cancelled", dialog: "select" };
-		}
-		if (selected !== customChoice) {
-			const selectedIndex = labels.indexOf(selected);
-			const option = selectedIndex >= 0 ? question.options[selectedIndex] : undefined;
-			return { kind: "selected", label: option?.label ?? selected, value: option?.value ?? selected };
+		const selection = await selectQuestionOption(question, ui, signal);
+		if (selection !== "custom") {
+			return selection;
 		}
 	}
 
 	const text = (await ui.input(question.question, "Type your answer", signal ? { signal } : {}))?.trim();
-	return text ? { kind: "custom", text } : { kind: "cancelled", dialog: "input" };
+	return text !== undefined && text.length > 0 ? { kind: "custom", text } : { kind: "cancelled", dialog: "input" };
 }
 
 function syncCursorQuestionToolForModel(

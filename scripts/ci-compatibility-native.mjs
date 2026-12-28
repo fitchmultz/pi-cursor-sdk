@@ -7,7 +7,7 @@ const result = spawnSync(process.execPath, ["--test", ...NATIVE_COMPATIBILITY_TE
 if (result.error) {
 	throw result.error;
 }
-if (result.signal) {
+if (result.signal !== null) {
 	process.kill(process.pid, result.signal);
 } else {
 	process.exitCode = result.status ?? 1;

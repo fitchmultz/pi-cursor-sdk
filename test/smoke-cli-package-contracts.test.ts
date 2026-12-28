@@ -32,9 +32,9 @@ describe("smoke CLI and package contracts", () => {
 			"timeoutTermination = terminateChild(child)",
 			"stopCloudSmokeTrackedChild(",
 			"() => terminateChild(child, { graceMs: 15_000 })",
-			"createCloudSmokeTerminalFailureState(rpc.close)",
+			"createCloudSmokeTerminalFailureState((error) => { rpc.close(error); })",
 			"installCloudSmokeChildErrorHandlers(",
-			"throwIfFailed: terminalState.throwIfFailed",
+			"throwIfFailed: () => { terminalState.throwIfFailed(); }",
 			"process.exitCode = 1",
 		]) {
 			expect(normalizedSource, shutdownAnchor).toContain(shutdownAnchor);
@@ -164,13 +164,15 @@ describe("smoke CLI and package contracts", () => {
 				);
 				expect(result.status, args.join(" ")).toBe(2);
 				expect(result.stderr).toContain("usage error:");
+				const expectedStderr: string[] = [];
 				if (args.includes("plan9")) {
-					expect(result.stderr).toContain("unknown target(s): plan9");
-					expect(result.stderr).toContain("macos, ubuntu");
+					expectedStderr.push("unknown target(s): plan9", "macos, ubuntu");
 				}
 				if (args.includes("stdout-only")) {
-					expect(result.stderr).toContain("unknown suite(s): stdout-only");
-					expect(result.stderr).toContain("platform-build");
+					expectedStderr.push("unknown suite(s): stdout-only", "platform-build");
+				}
+				for (const fragment of expectedStderr) {
+					expect(result.stderr).toContain(fragment);
 				}
 				expect(existsSync(sentinel), args.join(" ")).toBe(true);
 				expect(existsSync(loadedMarker), args.join(" ")).toBe(false);

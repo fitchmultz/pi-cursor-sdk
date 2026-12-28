@@ -12,21 +12,27 @@ import {
 	installCursorSdkSessionProcessErrorGuard,
 } from "../src/cursor-sdk-process-error-guard.js";
 
-const emitProcessEvent = (event: string | symbol, ...args: unknown[]): boolean =>
-	(process.emit as (event: string | symbol, ...args: unknown[]) => boolean).call(process, event, ...args);
+function getProcessEmitProperty(): unknown {
+	return Object.getOwnPropertyDescriptor(process, "emit")?.value;
+}
+
+function emitProcessEvent(event: string | symbol, ...args: unknown[]): boolean {
+	const emitFn = getProcessEmitProperty();
+	if (typeof emitFn !== "function") {
+		throw new Error("Expected process.emit function");
+	}
+	return Reflect.apply(emitFn, process, [event, ...args]) === true;
+}
 
 // Other synthetic .35 inputs use retained transport frames or installed write/stall
 // locations; the shared stall wrapper uses the actual default-depth offline capture.
 function makeCursorSdkAbortConnectError(): Error & { rawMessage: string; code: number; cause: DOMException } {
-	const error = new Error("[canceled] This operation was aborted") as Error & {
-		rawMessage: string;
-		code: number;
-		cause: DOMException;
-	};
-	error.name = "ConnectError";
-	error.rawMessage = "This operation was aborted";
-	error.code = 1;
-	error.cause = new DOMException("This operation was aborted", "AbortError");
+	const error = Object.assign(new Error("[canceled] This operation was aborted"), {
+		name: "ConnectError",
+		rawMessage: "This operation was aborted",
+		code: 1,
+		cause: new DOMException("This operation was aborted", "AbortError"),
+	});
 	error.stack =
 		"ConnectError: [canceled] This operation was aborted\n" +
 		"    at i (file:///repo/node_modules/@cursor/sdk/dist/esm/769.js:1:809)\n" +
@@ -36,7 +42,6 @@ function makeCursorSdkAbortConnectError(): Error & { rawMessage: string; code: n
 }
 
 const bunAvailable = spawnSync("bun", ["--version"], { stdio: "ignore" }).status === 0;
-const bunIt = bunAvailable ? it : it.skip;
 
 const guardUrl = pathToFileURL(resolve("src/cursor-sdk-process-error-guard.ts")).href;
 const nodeTypeScriptImportHook = `data:text/javascript,${encodeURIComponent(`
@@ -89,10 +94,11 @@ function makeCursorSdkWriteIterableClosedError(): Error {
 }
 
 function makeCursorSdkUnauthenticatedConnectError(): Error & { rawMessage: string; code: number } {
-	const error = new Error("[unauthenticated] Error") as Error & { rawMessage: string; code: number };
-	error.name = "ConnectError";
-	error.rawMessage = "Error";
-	error.code = 16;
+	const error = Object.assign(new Error("[unauthenticated] Error"), {
+		name: "ConnectError",
+		rawMessage: "Error",
+		code: 16,
+	});
 	error.stack =
 		"ConnectError: [unauthenticated] Error\n" +
 		"    at file:///repo/node_modules/@connectrpc/connect/dist/esm/protocol-connect/error-json.js:53:19\n" +
@@ -105,15 +111,12 @@ function makeCursorBackendUnauthenticatedConnectError(): Error & {
 	code: number;
 	details: Array<{ type: string }>;
 } {
-	const error = makeCursorSdkUnauthenticatedConnectError() as Error & {
-		rawMessage: string;
-		code: number;
-		details: Array<{ type: string }>;
-	};
+	const error = Object.assign(makeCursorSdkUnauthenticatedConnectError(), {
+		details: [{ type: "aiserver.v1.ErrorDetails" }],
+	});
 	error.stack =
 		"ConnectError: [unauthenticated] Error\n" +
 		"    at file:///repo/node_modules/@connectrpc/connect/dist/esm/protocol-connect/error-json.js:53:19";
-	error.details = [{ type: "aiserver.v1.ErrorDetails" }];
 	return error;
 }
 
@@ -130,17 +133,14 @@ function makeCursorSdkNetworkConnectError(): Error & {
 	code: number;
 	cause: NodeJS.ErrnoException;
 } {
-	const error = new Error("[aborted] read ECONNRESET") as Error & {
-		rawMessage: string;
-		code: number;
-		cause: NodeJS.ErrnoException;
-	};
-	error.name = "ConnectError";
-	error.rawMessage = "read ECONNRESET";
-	error.code = 10;
-	error.cause = Object.assign(new Error("read ECONNRESET"), {
-		code: "ECONNRESET",
-		syscall: "read",
+	const error = Object.assign(new Error("[aborted] read ECONNRESET"), {
+		name: "ConnectError",
+		rawMessage: "read ECONNRESET",
+		code: 10,
+		cause: Object.assign(new Error("read ECONNRESET"), {
+			code: "ECONNRESET",
+			syscall: "read",
+		}),
 	});
 	error.stack =
 		"ConnectError: [aborted] read ECONNRESET\n" +
@@ -154,17 +154,14 @@ function makeCursorSdkHttp2EnhanceYourCalmConnectError(): Error & {
 	code: number;
 	cause: Error & { rawMessage: string; code: string };
 } {
-	const error = new Error("[internal] Stream closed with error code NGHTTP2_ENHANCE_YOUR_CALM") as Error & {
-		rawMessage: string;
-		code: number;
-		cause: Error & { rawMessage: string; code: string };
-	};
-	error.name = "ConnectError";
-	error.rawMessage = "Stream closed with error code NGHTTP2_ENHANCE_YOUR_CALM";
-	error.code = 2;
-	error.cause = Object.assign(new Error("stream closed with error code NGHTTP2_ENHANCE_YOUR_CALM"), {
-		rawMessage: "stream closed with error code NGHTTP2_ENHANCE_YOUR_CALM",
-		code: "ERR_HTTP2_STREAM_ERROR",
+	const error = Object.assign(new Error("[internal] Stream closed with error code NGHTTP2_ENHANCE_YOUR_CALM"), {
+		name: "ConnectError",
+		rawMessage: "Stream closed with error code NGHTTP2_ENHANCE_YOUR_CALM",
+		code: 2,
+		cause: Object.assign(new Error("stream closed with error code NGHTTP2_ENHANCE_YOUR_CALM"), {
+			rawMessage: "stream closed with error code NGHTTP2_ENHANCE_YOUR_CALM",
+			code: "ERR_HTTP2_STREAM_ERROR",
+		}),
 	});
 	error.stack =
 		"ConnectError: [internal] Stream closed with error code NGHTTP2_ENHANCE_YOUR_CALM\n" +
@@ -179,16 +176,12 @@ function makeCursorBackendNetworkConnectError(): Error & {
 	cause: NodeJS.ErrnoException;
 	details: Array<{ type: string }>;
 } {
-	const error = makeCursorSdkNetworkConnectError() as Error & {
-		rawMessage: string;
-		code: number;
-		cause: NodeJS.ErrnoException;
-		details: Array<{ type: string }>;
-	};
+	const error = Object.assign(makeCursorSdkNetworkConnectError(), {
+		details: [{ type: "aiserver.v1.ErrorDetails" }],
+	});
 	error.stack =
 		"ConnectError: [aborted] read ECONNRESET\n" +
 		"    at file:///repo/node_modules/@connectrpc/connect-node/dist/esm/node-universal-client.js:293:63";
-	error.details = [{ type: "aiserver.v1.ErrorDetails" }];
 	return error;
 }
 
@@ -197,18 +190,15 @@ function makeCursorBackendUnavailableConnectError(): Error & {
 	code: number;
 	details: Array<{ type: string }>;
 } {
-	const error = new Error("[unavailable] Error") as Error & {
-		rawMessage: string;
-		code: number;
-		details: Array<{ type: string }>;
-	};
-	error.name = "ConnectError";
-	error.rawMessage = "Error";
-	error.code = 14;
+	const error = Object.assign(new Error("[unavailable] Error"), {
+		name: "ConnectError",
+		rawMessage: "Error",
+		code: 14,
+		details: [{ type: "aiserver.v1.ErrorDetails" }],
+	});
 	error.stack =
 		"ConnectError: [unavailable] Error\n" +
 		"    at file:///repo/node_modules/@connectrpc/connect/dist/esm/protocol-connect/error-json.js:53:19";
-	error.details = [{ type: "aiserver.v1.ErrorDetails" }];
 	return error;
 }
 
@@ -229,7 +219,7 @@ describe("Cursor SDK process error guard", () => {
 		const error = makeCursorSdkNetworkConnectError();
 		error.stack = String.raw`ConnectError: [unavailable] at C:\deps\node_modules\@cursor\sdk-utils\dist\code.js:15:1`;
 		const guard = installCursorSdkProcessErrorGuard();
-		const listener = vi.fn();
+		const listener = vi.fn<(...args: unknown[]) => void>();
 		process.once("uncaughtException", listener);
 		try {
 			emitProcessEvent("uncaughtException", error, "uncaughtException");
@@ -241,14 +231,14 @@ describe("Cursor SDK process error guard", () => {
 	});
 
 	it("restores process hooks across repeated session guard cycles", () => {
-		const originalEmit = process.emit;
+		const originalEmit = getProcessEmitProperty();
 		const originalUnhandledRejectionListeners = process.rawListeners("unhandledRejection");
 		const hadCaptureCallback = process.hasUncaughtExceptionCaptureCallback();
 		for (let cycle = 0; cycle < 3; cycle += 1) {
 			const guard = installCursorSdkSessionProcessErrorGuard();
-			expect(process.emit).not.toBe(originalEmit);
+			expect(getProcessEmitProperty()).not.toBe(originalEmit);
 			guard.dispose();
-			expect(process.emit).toBe(originalEmit);
+			expect(getProcessEmitProperty()).toBe(originalEmit);
 			expect(process.rawListeners("unhandledRejection")).toEqual(originalUnhandledRejectionListeners);
 			expect(process.hasUncaughtExceptionCaptureCallback()).toBe(hadCaptureCallback);
 		}
@@ -283,40 +273,46 @@ describe("Cursor SDK process error guard", () => {
 	});
 
 	it("preserves later process.emit wrappers until their owner releases them", () => {
-		const originalEmit = process.emit;
+		const originalEmitDescriptor = Object.getOwnPropertyDescriptor(process, "emit");
+		const originalEmit: unknown = originalEmitDescriptor?.value;
 		const sessionGuard = installCursorSdkSessionProcessErrorGuard();
 		const turnGuard = installCursorSdkProcessErrorGuard();
-		const cursorEmit = process.emit;
+		const cursorEmit = getProcessEmitProperty();
+		if (typeof cursorEmit !== "function") {
+			throw new Error("Expected wrapped process.emit function");
+		}
 		let laterPatchCalls = 0;
 		const laterPatch = function (this: NodeJS.Process, event: string | symbol, ...args: unknown[]): boolean {
 			laterPatchCalls += 1;
-			return (cursorEmit as (event: string | symbol, ...args: unknown[]) => boolean).call(this, event, ...args);
+			return Reflect.apply(cursorEmit, this, [event, ...args]) === true;
 		};
 		let nextSessionGuard: ReturnType<typeof installCursorSdkSessionProcessErrorGuard> | undefined;
 		try {
-			process.emit = laterPatch as typeof process.emit;
+			Object.defineProperty(process, "emit", { value: laterPatch, configurable: true, writable: true });
 			turnGuard.dispose();
 			sessionGuard.dispose();
-			expect(process.emit).toBe(laterPatch);
+			expect(getProcessEmitProperty()).toBe(laterPatch);
 
 			const callsBeforeEvent = laterPatchCalls;
-			process.emit("cursor-sdk-emit-interoperability" as never);
+			emitProcessEvent("cursor-sdk-emit-interoperability");
 			expect(laterPatchCalls).toBe(callsBeforeEvent + 1);
 
-			process.emit = cursorEmit;
+			Object.defineProperty(process, "emit", { value: cursorEmit, configurable: true, writable: true });
 			nextSessionGuard = installCursorSdkSessionProcessErrorGuard();
 			nextSessionGuard.dispose();
-			expect(process.emit).toBe(originalEmit);
+			expect(getProcessEmitProperty()).toBe(originalEmit);
 		} finally {
 			nextSessionGuard?.dispose();
 			turnGuard.dispose();
 			sessionGuard.dispose();
-			if (process.emit !== originalEmit) {
-				process.emit = cursorEmit;
+			if (getProcessEmitProperty() !== originalEmit) {
+				Object.defineProperty(process, "emit", { value: cursorEmit, configurable: true, writable: true });
 				const cleanupGuard = installCursorSdkSessionProcessErrorGuard();
 				cleanupGuard.dispose();
 			}
-			process.emit = originalEmit;
+			if (originalEmitDescriptor) {
+				Object.defineProperty(process, "emit", originalEmitDescriptor);
+			}
 		}
 	});
 
@@ -378,7 +374,7 @@ setImmediate(() => {
 		expect(result.stdout).not.toContain("SURVIVED_UNEXPECTEDLY");
 	});
 
-	bunIt("suppresses a synthetic closed-writable rejection under Bun", () => {
+	it.skipIf(!bunAvailable)("suppresses a synthetic closed-writable rejection under Bun", () => {
 		const result = runBunProcessErrorProbe(`
 installCursorSdkSessionProcessErrorGuard();
 const error = new Error("WritableIterable is closed");
@@ -391,7 +387,7 @@ setTimeout(() => console.log("survived"), 20);
 		expect(result.stdout).toContain("survived");
 	});
 
-	bunIt("keeps unrelated Bun rejections fatal after a prior listener is removed", () => {
+	it.skipIf(!bunAvailable)("keeps unrelated Bun rejections fatal after a prior listener is removed", () => {
 		const result = runBunProcessErrorProbe(`
 const priorListener = () => {};
 process.on("unhandledRejection", priorListener);
@@ -405,7 +401,7 @@ setTimeout(() => console.log("SURVIVED_UNEXPECTEDLY"), 20);
 		expect(result.stdout).not.toContain("SURVIVED_UNEXPECTEDLY");
 	});
 
-	bunIt("preserves a pre-existing Bun once rejection listener", () => {
+	it.skipIf(!bunAvailable)("preserves a pre-existing Bun once rejection listener", () => {
 		const result = runBunProcessErrorProbe(`
 process.once("unhandledRejection", (error) => console.log("handled: " + error.message));
 installCursorSdkProcessErrorGuard();
@@ -496,7 +492,7 @@ setTimeout(() => console.log("survived"), 20);
 		{ label: "network SDK stack", event: "unhandledRejection", makeError: makeCursorSdkNetworkConnectError },
 	] as const)("suppresses $label on $event while a provider turn is active", ({ event, makeError }) => {
 		const suppression = installCursorSdkProcessErrorGuard();
-		const listener = vi.fn();
+		const listener = vi.fn<(...args: unknown[]) => void>();
 		process.once(event, listener);
 		try {
 			const emitted = emitProcessEvent(
@@ -517,7 +513,7 @@ setTimeout(() => console.log("survived"), 20);
 		["network", makeProvenanceFreeNetworkConnectError],
 	] as const)("does not suppress non-Cursor %s ConnectErrors during an active provider turn", (_name, makeError) => {
 		const suppression = installCursorSdkProcessErrorGuard();
-		const listener = vi.fn();
+		const listener = vi.fn<(...args: unknown[]) => void>();
 		process.once("uncaughtException", listener);
 		try {
 			const emitted = emitProcessEvent("uncaughtException", makeError(), "uncaughtException");

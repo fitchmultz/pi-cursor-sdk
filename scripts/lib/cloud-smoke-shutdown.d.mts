@@ -2,11 +2,11 @@ import type { ChildProcess } from "node:child_process";
 
 export type CloudSmokeShutdownController = {
 	signal: AbortSignal;
-	track(child: ChildProcess): Promise<() => void>;
-	request(signalName: string): Promise<Error>;
+	track: (child: ChildProcess) => Promise<() => void>;
+	request: (signalName: string) => Promise<Error>;
 	readonly reason: Error | undefined;
-	wait(): Promise<void>;
-	throwIfRequested(): void;
+	wait: () => Promise<void>;
+	throwIfRequested: () => void;
 };
 
 export function createCloudSmokeShutdownController(
@@ -21,8 +21,8 @@ export function awaitCloudSmokeShutdown(
 export function checkpointCloudSmokeShutdown(shutdown: CloudSmokeShutdownController): Promise<void>;
 
 export function createCloudSmokeTerminalFailureState(rejectPending: (error: Error) => void): {
-	record(error: Error): void;
-	throwIfFailed(): void;
+	record: (error: Error) => void;
+	throwIfFailed: () => void;
 };
 
 export function stopCloudSmokeTrackedChild(
@@ -56,8 +56,8 @@ export function routeCloudSmokeChildClose<T>(
 export function installCloudSmokeSignalHandlers(
 	shutdown: CloudSmokeShutdownController,
 	processLike?: {
-		on(signalName: string, handler: () => void): unknown;
-		off(signalName: string, handler: () => void): unknown;
+		on: (signalName: string, handler: () => void) => unknown;
+		off: (signalName: string, handler: () => void) => unknown;
 	},
 	onSignal?: (signalName: string) => void,
 ): () => void;

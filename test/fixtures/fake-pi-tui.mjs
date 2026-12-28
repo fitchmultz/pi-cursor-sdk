@@ -6,9 +6,9 @@ import { join } from "node:path";
 
 const mode = process.env.FAKE_PI_MODE;
 const args = process.argv.slice(2);
-const sessionDir = args[args.indexOf("--session-dir") + 1];
-const sessionId = args[args.indexOf("--session-id") + 1];
-if (process.env.FAKE_PI_PIDFILE) {
+const sessionDir = args[args.indexOf("--session-dir") + 1] ?? "";
+const sessionId = args[args.indexOf("--session-id") + 1] ?? "";
+if (process.env.FAKE_PI_PIDFILE !== undefined && process.env.FAKE_PI_PIDFILE !== "") {
 	writeFileSync(process.env.FAKE_PI_PIDFILE, `${process.pid}\n`);
 }
 
@@ -26,6 +26,9 @@ process.on("SIGHUP", () => {
 	}
 });
 
+/**
+ * @param {string} marker
+ */
 function writeAnsweredSession(marker) {
 	mkdirSync(sessionDir, { recursive: true });
 	const now = new Date().toISOString();
@@ -52,7 +55,7 @@ function writeAnsweredSession(marker) {
 			},
 		},
 	];
-	writeFileSync(join(sessionDir, `${sessionId}.jsonl`), lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
+	writeFileSync(join(sessionDir, `${sessionId}.jsonl`), `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`);
 }
 
 if (process.stdin.isTTY) {
@@ -89,5 +92,8 @@ switch (mode) {
 		break;
 	default:
 		process.stdout.write(`unknown FAKE_PI_MODE ${mode}\r\n`);
+		process.exit(64);
+	case undefined:
+		process.stdout.write("unknown FAKE_PI_MODE \r\n");
 		process.exit(64);
 }

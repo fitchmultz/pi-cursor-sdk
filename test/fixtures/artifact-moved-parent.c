@@ -14,20 +14,23 @@ static const char *escaped_path;
 static int moved;
 
 static ssize_t move_parent_after_write(int fd, const void *buffer, size_t size) {
-	const ssize_t written = write(fd, buffer, size);
-	if (written > 0 && !moved) {
-		if (rename(parent_path, escaped_path) != 0) return -1;
-		moved = 1;
-	}
-	return written;
+    const ssize_t written = write(fd, buffer, size);
+    if (written > 0 && !moved) {
+        if (rename(parent_path, escaped_path) != 0)
+            return -1;
+        moved = 1;
+    }
+    return written;
 }
 
 int main(int argc, char **argv) {
-	if (argc != 6) return 3;
-	parent_path = argv[4];
-	escaped_path = argv[5];
-	const int result = extractor_main(4, argv);
-	if (!moved) return 4;
-	puts("moved-after-write");
-	return result;
+    if (argc != 6)
+        return 3;
+    parent_path = argv[4];
+    escaped_path = argv[5];
+    const int result = extractor_main(4, argv);
+    if (!moved)
+        return 4;
+    puts("moved-after-write");
+    return result;
 }

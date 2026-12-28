@@ -1,4 +1,5 @@
 import { Type } from "typebox";
+import type { Run, RunResult, SDKAgent } from "@cursor/sdk";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	asMockCursorRun,
@@ -16,6 +17,7 @@ import {
 	registerBridgeForProviderTest,
 	registerNativeToolDisplayForTest,
 	resetCursorProviderTestState,
+	sdkUserMessageText,
 } from "./helpers/cursor-provider-harness.js";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 import { __testUtils as cursorSessionScopeTestUtils } from "../src/cursor-session-scope.js";
@@ -82,12 +84,14 @@ describe("streamCursor local resume", () => {
 			makeAssistantMessage("Prior answer"),
 			{ role: "user", content: "Follow up", timestamp: 3 },
 		]);
-		const mockSend = vi.fn().mockImplementation(async (message: { text?: string }) =>
+		const mockSend = vi.fn<SDKAgent["send"]>().mockImplementation(async (message) =>
 			asMockCursorRun({
 				id: "run-resumed",
 				agentId: "agent-old",
 				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-resumed", status: "finished", result: message.text ?? "" }),
+				wait: vi
+					.fn<() => Promise<RunResult>>()
+					.mockResolvedValue({ id: "run-resumed", status: "finished", result: sdkUserMessageText(message) ?? "" }),
 			}),
 		);
 		mockedResume.mockResolvedValueOnce(asMockSdkAgent({ agentId: "agent-old", send: mockSend }));
@@ -101,10 +105,10 @@ describe("streamCursor local resume", () => {
 		expect(mockedResume.mock.calls[0]?.[1]).toMatchObject({
 			mcpServers: { pi_tools: { type: "http" } },
 		});
-		const prompt = mockSend.mock.calls[0]?.[0] as { text?: string };
-		expect(prompt.text).toContain("User: Follow up");
-		expect(prompt.text).toContain("User: Hello");
-		expect(prompt.text).toContain(
+		const prompt = sdkUserMessageText(mockSend.mock.calls[0]?.[0]);
+		expect(prompt).toContain("User: Follow up");
+		expect(prompt).toContain("User: Hello");
+		expect(prompt).toContain(
 			"prefer matching exposed pi__* tools using their listed names, schemas, and prompt guidelines",
 		);
 	});
@@ -121,20 +125,22 @@ describe("streamCursor local resume", () => {
 		async ({ fingerprint, count }) => {
 			process.env.PI_CURSOR_LOCAL_RESUME = "1";
 			const context = makeContext();
-			const oldDispose = vi.fn().mockResolvedValue(undefined);
+			const oldDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 			mockedResume.mockResolvedValueOnce(
 				asMockSdkAgent({
 					agentId: "agent-old",
-					send: vi.fn(),
+					send: vi.fn<SDKAgent["send"]>(),
 					[Symbol.asyncDispose]: oldDispose,
 				}),
 			);
-			const newSend = vi.fn().mockResolvedValue(
+			const newSend = vi.fn<() => Promise<Run>>().mockResolvedValue(
 				asMockCursorRun({
 					id: "run-new",
 					agentId: "agent-new",
 					status: "finished",
-					wait: vi.fn().mockResolvedValue({ id: "run-new", status: "finished", result: "done" }),
+					wait: vi
+						.fn<() => Promise<RunResult>>()
+						.mockResolvedValue({ id: "run-new", status: "finished", result: "done" }),
 				}),
 			);
 			mockCreatedAgent({ agentId: "agent-new", send: newSend });
@@ -156,12 +162,14 @@ describe("streamCursor local resume", () => {
 		process.env.PI_CURSOR_LOCAL_RESUME = "1";
 		mockCreatedAgent({
 			agentId: "agent-new",
-			send: vi.fn().mockResolvedValue(
+			send: vi.fn<() => Promise<Run>>().mockResolvedValue(
 				asMockCursorRun({
 					id: "run-new",
 					agentId: "agent-new",
 					status: "finished",
-					wait: vi.fn().mockResolvedValue({ id: "run-new", status: "finished", result: "done" }),
+					wait: vi
+						.fn<() => Promise<RunResult>>()
+						.mockResolvedValue({ id: "run-new", status: "finished", result: "done" }),
 				}),
 			),
 		});
@@ -175,15 +183,17 @@ describe("streamCursor local resume", () => {
 
 	it("falls back from local Agent.resume with a display-only continuity note", async () => {
 		process.env.PI_CURSOR_LOCAL_RESUME = "1";
-		const mockSend = vi.fn().mockResolvedValue({
-			id: "run-1",
-			agentId: "agent-new",
-			status: "finished",
-			wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		});
+		const mockSend = vi.fn<() => Promise<Run>>().mockResolvedValue(
+			asMockCursorRun({
+				id: "run-1",
+				agentId: "agent-new",
+				status: "finished",
+				wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
+				cancel: vi.fn<() => Promise<void>>(),
+				supports: () => true,
+				unsupportedReason: () => undefined,
+			}),
+		);
 		mockedResume.mockRejectedValueOnce(new Error("Agent agent-old not found"));
 		mockCreatedAgent({ agentId: "agent-new", send: mockSend });
 		seedResumeHandle("/tmp/resume-session.jsonl");
@@ -204,15 +214,17 @@ describe("streamCursor local resume", () => {
 		process.env.PI_CURSOR_LOCAL_RESUME = "1";
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
 		await registerNativeToolDisplayForTest([]);
-		const mockSend = vi.fn().mockResolvedValue({
-			id: "run-1",
-			agentId: "agent-new",
-			status: "finished",
-			wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		});
+		const mockSend = vi.fn<() => Promise<Run>>().mockResolvedValue(
+			asMockCursorRun({
+				id: "run-1",
+				agentId: "agent-new",
+				status: "finished",
+				wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
+				cancel: vi.fn<() => Promise<void>>(),
+				supports: () => true,
+				unsupportedReason: () => undefined,
+			}),
+		);
 		mockedResume.mockRejectedValueOnce(new Error("Agent agent-old not found"));
 		mockCreatedAgent({ agentId: "agent-new", send: mockSend });
 		seedResumeHandle("/tmp/resume-live-session.jsonl");

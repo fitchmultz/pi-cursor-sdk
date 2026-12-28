@@ -17,7 +17,12 @@ import { collectOutput } from "./helpers/process-output.js";
 function installBypassConsole() {
 	const { stdout, stderr, restore: restoreOutput } = collectOutput();
 	const { log, info, warn, error } = console;
-	const native = { log: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+	const native = {
+		log: vi.fn<(...args: unknown[]) => void>(),
+		info: vi.fn<(...args: unknown[]) => void>(),
+		warn: vi.fn<(...args: unknown[]) => void>(),
+		error: vi.fn<(...args: unknown[]) => void>(),
+	};
 	Object.assign(console, native);
 	vi.stubGlobal("process", Object.create(process, { versions: { value: { ...process.versions, bun: "test" } } }));
 	const restore = installCursorSdkOutputFilter();
@@ -31,6 +36,22 @@ function installBypassConsole() {
 		}
 	}
 	return { stdout, stderr, native, restore, cleanup };
+}
+
+function isIterable(value: unknown): value is Iterable<unknown> {
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		Symbol.iterator in value &&
+		typeof Reflect.get(value, Symbol.iterator) === "function"
+	);
+}
+
+function asIterable(value: unknown): Iterable<unknown> {
+	if (!isIterable(value)) {
+		throw new Error("Expected iterable result from sdk.plugins");
+	}
+	return value;
 }
 
 // Dependency execution owns signature drift/confinement; sink replay owns byte
@@ -55,7 +76,7 @@ describe("Cursor SDK presentation boundary", () => {
 			const sdk = await installedBootstrapEmitters(colors); // bind before interception
 			expect(process.env.TERM).toBe("dumb");
 			await sdk.inventory();
-			expect(Array.from(await sdk.plugins(home))).toEqual([]);
+			expect(Array.from(asIterable(await sdk.plugins(home)))).toEqual([]);
 			expect(sdk.readerCalls()).toBe(0);
 			const inventory = Buffer.concat(output.stdout),
 				plugin = Buffer.concat(output.stderr);
@@ -80,10 +101,14 @@ describe("Cursor SDK presentation boundary", () => {
 			const completions = [...output.stdout];
 			expect(completions).toHaveLength(3);
 			for (let i = 0; i < completions.length; i++) {
-				expect(completions[i]!.toString()).toContain(sdk.completions[i]);
+				const completionBytes = completions[i];
+				if (!completionBytes) {
+					throw new Error(`Expected completion bytes at index ${i}`);
+				}
+				expect(completionBytes.toString()).toContain(sdk.completions[i]);
 			}
 			const proof = process.env.PI_CURSOR_BOOTSTRAP_PROOF_DIR;
-			if (proof) {
+			if (proof !== undefined && proof.length > 0) {
 				writeRawTestEvidence(
 					proof,
 					`sdk-capture-${colors ? "ansi" : "plain"}.json`,
@@ -101,7 +126,8 @@ describe("Cursor SDK presentation boundary", () => {
 					),
 				);
 			}
-			output.stdout.length = output.stderr.length = 0;
+			output.stdout.length = 0;
+			output.stderr.length = 0;
 			restore = installCursorSdkOutputFilter();
 			let callbacks = 0;
 			for (const byte of inventory) {
@@ -119,7 +145,9 @@ describe("Cursor SDK presentation boundary", () => {
 				}
 				process.stderr.write(Buffer.concat([bytes, Buffer.from("VISIBLE adjacent\n")]));
 			}
-			await new Promise<void>((resolve) => setImmediate(resolve));
+			await new Promise<void>((resolve) => {
+				setImmediate(resolve);
+			});
 			expect(callbacks).toBe(inventory.length * 2);
 			expect(Buffer.concat(output.stderr).toString()).toBe("VISIBLE adjacent\n".repeat(10));
 			expect(Buffer.concat(output.stdout)).toEqual(Buffer.from("before\r\nafter🙂\n\x1b[0mcursor:local · fast:off"));
@@ -163,7 +191,7 @@ describe("Cursor SDK presentation boundary", () => {
 			const boundWhileInstalled = await installedBootstrapEmitters(colors);
 			restore();
 			restore = undefined;
-			expect(Array.from(await boundWhileInstalled.plugins(home))).toEqual([]);
+			expect(Array.from(asIterable(await boundWhileInstalled.plugins(home)))).toEqual([]);
 			expect(boundWhileInstalled.readerCalls()).toBe(0);
 			expect(Buffer.concat(output.stderr)).toEqual(plugin);
 			await sdk.inventory();
@@ -225,7 +253,8 @@ describe("Cursor SDK presentation boundary", () => {
 					: Buffer.concat(Array.from({ length: frame.length + 1 }, () => frame));
 				expect(Buffer.concat(output.stdout)).toEqual(expected);
 				expect(Buffer.concat(output.stderr)).toEqual(expected);
-				output.stdout.length = output.stderr.length = 0;
+				output.stdout.length = 0;
+				output.stderr.length = 0;
 			}
 		} finally {
 			restore();
@@ -282,7 +311,9 @@ describe("Cursor SDK presentation boundary", () => {
 			let callbacks = 0;
 			process.stdout.write('[hooks] Tool "Glob" is not supported in Cursor and will be ignored\n', () => callbacks++);
 			process.stdout.write("18:05:", () => callbacks++);
-			await new Promise<void>((resolve) => setImmediate(resolve));
+			await new Promise<void>((resolve) => {
+				setImmediate(resolve);
+			});
 			expect(callbacks).toBe(2);
 			restore();
 			expect(Buffer.concat(output.stdout)).toEqual(Buffer.from("18:05:"));
@@ -324,7 +355,7 @@ describe("Cursor SDK presentation boundary", () => {
 			console.log(`${noise} failed`);
 			console.warn(detail);
 			expect(native.log.mock.calls).toEqual([[`${noise} failed`]]);
-			expect(native.warn.mock.calls[0]![0]).toBe(detail);
+			expect(native.warn.mock.calls[0]?.[0]).toBe(detail);
 		} finally {
 			cleanup();
 		}
@@ -444,21 +475,24 @@ describe("Cursor SDK presentation boundary", () => {
 	it("does not remove wrappers installed by another owner and deactivates retained filter methods", () => {
 		const output = collectOutput(),
 			restore = installCursorSdkOutputFilter();
-		const filteredStdout = process.stdout.write,
-			filteredStderr = process.stderr.write;
+		const filteredStdout: unknown = Object.getOwnPropertyDescriptor(process.stdout, "write")?.value;
+		const filteredStderr: unknown = Object.getOwnPropertyDescriptor(process.stderr, "write")?.value;
+		if (typeof filteredStdout !== "function" || typeof filteredStderr !== "function") {
+			throw new Error("Expected filtered stdout/stderr write functions");
+		}
 		const laterStdout: typeof process.stdout.write = function (...args) {
-			return Reflect.apply(filteredStdout, process.stdout, args) as boolean;
+			return Reflect.apply(filteredStdout, process.stdout, args) === true;
 		};
 		const laterStderr: typeof process.stderr.write = function (...args) {
-			return Reflect.apply(filteredStderr, process.stderr, args) as boolean;
+			return Reflect.apply(filteredStderr, process.stderr, args) === true;
 		};
 		process.stdout.write = laterStdout;
 		process.stderr.write = laterStderr;
 		try {
 			process.stdout.write("18:05:");
 			restore();
-			expect(process.stdout.write).toBe(laterStdout);
-			expect(process.stderr.write).toBe(laterStderr);
+			expect(Object.getOwnPropertyDescriptor(process.stdout, "write")?.value).toBe(laterStdout);
+			expect(Object.getOwnPropertyDescriptor(process.stderr, "write")?.value).toBe(laterStderr);
 			const frame = '[hooks] Unknown Claude Code event "Future", skipping\n';
 			process.stdout.write(frame);
 			process.stderr.write(frame);
@@ -467,7 +501,7 @@ describe("Cursor SDK presentation boundary", () => {
 			const reinstall = installCursorSdkOutputFilter();
 			process.stdout.write(frame);
 			reinstall();
-			expect(process.stdout.write).toBe(laterStdout);
+			expect(Object.getOwnPropertyDescriptor(process.stdout, "write")?.value).toBe(laterStdout);
 			expect(Buffer.concat(output.stdout).toString()).toBe("18:05:" + frame);
 		} finally {
 			restore();
@@ -477,22 +511,22 @@ describe("Cursor SDK presentation boundary", () => {
 
 	it("shares nesting/restoration with scripts, bounds candidates and keeps retained methods live", () => {
 		const output = collectOutput();
-		const stdoutWrite = process.stdout.write,
-			consoleWarn = console.warn;
-		const first = installCursorSdkOutputFilter(),
-			filtered = process.stdout.write;
-		const retainedWarn = console.warn.bind(console),
-			second = installScriptFilter();
+		const stdoutWrite: unknown = Object.getOwnPropertyDescriptor(process.stdout, "write")?.value;
+		const consoleWarn: unknown = Object.getOwnPropertyDescriptor(console, "warn")?.value;
+		const first = installCursorSdkOutputFilter();
+		const filtered: unknown = Object.getOwnPropertyDescriptor(process.stdout, "write")?.value;
+		const retainedWarn = console.warn.bind(console);
+		const second = installScriptFilter();
 		try {
-			expect(console.warn).toBe(consoleWarn); // Node already routes console through process writes.
+			expect(Object.getOwnPropertyDescriptor(console, "warn")?.value).toBe(consoleWarn); // Node already routes console through process writes.
 			first();
-			expect(process.stdout.write).toBe(filtered);
+			expect(Object.getOwnPropertyDescriptor(process.stdout, "write")?.value).toBe(filtered);
 			const oversized = "[local-plugins-bootstrap] loadUserLocalPlugin " + "x".repeat(32_768);
 			process.stdout.write(oversized);
 			expect(Buffer.concat(output.stdout)).toEqual(Buffer.from(oversized));
 			second();
-			expect(process.stdout.write).toBe(stdoutWrite);
-			expect(console.warn).toBe(consoleWarn);
+			expect(Object.getOwnPropertyDescriptor(process.stdout, "write")?.value).toBe(stdoutWrite);
+			expect(Object.getOwnPropertyDescriptor(console, "warn")?.value).toBe(consoleWarn);
 			retainedWarn("VISIBLE retained console");
 			expect(Buffer.concat(output.stderr)).toEqual(Buffer.from("VISIBLE retained console\n"));
 		} finally {

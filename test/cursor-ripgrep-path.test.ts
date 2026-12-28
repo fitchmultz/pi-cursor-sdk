@@ -23,7 +23,7 @@ describe("Cursor ripgrep path", () => {
 	it("resolves the executable from the installed Cursor SDK platform package", () => {
 		const ripgrepPath = resolveBundledCursorRipgrepPath();
 
-		if (!ripgrepPath) {
+		if (ripgrepPath === undefined || ripgrepPath.length === 0) {
 			throw new Error("Expected the installed Cursor SDK platform package to include ripgrep");
 		}
 		expect(ripgrepPath.replaceAll("\\", "/")).toContain(platformPackage);
@@ -58,7 +58,7 @@ describe("Cursor ripgrep path", () => {
 
 			// Nested only — no hoisted platform package beside @cursor/sdk.
 			const consumerRequire = createRequire(consumerModule);
-			expect(() => consumerRequire.resolve(`${platformPackage}/package.json`)).toThrow();
+			expect(() => consumerRequire.resolve(`${platformPackage}/package.json`)).toThrow("Cannot find module");
 			expect(consumerRequire.resolve("@cursor/sdk")).toBe(realpathSync(join(sdkDir, "index.js")));
 
 			const resolved = resolveBundledCursorRipgrepPath(pathToFileURL(consumerModule));

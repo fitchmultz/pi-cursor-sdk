@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isContextOverflow, type AssistantMessage } from "@earendil-works/pi-ai";
-import type { ExtensionHandler, MessageEndEvent, MessageEndEventResult } from "@earendil-works/pi-coding-agent";
+import type { MessageEndEvent, MessageEndEventResult } from "@earendil-works/pi-coding-agent";
 import { registerCursorOverflowNormalization } from "../src/cursor-provider-overflow.js";
 import { createExtensionTestContext, makeAssistantMessage, makeModel } from "./helpers/pi-harness.js";
 
@@ -13,19 +13,54 @@ function assistantError(errorMessage?: string): AssistantMessage {
 	};
 }
 
+function isAssistantMessage(value: unknown): value is AssistantMessage {
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		"role" in value &&
+		value.role === "assistant" &&
+		"stopReason" in value &&
+		"content" in value &&
+		"usage" in value
+	);
+}
+
+function isMessageEndEventResult(value: unknown): value is MessageEndEventResult {
+	return typeof value === "object" && value !== null && "message" in value && isAssistantMessage(value.message);
+}
+
 function boundary() {
-	let handler: ExtensionHandler<MessageEndEvent, MessageEndEventResult> | undefined;
+	let handler: object | undefined;
 	registerCursorOverflowNormalization({
-		on: (event: string, callback: unknown) => {
+		on: (event: string, callback: object) => {
 			if (event === "message_end") {
-				handler = callback as typeof handler;
+				handler = callback;
 			}
 			return () => {};
 		},
 	});
-	expect(handler).toBeDefined();
-	return (message: MessageEndEvent["message"], model = makeModel()) =>
-		handler!({ type: "message_end", message }, createExtensionTestContext({ model }));
+	if (typeof handler !== "function") {
+		throw new Error("Expected message_end handler to be registered");
+	}
+	const registeredHandler = handler;
+	return async (
+		message: MessageEndEvent["message"],
+		model = makeModel(),
+	): Promise<MessageEndEventResult | undefined> => {
+		const raw: unknown = await Promise.resolve(
+			Reflect.apply(registeredHandler, undefined, [
+				{ type: "message_end", message },
+				createExtensionTestContext({ model }),
+			]),
+		);
+		if (raw === undefined) {
+			return undefined;
+		}
+		if (!isMessageEndEventResult(raw)) {
+			throw new Error("Expected message_end result object");
+		}
+		return raw;
+	};
 }
 
 describe("registered Cursor overflow recovery", () => {
@@ -38,7 +73,10 @@ describe("registered Cursor overflow recovery", () => {
 			"prompt is too long for the model context window",
 		]) {
 			const original = assistantError(detail);
-			const replacement = (await deliver(original))?.message as AssistantMessage;
+			const replacement = (await deliver(original))?.message;
+			if (!replacement || replacement.role !== "assistant") {
+				throw new Error("Expected rewritten assistant message");
+			}
 			expect(replacement).toEqual({ ...original, errorMessage: `context_length_exceeded: ${detail}` });
 			expect(original.errorMessage).toBe(detail);
 			expect(isContextOverflow(replacement)).toBe(true);

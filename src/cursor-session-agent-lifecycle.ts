@@ -16,12 +16,14 @@ import {
 import { disposeSessionCursorAgent, invalidateSessionAgent, resetSessionCursorAgent } from "./cursor-session-agent.js";
 
 export interface CursorSessionAgentLifecycleExtensionApi {
-	on(event: "session_start", handler: ExtensionHandler<SessionStartEvent>): void;
-	on(event: "session_shutdown", handler: ExtensionHandler<SessionShutdownEvent>): void;
-	on(event: "session_compact", handler: ExtensionHandler<SessionCompactEvent>): void;
-	on(event: "session_before_tree", handler: ExtensionHandler<SessionBeforeTreeEvent>): void;
-	on(event: "session_tree", handler: ExtensionHandler<SessionTreeEvent>): void;
-	on(event: "model_select", handler: () => Promise<void> | void): void;
+	on: {
+		(event: "session_start", handler: ExtensionHandler<SessionStartEvent>): void;
+		(event: "session_shutdown", handler: ExtensionHandler<SessionShutdownEvent>): void;
+		(event: "session_compact", handler: ExtensionHandler<SessionCompactEvent>): void;
+		(event: "session_before_tree", handler: ExtensionHandler<SessionBeforeTreeEvent>): void;
+		(event: "session_tree", handler: ExtensionHandler<SessionTreeEvent>): void;
+		(event: "model_select", handler: () => Promise<void> | void): void;
+	};
 }
 
 export function registerCursorSessionAgentLifecycle(pi: CursorSessionAgentLifecycleExtensionApi): void {

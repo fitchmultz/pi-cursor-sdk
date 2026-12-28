@@ -17,8 +17,6 @@ interface CursorMcpToolTimeoutOverrideState {
 }
 
 type GlobalSetTimeout = typeof globalThis.setTimeout;
-type SetTimeoutHandler = Parameters<GlobalSetTimeout>[0];
-type SetTimeoutDelay = Parameters<GlobalSetTimeout>[1];
 
 type CursorMcpTimeoutDelays = Pick<CursorMcpToolTimeoutOverrideState, "timeoutMs" | "connectTimeoutMs">;
 
@@ -32,7 +30,7 @@ let installedOverride: InstalledCursorMcpTimeoutOverride | undefined;
 
 function parsePositiveNumber(value: string | undefined): number | undefined {
 	const trimmed = value?.trim();
-	if (!trimmed) {
+	if (trimmed === undefined) {
 		return undefined;
 	}
 	const parsed = Number(trimmed);
@@ -85,17 +83,17 @@ function resolveCursorMcpConnectTimeoutMs(env: Record<string, string | undefined
 }
 
 function isCursorSdkMcpProtocolTimeoutStack(stack: string | undefined): boolean {
-	if (!stack) {
+	if (stack === undefined) {
 		return false;
 	}
 	return (
-		/(?:node_modules[/\\]@cursor[/\\]sdk|node_modules\/\@cursor\/sdk|@cursor\/sdk\/dist)/.test(stack) &&
+		/(?:node_modules[/\\]@cursor[/\\]sdk|@cursor\/sdk\/dist)/.test(stack) &&
 		/\b_setupTimeout\b|\bProtocol\._setupTimeout\b/.test(stack)
 	);
 }
 
 function isCursorSdkMcpToolTimeoutStack(stack: string | undefined): boolean {
-	if (!stack) {
+	if (stack === undefined) {
 		return false;
 	}
 	return (
@@ -105,7 +103,7 @@ function isCursorSdkMcpToolTimeoutStack(stack: string | undefined): boolean {
 }
 
 function isCursorSdkMcpConnectTimeoutStack(stack: string | undefined): boolean {
-	if (!stack || !isCursorSdkMcpProtocolTimeoutStack(stack)) {
+	if (stack === undefined || !isCursorSdkMcpProtocolTimeoutStack(stack)) {
 		return false;
 	}
 	// The SDK minifies the Client class name; the protocol method and SDK
@@ -115,13 +113,14 @@ function isCursorSdkMcpConnectTimeoutStack(stack: string | undefined): boolean {
 	);
 }
 
-function isCursorSdkDefaultMcpTimeout(delay: SetTimeoutDelay): boolean {
+function isCursorSdkDefaultMcpTimeout(delay: Parameters<GlobalSetTimeout>[1]): boolean {
 	return delay === CURSOR_SDK_MCP_DEFAULT_TIMEOUT_MS || delay === CURSOR_SDK_MCP_TOOL_IDLE_TIMEOUT_MS;
 }
 
 function isCursorSdkMcpResetTimeoutStack(stack: string | undefined): boolean {
 	return (
-		!!stack &&
+		stack !== undefined &&
+		stack !== "" &&
 		/^\s*at (?:[\w$]+\.)?_resetTimeout\s*\(.*(?:node_modules[/\\]@cursor[/\\]sdk|@cursor\/sdk\/dist)/m.test(stack)
 	);
 }
@@ -131,31 +130,37 @@ function createCursorMcpTimeoutOverride(
 	delays: CursorMcpTimeoutDelays,
 ): InstalledCursorMcpTimeoutOverride {
 	// Progress reuses the callback but passes the SDK's original idle delay.
-	const toolTimeouts = new WeakMap<Function, number>();
+	const toolTimeouts = new WeakMap<(...args: never[]) => unknown, number>();
 	const installation: InstalledCursorMcpTimeoutOverride = {
 		delegate,
 		delays,
-		setTimeout: function patchedSetTimeout(
-			handler: SetTimeoutHandler,
-			delay?: SetTimeoutDelay,
-			...args: unknown[]
-		): ReturnType<GlobalSetTimeout> {
-			let nextDelay = delay;
-			// Once restored, a wrapper that another owner still calls forwards unchanged.
-			if (installedOverride === installation && isCursorSdkDefaultMcpTimeout(delay) && typeof handler === "function") {
-				const stack = new Error().stack;
-				if (isCursorSdkMcpToolTimeoutStack(stack)) {
-					nextDelay = installation.delays.timeoutMs;
-					toolTimeouts.set(handler, nextDelay);
-				} else if (isCursorSdkMcpResetTimeoutStack(stack)) {
-					nextDelay = toolTimeouts.get(handler) ?? delay;
-				} else if (delay === CURSOR_SDK_MCP_DEFAULT_TIMEOUT_MS && isCursorSdkMcpConnectTimeoutStack(stack)) {
-					nextDelay = installation.delays.connectTimeoutMs;
+		setTimeout: new Proxy(delegate, {
+			apply(target, _receiver, args: [Parameters<GlobalSetTimeout>[0], number?, ...unknown[]]): unknown {
+				const [handler, delay] = args;
+				let nextDelay = delay;
+				// Once restored, a wrapper that another owner still calls forwards unchanged.
+				if (
+					installedOverride === installation &&
+					isCursorSdkDefaultMcpTimeout(delay) &&
+					typeof handler === "function"
+				) {
+					const stack = new Error().stack;
+					if (isCursorSdkMcpToolTimeoutStack(stack)) {
+						nextDelay = installation.delays.timeoutMs;
+						toolTimeouts.set(handler, nextDelay);
+					} else if (isCursorSdkMcpResetTimeoutStack(stack)) {
+						nextDelay = toolTimeouts.get(handler) ?? delay;
+					} else if (delay === CURSOR_SDK_MCP_DEFAULT_TIMEOUT_MS && isCursorSdkMcpConnectTimeoutStack(stack)) {
+						nextDelay = installation.delays.connectTimeoutMs;
+					}
 				}
-			}
 
-			return Reflect.apply(delegate, globalThis, [handler, nextDelay, ...args]) as ReturnType<GlobalSetTimeout>;
-		} as GlobalSetTimeout,
+				if (nextDelay !== undefined && nextDelay !== delay) {
+					args[1] = nextDelay;
+				}
+				return Reflect.apply(target, globalThis, args);
+			},
+		}),
 	};
 	return installation;
 }

@@ -1,24 +1,83 @@
+/**
+ * @typedef {import("node:child_process").ChildProcess} ChildProcess
+ */
+
+/**
+ * @typedef {Error & { signal?: string | undefined }} SignalError
+ */
+
+/**
+ * @typedef {{
+ *   signal: AbortSignal,
+ *   track: (child: ChildProcess) => Promise<() => boolean>,
+ *   request: (signalName: string) => Promise<Error>,
+ *   readonly reason: Error | undefined,
+ *   wait: () => Promise<void>,
+ *   throwIfRequested: () => void,
+ * }} CloudSmokeShutdownController
+ */
+
+/**
+ * @param {string} message
+ * @param {string | undefined} signal
+ * @param {unknown} [cause]
+ * @returns {SignalError}
+ */
+function createSignalError(message, signal, cause) {
+	const error = cause === undefined ? new Error(message) : new Error(message, { cause });
+	return Object.assign(error, { signal });
+}
+
+/**
+ * @param {unknown} value
+ * @param {string} fallbackMessage
+ * @returns {Error}
+ */
+function toError(value, fallbackMessage) {
+	return value instanceof Error ? value : new Error(fallbackMessage, { cause: value });
+}
+
+/**
+ * @param {(child: ChildProcess) => void | Promise<void>} terminate
+ * @returns {CloudSmokeShutdownController}
+ */
 export function createCloudSmokeShutdownController(terminate) {
 	if (typeof terminate !== "function") {
 		throw new TypeError("terminate must be a function");
 	}
+	/** @type {Set<ChildProcess>} */
 	const activeChildren = new Set();
 	const abortController = new AbortController();
+	/** @type {Promise<void> | undefined} */
 	let shutdownPromise;
+	/** @type {SignalError | undefined} */
 	let reason;
+	/** @type {string | undefined} */
 	let requestedSignal;
+	/** @type {SignalError | undefined} */
 	let terminationFailureReason;
 
+	/**
+	 * @param {unknown} error
+	 * @returns {SignalError}
+	 */
 	const terminationFailure = (error) => {
 		if (terminationFailureReason) {
 			return terminationFailureReason;
 		}
-		terminationFailureReason = new Error(`cloud smoke ${requestedSignal} child termination failed`, { cause: error });
-		terminationFailureReason.signal = requestedSignal;
+		terminationFailureReason = createSignalError(
+			`cloud smoke ${requestedSignal ?? "unknown"} child termination failed`,
+			requestedSignal,
+			error,
+		);
 		reason = terminationFailureReason;
 		return terminationFailureReason;
 	};
 
+	/**
+	 * @param {ChildProcess} child
+	 * @returns {Promise<() => boolean>}
+	 */
 	const track = async (child) => {
 		if (abortController.signal.aborted) {
 			try {
@@ -26,31 +85,37 @@ export function createCloudSmokeShutdownController(terminate) {
 			} catch (error) {
 				throw terminationFailure(error);
 			}
-			throw reason;
+			throw reason ?? new Error("cloud smoke shutdown requested");
 		}
 		activeChildren.add(child);
 		const untrack = () => activeChildren.delete(child);
-		child.once?.("close", untrack);
+		if (typeof child.once === "function") {
+			child.once("close", untrack);
+		}
 		return untrack;
 	};
 
+	/**
+	 * @param {string} signalName
+	 * @returns {Promise<Error>}
+	 */
 	const request = async (signalName) => {
 		if (!abortController.signal.aborted) {
 			requestedSignal = signalName;
-			const interruptReason = new Error(`cloud smoke interrupted by ${signalName}`);
-			interruptReason.signal = signalName;
+			const interruptReason = createSignalError(`cloud smoke interrupted by ${signalName}`, signalName);
 			reason = interruptReason;
 			const terminations = [...activeChildren].map((child) => Promise.resolve().then(() => terminate(child)));
-			shutdownPromise = Promise.allSettled(terminations).then((results) => {
+			shutdownPromise = (async () => {
+				const results = await Promise.allSettled(terminations);
 				const failed = results.find((result) => result.status === "rejected");
 				if (failed) {
 					throw terminationFailure(failed.reason);
 				}
-			});
+			})();
 			abortController.abort(interruptReason);
 		}
 		await shutdownPromise;
-		return reason;
+		return reason ?? new Error(`cloud smoke interrupted by ${signalName}`);
 	};
 
 	return {
@@ -61,34 +126,52 @@ export function createCloudSmokeShutdownController(terminate) {
 			return reason;
 		},
 		wait: () => shutdownPromise ?? Promise.resolve(),
-		throwIfRequested() {
+		throwIfRequested: () => {
 			if (abortController.signal.aborted) {
-				throw reason;
+				throw reason ?? new Error("cloud smoke shutdown requested");
 			}
 		},
 	};
 }
 
+/**
+ * @param {CloudSmokeShutdownController} shutdown
+ * @param {Promise<unknown>} [tracking]
+ * @returns {Promise<Error>}
+ */
 export async function awaitCloudSmokeShutdown(shutdown, tracking = Promise.resolve()) {
 	const results = await Promise.allSettled([shutdown.wait(), tracking]);
 	const failed = results.find((result) => result.status === "rejected");
-	const outcome = failed?.reason ?? shutdown.reason;
-	return outcome instanceof Error ? outcome : new Error("cloud smoke shutdown failed", { cause: outcome });
+	if (failed) {
+		return toError(failed.reason, "cloud smoke shutdown failed");
+	}
+	return toError(shutdown.reason, "cloud smoke shutdown failed");
 }
 
+/**
+ * @param {CloudSmokeShutdownController} shutdown
+ * @returns {Promise<void>}
+ */
 export async function checkpointCloudSmokeShutdown(shutdown) {
-	await new Promise((resolve) => setImmediate(resolve));
+	await new Promise((resolve) => {
+		setImmediate(resolve);
+	});
 	shutdown.throwIfRequested();
 }
 
+/**
+ * @param {(error: Error) => void} rejectPending
+ * @returns {{ record: (error: Error) => void, throwIfFailed: () => void }}
+ */
 export function createCloudSmokeTerminalFailureState(rejectPending) {
+	/** @type {Error | undefined} */
 	let failure;
 	return {
-		record(error) {
+		record: (error) => {
 			failure ??= error;
 			rejectPending(failure);
 		},
-		throwIfFailed() {
+		throwIfFailed: () => {
 			if (failure) {
 				throw failure;
 			}
@@ -96,6 +179,12 @@ export function createCloudSmokeTerminalFailureState(rejectPending) {
 	};
 }
 
+/**
+ * @param {CloudSmokeShutdownController} shutdown
+ * @param {Promise<unknown>} tracking
+ * @param {() => void | Promise<void>} terminateChild
+ * @returns {Promise<Error | undefined>}
+ */
 export async function stopCloudSmokeTrackedChild(shutdown, tracking, terminateChild) {
 	const termination = Promise.resolve().then(terminateChild);
 	const [terminationResult] = await Promise.allSettled([termination]);
@@ -103,18 +192,23 @@ export async function stopCloudSmokeTrackedChild(shutdown, tracking, terminateCh
 		const results = await Promise.allSettled([shutdown.wait(), tracking, termination]);
 		const failed = results.find((result) => result.status === "rejected");
 		if (failed) {
-			throw failed.reason instanceof Error
-				? failed.reason
-				: new Error("cloud smoke child termination failed", { cause: failed.reason });
+			throw toError(failed.reason, "cloud smoke child termination failed");
 		}
 		return shutdown.reason;
 	}
 	if (terminationResult.status === "rejected") {
-		throw terminationResult.reason;
+		throw toError(terminationResult.reason, "cloud smoke child termination failed");
 	}
-	return undefined;
+	return;
 }
 
+/**
+ * @param {CloudSmokeShutdownController} shutdown
+ * @param {() => void} onShutdown
+ * @param {(error: Error) => void} onError
+ * @param {Error} error
+ * @returns {void}
+ */
 export function routeCloudSmokeChildError(shutdown, onShutdown, onError, error) {
 	if (shutdown.signal.aborted) {
 		onShutdown();
@@ -123,13 +217,30 @@ export function routeCloudSmokeChildError(shutdown, onShutdown, onError, error) 
 	}
 }
 
+/**
+ * @param {ChildProcess} child
+ * @param {CloudSmokeShutdownController} shutdown
+ * @param {() => void} onShutdown
+ * @param {(error: Error) => void} onError
+ * @returns {(error: Error) => void}
+ */
 export function installCloudSmokeChildErrorHandlers(child, shutdown, onShutdown, onError) {
+	/** @param {Error} error */
 	const routeError = (error) => routeCloudSmokeChildError(shutdown, onShutdown, onError, error);
 	child.once("error", routeError);
-	child.stdin?.on?.("error", routeError);
+	child.stdin?.on("error", routeError);
 	return routeError;
 }
 
+/**
+ * @template T
+ * @param {CloudSmokeShutdownController} shutdown
+ * @param {boolean} timedOut
+ * @param {() => void} onShutdown
+ * @param {(result: T) => void} onClose
+ * @param {T} result
+ * @returns {void}
+ */
 export function routeCloudSmokeChildClose(shutdown, timedOut, onShutdown, onClose, result) {
 	if (shutdown.signal.aborted) {
 		onShutdown();
@@ -138,14 +249,26 @@ export function routeCloudSmokeChildClose(shutdown, timedOut, onShutdown, onClos
 	}
 }
 
+/**
+ * @param {CloudSmokeShutdownController} shutdown
+ * @param {{
+ *   on: (signalName: string, handler: () => void) => unknown,
+ *   off: (signalName: string, handler: () => void) => unknown,
+ * }} [processLike]
+ * @param {(signalName: string) => void} [onSignal]
+ * @returns {() => void}
+ */
 export function installCloudSmokeSignalHandlers(shutdown, processLike = process, onSignal) {
+	/** @type {Map<string, () => void>} */
 	const handlers = new Map();
 	for (const signalName of ["SIGINT", "SIGTERM"]) {
 		const handler = () => {
 			try {
 				onSignal?.(signalName);
 			} finally {
-				void shutdown.request(signalName).catch(() => {});
+				shutdown.request(signalName).catch(() => {
+					// Shutdown failure is surfaced through shutdown.wait()/reason.
+				});
 			}
 		};
 		handlers.set(signalName, handler);

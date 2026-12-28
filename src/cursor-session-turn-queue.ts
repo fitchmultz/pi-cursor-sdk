@@ -20,7 +20,8 @@ async function waitForPreviousTurn(previous: Promise<void>, signal?: AbortSignal
 			.then(() => {
 				signal.removeEventListener("abort", onAbort);
 				resolve();
-			});
+			})
+			.catch(reject);
 	});
 }
 
@@ -50,11 +51,13 @@ export async function runExclusiveCursorSessionTurn<T>(
 	});
 	const tail = (previous ?? Promise.resolve()).catch(() => undefined).then(() => current);
 	turnQueuesByScope.set(scopeKey, tail);
-	void tail.finally(() => {
+	const cleanup = tail.finally(() => {
 		if (turnQueuesByScope.get(scopeKey) === tail) {
 			turnQueuesByScope.delete(scopeKey);
 		}
 	});
+	// Keep the queue tail clean without floating an unhandled rejection.
+	cleanup.catch(() => undefined);
 
 	try {
 		if (previous) {

@@ -1,10 +1,11 @@
-import type { AgentOptions } from "@cursor/sdk";
+import type { AgentOptions, SDKAgent } from "@cursor/sdk";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { acquireSessionCursorAgent, __testUtils as pool } from "../src/cursor-session-agent.js";
 import { __testUtils as scope } from "../src/cursor-session-scope.js";
 import { __testUtils as resume } from "../src/cursor-session-agent-resume.js";
 import { installCursorSessionStoreMock } from "./helpers/cursor-session-store.js";
 import { makeContext } from "./helpers/pi-harness.js";
+import { asMockSdkAgent } from "./helpers/sdk-fixtures.js";
 
 const agents = {
 	reviewer: {
@@ -36,10 +37,12 @@ describe("session custom subagent identity", () => {
 			cwd: "/tmp/project",
 			agentMode: "agent" as const,
 			modelSelection: { id: "fixture" },
-			createAgent: vi.fn().mockImplementation(async () => ({
-				agentId: "agent-fixture",
-				[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
-			})),
+			createAgent: vi.fn<(options?: AgentOptions) => Promise<SDKAgent>>().mockImplementation(async () =>
+				asMockSdkAgent({
+					agentId: "agent-fixture",
+					[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+				}),
+			),
 		};
 	}
 
@@ -49,7 +52,7 @@ describe("session custom subagent identity", () => {
 		assert.isDefined(base.createAgent.mock.calls[0]);
 		expect(base.createAgent.mock.calls[0][0]).not.toHaveProperty("agents");
 		const configured = await acquireSessionCursorAgent({ ...base, agents });
-		expect(base.createAgent.mock.calls[1]?.[0].agents).toEqual(agents);
+		expect(base.createAgent.mock.calls[1]?.[0]?.agents).toEqual(agents);
 		const reordered = {
 			helper: { prompt: "help", model: "inherit" as const, description: "H" },
 			reviewer: {
@@ -71,7 +74,9 @@ describe("session custom subagent identity", () => {
 		expect(reused.poolKey).toMatch(/subagents:[a-f0-9]{64}$/);
 		const removed = await acquireSessionCursorAgent({ ...base, agents: {} });
 		expect(removed.poolKey).toBe(plain.poolKey);
-		expect(base.createAgent.mock.calls.at(-1)![0]).not.toHaveProperty("agents");
+		const lastCreateCall = base.createAgent.mock.calls.at(-1);
+		assert.isDefined(lastCreateCall);
+		expect(lastCreateCall[0]).not.toHaveProperty("agents");
 	});
 
 	it.each([

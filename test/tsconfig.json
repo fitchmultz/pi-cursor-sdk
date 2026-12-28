@@ -1,7 +1,10 @@
 {
 	"extends": "../tsconfig.json",
 	"compilerOptions": {
+		"allowJs": true,
+		"checkJs": true,
+		"noEmit": true,
 		"rootDir": ".."
 	},
-	"include": ["cursor-replay-tool-details.compile.test.ts"]
+	"include": ["../src/**/*.ts", "./**/*.ts", "./**/*.mjs", "./**/*.cjs"]
 }

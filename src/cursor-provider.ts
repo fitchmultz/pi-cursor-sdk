@@ -118,11 +118,11 @@ export function streamCursor(
 }
 
 export const __testUtils = {
-	pendingCursorNativeRunCount: cursorLiveRuns.count,
+	pendingCursorNativeRunCount: (): number => cursorLiveRuns.count(),
 	hasTrailingUserMessagesAfterToolResults,
 	setCursorNativeReplayIdleDisposeMs,
 	resetCursorNativeReplayIdleDisposeMs,
 	releaseAllPendingCursorLiveRunsForTests,
-	resetSessionCursorAgents: () => disposeAllSessionCursorAgents(),
-	resetSessionTurnQueue: cursorSessionTurnQueueTestUtils.reset,
+	resetSessionCursorAgents: (): Promise<void> => disposeAllSessionCursorAgents(),
+	resetSessionTurnQueue: (): void => cursorSessionTurnQueueTestUtils.reset(),
 };

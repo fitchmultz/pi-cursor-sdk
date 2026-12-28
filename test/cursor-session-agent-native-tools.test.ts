@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Agent, AgentOptions, SDKAgent } from "@cursor/sdk";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { acquireSessionCursorAgent, __testUtils as pool } from "../src/cursor-session-agent.js";
@@ -8,19 +9,23 @@ import { registerCursorSessionScope, __testUtils as scope } from "../src/cursor-
 import { registerCursorSessionAgentResume, __testUtils as resume } from "../src/cursor-session-agent-resume.js";
 import { createPiHarness, makeAssistantMessage, makeContext } from "./helpers/pi-harness.js";
 import { installCursorSessionStoreMock } from "./helpers/cursor-session-store.js";
+import { asMockSdkAgent } from "./helpers/sdk-fixtures.js";
+import { required } from "./helpers/required.js";
 
-function agent(agentId: string) {
-	return { agentId, [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) };
+function agent(agentId: string): SDKAgent {
+	return asMockSdkAgent({ agentId, [Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined) });
 }
 function params(cwd = "/tmp/project") {
-	const createAgent = vi.fn().mockImplementation(async () => agent(`agent-created-${createAgent.mock.calls.length}`));
+	const createAgent = vi
+		.fn<(options?: AgentOptions) => Promise<SDKAgent>>()
+		.mockImplementation(async () => agent(`agent-created-${createAgent.mock.calls.length}`));
 	return {
 		apiKey: "test-key",
 		cwd,
 		agentMode: "agent" as const,
 		modelSelection: { id: "fixture" },
 		createAgent,
-		resumeAgent: vi.fn().mockImplementation(async (id: string) => agent(id)),
+		resumeAgent: vi.fn<typeof Agent.resume>().mockImplementation(async (id) => agent(id)),
 		localResume: true,
 	};
 }
@@ -46,7 +51,7 @@ describe("local conversation policy compatibility", () => {
 		expect(plain.agent[Symbol.asyncDispose]).toHaveBeenCalledOnce();
 		expect(restricted.poolKey).toBe(`${plain.poolKey}\0tools:mcp-only`);
 		expect(restricted.sendState.bootstrapped).toBe(false);
-		expect(base.createAgent.mock.calls[1]?.[0].tools).toEqual(["mcp"]);
+		expect(base.createAgent.mock.calls[1]?.[0]?.tools).toEqual(["mcp"]);
 		const reused = await acquireSessionCursorAgent({ ...base, nativeToolsEnabled: false });
 		expect(reused.agent).toBe(restricted.agent);
 		const restored = await acquireSessionCursorAgent(base);
@@ -90,7 +95,8 @@ describe("local conversation policy compatibility", () => {
 				first.commitSend(makeContext(), true)?.publish();
 				manager.appendMessage(makeAssistantMessage("answer"));
 				await pi.runTurnEnd({}, context());
-				const file = manager.getSessionFile()!;
+				const file = manager.getSessionFile();
+				assert.isDefined(file);
 				expect(readFileSync(file, "utf8").includes("tools:mcp-only")).toBe(!nativeToolsEnabled);
 
 				await pool.disposeAllSessionCursorAgents();
@@ -99,11 +105,11 @@ describe("local conversation policy compatibility", () => {
 				await pi.runSessionStart(context());
 				const samePolicy = await acquireSessionCursorAgent(options);
 				expect(samePolicy.resumed).toBe(true);
-				assert.isDefined(base.resumeAgent.mock.calls[0]);
-				assert.isDefined(base.createAgent.mock.calls[0]);
-				expect(base.resumeAgent.mock.calls[0][1].local.sandboxOptions?.enabled).toBe(sandboxEnabled);
-				expect(base.resumeAgent.mock.calls[0][1].tools).toEqual(nativeToolsEnabled ? undefined : ["mcp"]);
-				expect(base.createAgent.mock.calls[0][0].tools).toEqual(base.resumeAgent.mock.calls[0][1].tools);
+				const resumeOptions = required(base.resumeAgent.mock.calls[0]?.[1], "Expected resumeAgent options");
+				const createOptions = required(base.createAgent.mock.calls[0]?.[0], "Expected createAgent options");
+				expect(resumeOptions.local?.sandboxOptions?.enabled).toBe(sandboxEnabled);
+				expect(resumeOptions.tools).toEqual(nativeToolsEnabled ? undefined : ["mcp"]);
+				expect(createOptions.tools).toEqual(resumeOptions.tools);
 
 				await pool.disposeAllSessionCursorAgents();
 				resume.reset();

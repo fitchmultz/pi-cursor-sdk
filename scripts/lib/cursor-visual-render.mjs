@@ -2,14 +2,25 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 
+/**
+ * @param {string} text
+ * @returns {string}
+ */
 function escapeHtml(text) {
 	return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+/**
+ * @param {unknown} value
+ * @returns {string}
+ */
 function htmlJson(value) {
 	return JSON.stringify(value).replace(/</g, "\\u003c");
 }
 
+/**
+ * @returns {{ css: string, js: string }}
+ */
 function loadXtermAssets() {
 	const require = createRequire(import.meta.url);
 	try {
@@ -20,10 +31,28 @@ function loadXtermAssets() {
 	} catch (error) {
 		throw new Error(
 			`failed to load @xterm/xterm assets; run npm install: ${error instanceof Error ? error.message : String(error)}`,
+			{ cause: error },
 		);
 	}
 }
 
+/**
+ * @typedef {{
+ *   label: string,
+ *   model: string,
+ *   mode: string,
+ *   cwd: string,
+ *   sessionId?: string | undefined,
+ *   width: number,
+ *   height: number,
+ *   historyLines: number,
+ * }} TerminalHtmlOptions
+ */
+
+/**
+ * @param {{ ansi: string, plain: string, options: TerminalHtmlOptions }} args
+ * @returns {string}
+ */
 export function buildTerminalHtml({ ansi, plain, options }) {
 	const assets = loadXtermAssets();
 	return `<!doctype html>
@@ -110,7 +139,15 @@ try {
 `;
 }
 
+/**
+ * @param {string} htmlPath
+ * @param {string} pngPath
+ * @param {number} width
+ * @param {number} height
+ * @returns {Promise<void>}
+ */
 export async function writeTerminalScreenshot(htmlPath, pngPath, width, height) {
+	/** @type {import("playwright").Browser | undefined} */
 	let browser;
 	try {
 		const { chromium } = await import("playwright");
@@ -129,6 +166,7 @@ export async function writeTerminalScreenshot(htmlPath, pngPath, width, height) 
 		const message = error instanceof Error ? error.message : String(error);
 		throw new Error(
 			`failed to capture PNG with Playwright: ${message}\nInstall Chromium with: npx playwright install chromium\nOr rerun with --no-screenshot and capture ${htmlPath} with agent_browser.`,
+			{ cause: error },
 		);
 	} finally {
 		if (browser) {

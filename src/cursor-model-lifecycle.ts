@@ -29,13 +29,12 @@ export function canEditSystemPromptOptions(
 }
 
 export interface CursorModelLifecycleExtensionApi {
-	on(event: "session_start", handler: ExtensionHandler<SessionStartEvent>): void;
-	on(event: "before_agent_start", handler: CursorModelBeforeAgentStartHandler): void;
-	on(
-		event: "model_select",
-		handler: (event: CursorModelSelectEvent, ctx: ExtensionContext) => Promise<void> | void,
-	): void;
-	on(event: "turn_start", handler: ExtensionHandler<TurnStartEvent>): void;
+	on: {
+		(event: "session_start", handler: CursorModelSessionStartHandler): void;
+		(event: "before_agent_start", handler: CursorModelBeforeAgentStartHandler): void;
+		(event: "model_select", handler: CursorModelSelectHandler): void;
+		(event: "turn_start", handler: CursorModelTurnStartHandler): void;
+	};
 }
 
 export interface CursorModelLifecycleHandlers {

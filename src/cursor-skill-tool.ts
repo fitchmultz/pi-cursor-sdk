@@ -2,7 +2,7 @@ import type { Dirent } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import type { BuildSystemPromptOptions, ExtensionAPI, ExtensionContext, Skill } from "@earendil-works/pi-coding-agent";
-import { Type, type Static } from "typebox";
+import { Type, type TSchema } from "typebox";
 import { arePiToolsDisabled } from "./cursor-active-tools.js";
 import type { CursorRuntime } from "./cursor-config.js";
 import { isCursorModel } from "./cursor-model.js";
@@ -51,7 +51,7 @@ function escapeXml(value: string): string {
 		.replace(/&/g, "&amp;")
 		.replace(/</g, "&lt;")
 		.replace(/>/g, "&gt;")
-		.replace(/\"/g, "&quot;")
+		.replace(/"/g, "&quot;")
 		.replace(/'/g, "&apos;");
 }
 
@@ -108,11 +108,12 @@ function applyCursorSkillsPromptOptions(options: BuildSystemPromptOptions, runti
 		return;
 	}
 	const catalog = formatCursorSkillsForPrompt(options.skills ?? []).trim();
-	if (!catalog) {
+	if (catalog.length === 0) {
 		return;
 	}
-	const sections = (options.sections ??= {});
-	if (!existingSection) {
+	const sections = options.sections ?? {};
+	options.sections = sections;
+	if (existingSection === undefined || existingSection.length === 0) {
 		sections.skills = catalog;
 	} else if (SKILLS_SECTION_BODY.test(existingSection)) {
 		sections.skills = catalog;
@@ -134,7 +135,7 @@ export function resolveCursorSkillSystemPrompt(
 		return systemPrompt.replace(SKILLS_BLOCK, "");
 	}
 	const replacement = formatCursorSkillsForPrompt(systemPromptOptions?.skills ?? []);
-	if (!replacement) {
+	if (replacement.length === 0) {
 		return systemPrompt;
 	}
 	if (SKILLS_BLOCK.test(systemPrompt)) {
@@ -197,7 +198,7 @@ function formatSkillResources(resources: readonly string[]): string {
 function wrapSkillContent(skill: Skill, content: string, resources: readonly string[]): string {
 	const baseDir = dirname(skill.filePath);
 	return [
-		`<skill_content name=\"${escapeXml(skill.name)}\">`,
+		`<skill_content name="${escapeXml(skill.name)}">`,
 		content.trim(),
 		"",
 		`Skill directory: ${baseDir}`,
@@ -205,6 +206,12 @@ function wrapSkillContent(skill: Skill, content: string, resources: readonly str
 		formatSkillResources(resources),
 		"</skill_content>",
 	].join("\n");
+}
+
+function readOptionalSystemPromptOptions(event: {
+	systemPromptOptions?: BuildSystemPromptOptions;
+}): BuildSystemPromptOptions | undefined {
+	return event.systemPromptOptions;
 }
 
 export function registerCursorSkillTool(pi: CursorSkillToolExtensionApi): void {
@@ -238,7 +245,7 @@ export function registerCursorSkillTool(pi: CursorSkillToolExtensionApi): void {
 		pi.setActiveTools([...activeToolNames]);
 	}
 
-	pi.registerTool({
+	pi.registerTool<TSchema, CursorSkillActivationDetails>({
 		name: CURSOR_ACTIVATE_SKILL_TOOL_NAME,
 		label: "Cursor skill",
 		description:
@@ -251,17 +258,22 @@ export function registerCursorSkillTool(pi: CursorSkillToolExtensionApi): void {
 				return { ...rest, skill: name };
 			}
 			// Leave invalid input unchanged so Pi can report its schema error.
-			return args as Static<typeof cursorActivateSkillSchema>;
+			return args;
 		},
 		async execute(_toolCallId, params) {
-			const requestedName = params.skill.trim();
-			if (!requestedName) {
+			const skillParam = asRecord(params)?.skill;
+			if (typeof skillParam !== "string") {
+				throw new Error("No skill name was provided.");
+			}
+			const requestedName = skillParam.trim();
+			if (requestedName.length === 0) {
 				throw new Error("No skill name was provided.");
 			}
 			const skill = currentSkillsByName.get(requestedName);
 			if (!skill) {
+				const availableNames = getAvailableSkillNames().join(", ");
 				throw new Error(
-					`Skill not available: ${requestedName}. Available skills: ${getAvailableSkillNames().join(", ") || "none"}.`,
+					`Skill not available: ${requestedName}. Available skills: ${availableNames.length > 0 ? availableNames : "none"}.`,
 				);
 			}
 
@@ -283,6 +295,7 @@ export function registerCursorSkillTool(pi: CursorSkillToolExtensionApi): void {
 			} catch (error) {
 				throw new Error(
 					`Failed to load skill ${requestedName} from ${skill.filePath}: ${error instanceof Error ? error.message : String(error)}`,
+					{ cause: error },
 				);
 			}
 		},
@@ -311,23 +324,23 @@ export function registerCursorSkillTool(pi: CursorSkillToolExtensionApi): void {
 		beforeAgentStart: (event, ctx) => {
 			const cursorModel = isCursorModel(ctx.model);
 			const runtime = resolveEffectiveRuntimeForSkillLifecycle(cursorModel, ctx);
+			const promptOptions = readOptionalSystemPromptOptions(event);
 			if (cursorModel && runtime === "local") {
-				setCurrentSkills(event.systemPromptOptions?.skills);
+				setCurrentSkills(promptOptions?.skills);
 			} else {
 				setCurrentSkills([]);
 			}
 			syncCursorSkillToolForModel(ctx.model, runtime);
 			if (!cursorModel) {
-				return undefined;
+				return;
 			}
-			const options = event.systemPromptOptions;
-			if (canEditSystemPromptOptions(options)) {
-				applyCursorSkillsPromptOptions(options, runtime);
-				return undefined;
+			if (canEditSystemPromptOptions(promptOptions)) {
+				applyCursorSkillsPromptOptions(promptOptions, runtime);
+				return;
 			}
-			const resolved = resolveCursorSkillSystemPrompt(event.systemPrompt, ctx.model, options, runtime);
+			const resolved = resolveCursorSkillSystemPrompt(event.systemPrompt, ctx.model, promptOptions, runtime);
 			if (resolved === event.systemPrompt) {
-				return undefined;
+				return;
 			}
 			return { systemPrompt: resolved };
 		},

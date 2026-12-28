@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Context } from "@earendil-works/pi-ai";
-import { computeCursorContextFingerprint } from "../src/context.js";
+import { computeCursorContextFingerprint, getCursorToolTailGuardText } from "../src/context.js";
 import type { SessionCursorAgentSendState } from "../src/cursor-session-agent.js";
 import {
 	buildCursorSessionSendPrompt,
@@ -8,7 +8,6 @@ import {
 	planCursorSessionSend,
 	type CursorSessionSendPlan,
 } from "../src/cursor-session-send-policy.js";
-import { getCursorToolTailGuardText } from "../src/context.js";
 
 describe("cursor-session-send-policy", () => {
 	const priorContext: Context = {

@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
-import type { BeforeAgentStartEvent, ExtensionContext, Skill } from "@earendil-works/pi-coding-agent";
+import type { BeforeAgentStartEvent, Skill } from "@earendil-works/pi-coding-agent";
 import {
 	CURSOR_ACTIVATE_SKILL_MCP_NAME,
 	CURSOR_ACTIVATE_SKILL_TOOL_NAME,
@@ -65,7 +65,7 @@ describe("formatCursorSkillsForPrompt", () => {
 
 describe("resolveCursorSkillSystemPrompt", () => {
 	const cursorModel = makeModel("composer-2.5");
-	const otherModel = { provider: "anthropic", id: "claude-sonnet-4-5" } as ReturnType<typeof makeModel>;
+	const otherModel = { ...makeModel("claude-sonnet-4-5"), provider: "anthropic", api: "anthropic-messages" };
 	const skill = makeSkill({
 		name: "global-skill",
 		description: "Global pi skill",
@@ -151,15 +151,16 @@ describe("registerCursorSkillTool", () => {
 		const result = await pi.invokeEvent("before_agent_start", event, { model: makeModel("composer-2.5"), cwd: dir });
 
 		expect(result).toBeUndefined();
-		expect(event.systemPromptOptions.sections?.skills).toContain(CURSOR_ACTIVATE_SKILL_MCP_NAME);
+		expect(event.systemPromptOptions.sections.skills).toContain(CURSOR_ACTIVATE_SKILL_MCP_NAME);
 		expect(pi._activeToolNames()).toContain(CURSOR_ACTIVATE_SKILL_TOOL_NAME);
-		expect(buildCursorPiToolBridgeSnapshot(pi).tools).toContainEqual(
-			expect.objectContaining({
-				piToolName: CURSOR_ACTIVATE_SKILL_TOOL_NAME,
-				mcpToolName: CURSOR_ACTIVATE_SKILL_MCP_NAME,
-				inputSchema: expect.objectContaining({ additionalProperties: false }),
-			}),
+		const skillBridgeTool = buildCursorPiToolBridgeSnapshot(pi).tools.find(
+			(entry) => entry.piToolName === CURSOR_ACTIVATE_SKILL_TOOL_NAME,
 		);
+		expect(skillBridgeTool).toMatchObject({
+			piToolName: CURSOR_ACTIVATE_SKILL_TOOL_NAME,
+			mcpToolName: CURSOR_ACTIVATE_SKILL_MCP_NAME,
+			inputSchema: { additionalProperties: false },
+		});
 
 		const tool = getHarnessRegisteredTool(pi._tools, CURSOR_ACTIVATE_SKILL_TOOL_NAME);
 		const args = { skill: "global-skill" };
@@ -175,7 +176,7 @@ describe("registerCursorSkillTool", () => {
 			undefined,
 			createExtensionTestContext({ model: makeModel("composer-2.5"), cwd: dir }),
 		);
-		const text = toolResult.content?.[0]?.type === "text" ? toolResult.content[0].text : "";
+		const text = toolResult.content[0]?.type === "text" ? toolResult.content[0].text : "";
 
 		expect(toolResult).not.toMatchObject({ isError: true });
 		expect(text).toContain('<skill_content name="global-skill">');
@@ -215,7 +216,7 @@ describe("registerCursorSkillTool", () => {
 
 		expect(result).toBeUndefined();
 		expect(event.systemPromptOptions.skills).toEqual([]);
-		expect(event.systemPromptOptions.sections?.skills).toBeUndefined();
+		expect(event.systemPromptOptions.sections.skills).toBeUndefined();
 		expect(pi._activeToolNames()).not.toContain(CURSOR_ACTIVATE_SKILL_TOOL_NAME);
 	});
 
@@ -243,7 +244,7 @@ describe("registerCursorSkillTool", () => {
 		} satisfies BeforeAgentStartEvent & { messageType: "user" };
 		await pi.invokeEvent("before_agent_start", cloudEvent, { model: makeModel("composer-2.5"), cwd: "/repo" });
 		expect(cloudEvent.systemPromptOptions.skills).toEqual([]);
-		expect(cloudEvent.systemPromptOptions.sections?.skills).toBe(customGuidance);
+		expect(cloudEvent.systemPromptOptions.sections.skills).toBe(customGuidance);
 
 		process.env.PI_CURSOR_RUNTIME = "local";
 		const localEvent = {
@@ -258,8 +259,8 @@ describe("registerCursorSkillTool", () => {
 			},
 		} satisfies BeforeAgentStartEvent & { messageType: "user" };
 		await pi.invokeEvent("before_agent_start", localEvent, { model: makeModel("composer-2.5"), cwd: "/repo" });
-		expect(localEvent.systemPromptOptions.sections?.skills).toContain(customGuidance);
-		expect(localEvent.systemPromptOptions.sections?.skills).toContain(CURSOR_ACTIVATE_SKILL_MCP_NAME);
+		expect(localEvent.systemPromptOptions.sections.skills).toContain(customGuidance);
+		expect(localEvent.systemPromptOptions.sections.skills).toContain(CURSOR_ACTIVATE_SKILL_MCP_NAME);
 	});
 
 	it("preserves the forced prompt fallback", async () => {
@@ -328,7 +329,7 @@ describe("registerCursorSkillTool", () => {
 		process.env.PI_CURSOR_RUNTIME = "remote";
 		const pi = createPiHarness({ activeTools: ["read"] });
 		registerCursorSkillTool(pi);
-		const model = { provider: "anthropic", id: "claude-sonnet-4-5" } as ExtensionContext["model"];
+		const model = { ...makeModel("claude-sonnet-4-5"), provider: "anthropic", api: "anthropic-messages" };
 
 		const event = {
 			type: "before_agent_start",

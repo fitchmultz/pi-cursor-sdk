@@ -1,12 +1,15 @@
+import { required } from "./helpers/required.js";
 import { spawn } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { LocalAgentStore, Run, RunError, RunResult } from "@cursor/sdk";
+import type { LocalAgentRunDocument, LocalAgentStore, Run, RunError, RunResult } from "@cursor/sdk";
 import { isRetryableAssistantError } from "@earendil-works/pi-ai";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { asMockCursorRun } from "./helpers/sdk-fixtures.js";
+import { makeLocalAgentStore } from "./helpers/cursor-session-store.js";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 import { resolveCursorRunOutcome } from "../src/cursor-provider-run-outcome.js";
 import { makeAssistantMessage } from "./helpers/context-fixtures.js";
 import { installedCursorConnect, installedCursorModules } from "./helpers/cursor-sdk-installed-modules.js";
@@ -15,6 +18,16 @@ import {
 	resolveCursorLocalRunTerminalError,
 	watchCursorLocalRunTerminalError,
 } from "../src/cursor-local-run-terminal-error.js";
+
+function row(runId: string, status: LocalAgentRunDocument["status"], error?: string): { run: LocalAgentRunDocument } {
+	return {
+		run: { runId, agentId: "agent-1", turnNumber: 1, createdAt: 1, updatedAt: 2, status, error: error ?? null },
+	};
+}
+function watchedRun(id: string) {
+	const cancel = vi.fn<Run["cancel"]>().mockResolvedValue(undefined);
+	return { ...asMockCursorRun({ id, agentId: "agent-1", status: "running", wait: vi.fn<Run["wait"]>() }), cancel };
+}
 
 const FAILURE = "[permission_denied] offline terminal failure";
 
@@ -34,7 +47,7 @@ async function startFailingRunBackend(): Promise<Server> {
 		request.resume();
 		request.on("end", () => {
 			const path = request.url ?? "";
-			const contentType = String(request.headers["content-type"] ?? "");
+			const contentType = request.headers["content-type"] ?? "";
 			if (path === "/auth/exchange_user_api_key") {
 				response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ accessToken: token }));
 			} else if (path.startsWith("/v1/models")) {
@@ -65,7 +78,7 @@ async function startFailingRunBackend(): Promise<Server> {
 	return server;
 }
 
-async function runInstalledSdk(mode: "baseline" | "observed", backendUrl: string, root: string) {
+async function runInstalledSdk(mode: "baseline" | "observed", backendUrl: string, root: string): Promise<unknown> {
 	const home = join(root, `home-${mode}`);
 	const child = spawn(
 		process.execPath,
@@ -82,17 +95,17 @@ async function runInstalledSdk(mode: "baseline" | "observed", backendUrl: string
 	);
 	let stdout = "";
 	let stderr = "";
-	child.stdout.on("data", (chunk) => {
+	child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
 		stdout += chunk;
 	});
-	child.stderr.on("data", (chunk) => {
+	child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
 		stderr += chunk;
 	});
 	const timer = setTimeout(() => child.kill("SIGKILL"), 45_000);
-	const [code] = await once(child, "exit");
+	await once(child, "exit");
 	clearTimeout(timer);
-	expect(code, stderr.slice(-2000)).toBe(0);
-	return JSON.parse(stdout.trim().split("\n").at(-1)!);
+	expect(child.exitCode, stderr.slice(-2000)).toBe(0);
+	return JSON.parse(required(stdout.trim().split("\n").at(-1)));
 }
 
 describe("cursor local run terminal error", () => {
@@ -101,7 +114,7 @@ describe("cursor local run terminal error", () => {
 	afterEach(() => {
 		server?.close();
 		server = undefined;
-		if (root) {
+		if (root !== undefined) {
 			rmSync(root, { recursive: true, force: true });
 		}
 		root = undefined;
@@ -110,7 +123,9 @@ describe("cursor local run terminal error", () => {
 	it("cancels an installed-SDK local run from its error row while it is still running and restores the SDK error", async () => {
 		root = realpathSync(mkdtempSync(join(tmpdir(), "cursor-run-terminal-error-")));
 		server = await startFailingRunBackend();
-		const backendUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+		const address = server.address();
+		assert.isOk(address !== null && typeof address !== "string");
+		const backendUrl = `http://127.0.0.1:${address.port}`;
 
 		const baseline = await runInstalledSdk("baseline", backendUrl, root);
 		const observed = await runInstalledSdk("observed", backendUrl, root);
@@ -131,29 +146,18 @@ describe("cursor local run terminal error", () => {
 
 	it("cancels only a still-running watched run once and leaves caller aborts and other outcomes unchanged", async () => {
 		const written: unknown[] = [];
-		const update = vi.fn(async (input: { run: unknown }) => {
-			written.push(input.run);
+		const update = vi.fn<LocalAgentStore["runs"]["update"]>(async ({ run }) => {
+			written.push(run);
+			return run;
 		});
-		const store = observeCursorLocalRunTerminalErrors({
-			agents: {},
-			checkpoints: {},
-			runEvents: {},
-			runs: { update },
-		} as unknown as LocalAgentStore);
-		const run = (id: string) =>
-			({ id, status: "running", cancel: vi.fn(async () => {}) }) as {
-				id: string;
-				status: Run["status"];
-				cancel: ReturnType<typeof vi.fn>;
-			};
-		const row = (runId: string, status: string, error?: string) =>
-			({ run: { runId, status, error: error ?? null } }) as never;
-		const finished = run("finished");
-		const userCancelled = run("user-cancelled");
-		const failed = run("failed");
-		const failedWrite = run("failed-write");
+		const base = makeLocalAgentStore();
+		const store = observeCursorLocalRunTerminalErrors({ ...base, runs: { ...base.runs, update } });
+		const finished = watchedRun("finished");
+		const userCancelled = watchedRun("user-cancelled");
+		const failed = watchedRun("failed");
+		const failedWrite = watchedRun("failed-write");
 		for (const watched of [finished, userCancelled, failed, failedWrite]) {
-			watchCursorLocalRunTerminalError(store, watched as unknown as Run);
+			watchCursorLocalRunTerminalError(store, watched);
 		}
 		userCancelled.status = "cancelled";
 
@@ -171,26 +175,26 @@ describe("cursor local run terminal error", () => {
 		expect(userCancelled.cancel).not.toHaveBeenCalled();
 		expect(failed.cancel).toHaveBeenCalledTimes(1);
 		expect(failedWrite.cancel).toHaveBeenCalledTimes(1);
-		const resolve = (watched: { id: string }, status: RunResult["status"], callerAborted = false) =>
-			resolveCursorLocalRunTerminalError(watched as unknown as Run, { id: watched.id, status }, callerAborted);
-		expect(resolve(finished, "finished")).toEqual({ id: "finished", status: "finished" });
-		expect(resolve(userCancelled, "cancelled")).toEqual({ id: "user-cancelled", status: "cancelled" });
-		expect(resolve(failed, "cancelled")).toEqual({
+		const resolveWatched = (watched: Run, status: RunResult["status"], callerAborted = false) =>
+			resolveCursorLocalRunTerminalError(watched, { id: watched.id, status }, callerAborted);
+		expect(resolveWatched(finished, "finished")).toEqual({ id: "finished", status: "finished" });
+		expect(resolveWatched(userCancelled, "cancelled")).toEqual({ id: "user-cancelled", status: "cancelled" });
+		expect(resolveWatched(failed, "cancelled")).toEqual({
 			id: "failed",
 			status: "error",
 			error: { message: "stream failed" },
 		});
-		expect(resolve(failedWrite, "cancelled", true)).toEqual({ id: "failed-write", status: "cancelled" });
+		expect(resolveWatched(failedWrite, "cancelled", true)).toEqual({ id: "failed-write", status: "cancelled" });
 	});
 
 	it("reports a coded failure with the installed SDK run-store text, which carries the error code", async () => {
 		const modules = await installedCursorModules();
 		const { ConnectError, Code } = installedCursorConnect(modules);
 		// The SDK does not export these from its entry; select them from the installed errors module by behavior.
-		const errorExports = Object.values(modules("./src/agent/errors.ts") as Record<string, unknown>).filter(
+		const errorExports = Object.values(modules("./src/agent/errors.ts")).filter(
 			(value): value is (input: unknown) => unknown => typeof value === "function",
 		);
-		const select = <T>(accepts: (candidate: (input: unknown) => unknown) => boolean) => {
+		const select = (accepts: (candidate: (input: unknown) => unknown) => boolean) => {
 			const matches = errorExports.filter((candidate) => {
 				try {
 					return accepts(candidate);
@@ -199,44 +203,65 @@ describe("cursor local run terminal error", () => {
 				}
 			});
 			expect(matches).toHaveLength(1);
-			return matches[0] as (input: unknown) => T;
+			return required(matches[0]);
 		};
-		const toRunError = select<RunError>((candidate) => {
-			const converted = candidate(Object.assign(new Error("probe"), { code: "connection_stalled" })) as
-				| RunError
-				| undefined;
+		const convert = select((candidate) => {
+			const converted = candidate(Object.assign(new Error("probe"), { code: "connection_stalled" }));
 			return (
-				converted?.constructor === Object && converted.message === "probe" && converted.code === "connection_stalled"
+				typeof converted === "object" &&
+				converted !== null &&
+				converted.constructor === Object &&
+				"message" in converted &&
+				converted.message === "probe" &&
+				"code" in converted &&
+				converted.code === "connection_stalled"
 			);
 		});
-		const formatStoredRunError = select<string>((candidate) => {
+		function isRunError(value: unknown): value is RunError {
+			return (
+				value !== null &&
+				typeof value === "object" &&
+				"message" in value &&
+				typeof value.message === "string" &&
+				(!("code" in value) || typeof value.code === "string")
+			);
+		}
+		const toRunError = (error: Error) => {
+			const converted = convert(error);
+			assert.isOk(isRunError(converted));
+			return converted;
+		};
+		const format = select((candidate) => {
 			const stored = candidate({ message: "probe", code: "probe_code" });
 			return (
 				typeof stored === "string" && stored !== "probe" && stored.includes("probe_code") && stored.endsWith("probe")
 			);
 		});
 
+		const formatStoredRunError = (value: unknown) => {
+			const output = format(value);
+			assert.isOk(typeof output === "string");
+			return output;
+		};
 		// The text Pi reports after the extension cancels the failed run and restores the stored error.
-		const report = (id: string, storedError: string) => {
+		const report = async (id: string, storedError: string) => {
+			const base = makeLocalAgentStore();
 			const store = observeCursorLocalRunTerminalErrors({
-				agents: {},
-				checkpoints: {},
-				runEvents: {},
-				runs: { update: async () => {} },
-			} as unknown as LocalAgentStore);
-			const run = { id, status: "running", cancel: async () => {} } as unknown as Run;
-			watchCursorLocalRunTerminalError(store, run);
-			return store.runs.update({ run: { runId: id, status: "error", error: storedError } } as never).then(() => {
-				const waitResult = resolveCursorLocalRunTerminalError(run, { id, status: "cancelled" }, false);
-				const outcome = resolveCursorRunOutcome({
-					waitResult,
-					textDeltas: [],
-					emittedText: "",
-					runtimeTarget: "local",
-				});
-				expect(outcome.kind).toBe("error");
-				return outcome.kind === "error" ? outcome.errorMessage : "";
+				...base,
+				runs: { ...base.runs, update: async ({ run }) => run },
 			});
+			const run = watchedRun(id);
+			watchCursorLocalRunTerminalError(store, run);
+			await store.runs.update(row(id, "error", storedError));
+			const waitResult = resolveCursorLocalRunTerminalError(run, { id, status: "cancelled" }, false);
+			const outcome = resolveCursorRunOutcome({
+				waitResult,
+				textDeltas: [],
+				emittedText: "",
+				runtimeTarget: "local",
+			});
+			expect(outcome.kind).toBe("error");
+			return outcome.kind === "error" ? outcome.errorMessage : "";
 		};
 		const retried = (errorMessage: string) =>
 			isRetryableAssistantError({ ...makeAssistantMessage(""), stopReason: "error", errorMessage });
@@ -247,6 +272,7 @@ describe("cursor local run terminal error", () => {
 		expect(stalled).toEqual({ message: "Connection stalled repeatedly", code: "connection_stalled" });
 		const stalledStored = formatStoredRunError(stalled);
 		expect(stalledStored).not.toBe(stalled.message);
+		assert.isOk("code" in stalled);
 		expect(stalledStored).toContain(stalled.code);
 		const stalledReported = await report("stalled", stalledStored);
 		expect(stalledReported).toContain("Cursor SDK run interrupted");
@@ -258,7 +284,7 @@ describe("cursor local run terminal error", () => {
 		expect(await report("uncoded", formatStoredRunError(uncoded))).toBe(uncoded.message);
 
 		// The code is visible to the authentication check even when the message has no such wording.
-		const rejected = toRunError(new ConnectError("token rejected", Code.Unauthenticated!));
+		const rejected = toRunError(new ConnectError("token rejected", Code.Unauthenticated));
 		expect(rejected).toEqual({ message: "token rejected", code: "unauthenticated" });
 		const rejectedStored = formatStoredRunError(rejected);
 		expect(await report("rejected", rejectedStored)).toBe(`Cursor SDK authentication failed. ${rejectedStored}`);
@@ -272,14 +298,14 @@ describe("cursor local run terminal error", () => {
 		expect(retried(await report("limited-message", limited.message))).toBe(false);
 
 		// A Connect error always has message text, so an empty backend message is not reported as a generic failure.
-		const emptyStored = formatStoredRunError(toRunError(new ConnectError("", Code.Unavailable!)));
+		const emptyStored = formatStoredRunError(toRunError(new ConnectError("", Code.Unavailable)));
 		expect(emptyStored).toContain("unavailable");
 		expect(await report("empty", emptyStored)).toBe(emptyStored);
 		// A generic post-dispatch failure exposes run details without opting into retry.
 		const genericReported = await report("generic", formatStoredRunError(toRunError(new Error("Error"))));
 		expect(genericReported).toContain("Cursor SDK run failed");
 		expect(retried(genericReported)).toBe(false);
-		const codedGenericStored = formatStoredRunError(toRunError(new ConnectError("Error", Code.Unavailable!)));
+		const codedGenericStored = formatStoredRunError(toRunError(new ConnectError("Error", Code.Unavailable)));
 		const codedGenericReported = await report("coded-generic", codedGenericStored);
 		expect(codedGenericReported).toBe(codedGenericStored);
 		expect(retried(codedGenericReported)).toBe(false);

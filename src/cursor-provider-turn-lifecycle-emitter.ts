@@ -72,13 +72,13 @@ export class CursorToolLifecycleEmitter {
 		}
 
 		const progressText = formatCursorToolLifecycleProgressText(toolCall, this.resolvedApiKey);
-		if (!progressText) {
+		if (progressText === undefined || progressText.length === 0) {
 			return;
 		}
 
 		const fingerprint = getStartedToolCallFingerprint(toolCall);
 		const fingerprintOwner = this.findFingerprintOwner(fingerprint);
-		if (fingerprintOwner && fingerprintOwner !== callId) {
+		if (fingerprintOwner !== undefined && fingerprintOwner.length > 0 && fingerprintOwner !== callId) {
 			this.debugRecorder?.recordCoordinatorEvent("tool_lifecycle_skip", {
 				callId,
 				ownerCallId: fingerprintOwner,
@@ -93,7 +93,7 @@ export class CursorToolLifecycleEmitter {
 			this.progressTextOwners.set(progressText, callId);
 		}
 		const timer = setTimeout(() => this.settle(callId, toolCall), CURSOR_TOOL_LIFECYCLE_DEFER_MS);
-		timer.unref?.();
+		timer.unref();
 		this.calls.set(callId, { kind: "deferred", fingerprint, progressText, timer });
 	}
 
@@ -127,7 +127,12 @@ export class CursorToolLifecycleEmitter {
 		const { fingerprint, progressText } = call;
 		const progressOwner = this.progressTextOwners.get(progressText);
 		// Keep the truthy check: an empty call ID must not suppress another call.
-		if (progressOwner && progressOwner !== callId && this.hasStartedToolCall(progressOwner)) {
+		if (
+			progressOwner !== undefined &&
+			progressOwner.length > 0 &&
+			progressOwner !== callId &&
+			this.hasStartedToolCall(progressOwner)
+		) {
 			this.calls.set(callId, { kind: "suppressed", fingerprint, progressText });
 			this.debugRecorder?.recordCoordinatorEvent("tool_lifecycle_skip", {
 				callId,
@@ -159,7 +164,7 @@ export class CursorToolLifecycleEmitter {
 
 	private findFingerprintOwner(fingerprint: string): string | undefined {
 		for (const [callId, call] of this.calls) {
-			if (callId && call.kind !== "completed" && call.fingerprint === fingerprint) {
+			if (callId.length > 0 && call.kind !== "completed" && call.fingerprint === fingerprint) {
 				return callId;
 			}
 		}

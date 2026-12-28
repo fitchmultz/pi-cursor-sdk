@@ -5,13 +5,19 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect } from "vitest";
 import { attachJsonlLineReader } from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/rpc/jsonl.js";
+import { requireRecord } from "./cursor-sdk-installed-modules.js";
+import { required } from "./required.js";
 
 // Only the packed probe is shared. Each CLI run has its own project, HOME and agent directory.
 
 const packageRoot = process.cwd();
 const piPackageRoot = resolve("node_modules/@earendil-works/pi-coding-agent");
-const piPackage = JSON.parse(readFileSync(join(piPackageRoot, "package.json"), "utf8")) as { bin: { pi: string } };
-export const piCli = join(piPackageRoot, piPackage.bin.pi);
+const piPackage = requireRecord(JSON.parse(readFileSync(join(piPackageRoot, "package.json"), "utf8")));
+const piBin = requireRecord(piPackage.bin);
+if (typeof piBin.pi !== "string") {
+	throw new Error("Installed Pi package.json is missing bin.pi");
+}
+export const piCli = join(piPackageRoot, piBin.pi);
 const trustManagerUrl = pathToFileURL(join(piPackageRoot, "dist/core/trust-manager.js")).href;
 const rpcFramingText = "RPC framing: x\u2028y\u2029z \uD83D\uDC08";
 const OS_ENV_KEYS = new Set(["PATH", "TMPDIR", "TMP", "TEMP"]);
@@ -44,7 +50,11 @@ export function isolatedPiEnv(homeDir: string, agentDir: string): NodeJS.Process
 	};
 }
 
-function runNativeProbe<T>(source: string, env: NodeJS.ProcessEnv): T {
+function isMarkerEvent(value: unknown): value is MarkerEvent {
+	return value !== null && typeof value === "object" && "event" in value && typeof value.event === "string";
+}
+
+function runNativeProbe(source: string, env: NodeJS.ProcessEnv): unknown {
 	const result = spawnSync(process.execPath, ["--input-type=module", "-e", source], {
 		cwd: packageRoot,
 		env,
@@ -53,7 +63,7 @@ function runNativeProbe<T>(source: string, env: NodeJS.ProcessEnv): T {
 	});
 	expect(result.error).toBeUndefined();
 	expect(result.status, result.stderr).toBe(0);
-	return JSON.parse(result.stdout) as T;
+	return JSON.parse(result.stdout);
 }
 
 export function inspectNativeTrust(
@@ -61,16 +71,25 @@ export function inspectNativeTrust(
 	homeDir: string,
 	agentDir: string,
 ): { requiresTrust: boolean; decision: boolean | null } {
-	return runNativeProbe(
-		`
+	const snapshot = requireRecord(
+		runNativeProbe(
+			`
 const { hasTrustRequiringProjectResources, ProjectTrustStore } = await import(${JSON.stringify(trustManagerUrl)});
 console.log(JSON.stringify({
 	requiresTrust: hasTrustRequiringProjectResources(${JSON.stringify(cwd)}),
 	decision: new ProjectTrustStore(process.env.PI_CODING_AGENT_DIR).get(${JSON.stringify(cwd)}),
 }));
 `,
-		isolatedPiEnv(homeDir, agentDir),
+			isolatedPiEnv(homeDir, agentDir),
+		),
 	);
+	if (
+		typeof snapshot.requiresTrust !== "boolean" ||
+		(snapshot.decision !== null && typeof snapshot.decision !== "boolean")
+	) {
+		throw new Error("Native trust probe returned invalid snapshot");
+	}
+	return { requiresTrust: snapshot.requiresTrust, decision: snapshot.decision };
 }
 
 function createTrustIsolatedFixtureRoot(): string {
@@ -83,10 +102,13 @@ function createTrustIsolatedFixtureRoot(): string {
 			([name]) => OS_ENV_KEYS.has(name.toUpperCase()) && !["TMPDIR", "TMP", "TEMP"].includes(name.toUpperCase()),
 		),
 	);
-	const systemTemp = runNativeProbe<string>(
+	const systemTemp = runNativeProbe(
 		'import { tmpdir } from "node:os"; console.log(JSON.stringify(tmpdir()));',
 		systemTempEnv,
 	);
+	if (typeof systemTemp !== "string") {
+		throw new Error("Native temp probe did not return a string");
+	}
 	for (const base of new Set([tmpdir(), systemTemp])) {
 		const root = mkdtempSync(join(base, "pi-cursor-project-trust-package-"));
 		let accepted = false;
@@ -113,22 +135,27 @@ function preparePackedProbeExtension(fixtureRoot: string): { packedPackageRoot: 
 	const npmCli = process.env.npm_execpath;
 	// The probe loads packaged src through Pi's TypeScript loader, not dist.
 	const packArgs = ["pack", "--ignore-scripts", "--silent", "--pack-destination", packDir];
-	const pack = npmCli
-		? spawnSync(process.execPath, [npmCli, ...packArgs], {
-				cwd: packageRoot,
-				encoding: "utf8",
-				timeout: 60_000,
-			})
-		: spawnSync("npm", packArgs, {
-				cwd: packageRoot,
-				encoding: "utf8",
-				timeout: 60_000,
-			});
+	const pack =
+		npmCli !== undefined && npmCli !== ""
+			? spawnSync(process.execPath, [npmCli, ...packArgs], {
+					cwd: packageRoot,
+					encoding: "utf8",
+					timeout: 60_000,
+				})
+			: spawnSync("npm", packArgs, {
+					cwd: packageRoot,
+					encoding: "utf8",
+					timeout: 60_000,
+				});
 	expect(pack.error).toBeUndefined();
 	expect(pack.status, pack.stderr).toBe(0);
-	const tarballName = pack.stdout.trim().split(/\r?\n/).filter(Boolean).pop();
+	const tarballName = pack.stdout
+		.trim()
+		.split(/\r?\n/)
+		.findLast((line) => line.length > 0);
 	expect(tarballName).toBeTruthy();
-	const extract = spawnSync("tar", ["-xzf", `pack/${tarballName}`, "-C", "extract"], {
+	const requiredTarballName = required(tarballName, "Expected npm pack tarball name");
+	const extract = spawnSync("tar", ["-xzf", `pack/${requiredTarballName}`, "-C", "extract"], {
 		cwd: fixtureRoot,
 		encoding: "utf8",
 		timeout: 60_000,
@@ -185,13 +212,20 @@ export default async function (pi: any) {
 `,
 	);
 	const packageJsonPath = join(packedPackageRoot, "package.json");
-	const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8")) as { pi?: { extensions?: string[] } };
-	packageJson.pi = { ...packageJson.pi, extensions: ["./src/project-trust-contract-probe.ts"] };
+	const packageJson = requireRecord(JSON.parse(readFileSync(packageJsonPath, "utf8")));
+	const existingPi = packageJson.pi === undefined ? {} : requireRecord(packageJson.pi);
+	packageJson.pi = { ...existingPi, extensions: ["./src/project-trust-contract-probe.ts"] };
 	writeFileSync(packageJsonPath, `${JSON.stringify(packageJson, null, 2)}\n`);
 	return { packedPackageRoot, probeExtensionPath };
 }
 
-export function createTrustIsolatedRunRoot(fixtureRoot: string) {
+export function createTrustIsolatedRunRoot(fixtureRoot: string): {
+	runRoot: string;
+	projectDir: string;
+	agentDir: string;
+	homeDir: string;
+	markerPath: string;
+} {
 	const runRoot = mkdtempSync(join(fixtureRoot, "run-"));
 	const projectDir = join(runRoot, "project");
 	const agentDir = join(runRoot, "agent");
@@ -217,11 +251,8 @@ export function createTrustIsolatedPackedFixture(): {
 		const { packedPackageRoot, probeExtensionPath } = preparePackedProbeExtension(fixtureRoot);
 		return { fixtureRoot, packedPackageRoot, probeExtensionPath };
 	} catch (error) {
-		try {
-			rmSync(fixtureRoot, { recursive: true, force: true });
-		} finally {
-			throw error;
-		}
+		rmSync(fixtureRoot, { recursive: true, force: true });
+		throw error;
 	}
 }
 
@@ -234,7 +265,14 @@ interface ProjectTrustRunContext {
 	probeExtensionPath: string;
 }
 
-export function makeRunPi(readContext: () => ProjectTrustRunContext) {
+export function makeRunPi(
+	readContext: () => ProjectTrustRunContext,
+): (
+	mode: PiMode,
+	trusted?: boolean,
+	addTrustResourceAtSessionStart?: boolean,
+	projectLocalPackage?: boolean,
+) => Promise<{ output: string; events: MarkerEvent[] }> {
 	return async function runPi(
 		mode: PiMode,
 		trusted?: boolean,
@@ -299,32 +337,44 @@ export function makeRunPi(readContext: () => ProjectTrustRunContext) {
 							{ ...options, killSignal: "SIGKILL" },
 							(error, stdout, stderr) => {
 								stopReading();
+								let status: number | null = 0;
+								if (error) {
+									status = typeof error.code === "number" ? error.code : null;
+								}
 								resolveResult({
 									error: protocolError ?? error ?? undefined,
 									signal: error?.signal ?? null,
-									status: error ? (typeof error.code === "number" ? error.code : null) : 0,
+									status,
 									stdout,
 									stderr,
 								});
 							},
 						);
-						const stopReading = attachJsonlLineReader(child.stdout!, (line) => {
+						const stdout = required(child.stdout, "Expected RPC child stdout pipe");
+						const stdin = required(child.stdin, "Expected RPC child stdin pipe");
+						const stopReading = attachJsonlLineReader(stdout, (line) => {
 							try {
-								if (JSON.parse(line).type === "agent_settled") {
+								const parsed: unknown = JSON.parse(line);
+								if (
+									parsed !== null &&
+									typeof parsed === "object" &&
+									"type" in parsed &&
+									parsed.type === "agent_settled"
+								) {
 									settled = true;
-									child.stdin!.end();
+									stdin.end();
 								}
 							} catch (error) {
 								protocolError = error instanceof Error ? error : new Error(String(error));
 								child.kill("SIGKILL");
 							}
 						});
-						child.stdin!.on("error", (error) => {
+						stdin.on("error", (error) => {
 							protocolError = error;
 							child.kill("SIGKILL");
 						});
 						// EOF disposes active RPC work: subscribe first and keep stdin open until settlement.
-						child.stdin!.write(input);
+						stdin.write(input);
 					})
 				: spawnSync(process.execPath, args, { ...options, input });
 		expect(result.error).toBeUndefined();
@@ -338,7 +388,13 @@ export function makeRunPi(readContext: () => ProjectTrustRunContext) {
 			.trim()
 			.split("\n")
 			.filter(Boolean)
-			.map((line) => JSON.parse(line) as MarkerEvent);
+			.map((line) => {
+				const parsed: unknown = JSON.parse(line);
+				if (!isMarkerEvent(parsed)) {
+					throw new Error(`Invalid marker event: ${line}`);
+				}
+				return parsed;
+			});
 		return { output: `${result.stdout}\n${result.stderr}`, events };
 	};
 }

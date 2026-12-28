@@ -1,3 +1,4 @@
+import { Type } from "typebox";
 import { describe, it, expect } from "vitest";
 import type { Context } from "@earendil-works/pi-ai";
 import {
@@ -27,8 +28,8 @@ describe("cursor-native-replay-routing", () => {
 		const context = {
 			systemPrompt: "",
 			messages: [],
-			tools: [{ name: "read", description: "read", parameters: {} }],
-		} as unknown as Context;
+			tools: [{ name: "read", description: "read", parameters: Type.Object({}) }],
+		} satisfies Context;
 		const { active, inactive } = partitionNativeToolsByActiveContext(context, [
 			{ toolName: "read", id: "1" },
 			{ toolName: "grep", id: "2" },

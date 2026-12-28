@@ -10,7 +10,7 @@ import {
 import type { CursorNativeToolDisplayExtensionApi } from "../../src/cursor-native-tool-display-registration.js";
 import type cursorExtensionFactory from "../../src/index.js";
 import { createExtensionCommandContext } from "./context-fixtures.js";
-import { createHarnessEventApi } from "./event-harness.js";
+import { createHarnessEventApi, isMockInstance } from "./event-harness.js";
 import {
 	DEFAULT_ACTIVE_TOOL_NAMES,
 	DEFAULT_BUILTIN_TOOL_NAMES,
@@ -57,7 +57,7 @@ export function createPiHarness(options: PiHarnessOptions = {}): PiHarness {
 	let activeToolNames = [...(options.activeTools ?? DEFAULT_ACTIVE_TOOL_NAMES)];
 
 	const resolveFlagValue = (name: string): boolean | string | undefined => {
-		if (Object.prototype.hasOwnProperty.call(options.flagValues ?? {}, name)) {
+		if (Object.hasOwn(options.flagValues ?? {}, name)) {
 			return options.flagValues?.[name];
 		}
 		return options.defaultFlagValue ?? false;
@@ -85,7 +85,7 @@ export function createPiHarness(options: PiHarnessOptions = {}): PiHarness {
 					...(providerOrName.baseUrl !== undefined && { baseUrl: providerOrName.baseUrl }),
 					api: providerOrName.getModels()[0]?.api ?? "cursor-sdk",
 					models: [...providerOrName.getModels()],
-					streamSimple: providerOrName.streamSimple,
+					streamSimple: (model, context, streamOptions) => providerOrName.streamSimple(model, context, streamOptions),
 				},
 			});
 			return;
@@ -95,9 +95,16 @@ export function createPiHarness(options: PiHarnessOptions = {}): PiHarness {
 		}
 		registered.push({ name: providerOrName, config });
 	});
-	const registerTool = vi.fn<ExtensionAPI["registerTool"]>((tool) => {
-		tools.push(defineTool(tool));
-	}) as PiHarness["registerTool"];
+	const registerToolBox: { fn: ExtensionAPI["registerTool"] } = {
+		fn: (tool) => {
+			tools.push(defineTool(tool));
+		},
+	};
+	const registerToolSpy = vi.spyOn(registerToolBox, "fn");
+	if (!isMockInstance(registerToolBox.fn, registerToolSpy)) {
+		throw new Error("Expected vi.spyOn to install registerTool mock instance in place");
+	}
+	const registerTool = registerToolBox.fn;
 
 	const eventsEmitted: Array<{ channel: string; data: unknown }> = [];
 	const eventBus = createEventBus();

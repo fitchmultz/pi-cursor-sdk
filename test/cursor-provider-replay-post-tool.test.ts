@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { assert, describe, it, expect, vi, beforeEach } from "vitest";
+import type { Run, RunResult, SDKAgent } from "@cursor/sdk";
 import { installCursorProviderVirtualTime } from "./helpers/cursor-provider-virtual-time.js";
 import { Type } from "typebox";
 import {
@@ -40,61 +41,61 @@ describe("streamCursor native replay post-tool text", () => {
 
 		let onDelta: CursorDeltaHandler | undefined;
 		let resolveRun: (result: { id: string; status: "finished"; result: string }) => void = () => {};
-		const runWait = vi.fn(
+		const runWait = vi.fn<() => Promise<RunResult>>(
 			() =>
-				new Promise<{ id: string; status: "finished"; result: string }>((resolve) => {
+				new Promise<RunResult>((resolve) => {
 					resolveRun = resolve;
 				}),
 		);
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			onDelta = opts.onDelta;
-			onDelta({
-				update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "README.md" } }, callId: "c1" },
-			});
-			onDelta({
-				update: {
-					type: "tool-call-completed",
-					toolCall: {
-						name: "read",
-						result: { status: "success", value: { content: "# pi-cursor-sdk" } },
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+				onDelta = opts.onDelta;
+				onDelta({
+					update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "README.md" } }, callId: "c1" },
+				});
+				onDelta({
+					update: {
+						type: "tool-call-completed",
+						toolCall: {
+							name: "read",
+							result: { status: "success", value: { content: "# pi-cursor-sdk" } },
+						},
+						callId: "c1",
 					},
-					callId: "c1",
-				},
+				});
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "running",
+					wait: runWait,
+					cancel: vi.fn<Run["cancel"]>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-			return asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "running",
-				wait: runWait,
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			});
-		});
 		mockCreatedAgent({
 			agentId: "agent-1",
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
 
 		const firstEvents = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 		const firstDone = getDoneEvent(firstEvents);
 		const toolCall = firstDone.message.content.find(isToolCallBlock);
 		const readTool = registeredTools.find((tool) => tool.name === "read");
-		const toolResult = await readTool!.execute(
-			toolCall!.id,
-			toolCall!.arguments,
+		assert.isDefined(readTool);
+		assert.isDefined(toolCall);
+		const toolResult = await readTool.execute(
+			toolCall.id,
+			toolCall.arguments,
 			undefined,
 			undefined,
 			createExtensionTestContext(),
 		);
 
 		const replayContext = makeContext();
-		replayContext.messages = [
-			...replayContext.messages,
-			firstDone.message,
-			toolResultMessage(toolCall!, toolResult, 2),
-		];
+		replayContext.messages = [...replayContext.messages, firstDone.message, toolResultMessage(toolCall, toolResult, 2)];
 
 		const replayStream = streamCursor(makeModel(), replayContext, { apiKey: "test-key" });
 		const replayEvents: AssistantMessageEvent[] = [];
@@ -117,7 +118,11 @@ describe("streamCursor native replay post-tool text", () => {
 		onDelta?.({ update: { type: "text-delta", text: "Final " } });
 		await Promise.race([
 			liveTextSeen,
-			new Promise((_, reject) => setTimeout(() => reject(new Error("timed out waiting for live Cursor text")), 500)),
+			new Promise<never>((_, reject) => {
+				setTimeout(() => {
+					reject(new Error("timed out waiting for live Cursor text"));
+				}, 500);
+			}),
 		]);
 		onDelta?.({ update: { type: "text-delta", text: "answer." } });
 		resolveRun({ id: "run-1", status: "finished", result: "Final answer." });
@@ -132,7 +137,7 @@ describe("streamCursor native replay post-tool text", () => {
 		expect(replayText).toBe("Final answer.");
 		expect(finalDone.reason).toBe("stop");
 		expect(finalDone.message.content.map((block) => block.type)).toEqual(["thinking", "text"]);
-		expect(getTextEndEvent(replayEvents)?.contentIndex).toBe(1);
+		expect(getTextEndEvent(replayEvents).contentIndex).toBe(1);
 	});
 
 	it("trims current-turn post-tool native replay final text when streamed text is only a word prefix", async () => {
@@ -142,61 +147,61 @@ describe("streamCursor native replay post-tool text", () => {
 
 		let onDelta: CursorDeltaHandler | undefined;
 		let resolveRun: (result: { id: string; status: "finished"; result: string }) => void = () => {};
-		const runWait = vi.fn(
+		const runWait = vi.fn<() => Promise<RunResult>>(
 			() =>
-				new Promise<{ id: string; status: "finished"; result: string }>((resolve) => {
+				new Promise<RunResult>((resolve) => {
 					resolveRun = resolve;
 				}),
 		);
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			onDelta = opts.onDelta;
-			onDelta({
-				update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "README.md" } }, callId: "c1" },
-			});
-			onDelta({
-				update: {
-					type: "tool-call-completed",
-					toolCall: {
-						name: "read",
-						result: { status: "success", value: { content: "# pi-cursor-sdk" } },
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+				onDelta = opts.onDelta;
+				onDelta({
+					update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "README.md" } }, callId: "c1" },
+				});
+				onDelta({
+					update: {
+						type: "tool-call-completed",
+						toolCall: {
+							name: "read",
+							result: { status: "success", value: { content: "# pi-cursor-sdk" } },
+						},
+						callId: "c1",
 					},
-					callId: "c1",
-				},
+				});
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "running",
+					wait: runWait,
+					cancel: vi.fn<Run["cancel"]>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-			return asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "running",
-				wait: runWait,
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			});
-		});
 		mockCreatedAgent({
 			agentId: "agent-1",
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
 
 		const firstEvents = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 		const firstDone = getDoneEvent(firstEvents);
 		const toolCall = firstDone.message.content.find(isToolCallBlock);
 		const readTool = registeredTools.find((tool) => tool.name === "read");
-		const toolResult = await readTool!.execute(
-			toolCall!.id,
-			toolCall!.arguments,
+		assert.isDefined(readTool);
+		assert.isDefined(toolCall);
+		const toolResult = await readTool.execute(
+			toolCall.id,
+			toolCall.arguments,
 			undefined,
 			undefined,
 			createExtensionTestContext(),
 		);
 
 		const replayContext = makeContext();
-		replayContext.messages = [
-			...replayContext.messages,
-			firstDone.message,
-			toolResultMessage(toolCall!, toolResult, 2),
-		];
+		replayContext.messages = [...replayContext.messages, firstDone.message, toolResultMessage(toolCall, toolResult, 2)];
 
 		const replayEvents: AssistantMessageEvent[] = [];
 		let sawLiveText: () => void = () => {};
@@ -216,7 +221,11 @@ describe("streamCursor native replay post-tool text", () => {
 		onDelta?.({ update: { type: "text-delta", text: "Disconnect" } });
 		await Promise.race([
 			liveTextSeen,
-			new Promise((_, reject) => setTimeout(() => reject(new Error("timed out waiting for live Cursor text")), 500)),
+			new Promise<never>((_, reject) => {
+				setTimeout(() => {
+					reject(new Error("timed out waiting for live Cursor text"));
+				}, 500);
+			}),
 		]);
 		resolveRun({ id: "run-1", status: "finished", result: "Disconnecting the CDP session..." });
 		await replayDone;
@@ -235,53 +244,57 @@ describe("streamCursor native replay post-tool text", () => {
 		await registerNativeToolDisplayForTest(registeredTools);
 
 		let resolveRun: (result: { id: string; status: "finished"; result: string }) => void = () => {};
-		const runWait = vi.fn(
+		const runWait = vi.fn<() => Promise<RunResult>>(
 			() =>
-				new Promise<{ id: string; status: "finished"; result: string }>((resolve) => {
+				new Promise<RunResult>((resolve) => {
 					resolveRun = resolve;
 				}),
 		);
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({
-				update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "README.md" } }, callId: "c1" },
-			});
-			opts.onDelta({
-				update: {
-					type: "tool-call-completed",
-					toolCall: {
-						name: "read",
-						result: { status: "success", value: { content: "# pi-cursor-sdk" } },
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+				opts.onDelta({
+					update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "README.md" } }, callId: "c1" },
+				});
+				opts.onDelta({
+					update: {
+						type: "tool-call-completed",
+						toolCall: {
+							name: "read",
+							result: { status: "success", value: { content: "# pi-cursor-sdk" } },
+						},
+						callId: "c1",
 					},
-					callId: "c1",
-				},
+				});
+				opts.onDelta({ update: { type: "thinking-delta", text: "Post-tool thought." } });
+				opts.onDelta({ update: { type: "thinking-completed" } });
+				opts.onDelta({ update: { type: "text-delta", text: "Final " } });
+				opts.onDelta({ update: { type: "text-delta", text: "answer." } });
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "running",
+					wait: runWait,
+					cancel: vi.fn<Run["cancel"]>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-			opts.onDelta({ update: { type: "thinking-delta", text: "Post-tool thought." } });
-			opts.onDelta({ update: { type: "thinking-completed" } });
-			opts.onDelta({ update: { type: "text-delta", text: "Final " } });
-			opts.onDelta({ update: { type: "text-delta", text: "answer." } });
-			return asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "running",
-				wait: runWait,
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			});
-		});
 		mockCreatedAgent({
 			agentId: "agent-1",
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
 
 		const firstEvents = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 		const firstDone = getDoneEvent(firstEvents);
 		const toolCall = firstDone.message.content.find(isToolCallBlock);
 		const readTool = registeredTools.find((tool) => tool.name === "read");
-		const toolResult = await readTool!.execute(
-			toolCall!.id,
-			toolCall!.arguments,
+		assert.isDefined(readTool);
+		assert.isDefined(toolCall);
+		const toolResult = await readTool.execute(
+			toolCall.id,
+			toolCall.arguments,
 			undefined,
 			undefined,
 			createExtensionTestContext(),
@@ -290,11 +303,7 @@ describe("streamCursor native replay post-tool text", () => {
 		expect(firstDone.message.content.map((block) => block.type)).toEqual(["toolCall"]);
 
 		const replayContext = makeContext();
-		replayContext.messages = [
-			...replayContext.messages,
-			firstDone.message,
-			toolResultMessage(toolCall!, toolResult, 2),
-		];
+		replayContext.messages = [...replayContext.messages, firstDone.message, toolResultMessage(toolCall, toolResult, 2)];
 
 		const replayStream = streamCursor(makeModel(), replayContext, { apiKey: "test-key" });
 		const replayEvents: AssistantMessageEvent[] = [];
@@ -313,7 +322,11 @@ describe("streamCursor native replay post-tool text", () => {
 
 		await Promise.race([
 			liveTextSeen,
-			new Promise((_, reject) => setTimeout(() => reject(new Error("timed out waiting for queued Cursor text")), 500)),
+			new Promise<never>((_, reject) => {
+				setTimeout(() => {
+					reject(new Error("timed out waiting for queued Cursor text"));
+				}, 500);
+			}),
 		]);
 		resolveRun({ id: "run-1", status: "finished", result: "Final answer." });
 		await replayDone;
@@ -325,7 +338,7 @@ describe("streamCursor native replay post-tool text", () => {
 		expect(replayThinking).toBe("Post-tool thought.");
 		expect(replayText).toBe("Final answer.");
 		expect(finalDone.message.content.map((block) => block.type)).toEqual(["thinking", "text"]);
-		expect(getTextEndEvent(replayEvents)?.contentIndex).toBe(1);
+		expect(getTextEndEvent(replayEvents).contentIndex).toBe(1);
 	});
 
 	it("does not duplicate text already emitted before a later native replay tool", async () => {
@@ -335,50 +348,54 @@ describe("streamCursor native replay post-tool text", () => {
 
 		let onDelta: CursorDeltaHandler | undefined;
 		let resolveRun: (result: { id: string; status: "finished"; result: string }) => void = () => {};
-		const runWait = vi.fn(
+		const runWait = vi.fn<() => Promise<RunResult>>(
 			() =>
-				new Promise<{ id: string; status: "finished"; result: string }>((resolve) => {
+				new Promise<RunResult>((resolve) => {
 					resolveRun = resolve;
 				}),
 		);
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			onDelta = opts.onDelta;
-			onDelta({
-				update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "README.md" } }, callId: "c1" },
-			});
-			onDelta({
-				update: {
-					type: "tool-call-completed",
-					toolCall: {
-						name: "read",
-						result: { status: "success", value: { content: "# pi-cursor-sdk" } },
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+				onDelta = opts.onDelta;
+				onDelta({
+					update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "README.md" } }, callId: "c1" },
+				});
+				onDelta({
+					update: {
+						type: "tool-call-completed",
+						toolCall: {
+							name: "read",
+							result: { status: "success", value: { content: "# pi-cursor-sdk" } },
+						},
+						callId: "c1",
 					},
-					callId: "c1",
-				},
+				});
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "running",
+					wait: runWait,
+					cancel: vi.fn<Run["cancel"]>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-			return asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "running",
-				wait: runWait,
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			});
-		});
 		mockCreatedAgent({
 			agentId: "agent-1",
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
 
 		const firstEvents = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 		const firstDone = getDoneEvent(firstEvents);
 		const firstToolCall = firstDone.message.content.find(isToolCallBlock);
 		const readTool = registeredTools.find((tool) => tool.name === "read");
-		const firstToolResult = await readTool!.execute(
-			firstToolCall!.id,
-			firstToolCall!.arguments,
+		assert.isDefined(readTool);
+		assert.isDefined(firstToolCall);
+		const firstToolResult = await readTool.execute(
+			firstToolCall.id,
+			firstToolCall.arguments,
 			undefined,
 			undefined,
 			createExtensionTestContext(),
@@ -388,7 +405,7 @@ describe("streamCursor native replay post-tool text", () => {
 		secondContext.messages = [
 			...secondContext.messages,
 			firstDone.message,
-			toolResultMessage(firstToolCall!, firstToolResult, 2),
+			toolResultMessage(firstToolCall, firstToolResult, 2),
 		];
 
 		const secondStream = streamCursor(makeModel(), secondContext, { apiKey: "test-key" });
@@ -427,7 +444,11 @@ describe("streamCursor native replay post-tool text", () => {
 		});
 		await Promise.race([
 			secondToolSeen,
-			new Promise((_, reject) => setTimeout(() => reject(new Error("timed out waiting for second replay tool")), 500)),
+			new Promise<never>((_, reject) => {
+				setTimeout(() => {
+					reject(new Error("timed out waiting for second replay tool"));
+				}, 500);
+			}),
 		]);
 		await secondDonePromise;
 
@@ -436,9 +457,11 @@ describe("streamCursor native replay post-tool text", () => {
 
 		const secondToolCall = getDoneEvent(secondEvents).message.content.find(isToolCallBlock);
 		const grepTool = registeredTools.find((tool) => tool.name === "grep");
-		const secondToolResult = await grepTool!.execute(
-			secondToolCall!.id,
-			secondToolCall!.arguments,
+		assert.isDefined(grepTool);
+		assert.isDefined(secondToolCall);
+		const secondToolResult = await grepTool.execute(
+			secondToolCall.id,
+			secondToolCall.arguments,
 			undefined,
 			undefined,
 			createExtensionTestContext(),
@@ -448,9 +471,9 @@ describe("streamCursor native replay post-tool text", () => {
 		finalContext.messages = [
 			...finalContext.messages,
 			firstDone.message,
-			toolResultMessage(firstToolCall!, firstToolResult, 2),
+			toolResultMessage(firstToolCall, firstToolResult, 2),
 			getDoneEvent(secondEvents).message,
-			toolResultMessage(secondToolCall!, secondToolResult, 3),
+			toolResultMessage(secondToolCall, secondToolResult, 3),
 		];
 
 		const finalEventsPromise = collectEvents(streamCursor(makeModel(), finalContext, { apiKey: "test-key" }));
@@ -471,56 +494,60 @@ describe("streamCursor native replay post-tool text", () => {
 
 		let onDelta: CursorDeltaHandler | undefined;
 		let resolveRun: (result: { id: string; status: "finished"; result: string }) => void = () => {};
-		const runWait = vi.fn(
+		const runWait = vi.fn<() => Promise<RunResult>>(
 			() =>
-				new Promise<{ id: string; status: "finished"; result: string }>((resolve) => {
+				new Promise<RunResult>((resolve) => {
 					resolveRun = resolve;
 				}),
 		);
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			onDelta = opts.onDelta;
-			onDelta({
-				update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "README.md" } }, callId: "c1" },
-			});
-			onDelta({
-				update: {
-					type: "tool-call-completed",
-					toolCall: {
-						name: "read",
-						result: { status: "success", value: { content: "# pi-cursor-sdk" } },
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+				onDelta = opts.onDelta;
+				onDelta({
+					update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "README.md" } }, callId: "c1" },
+				});
+				onDelta({
+					update: {
+						type: "tool-call-completed",
+						toolCall: {
+							name: "read",
+							result: { status: "success", value: { content: "# pi-cursor-sdk" } },
+						},
+						callId: "c1",
 					},
-					callId: "c1",
-				},
+				});
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "running",
+					wait: runWait,
+					cancel: vi.fn<Run["cancel"]>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-			return asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "running",
-				wait: runWait,
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			});
-		});
 		mockCreatedAgent({
 			agentId: "agent-1",
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
 		const readTool = registeredTools.find((tool) => tool.name === "read");
+		assert.isDefined(readTool);
 
 		const context = makeContext();
 		const firstEvents = await collectEvents(streamCursor(makeModel(), context, { apiKey: "test-key" }));
 		const firstDone = getDoneEvent(firstEvents);
 		const firstToolCall = firstDone.message.content.find(isToolCallBlock);
-		const firstToolResult = await readTool!.execute(
-			firstToolCall!.id,
-			firstToolCall!.arguments,
+		assert.isDefined(firstToolCall);
+		const firstToolResult = await readTool.execute(
+			firstToolCall.id,
+			firstToolCall.arguments,
 			undefined,
 			undefined,
 			createExtensionTestContext(),
 		);
-		const firstToolResultMessage = toolResultMessage(firstToolCall!, firstToolResult, 2);
+		const firstToolResultMessage = toolResultMessage(firstToolCall, firstToolResult, 2);
 		context.messages.push(firstDone.message, firstToolResultMessage);
 
 		const secondStream = streamCursor(makeModel(), context, { apiKey: "test-key" });
@@ -546,14 +573,15 @@ describe("streamCursor native replay post-tool text", () => {
 		const secondEvents = await secondDonePromise;
 		const secondDone = getDoneEvent(secondEvents);
 		const secondToolCall = secondDone.message.content.find(isToolCallBlock);
-		const secondToolResult = await readTool!.execute(
-			secondToolCall!.id,
-			secondToolCall!.arguments,
+		assert.isDefined(secondToolCall);
+		const secondToolResult = await readTool.execute(
+			secondToolCall.id,
+			secondToolCall.arguments,
 			undefined,
 			undefined,
 			createExtensionTestContext(),
 		);
-		const secondToolResultMessage = toolResultMessage(secondToolCall!, secondToolResult, 3);
+		const secondToolResultMessage = toolResultMessage(secondToolCall, secondToolResult, 3);
 		context.messages.push(secondDone.message, secondToolResultMessage);
 
 		const finalStream = streamCursor(makeModel(), context, { apiKey: "test-key" });
@@ -607,28 +635,30 @@ describe("streamCursor native replay post-tool text", () => {
 
 		let onDelta: CursorDeltaHandler | undefined;
 		let resolveRun: (result: { id: string; status: "finished"; result: string }) => void = () => {};
-		const runWait = vi.fn(
+		const runWait = vi.fn<() => Promise<RunResult>>(
 			() =>
-				new Promise<{ id: string; status: "finished"; result: string }>((resolve) => {
+				new Promise<RunResult>((resolve) => {
 					resolveRun = resolve;
 				}),
 		);
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			onDelta = opts.onDelta;
-			return asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "running",
-				wait: runWait,
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
+				onDelta = opts.onDelta;
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "running",
+					wait: runWait,
+					cancel: vi.fn<Run["cancel"]>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-		});
 		mockCreatedAgent({
 			agentId: "agent-1",
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
 
 		const firstEventsPromise = collectEvents(
@@ -643,10 +673,11 @@ describe("streamCursor native replay post-tool text", () => {
 			const firstEvents = await firstEventsPromise;
 			const firstText = collectTextDeltas(firstEvents);
 			const firstDone = getDoneEvent(firstEvents);
-			const [toolCall] = firstDone.message.content.filter(isToolCallBlock);
+			const toolCall = firstDone.message.content.find(isToolCallBlock);
 
 			expect(firstText).toBe("Disconnect");
-			expect(toolCall!.name).toBe("read");
+			assert.isDefined(toolCall);
+			expect(toolCall.name).toBe("read");
 
 			const replayContext = makeContext();
 			replayContext.messages = [
@@ -654,7 +685,7 @@ describe("streamCursor native replay post-tool text", () => {
 				firstDone.message,
 				{
 					role: "toolResult",
-					toolCallId: toolCall!.id,
+					toolCallId: toolCall.id,
 					toolName: "read",
 					content: [{ type: "text", text: "file contents" }],
 					isError: false,

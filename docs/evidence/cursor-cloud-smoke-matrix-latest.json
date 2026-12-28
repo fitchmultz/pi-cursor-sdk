@@ -1,105 +1,103 @@
 {
-  "schemaVersion": 1,
-  "timestamp": "2026-07-29T21:15:33.416Z",
-  "model": "cursor/composer-2-5",
-  "provenance": {
-    "extensionVersion": "0.1.62",
-    "cursorSdkVersion": "1.0.23",
-    "gitRevision": "70b15e66cc87211a447455b25503b65a154a2aad",
-    "packageSourceSha256": "aa5fb1c4b8e8d034d0ab1ab3087630c90ba1f28bf51a6823a89cc681f8b4284d"
-  },
-  "lanes": [
-    {
-      "name": "cancel",
-      "status": "passed",
-      "agentId": "bc-1273782c-6348-49e2-90a8-412418c1ebac",
-      "runId": "run-64fbc20c-f6cc-469b-b3b7-2e9dffcf554c",
-      "runIdSource": "metadata",
-      "terminalStatus": "cancelled",
-      "idsCapturedBeforeAbort": true
-    },
-    {
-      "name": "explicit-https-repo-starting-ref-branch-pr-reporting",
-      "status": "passed",
-      "agentId": "bc-da68f12c-7c15-4d6d-a05f-e1f7f6cd6b1c",
-      "runId": "run-05808a9e-6a23-4eb8-a9ac-0b6805998b53",
-      "branchReportObserved": false,
-      "startingRefAncestryVerified": true,
-      "remoteContentVerified": true,
-      "prUrlReturned": false,
-      "branches": [],
-      "artifactsObserved": false,
-      "rawUsageObserved": true
-    },
-    {
-      "name": "lifecycle-delete",
-      "status": "passed",
-      "agentId": "bc-da68f12c-7c15-4d6d-a05f-e1f7f6cd6b1c",
-      "runId": "run-05808a9e-6a23-4eb8-a9ac-0b6805998b53",
-      "lifecycleDeleteVerified": true
-    },
-    {
-      "name": "direct-push-opt-in",
-      "status": "passed",
-      "agentId": "bc-c50a6b3a-eb2d-4fa5-ba1a-e817489b7737",
-      "runId": "run-444c4cd0-c0c0-495a-84af-5abaed088192",
-      "remoteContentChanged": true,
-      "branches": [
-        {
-          "branch": "direct-push",
-          "prUrl": null
-        }
-      ],
-      "artifactsObserved": false,
-      "rawUsageObserved": true
-    },
-    {
-      "name": "missing-branch-failure",
-      "status": "passed",
-      "expectedFailureObserved": true,
-      "agentIds": [
-        "bc-b65ec350-6230-4a4e-93b0-f978049566d5"
-      ]
-    },
-    {
-      "name": "passive-artifacts-and-raw-usage",
-      "status": "passed",
-      "artifactsObserved": false,
-      "rawUsageObserved": true,
-      "observationsValidated": true
-    }
-  ],
-  "cleanup": [
-    {
-      "agentId": "bc-1273782c-6348-49e2-90a8-412418c1ebac",
-      "archived": true,
-      "deleted": true,
-      "listExcluded": true
-    },
-    {
-      "agentId": "bc-da68f12c-7c15-4d6d-a05f-e1f7f6cd6b1c",
-      "alreadyDeleted": true,
-      "archiveRequired": false,
-      "deleted": true,
-      "listExcluded": true
-    },
-    {
-      "agentId": "bc-c50a6b3a-eb2d-4fa5-ba1a-e817489b7737",
-      "archived": true,
-      "deleted": true,
-      "listExcluded": true
-    },
-    {
-      "agentId": "bc-b65ec350-6230-4a4e-93b0-f978049566d5",
-      "alreadyDeleted": true,
-      "archiveRequired": false,
-      "deleted": true,
-      "listExcluded": true
-    }
-  ],
-  "throwawayRepository": {
-    "name": "fitchmultz/pi-cursor-cloud-smoke-7b8e0540-16dd-4893-8515-6c824b896050",
-    "deleted": true,
-    "httpStatus": 404
-  }
+	"schemaVersion": 1,
+	"timestamp": "2026-07-29T21:15:33.416Z",
+	"model": "cursor/composer-2-5",
+	"provenance": {
+		"extensionVersion": "0.1.62",
+		"cursorSdkVersion": "1.0.23",
+		"gitRevision": "70b15e66cc87211a447455b25503b65a154a2aad",
+		"packageSourceSha256": "aa5fb1c4b8e8d034d0ab1ab3087630c90ba1f28bf51a6823a89cc681f8b4284d"
+	},
+	"lanes": [
+		{
+			"name": "cancel",
+			"status": "passed",
+			"agentId": "bc-1273782c-6348-49e2-90a8-412418c1ebac",
+			"runId": "run-64fbc20c-f6cc-469b-b3b7-2e9dffcf554c",
+			"runIdSource": "metadata",
+			"terminalStatus": "cancelled",
+			"idsCapturedBeforeAbort": true
+		},
+		{
+			"name": "explicit-https-repo-starting-ref-branch-pr-reporting",
+			"status": "passed",
+			"agentId": "bc-da68f12c-7c15-4d6d-a05f-e1f7f6cd6b1c",
+			"runId": "run-05808a9e-6a23-4eb8-a9ac-0b6805998b53",
+			"branchReportObserved": false,
+			"startingRefAncestryVerified": true,
+			"remoteContentVerified": true,
+			"prUrlReturned": false,
+			"branches": [],
+			"artifactsObserved": false,
+			"rawUsageObserved": true
+		},
+		{
+			"name": "lifecycle-delete",
+			"status": "passed",
+			"agentId": "bc-da68f12c-7c15-4d6d-a05f-e1f7f6cd6b1c",
+			"runId": "run-05808a9e-6a23-4eb8-a9ac-0b6805998b53",
+			"lifecycleDeleteVerified": true
+		},
+		{
+			"name": "direct-push-opt-in",
+			"status": "passed",
+			"agentId": "bc-c50a6b3a-eb2d-4fa5-ba1a-e817489b7737",
+			"runId": "run-444c4cd0-c0c0-495a-84af-5abaed088192",
+			"remoteContentChanged": true,
+			"branches": [
+				{
+					"branch": "direct-push",
+					"prUrl": null
+				}
+			],
+			"artifactsObserved": false,
+			"rawUsageObserved": true
+		},
+		{
+			"name": "missing-branch-failure",
+			"status": "passed",
+			"expectedFailureObserved": true,
+			"agentIds": ["bc-b65ec350-6230-4a4e-93b0-f978049566d5"]
+		},
+		{
+			"name": "passive-artifacts-and-raw-usage",
+			"status": "passed",
+			"artifactsObserved": false,
+			"rawUsageObserved": true,
+			"observationsValidated": true
+		}
+	],
+	"cleanup": [
+		{
+			"agentId": "bc-1273782c-6348-49e2-90a8-412418c1ebac",
+			"archived": true,
+			"deleted": true,
+			"listExcluded": true
+		},
+		{
+			"agentId": "bc-da68f12c-7c15-4d6d-a05f-e1f7f6cd6b1c",
+			"alreadyDeleted": true,
+			"archiveRequired": false,
+			"deleted": true,
+			"listExcluded": true
+		},
+		{
+			"agentId": "bc-c50a6b3a-eb2d-4fa5-ba1a-e817489b7737",
+			"archived": true,
+			"deleted": true,
+			"listExcluded": true
+		},
+		{
+			"agentId": "bc-b65ec350-6230-4a4e-93b0-f978049566d5",
+			"alreadyDeleted": true,
+			"archiveRequired": false,
+			"deleted": true,
+			"listExcluded": true
+		}
+	],
+	"throwawayRepository": {
+		"name": "fitchmultz/pi-cursor-cloud-smoke-7b8e0540-16dd-4893-8515-6c824b896050",
+		"deleted": true,
+		"httpStatus": 404
+	}
 }

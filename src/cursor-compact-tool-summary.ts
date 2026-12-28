@@ -1,5 +1,5 @@
 import { isAbsolute, relative, sep } from "node:path";
-import { asRecord, getRecord, getString } from "./cursor-record-utils.js";
+import { asRecord, firstNonEmptyString, getRecord, getString } from "./cursor-record-utils.js";
 import { formatDisplayPath } from "./cursor-transcript-utils.js";
 
 export interface CursorCompactToolSummaryOptions {
@@ -13,12 +13,12 @@ export function formatCursorCompactToolPath(
 	options: CursorCompactToolSummaryOptions,
 ): string | undefined {
 	const trimmed = path?.trim();
-	if (!trimmed) {
+	if (trimmed === undefined || trimmed === "") {
 		return undefined;
 	}
 	// Treat backslashes as separators only when checking rejected path forms.
 	const normalized = trimmed.replace(/\\/g, "/");
-	if (normalized === "~" || normalized.startsWith("~/") || /^~[^/]+(?:\/|$)/.test(normalized)) {
+	if (normalized.startsWith("~")) {
 		return undefined;
 	}
 	if (normalized.split("/").includes("..")) {
@@ -28,7 +28,7 @@ export function formatCursorCompactToolPath(
 	if (process.platform === "win32" && absolute) {
 		if (
 			!WINDOWS_VOLUME_PATH.test(normalized) ||
-			!options.cwd ||
+			options.cwd === undefined ||
 			!WINDOWS_VOLUME_PATH.test(options.cwd.replaceAll("\\", "/"))
 		) {
 			return undefined;
@@ -36,18 +36,18 @@ export function formatCursorCompactToolPath(
 	} else if (trimmed.startsWith("\\\\") || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(normalized)) {
 		return undefined;
 	}
-	if (absolute) {
-		const cwd = options.cwd;
-		if (!cwd) {
-			return undefined;
-		}
-		const relativePath = relative(cwd, trimmed);
-		if (!relativePath || relativePath.startsWith("..") || isAbsolute(relativePath)) {
-			return undefined;
-		}
-		return relativePath.replaceAll(sep, "/");
+	return absolute ? relativeToolPath(trimmed, options.cwd) : formatDisplayPath(trimmed, options.cwd);
+}
+
+function relativeToolPath(trimmed: string, cwd: string | undefined): string | undefined {
+	if (cwd === undefined || cwd === "") {
+		return undefined;
 	}
-	return formatDisplayPath(trimmed, options.cwd);
+	const relativePath = relative(cwd, trimmed);
+	if (relativePath === "" || relativePath.startsWith("..") || isAbsolute(relativePath)) {
+		return undefined;
+	}
+	return relativePath.replaceAll(sep, "/");
 }
 
 function getNestedRecord(
@@ -71,7 +71,7 @@ function summarizeShellTool(
 	const command = getString(args, "command");
 	const stdout = getString(resultValue, "stdout");
 	const stderr = getString(resultValue, "stderr");
-	return [command ? `$ ${command}` : "shell", stdout, stderr]
+	return [command !== undefined && command !== "" ? `$ ${command}` : "shell", stdout, stderr]
 		.filter((part): part is string => Boolean(part))
 		.join("\n");
 }
@@ -82,20 +82,20 @@ export function summarizeCursorCompactToolCall(
 	result: Record<string, unknown> | undefined,
 	options: CursorCompactToolSummaryOptions,
 ): string | undefined {
-	if (!toolName) {
+	if (toolName === undefined || toolName === "") {
 		return undefined;
 	}
-	const compactName = toolName.replace(/\s+/g, " ").trim() || "unknown";
+	const compactName = firstNonEmptyString(toolName.replace(/\s+/g, " ")) ?? "unknown";
 	if (compactName === "shell") {
 		return summarizeShellTool(args, getNestedRecord(result, "value"));
 	}
 
 	const path = formatCursorCompactToolPath(getString(args, "path"), options);
-	if (path) {
+	if (path !== undefined && path !== "") {
 		return `${compactName} ${path}`;
 	}
 	const query = getString(args, "query") ?? getString(args, "pattern");
-	if (query) {
+	if (query !== undefined && query !== "") {
 		return `${compactName} ${query}`;
 	}
 	return compactName;

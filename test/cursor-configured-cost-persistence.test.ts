@@ -1,3 +1,4 @@
+import type { Run } from "@cursor/sdk";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,26 +54,28 @@ describe("configured Cursor cost through Pi composition and persistence", () => 
 				providers: cost ? { cursor: { modelOverrides: { "grok-4.6": { cost } } } } : {},
 			}),
 		);
-		const send = vi.fn(async (_message: unknown, options: { onDelta: CursorDeltaHandler }) => {
-			options.onDelta({ update: { type: "text-delta", text: "OK" } });
-			options.onDelta({
-				update: {
-					type: "turn-ended",
-					usage: {
-						inputTokens: 10000,
-						outputTokens: 100,
-						cacheReadTokens: 8000,
-						cacheWriteTokens: 1000,
+		const send = vi.fn<(message: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>(
+			async (_message: unknown, options: { onDelta: CursorDeltaHandler }) => {
+				options.onDelta({ update: { type: "text-delta", text: "OK" } });
+				options.onDelta({
+					update: {
+						type: "turn-ended",
+						usage: {
+							inputTokens: 10000,
+							outputTokens: 100,
+							cacheReadTokens: 8000,
+							cacheWriteTokens: 1000,
+						},
 					},
-				},
-			});
-			return asMockCursorRun({
-				id: "run-cost",
-				agentId: "agent-cost",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-cost", status: "finished", result: "OK" }),
-			});
-		});
+				});
+				return asMockCursorRun({
+					id: "run-cost",
+					agentId: "agent-cost",
+					status: "finished",
+					wait: vi.fn<Run["wait"]>().mockResolvedValue({ id: "run-cost", status: "finished", result: "OK" }),
+				});
+			},
+		);
 		mockCreatedAgent({ agentId: "agent-cost", send });
 		let session: Awaited<ReturnType<typeof createAgentSessionFromServices>>["session"] | undefined;
 		try {
@@ -108,7 +111,7 @@ describe("configured Cursor cost through Pi composition and persistence", () => 
 			await session.prompt("Cost fixture");
 			expect(send, JSON.stringify(session.messages)).toHaveBeenCalledOnce();
 			const sessionFile = manager.getSessionFile();
-			if (!sessionFile) {
+			if (sessionFile === undefined || sessionFile === "") {
 				throw new Error("Pi did not create a session journal");
 			}
 			const assistants = SessionManager.open(sessionFile)
@@ -136,7 +139,7 @@ describe("configured Cursor cost through Pi composition and persistence", () => 
 				cacheWrite: 1000,
 			});
 		} finally {
-			await session?.extensionRunner?.emit({ type: "session_shutdown", reason: "quit" });
+			await session?.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
 			await Promise.resolve(session?.dispose());
 			rmSync(cwd, { recursive: true, force: true });
 		}

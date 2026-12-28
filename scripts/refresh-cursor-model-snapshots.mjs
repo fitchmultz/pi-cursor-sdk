@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/** @import { ModelListItem } from "@cursor/sdk" */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { Cursor } from "@cursor/sdk";
 import { defaultApiKeyFromEnv, parseArgv } from "./lib/cursor-cli-args.mjs";
@@ -10,6 +11,24 @@ import { normalizeCursorContextWindowEntries } from "../shared/cursor-model-sele
 const FALLBACK_MODELS_PATH = "src/cursor-fallback-models.generated.ts";
 const CONTEXT_WINDOWS_PATH = "src/bundled-context-windows.ts";
 const DEFAULT_CONTEXT_WINDOW = 200000;
+
+/**
+ * @typedef {{
+ *   check: boolean;
+ *   write: boolean;
+ *   apiKey?: string | undefined;
+ *   contextWindowsPath?: string | undefined;
+ *   fallbackContextWindow: number;
+ * }} RefreshArgsDefaults
+ */
+
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+function isRecord(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 function printHelp() {
 	console.log(`Refresh reviewable Cursor model fallback snapshots.
@@ -49,8 +68,40 @@ Notes:
     default parameters collapse to one key.`);
 }
 
-const fail = createScriptFail("refresh-cursor-snapshots");
+const scriptFail = createScriptFail("refresh-cursor-snapshots");
 
+/**
+ * @param {string} message
+ * @param {string | string[]} [secrets]
+ * @returns {never}
+ */
+function fail(message, secrets) {
+	return scriptFail(message, secrets);
+}
+
+/**
+ * @param {string} value
+ * @param {string} label
+ * @returns {number}
+ */
+function parsePositiveInteger(value, label) {
+	const parsed = Number(value);
+	if (!Number.isInteger(parsed) || parsed <= 0) {
+		fail(`${label} must be a positive integer`);
+	}
+	return parsed;
+}
+
+/**
+ * @param {readonly string[]} argv
+ * @returns {{
+ *   check: boolean;
+ *   write: boolean;
+ *   apiKey: string;
+ *   contextWindowsPath?: string | undefined;
+ *   fallbackContextWindow: number;
+ * }}
+ */
 function parseRefreshArgs(argv) {
 	if (argv.includes("-h") || argv.includes("--help")) {
 		printHelp();
@@ -62,119 +113,179 @@ function parseRefreshArgs(argv) {
 		fail("--check and --write cannot be used together");
 	}
 	const filteredArgv = argv.filter((arg) => arg !== "--check" && arg !== "--write");
+	/** @type {RefreshArgsDefaults} */
+	const defaults = {
+		check,
+		write,
+		fallbackContextWindow: DEFAULT_CONTEXT_WINDOW,
+	};
+	const envApiKey = defaultApiKeyFromEnv();
+	if (envApiKey !== undefined) {
+		defaults.apiKey = envApiKey;
+	}
 	const args = parseArgv(filteredArgv, {
-		defaults: {
-			check,
-			write,
-			apiKey: defaultApiKeyFromEnv(),
-			contextWindowsPath: undefined,
-			fallbackContextWindow: DEFAULT_CONTEXT_WINDOW,
-		},
+		defaults,
 		flags: {
-			apiKey: { names: ["--api-key"], assign: (value) => value.trim() },
+			apiKey: { names: ["--api-key"], assign: (/** @type {string} */ value) => value.trim() },
 			contextWindowsPath: { names: ["--context-windows"] },
 			fallbackContextWindow: {
 				names: ["--fallback-context-window"],
-				assign: (value) => parsePositiveInteger(value, "--fallback-context-window"),
+				assign: (/** @type {string} */ value) => parsePositiveInteger(value, "--fallback-context-window"),
 			},
 		},
 		fail,
 	});
-	if (!args.apiKey) {
+	const apiKey = args.apiKey;
+	if (apiKey === undefined || apiKey === "") {
 		fail("missing Cursor API key; set CURSOR_API_KEY or pass --api-key");
 	}
-	return args;
+	return {
+		check: args.check,
+		write: args.write,
+		apiKey,
+		contextWindowsPath: args.contextWindowsPath,
+		fallbackContextWindow: args.fallbackContextWindow,
+	};
 }
 
-function parsePositiveInteger(value, label) {
-	const parsed = Number(value);
-	if (!Number.isInteger(parsed) || parsed <= 0) {
-		fail(`${label} must be a positive integer`);
-	}
-	return parsed;
-}
-
+/**
+ * @param {ModelListItem} item
+ * @returns {ModelListItem}
+ */
 function sanitizeModelItem(item) {
-	return stripUndefined({
+	/** @type {ModelListItem} */
+	const sanitized = {
 		id: item.id,
 		displayName: item.displayName,
-		description: item.description,
-		aliases: Array.isArray(item.aliases) ? [...item.aliases] : undefined,
-		parameters: Array.isArray(item.parameters)
-			? item.parameters.map((parameter) =>
-					stripUndefined({
-						id: parameter.id,
-						displayName: parameter.displayName,
-						values: Array.isArray(parameter.values)
-							? parameter.values.map((value) => stripUndefined({ value: value.value, displayName: value.displayName }))
-							: [],
-					}),
-				)
-			: undefined,
-		variants: Array.isArray(item.variants)
-			? item.variants.map((variant) =>
-					stripUndefined({
-						params: Array.isArray(variant.params)
-							? variant.params.map((param) => ({ id: param.id, value: param.value }))
-							: [],
-						displayName: variant.displayName,
-						description: variant.description,
-						isDefault: variant.isDefault,
-					}),
-				)
-			: undefined,
-	});
+	};
+	if (item.description !== undefined) {
+		sanitized.description = item.description;
+	}
+	if (Array.isArray(item.aliases)) {
+		sanitized.aliases = [...item.aliases];
+	}
+	if (Array.isArray(item.parameters)) {
+		sanitized.parameters = item.parameters.map((parameter) => {
+			/** @type {NonNullable<ModelListItem["parameters"]>[number]} */
+			const sanitizedParameter =
+				parameter.displayName !== undefined
+					? { id: parameter.id, displayName: parameter.displayName, values: [] }
+					: { id: parameter.id, values: [] };
+			if (Array.isArray(parameter.values)) {
+				sanitizedParameter.values = parameter.values.map((value) => {
+					/** @type {NonNullable<ModelListItem["parameters"]>[number]["values"][number]} */
+					const sanitizedValue = { value: value.value };
+					if (value.displayName !== undefined) {
+						sanitizedValue.displayName = value.displayName;
+					}
+					return sanitizedValue;
+				});
+			}
+			return sanitizedParameter;
+		});
+	}
+	if (Array.isArray(item.variants)) {
+		sanitized.variants = item.variants.map((variant) => {
+			/** @type {NonNullable<ModelListItem["variants"]>[number]} */
+			const sanitizedVariant = {
+				params: Array.isArray(variant.params)
+					? variant.params.map((param) => ({ id: param.id, value: param.value }))
+					: [],
+				displayName: variant.displayName,
+			};
+			if (variant.description !== undefined) {
+				sanitizedVariant.description = variant.description;
+			}
+			if (variant.isDefault !== undefined) {
+				sanitizedVariant.isDefault = variant.isDefault;
+			}
+			return sanitizedVariant;
+		});
+	}
+	return sanitized;
 }
 
-function stripUndefined(value) {
-	return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined));
+/**
+ * @param {readonly ModelListItem[]} models
+ * @returns {string}
+ */
+function stableStringifyModels(models) {
+	return `[\n${models.map((model) => `\t${JSON.stringify(model)}`).join(",\n")}\n]`;
 }
 
-function stableStringify(value) {
-	return JSON.stringify(value, null, "\t").replace(/"([^"\\]+)":/g, "$1:");
-}
-
+/**
+ * @param {readonly ModelListItem[]} models
+ * @param {string} sdkVersion
+ * @returns {string}
+ */
 function formatFallbackModels(models, sdkVersion) {
-	return `import type { ModelListItem } from "@cursor/sdk";\n\n// Generated with @cursor/sdk@${sdkVersion} from ${models.length} Cursor models.\n// Refresh with: npm run refresh:cursor-snapshots -- --write\n// Do not add secrets; this file stores public model metadata only.\nexport const FALLBACK_MODEL_ITEMS = ${stableStringify(models)} satisfies ModelListItem[];\n`;
+	return `import type { ModelListItem } from "@cursor/sdk";\n\n// Generated with @cursor/sdk@${sdkVersion} from ${models.length} Cursor models.\n// Refresh with: npm run refresh:cursor-snapshots -- --write\n// Do not add secrets; this file stores public model metadata only.\nexport const FALLBACK_MODEL_ITEMS = ${stableStringifyModels(models)} satisfies ModelListItem[];\n`;
 }
 
+/**
+ * @returns {Map<string, number>}
+ */
 function parseExistingContextWindows() {
 	if (!existsSync(CONTEXT_WINDOWS_PATH)) {
 		return new Map();
 	}
 	const source = readFileSync(CONTEXT_WINDOWS_PATH, "utf8");
+	/** @type {Map<string, number>} */
 	const entries = new Map();
 	const entryPattern = /(?:"([^"]+)"|([A-Za-z_$][\w$]*)):\s*(\d+)/g;
 	for (const match of source.matchAll(entryPattern)) {
-		entries.set(match[1] ?? match[2], Number(match[3]));
+		const key = match[1] ?? match[2];
+		const valueText = match[3];
+		if (key !== undefined && valueText !== undefined) {
+			entries.set(key, Number(valueText));
+		}
 	}
 	return entries;
 }
 
+/**
+ * @param {string | undefined} path
+ * @returns {Map<string, number>}
+ */
 function parseContextWindowsFile(path) {
-	if (!path) {
+	if (path === undefined || path === "") {
 		return new Map();
 	}
+	/** @type {unknown} */
 	let parsed;
 	try {
 		parsed = JSON.parse(readFileSync(path, "utf8"));
 	} catch (error) {
 		fail(`could not read ${path}: ${error instanceof Error ? error.message : String(error)}`);
 	}
-	const source = parsed.contextWindows && typeof parsed.contextWindows === "object" ? parsed.contextWindows : parsed;
+	if (!isRecord(parsed)) {
+		fail(`could not read ${path}: expected a JSON object`);
+	}
+	const source = isRecord(parsed.contextWindows) ? parsed.contextWindows : parsed;
+	/** @type {Map<string, number>} */
 	const windows = new Map();
 	for (const [modelId, contextWindow] of Object.entries(source)) {
-		if (Number.isInteger(contextWindow) && contextWindow > 0) {
+		if (typeof contextWindow === "number" && Number.isInteger(contextWindow) && contextWindow > 0) {
 			windows.set(modelId, contextWindow);
 		}
 	}
 	return windows;
 }
 
+/**
+ * @param {ModelListItem} model
+ * @returns {boolean}
+ */
 function hasContextParameter(model) {
 	return (model.parameters ?? []).some((parameter) => parameter.id === "context");
 }
 
+/**
+ * @param {readonly ModelListItem[]} models
+ * @param {ReadonlyMap<string, number>} checkpointWindows
+ * @param {number} fallbackContextWindow
+ * @returns {string}
+ */
 function formatContextWindows(models, checkpointWindows, fallbackContextWindow) {
 	const merged = normalizeCursorContextWindowEntries(
 		models,
@@ -198,17 +309,31 @@ function formatContextWindows(models, checkpointWindows, fallbackContextWindow) 
 	}
 
 	const date = new Date().toISOString().slice(0, 10);
-	const sorted = [...merged.entries()].sort(([a], [b]) =>
-		a === "default" ? -1 : b === "default" ? 1 : a.localeCompare(b),
-	);
+	const sorted = [...merged.entries()].sort(([a], [b]) => {
+		if (a === "default") {
+			return -1;
+		}
+		if (b === "default") {
+			return 1;
+		}
+		return a.localeCompare(b);
+	});
 	const lines = sorted.map(([modelId, contextWindow]) => `\t${JSON.stringify(modelId)}: ${contextWindow},`);
 	return `// Generated from Cursor SDK checkpoint tokenDetails.maxTokens on ${date}.\n// Refresh with: npm run refresh:cursor-snapshots -- --write --context-windows ~/.pi/agent/cursor-sdk-context-windows.json\n// Keys are recorded model IDs. Current-catalog normalization drops IDs absent\n// from that catalog. Equivalent default :fast/:slow selections collapse to one\n// key; stale and ambiguous aliases are omitted. Values are observed or\n// conservative default/non-Max-mode limits and may override a catalog context\n// label when the completed SDK checkpoint reports a different effective limit.\nexport const BUNDLED_CONTEXT_WINDOWS = {\n${lines.join("\n")}\n} as const satisfies Record<string, number>;\n`;
 }
 
+/**
+ * @returns {string}
+ */
+function readSdkVersion() {
+	/** @type {unknown} */
+	const parsed = JSON.parse(readFileSync(new URL("../node_modules/@cursor/sdk/package.json", import.meta.url), "utf8"));
+	return isRecord(parsed) && typeof parsed.version === "string" ? parsed.version : "unknown";
+}
+
 const args = parseRefreshArgs(process.argv.slice(2));
-const sdkVersion = JSON.parse(
-	readFileSync(new URL("../node_modules/@cursor/sdk/package.json", import.meta.url), "utf8"),
-).version;
+const sdkVersion = readSdkVersion();
+/** @type {ModelListItem[]} */
 let rawModels;
 try {
 	rawModels = await Cursor.models.list({ apiKey: args.apiKey });
@@ -216,18 +341,20 @@ try {
 	const rawMessage = error instanceof Error ? error.message : String(error);
 	fail(`Cursor.models.list() failed: ${scrubSensitiveText(rawMessage, args.apiKey)}`);
 }
-if (!Array.isArray(rawModels) || rawModels.length === 0) {
+if (rawModels.length === 0) {
 	fail("Cursor.models.list() returned no models");
 }
 
 const models = rawModels.map(sanitizeModelItem).sort((a, b) => a.id.localeCompare(b.id));
 const checkpointWindows = parseContextWindowsFile(args.contextWindowsPath);
 const fallbackSource = formatFallbackModels(models, sdkVersion);
+/** @type {string | undefined} */
 let contextWindowSource;
 try {
-	contextWindowSource = args.contextWindowsPath
-		? formatContextWindows(models, checkpointWindows, args.fallbackContextWindow)
-		: undefined;
+	contextWindowSource =
+		args.contextWindowsPath !== undefined && args.contextWindowsPath !== ""
+			? formatContextWindows(models, checkpointWindows, args.fallbackContextWindow)
+			: undefined;
 } catch (error) {
 	fail(error instanceof Error ? error.message : String(error));
 }
@@ -255,7 +382,7 @@ if (args.check) {
 } else if (args.write) {
 	writeFileSync(FALLBACK_MODELS_PATH, fallbackSource);
 	console.log(`Wrote ${FALLBACK_MODELS_PATH}`);
-	if (contextWindowSource) {
+	if (contextWindowSource !== undefined) {
 		writeFileSync(CONTEXT_WINDOWS_PATH, contextWindowSource);
 		console.log(`Wrote ${CONTEXT_WINDOWS_PATH}`);
 	} else {

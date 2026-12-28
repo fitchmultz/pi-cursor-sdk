@@ -23,6 +23,8 @@ import {
 	MAX_INFLATED_BUNDLE_JSON_BYTES,
 } from "./artifact-bundle-contract.mjs";
 
+/** @typedef {readonly {path: string, content: Uint8Array}[]} Files */
+/** @typedef {{dev: number|bigint, ino: number|bigint}} Root */
 const MAGIC = Buffer.from([80, 73, 65, 82, 84, 48, 49, 0]);
 /** Exit statuses documented in `artifact-openat-extract.c` `main()`. */
 const HELPER_EXIT_OUTCOMES = new Map([
@@ -32,23 +34,68 @@ const HELPER_EXIT_OUTCOMES = new Map([
 	[4, "rollback-incomplete"],
 ]);
 /** Compiled once per process: `unattempted`, then `ready` with its path or `unavailable`. */
+/** @type {{kind:"unattempted"|"unavailable"} | {kind:"ready",path:string}} */
 let helper = { kind: "unattempted" };
 
-/** @param {readonly string[]} args */
-export function compileArtifactExtractor(args) {
+const C23_COMPILER_FLAGS = [
+	"-std=c23",
+	"-Wall",
+	"-Wextra",
+	"-Werror",
+	"-Wpedantic",
+	"-Wswitch-enum",
+	"-Wformat=2",
+	"-Wconversion",
+	"-Wsign-conversion",
+	"-Wshadow",
+];
+const C23_COMPILER_CANDIDATES = ["cc", "clang", "gcc-15", "gcc-14"];
+const C23_FLOOR_PROBE_SOURCE = [
+	"#if defined(__apple_build_version__)",
+	'static_assert(__clang_major__ >= 21, "Apple Clang 21+ required");',
+	"#elif defined(__clang__)",
+	'static_assert(__clang_major__ >= 19, "Clang 19+ required");',
+	"#elif defined(__GNUC__)",
+	'static_assert(__GNUC__ >= 14, "GCC 14+ required");',
+	"#endif",
+	"void *p = nullptr;",
+	"",
+].join("\n");
+
+/** @returns {{ compiler: string, isClang: boolean } | undefined} */
+export function selectArtifactCompiler() {
+	/** @type {import("node:child_process").SpawnSyncOptionsWithStringEncoding} */
 	const options = { encoding: "utf8", timeout: 30_000, maxBuffer: 1024 * 1024 };
-	const flags = ["-std=c23", "-Wall", "-Wextra", "-Werror", "-Wpedantic"];
-	const candidates = ["cc", "clang", "gcc-15", "gcc-14"];
-	for (const compiler of candidates) {
-		const probe = spawnSync(compiler, [...flags, "-x", "c", "-fsyntax-only", "-"], {
+	for (const compiler of C23_COMPILER_CANDIDATES) {
+		const probe = spawnSync(compiler, [...C23_COMPILER_FLAGS, "-x", "c", "-fsyntax-only", "-"], {
 			...options,
-			input: "void *p = nullptr;\n",
+			input: C23_FLOOR_PROBE_SOURCE,
 		});
 		if (probe.status === 0) {
-			return spawnSync(compiler, [...flags, ...args], options);
+			const clangProbe = spawnSync(compiler, ["-std=c23", "-Werror", "-x", "c", "-fsyntax-only", "-"], {
+				...options,
+				input: "#if !defined(__clang__)\n#error not clang\n#endif\nvoid *p = nullptr;\n",
+			});
+			return { compiler, isClang: clangProbe.status === 0 };
 		}
 	}
-	console.error(`Artifact extraction requires an ISO C23 compiler on PATH (tried ${candidates.join(", ")}).`);
+	return;
+}
+
+/**
+ * @param {readonly string[]} args
+ * @param {{ compiler: string, isClang: boolean }} [selected]
+ */
+export function compileArtifactExtractor(args, selected = selectArtifactCompiler()) {
+	/** @type {import("node:child_process").SpawnSyncOptionsWithStringEncoding} */
+	const options = { encoding: "utf8", timeout: 30_000, maxBuffer: 1024 * 1024 };
+	if (selected) {
+		return spawnSync(selected.compiler, [...C23_COMPILER_FLAGS, ...args], options);
+	}
+	console.error(
+		`Artifact extraction requires an ISO C23 compiler on PATH (tried ${C23_COMPILER_CANDIDATES.join(", ")}).`,
+	);
+	return;
 }
 
 function compileHelper() {
@@ -83,6 +130,7 @@ function compileHelper() {
 			// Cleanup must not intercept another shutdown handler or change its exit code.
 		}
 	}
+	/** @param {NodeJS.Signals} signal */
 	function interrupted(signal) {
 		cleanup();
 		// The CLI may also own a lease. Let its signal handler finish that cleanup.
@@ -98,7 +146,7 @@ function compileHelper() {
 		const output = join(directory, "extract");
 		const compiled = compileArtifactExtractor([
 			"-O2",
-			`-DMAX_INPUT=${MAX_INFLATED_BUNDLE_JSON_BYTES}`,
+			`-DARTIFACT_MAX_INPUT=${MAX_INFLATED_BUNDLE_JSON_BYTES}`,
 			`-DMAX_FILES=${MAX_BUNDLE_FILE_COUNT}`,
 			`-DMAX_FILE_BYTES=${MAX_BUNDLE_FILE_BYTES}`,
 			`-DMAX_TOTAL_BYTES=${MAX_BUNDLE_AGGREGATE_BYTES}`,
@@ -122,9 +170,11 @@ function compileHelper() {
 	}
 }
 
+/** @param {Files} files */
 function encodeFiles(files) {
 	const count = Buffer.alloc(4);
 	count.writeUInt32LE(files.length);
+	/** @type {Uint8Array[]} */
 	const chunks = [MAGIC, count];
 	for (const file of files) {
 		const path = Buffer.from(file.path, "utf8");
@@ -136,12 +186,19 @@ function encodeFiles(files) {
 	return Buffer.concat(chunks);
 }
 
+/**
+ * @param {string} outputDir
+ * @param {Files} files
+ * @param {Root} expectedRoot
+ */
 function writePosix(outputDir, files, expectedRoot) {
 	const prepared = compileHelper();
 	if (prepared.kind !== "ready") {
 		return "rejected";
 	}
+	/** @type {string|undefined} */
 	let inputDirectory;
+	/** @type {number|undefined} */
 	let inputFd;
 	try {
 		inputDirectory = mkdtempSync(join(tmpdir(), "pi-cursor-artifact-input-"));
@@ -156,7 +213,10 @@ function writePosix(outputDir, files, expectedRoot) {
 			maxBuffer: 1024 * 1024,
 		});
 		// A signal, spawn error, or unrecognized status reports nothing about created entries.
-		return (!result.error && HELPER_EXIT_OUTCOMES.get(result.status)) || "unknown";
+		if (result.error || result.status === null) {
+			return "unknown";
+		}
+		return HELPER_EXIT_OUTCOMES.get(result.status) ?? "unknown";
 	} catch {
 		// spawnSync reports helper failures in its result, so only frame staging throws.
 		return "rejected";
@@ -168,10 +228,12 @@ function writePosix(outputDir, files, expectedRoot) {
 		} catch {
 			// Continue to remove the private input directory.
 		} finally {
-			if (inputDirectory) {
+			if (inputDirectory !== undefined) {
 				try {
 					rmSync(inputDirectory, { recursive: true, force: true });
-				} catch {}
+				} catch {
+					// Preserve the reported extraction outcome.
+				}
 			}
 		}
 	}
@@ -184,6 +246,11 @@ function writePosix(outputDir, files, expectedRoot) {
  * - `rolled-back`: failed after creating entries and removed every entry it created.
  * - `rollback-incomplete`: failed, and an entry it created could not be confirmed removed.
  * - `unknown`: the native helper ended without reporting, so created entries may remain. */
+/**
+ * @param {string} outputDir
+ * @param {Files} files
+ * @param {Root} expectedRoot
+ */
 export function writeExtractedFilesAnchored(outputDir, files, expectedRoot) {
 	return writePosix(outputDir, files, expectedRoot);
 }

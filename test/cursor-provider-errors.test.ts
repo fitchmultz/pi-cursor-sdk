@@ -23,17 +23,14 @@ function makeCursorSdkNetworkConnectError(): Error & {
 	code: number;
 	cause: NodeJS.ErrnoException;
 } {
-	const error = new Error("[aborted] read ECONNRESET") as Error & {
-		rawMessage: string;
-		code: number;
-		cause: NodeJS.ErrnoException;
-	};
-	error.name = "ConnectError";
-	error.rawMessage = "read ECONNRESET";
-	error.code = 10;
-	error.cause = Object.assign(new Error("read ECONNRESET"), {
-		code: "ECONNRESET",
-		syscall: "read",
+	const error = Object.assign(new Error("[aborted] read ECONNRESET"), {
+		name: "ConnectError",
+		rawMessage: "read ECONNRESET",
+		code: 10,
+		cause: Object.assign(new Error("read ECONNRESET"), {
+			code: "ECONNRESET",
+			syscall: "read",
+		}) as NodeJS.ErrnoException,
 	});
 	error.stack =
 		"ConnectError: [aborted] read ECONNRESET\n" +
@@ -47,17 +44,14 @@ function makeCursorSdkHttp2EnhanceYourCalmConnectError(): Error & {
 	code: number;
 	cause: Error & { rawMessage: string; code: string };
 } {
-	const error = new Error("[internal] Stream closed with error code NGHTTP2_ENHANCE_YOUR_CALM") as Error & {
-		rawMessage: string;
-		code: number;
-		cause: Error & { rawMessage: string; code: string };
-	};
-	error.name = "ConnectError";
-	error.rawMessage = "Stream closed with error code NGHTTP2_ENHANCE_YOUR_CALM";
-	error.code = 2;
-	error.cause = Object.assign(new Error("stream closed with error code NGHTTP2_ENHANCE_YOUR_CALM"), {
-		rawMessage: "stream closed with error code NGHTTP2_ENHANCE_YOUR_CALM",
-		code: "ERR_HTTP2_STREAM_ERROR",
+	const error = Object.assign(new Error("[internal] Stream closed with error code NGHTTP2_ENHANCE_YOUR_CALM"), {
+		name: "ConnectError",
+		rawMessage: "Stream closed with error code NGHTTP2_ENHANCE_YOUR_CALM",
+		code: 2,
+		cause: Object.assign(new Error("stream closed with error code NGHTTP2_ENHANCE_YOUR_CALM"), {
+			rawMessage: "stream closed with error code NGHTTP2_ENHANCE_YOUR_CALM",
+			code: "ERR_HTTP2_STREAM_ERROR",
+		}),
 	});
 	error.stack =
 		"ConnectError: [internal] Stream closed with error code NGHTTP2_ENHANCE_YOUR_CALM\n" +
@@ -69,16 +63,18 @@ function makeCursorSdkHttp2EnhanceYourCalmConnectError(): Error & {
 function makeCursorSdkConnectionStalledRetriableError(
 	message: "Connection stalled" | "Connection stalled repeatedly" = "Connection stalled repeatedly",
 ): Error & { kind: string; cause: Error } {
-	const cause = new Error("[unknown] operation was aborted") as Error & { name: string; code: number };
-	cause.name = "ConnectError";
-	cause.code = 2;
+	const cause = Object.assign(new Error("[unknown] operation was aborted"), {
+		name: "ConnectError",
+		code: 2,
+	});
 	cause.stack =
 		"ConnectError: [unknown] operation was aborted\n" +
 		"    at file:///repo/node_modules/@cursor/sdk/dist/esm/769.js:1:19228";
-	const error = new Error(message) as Error & { kind: string; cause: Error };
-	error.name = "RetriableError";
-	error.kind = "RetriableError";
-	error.cause = cause;
+	const error = Object.assign(new Error(message), {
+		name: "RetriableError",
+		kind: "RetriableError",
+		cause,
+	});
 	error.stack =
 		`RetriableError: ${message}\n` +
 		`    at Ho (/repo/node_modules/@cursor/sdk/dist/esm/689.js:5:${message === "Connection stalled" ? 331 : 99})`;
@@ -102,15 +98,12 @@ function makeCursorBackendUnavailableConnectError(): Error & {
 	code: number;
 	details: Array<{ type: string }>;
 } {
-	const error = new Error("[unavailable] Error") as Error & {
-		rawMessage: string;
-		code: number;
-		details: Array<{ type: string }>;
-	};
-	error.name = "ConnectError";
-	error.rawMessage = "Error";
-	error.code = 14;
-	error.details = [{ type: "aiserver.v1.ErrorDetails" }];
+	const error = Object.assign(new Error("[unavailable] Error"), {
+		name: "ConnectError",
+		rawMessage: "Error",
+		code: 14,
+		details: [{ type: "aiserver.v1.ErrorDetails" }],
+	});
 	error.stack =
 		"ConnectError: [unavailable] Error\n" +
 		"    at file:///repo/node_modules/@connectrpc/connect/dist/esm/protocol-connect/error-json.js:53:19";
@@ -459,11 +452,11 @@ describe("cursor-provider-errors", () => {
 		const error = convertConnectError(raw);
 
 		expect(error.name).toBe("NetworkError");
-		expect((error as { code?: unknown }).code).toBe("unavailable");
+		expect(error).toMatchObject({ code: "unavailable" });
 		expect(error.message).toBe("[unavailable] Error");
-		expect((error as { details?: unknown }).details).toBeUndefined();
-		expect((error.cause as Error).name).toBe("ConnectError");
-		expect((error.cause as { code?: unknown }).code).toBe(14);
+		expect(error).not.toHaveProperty("details");
+		expect(error.cause).toBeInstanceOf(Error);
+		expect(error.cause).toMatchObject({ name: "ConnectError", code: 14 });
 
 		expect(classifyCursorConnectError(error)).toEqual({ kind: "network", source: "cursor-sdk-stack" });
 		const message = sanitizeCursorProviderError(error, "test-key");

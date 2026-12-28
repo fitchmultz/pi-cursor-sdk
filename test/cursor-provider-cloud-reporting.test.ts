@@ -1,6 +1,8 @@
+import type { Run, RunResult, SDKAgent } from "@cursor/sdk";
 import { assert, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	asMockCursorRun,
+	asMockSdkAgent,
 	collectEvents,
 	collectThinkingDeltas,
 	getDoneEvent,
@@ -18,6 +20,7 @@ import {
 	registerCursorCloudLifecycleLedger,
 	__testUtils as cloudLifecycleTestUtils,
 } from "../src/cursor-cloud-lifecycle.js";
+import { collectCursorCloudRunReport } from "../src/cursor-cloud-reporting.js";
 import { createPiHarness } from "./helpers/pi-harness.js";
 
 const CLOUD_AGENT_ID = "bc-00000000-0000-0000-0000-000000000001";
@@ -64,48 +67,50 @@ describe("streamCursor cloud reporting", () => {
 			),
 		);
 		const listArtifacts = vi
-			.fn()
+			.fn<SDKAgent["listArtifacts"]>()
 			.mockResolvedValue([{ path: "artifacts/report.txt", sizeBytes: 12, updatedAt: "2026-07-07T00:00:00Z" }]);
 		const pi = createPiHarness();
 		registerCursorCloudLifecycleLedger(pi);
 		mockCreatedAgent({
 			agentId: CLOUD_AGENT_ID,
 			listArtifacts,
-			send: vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-				opts.onDelta({
-					update: {
-						type: "turn-ended",
-						usage: {
-							inputTokens: 26,
-							outputTokens: 8,
-							cacheReadTokens: 9,
-							cacheWriteTokens: 10,
+			send: vi
+				.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+				.mockImplementation(async (_msg, opts) => {
+					opts.onDelta({
+						update: {
+							type: "turn-ended",
+							usage: {
+								inputTokens: 26,
+								outputTokens: 8,
+								cacheReadTokens: 9,
+								cacheWriteTokens: 10,
+							},
 						},
-					},
-				});
-				return {
-					id: "run-1",
-					agentId: CLOUD_AGENT_ID,
-					status: "finished",
-					wait: vi.fn().mockResolvedValue({
+					});
+					return asMockCursorRun({
 						id: "run-1",
+						agentId: CLOUD_AGENT_ID,
 						status: "finished",
-						result: "cloud done",
-						git: {
-							branches: [
-								{
-									repoUrl: "github.com/acme/repo",
-									branch: "cursor/work",
-									prUrl: "https://github.com/acme/repo/pull/7",
-								},
-							],
-						},
-					}),
-					cancel: vi.fn(),
-					supports: () => true,
-					unsupportedReason: () => undefined,
-				};
-			}),
+						wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({
+							id: "run-1",
+							status: "finished",
+							result: "cloud done",
+							git: {
+								branches: [
+									{
+										repoUrl: "github.com/acme/repo",
+										branch: "cursor/work",
+										prUrl: "https://github.com/acme/repo/pull/7",
+									},
+								],
+							},
+						}),
+						cancel: vi.fn<() => Promise<void>>(),
+						supports: () => true,
+						unsupportedReason: () => undefined,
+					});
+				}),
 		});
 
 		try {
@@ -123,7 +128,16 @@ describe("streamCursor cloud reporting", () => {
 				"raw usage (display only): input 1,000, output 200, cache read 300, cache write 40, total 1,540",
 			);
 			expect(listArtifacts).toHaveBeenCalledTimes(1);
-			expect(fetchSpy.mock.calls[0]?.[0].toString()).toContain(`/v1/agents/${CLOUD_AGENT_ID}/usage?runId=run-1`);
+			const fetchInput = fetchSpy.mock.calls[0]?.[0];
+			let fetchUrl = "";
+			if (typeof fetchInput === "string") {
+				fetchUrl = fetchInput;
+			} else if (fetchInput instanceof URL) {
+				fetchUrl = fetchInput.href;
+			} else if (fetchInput !== undefined) {
+				fetchUrl = fetchInput.url;
+			}
+			expect(fetchUrl).toContain(`/v1/agents/${CLOUD_AGENT_ID}/usage?runId=run-1`);
 			expect(mockedCreate).toHaveBeenCalledWith(expect.objectContaining({ teamId: 42 }));
 			expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get("x-cursor-team-id")).toBe("42");
 			for (const [, entry] of pi.appendEntry.mock.calls) {
@@ -178,7 +192,7 @@ describe("streamCursor cloud reporting", () => {
 		process.env.PI_CURSOR_CLOUD_ACK = "1";
 		const pi = createPiHarness();
 		registerCursorCloudLifecycleLedger(pi);
-		const send = vi.fn().mockRejectedValue(new Error("send failed"));
+		const send = vi.fn<() => Promise<Run>>().mockRejectedValue(new Error("send failed"));
 		mockCreatedAgent({ agentId: CLOUD_AGENT_ID, send });
 
 		const events = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
@@ -205,12 +219,12 @@ describe("streamCursor cloud reporting", () => {
 			const pi = createPiHarness();
 			registerCursorCloudLifecycleLedger(pi);
 			const abortController = new AbortController();
-			const cancel = vi.fn().mockResolvedValue(undefined);
+			const cancel = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 			const wait =
 				outcome === "wait rejection"
-					? vi.fn().mockRejectedValue(new Error("transport rejected after cancellation"))
-					: vi.fn().mockResolvedValue({ id: "run-aborted", status: "cancelled" });
-			const send = vi.fn(async () => {
+					? vi.fn<() => Promise<RunResult>>().mockRejectedValue(new Error("transport rejected after cancellation"))
+					: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-aborted", status: "cancelled" });
+			const send = vi.fn<() => Promise<Run>>(async () => {
 				abortController.abort();
 				return asMockCursorRun({
 					id: "run-aborted",
@@ -251,7 +265,7 @@ describe("streamCursor cloud reporting", () => {
 		const pi = createPiHarness();
 		cloudLifecycleTestUtils.setDurableWriter(() => false);
 		registerCursorCloudLifecycleLedger(pi);
-		const send = vi.fn();
+		const send = vi.fn<() => Promise<Run>>();
 		mockCreatedAgent({ agentId: CLOUD_AGENT_ID, send });
 
 		const events = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey }));
@@ -273,11 +287,11 @@ describe("streamCursor cloud reporting", () => {
 		let durableWrites = 0;
 		cloudLifecycleTestUtils.setDurableWriter(() => ++durableWrites === 1);
 		registerCursorCloudLifecycleLedger(pi);
-		const cancel = vi.fn().mockResolvedValue(undefined);
-		const wait = vi.fn();
+		const cancel = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+		const wait = vi.fn<() => Promise<RunResult>>();
 		mockCreatedAgent({
 			agentId: CLOUD_AGENT_ID,
-			send: vi.fn().mockResolvedValue(
+			send: vi.fn<() => Promise<Run>>().mockResolvedValue(
 				asMockCursorRun({
 					id: "run-unrecorded",
 					agentId: CLOUD_AGENT_ID,
@@ -306,20 +320,22 @@ describe("streamCursor cloud reporting", () => {
 		process.env.PI_CURSOR_CLOUD_ACK = "1";
 		const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
 		const listArtifacts = vi
-			.fn()
+			.fn<SDKAgent["listArtifacts"]>()
 			.mockResolvedValue([{ path: "artifacts/report.txt", sizeBytes: 12, updatedAt: "now" }]);
 		mockCreatedAgent({
 			agentId: CLOUD_AGENT_ID,
 			listArtifacts,
-			send: vi.fn().mockResolvedValue({
-				id: "run-1",
-				agentId: CLOUD_AGENT_ID,
-				status,
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			}),
+			send: vi.fn<() => Promise<Run>>().mockResolvedValue(
+				asMockCursorRun({
+					id: "run-1",
+					agentId: CLOUD_AGENT_ID,
+					status,
+					wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status }),
+					cancel: vi.fn<() => Promise<void>>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				}),
+			),
 		});
 
 		try {
@@ -348,25 +364,26 @@ describe("streamCursor cloud reporting", () => {
 		);
 		const pi = createPiHarness();
 		registerCursorCloudLifecycleLedger(pi);
+		const hostileRun = asMockCursorRun({
+			id: hostile,
+			agentId: CLOUD_AGENT_ID,
+			status: "finished",
+			wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({
+				id: hostile,
+				status: "finished",
+				result: "cloud done",
+				git: { branches: [{ repoUrl: hostile, branch: hostile, prUrl: hostile }] },
+			}),
+			cancel: vi.fn<() => Promise<void>>(),
+			supports: () => true,
+			unsupportedReason: () => undefined,
+		});
 		mockCreatedAgent({
 			agentId: CLOUD_AGENT_ID,
 			listArtifacts: vi
-				.fn()
-				.mockResolvedValue([{ path: "artifacts/bad.txt" }, { path: hostile, sizeBytes: 1, updatedAt: hostile }]),
-			send: vi.fn().mockResolvedValue({
-				id: hostile,
-				agentId: CLOUD_AGENT_ID,
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({
-					id: hostile,
-					status: "finished",
-					result: "cloud done",
-					git: { branches: [null, { repoUrl: 7 }, { repoUrl: hostile, branch: hostile, prUrl: hostile }] },
-				}),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			}),
+				.fn<SDKAgent["listArtifacts"]>()
+				.mockResolvedValue([{ path: hostile, sizeBytes: 1, updatedAt: hostile }]),
+			send: vi.fn<() => Promise<Run>>().mockResolvedValue(hostileRun),
 		});
 
 		try {
@@ -382,12 +399,40 @@ describe("streamCursor cloud reporting", () => {
 				CLOUD_LIFECYCLE_ENTRY_TYPE,
 				expect.objectContaining({
 					agentId: CLOUD_AGENT_ID,
-					runId: expect.stringMatching(/…$/),
 				}),
 			);
+			const recordedEntry = pi.appendEntry.mock.calls.at(-1)?.[1];
+			expect(
+				typeof recordedEntry === "object" &&
+					recordedEntry !== null &&
+					"runId" in recordedEntry &&
+					typeof recordedEntry.runId === "string" &&
+					recordedEntry.runId.endsWith("…"),
+			).toBe(true);
 			const ledger = JSON.stringify(pi.appendEntry.mock.calls[0]?.[1]);
 			expect(ledger).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u);
 			expect(pi.appendEntry.mock.calls[0]?.[1]).not.toHaveProperty("artifacts");
+
+			// Also verify the unknown-accepting boundary drops malformed branch and artifact rows directly.
+			const boundaryReport = await collectCursorCloudRunReport({
+				agent: {
+					...asMockSdkAgent({ agentId: CLOUD_AGENT_ID }),
+					listArtifacts: vi
+						.fn<() => Promise<unknown>>()
+						.mockResolvedValue([{ path: "artifacts/bad.txt" }, { path: hostile, sizeBytes: 1, updatedAt: hostile }]),
+				},
+				run: hostileRun,
+				waitResult: {
+					id: hostile,
+					status: "finished",
+					result: "cloud done",
+					git: { branches: [null, { repoUrl: 7 }, { repoUrl: hostile, branch: hostile, prUrl: hostile }] },
+				},
+				apiKey: "test-key",
+			});
+			expect(boundaryReport.artifacts).toHaveLength(1);
+			expect(boundaryReport.branches).toHaveLength(1);
+			expect(boundaryReport.usage).toBeUndefined();
 		} finally {
 			fetchSpy.mockRestore();
 		}
@@ -396,19 +441,23 @@ describe("streamCursor cloud reporting", () => {
 	it("keeps local runs out of cloud completion telemetry", async () => {
 		const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
 		const listArtifacts = vi
-			.fn()
+			.fn<SDKAgent["listArtifacts"]>()
 			.mockResolvedValue([{ path: "artifacts/report.txt", sizeBytes: 12, updatedAt: "now" }]);
 		mockCreatedAgent({
 			listArtifacts,
-			send: vi.fn().mockResolvedValue({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "local done" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			}),
+			send: vi.fn<() => Promise<Run>>().mockResolvedValue(
+				asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "finished",
+					wait: vi
+						.fn<() => Promise<RunResult>>()
+						.mockResolvedValue({ id: "run-1", status: "finished", result: "local done" }),
+					cancel: vi.fn<() => Promise<void>>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				}),
+			),
 		});
 
 		try {

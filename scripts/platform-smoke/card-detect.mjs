@@ -37,6 +37,11 @@ const CARD_PATTERNS = [
 	{ id: "footer-status", pattern: /\bgrok-4\.6\b|\bcomposer-2-5\b|\bcomposer-2\.5\b/i },
 ];
 
+/**
+ * @param {string[]} lines
+ * @param {number} index
+ * @param {(typeof CARD_PATTERNS)[number]} card
+ */
 function matchesCardAt(lines, index, card) {
 	return matchesWrappedLineAt(lines, index, card.pattern, card.wrappedPattern);
 }
@@ -46,8 +51,11 @@ function matchesCardAt(lines, index, card) {
  *
  * Returns an array of { id, label, startLine, endLine }.
  */
+/** @param {string[]} lines */
 export function detectCards(lines) {
+	/** @type {Array<{id:string,label:string,startLine:number,endLine:number}>} */
 	const cards = [];
+	/** @type {Set<string>} */
 	const seen = new Set();
 
 	for (let i = 0; i < lines.length; i++) {
@@ -72,6 +80,10 @@ export function detectCards(lines) {
 }
 
 /** Write cards.json and cards/index.html gallery. */
+/**
+ * @param {string} dir
+ * @param {ReturnType<typeof detectCards>} cards
+ */
 export function writeCardArtifacts(dir, cards) {
 	mkdirSync(resolve(dir, "cards"), { recursive: true });
 
@@ -102,6 +114,11 @@ ${cardsData.map((c) => `<div class="card"><h3>${c.label}</h3><div class="meta">l
 }
 
 /** Assert that required cards are present as distinct exact evidence ids. */
+/**
+ * @param {string} _dir
+ * @param {{id:string}[]} detectedCards
+ * @param {string[]} requiredCards
+ */
 export function assertRequiredCards(_dir, detectedCards, requiredCards) {
 	const detectedIds = new Set(detectedCards.map((c) => c.id));
 	return requiredCards.map((req) => ({ id: `card-${req}`, ok: detectedIds.has(req) }));

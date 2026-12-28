@@ -4,6 +4,7 @@ import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { BUNDLED_CONTEXT_WINDOWS } from "./bundled-context-windows.js";
 import { asRecord } from "./cursor-record-utils.js";
 
+const bundledContextWindows = new Map(Object.entries(BUNDLED_CONTEXT_WINDOWS));
 const CONTEXT_WINDOW_CACHE_FILE = "cursor-sdk-context-windows.json";
 
 interface ContextWindowCacheFile {
@@ -56,7 +57,7 @@ function loadUserContextWindowOverrides(): Map<string, number> {
 }
 
 export function loadContextWindowCache(): Map<string, number> {
-	const cache = new Map<string, number>(Object.entries(BUNDLED_CONTEXT_WINDOWS));
+	const cache = new Map<string, number>(bundledContextWindows);
 	for (const [modelId, contextWindow] of loadUserContextWindowOverrides()) {
 		cache.set(modelId, contextWindow);
 	}
@@ -70,12 +71,11 @@ export function getCheckpointContextWindow(checkpoint: unknown): number | undefi
 }
 
 export function saveCachedContextWindow(modelId: string, contextWindow: number): void {
-	if (!isPositiveInteger(contextWindow)) {
+	if (!Number.isInteger(contextWindow) || contextWindow <= 0) {
 		return;
 	}
 	const overrides = loadUserContextWindowOverrides();
-	const bundledContextWindow =
-		BUNDLED_CONTEXT_WINDOWS[modelId as keyof typeof BUNDLED_CONTEXT_WINDOWS] ?? BUNDLED_CONTEXT_WINDOWS.default;
+	const bundledContextWindow = bundledContextWindows.get(modelId) ?? BUNDLED_CONTEXT_WINDOWS.default;
 	if (bundledContextWindow === contextWindow) {
 		if (!overrides.has(modelId)) {
 			return;

@@ -137,6 +137,52 @@ export class CursorLiveSdkUsageLedger {
 		}
 	}
 
+	private chargeCall(call: ModelCall): void {
+		const current = this.currentCalls.delete(call);
+		if (call.coveredByAggregate) {
+			this.ensureCharge();
+		} else if (hasValidCursorSdkUsagePartition(call.usage)) {
+			this.ensureCharge().push(call.usage);
+			if (current) {
+				this.attributed = addCursorSdkUsage(this.attributed, call.usage);
+			}
+		}
+	}
+
+	private chargeModelCalls(modelCallIds: readonly string[]): CursorSdkTurnUsage | undefined {
+		let turn: CursorSdkTurnUsage | undefined;
+		for (const id of modelCallIds) {
+			const seq = this.noteModelCall(id);
+			this.representedSeq = Math.max(this.representedSeq, seq);
+			const call = this.calls.get(id);
+			// Preserve the tombstone even if completion arrives after the tool turn.
+			this.calls.set(id, "emitted");
+			if (call === undefined || call === "emitted") {
+				continue;
+			}
+			turn = call.usage;
+			this.chargeCall(call);
+		}
+		return turn;
+	}
+
+	private chargeTerminalCalls(): CursorSdkTurnUsage | undefined {
+		let untakenTurn: CursorSdkTurnUsage | undefined;
+		for (const [id, call] of this.calls) {
+			if (call === "emitted") {
+				continue;
+			}
+			this.calls.set(id, "emitted");
+			this.chargeCall(call);
+			if (call.seq > this.representedSeq) {
+				untakenTurn = call.usage;
+				this.representedSeq = call.seq;
+			}
+		}
+
+		return untakenTurn;
+	}
+
 	/**
 	 * Use the latest represented model call for context occupancy; charge every new call or its
 	 * aggregate exactly once. Mark emitted calls even when the SDK hasn't reported their usage yet.
@@ -147,52 +193,14 @@ export class CursorLiveSdkUsageLedger {
 		estimateMissingSpend = false,
 	}: CursorLiveSdkUsageDelivery = {}): CursorLiveSdkUsage {
 		const observation = this.observation;
-		let turn: CursorSdkTurnUsage | undefined;
 		this.observation = this.hasUntakenTurn ? { kind: "awaiting" } : { kind: "suppressed" };
-		const chargeCall = (call: ModelCall): void => {
-			const current = this.currentCalls.delete(call);
-			if (call.coveredByAggregate) {
-				this.ensureCharge();
-			} else if (hasValidCursorSdkUsagePartition(call.usage)) {
-				this.ensureCharge().push(call.usage);
-				if (current) {
-					this.attributed = addCursorSdkUsage(this.attributed, call.usage);
-				}
-			}
-		};
-		for (const id of modelCallIds) {
-			const seq = this.noteModelCall(id);
-			this.representedSeq = Math.max(this.representedSeq, seq);
-			const call = this.calls.get(id);
-			// Preserve the tombstone even if completion arrives after the tool turn.
-			this.calls.set(id, "emitted");
-			if (!call || call === "emitted") {
-				continue;
-			}
-			turn = call.usage;
-			chargeCall(call);
-		}
+		let turn = this.chargeModelCalls(modelCallIds);
 		if (!terminal && modelCallIds.length === 0) {
 			this.representedSeq = Math.max(this.representedSeq, this.nextSeq - 1);
 		}
-		if (terminal) {
-			let untakenTurn: CursorSdkTurnUsage | undefined;
-			for (const [id, call] of this.calls) {
-				if (call === "emitted") {
-					continue;
-				}
-				this.calls.set(id, "emitted");
-				chargeCall(call);
-				if (call.seq > this.representedSeq) {
-					untakenTurn = call.usage;
-					this.representedSeq = call.seq;
-				}
-			}
-			if (turn === undefined && (observation.kind !== "available" || observation.usage === undefined)) {
-				turn = untakenTurn;
-			}
-		}
-		turn ??= observation.kind === "available" ? observation.usage : undefined;
+		const observedTurn = observation.kind === "available" ? observation.usage : undefined;
+		const untakenTurn = terminal ? this.chargeTerminalCalls() : undefined;
+		turn ??= observedTurn ?? untakenTurn;
 		if (!estimateMissingSpend) {
 			this.ensureCharge();
 		}

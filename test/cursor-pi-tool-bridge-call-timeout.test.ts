@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 import { createCursorLiveRunCoordinator } from "../src/cursor-live-run-coordinator.js";
-import type { SDKAgent } from "@cursor/sdk";
+import { asMockSdkAgent } from "./helpers/sdk-fixtures.js";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { Type } from "typebox";
 import {
@@ -18,7 +18,9 @@ async function waitForQueuedRequest(run: CursorPiToolBridgeRun) {
 		if (request) {
 			return request;
 		}
-		await new Promise((resolve) => setTimeout(resolve, 10));
+		await new Promise<void>((resolve) => {
+			setTimeout(resolve, 10);
+		});
 	}
 	throw new Error("Timed out waiting for queued bridge request");
 }
@@ -64,11 +66,11 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 		});
 		const run = coordinator.start({
 			id: "question-run",
-			agent: { agentId: "agent" } as SDKAgent,
+			agent: asMockSdkAgent({ agentId: "agent" }),
 			sessionBridgeRun: bridge,
 			promptInputTokens: 0,
 		});
-		const cancel = vi.fn().mockResolvedValue(undefined);
+		const cancel = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 		coordinator.attachSdkRun(run, { cancel });
 		const client = new Client({ name: "idle-contract", version: "1.0.0" });
 		const transport = new StreamableHTTPClientTransport(new URL(getCursorPiBridgeMcpUrl(bridge)));
@@ -113,8 +115,8 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 			tools: [createBuiltinToolInfo("bash", Type.Object({ command: Type.String() }), "Run shell commands")],
 		});
 		const run = await registerCursorPiToolBridge(pi).createRun();
-		const oldOwner = vi.fn();
-		const currentOwner = vi.fn();
+		const oldOwner = vi.fn<() => void>();
+		const currentOwner = vi.fn<() => void>();
 		const detachOldOwner = run.onPendingToolCallsChanged(oldOwner);
 		const detachCurrentOwner = run.onPendingToolCallsChanged(currentOwner);
 		detachOldOwner();
@@ -129,7 +131,7 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 				.callTool({ name: "pi__bash", arguments: { command: "sleep 30" } })
 				.catch((error: unknown) => error);
 			const request = await queued.promise;
-			const abort = vi.fn();
+			const abort = vi.fn<() => void>();
 			await pi.runToolCall(
 				{ type: "tool_call", toolCallId: request.piToolCallId, toolName: "bash", input: request.args },
 				{ signal: new AbortController().signal, abort },
@@ -139,7 +141,8 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 			vi.useRealTimers();
 			const result = await callResult;
 			expect(result).toBeInstanceOf(Error);
-			expect((result as Error).message).toMatch(/timed out.*500 ?ms|MCP error/i);
+			assert.isOk(result instanceof Error);
+			expect(result.message).toMatch(/timed out.*500 ?ms|MCP error/i);
 			expect(abort).toHaveBeenCalledOnce();
 			expect(__testUtils.getActiveBridgeToolExecutionAbortCount()).toBe(0);
 			expect(run.hasPendingPiToolCallId(request.piToolCallId)).toBe(false);
@@ -171,7 +174,7 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 				.callTool({ name: "pi__bash", arguments: { command: "sleep 30" } }, { signal: clientAbort.signal })
 				.catch((error: unknown) => error);
 			const request = await waitForQueuedRequest(run);
-			const abort = vi.fn();
+			const abort = vi.fn<() => void>();
 			await pi.runToolCall(
 				{ type: "tool_call", toolCallId: request.piToolCallId, toolName: "bash", input: request.args },
 				{ signal: new AbortController().signal, abort },
@@ -253,7 +256,7 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 				},
 				{
 					signal: new AbortController().signal,
-					abort: vi.fn(),
+					abort: vi.fn<() => void>(),
 				},
 			);
 
@@ -298,7 +301,7 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 				.callTool({ name: "pi__bash", arguments: { command: "sleep 30" } })
 				.catch((error: unknown) => error);
 			const request = await waitForQueuedRequest(run);
-			const abort = vi.fn();
+			const abort = vi.fn<() => void>();
 			await pi.runToolCall(
 				{ type: "tool_call", toolCallId: request.piToolCallId, toolName: "bash", input: request.args },
 				{ signal: new AbortController().signal, abort },

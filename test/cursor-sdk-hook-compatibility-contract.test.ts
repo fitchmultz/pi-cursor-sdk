@@ -3,28 +3,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ts from "@typescript/typescript6";
 import { afterEach, describe, expect, it } from "vitest";
-import { installedCursorModuleDeclarations, installedCursorModules } from "./helpers/cursor-sdk-installed-modules.js";
-
-interface HookSession {
-	hookExecutor: {
-		executeHookForStep(step: string, input: Record<string, unknown>): Promise<Record<string, unknown> | undefined>;
-	};
-	dispose(): Promise<void>;
-}
-interface HookRuntime {
-	createSessionRuntime(): HookSession;
-	dispose(): Promise<void>;
-}
-type CreateHookRuntime = (
-	workspace: { workingDirectory: string; projectRoot: string; workspaceRoots: string[] },
-	options: { includeUserHooks: boolean; includeEnterpriseHooks: boolean; useCommandHookStdinTransport: boolean },
-) => Promise<HookRuntime>;
+import {
+	installedCursorModuleDeclarations,
+	installedCursorModules,
+	requireFunction,
+	requireRecord,
+} from "./helpers/cursor-sdk-installed-modules.js";
 
 const roots: string[] = [];
 afterEach(() => {
 	// Local retained-workspace checks set this existing evidence flag. Do not
 	// delete their original hook fixtures or containing directories.
-	if (!process.env.PI_CURSOR_TEST_EVIDENCE_DIR) {
+	if (process.env.PI_CURSOR_TEST_EVIDENCE_DIR === undefined || process.env.PI_CURSOR_TEST_EVIDENCE_DIR.length === 0) {
 		for (const root of roots) {
 			rmSync(root, { recursive: true, force: true });
 		}
@@ -32,7 +22,10 @@ afterEach(() => {
 	roots.length = 0;
 });
 
-async function hookResponse(output: Record<string, unknown>, exitCode = 0) {
+async function hookResponse(
+	output: Record<string, unknown>,
+	exitCode = 0,
+): Promise<Record<string, unknown> | undefined> {
 	const modules = await installedCursorModules();
 	const source = modules.factorySource("./src/agent/local-executor.ts");
 	const { declarations } = installedCursorModuleDeclarations(source);
@@ -43,9 +36,12 @@ async function hookResponse(output: Record<string, unknown>, exitCode = 0) {
 			node.getText().includes("createSessionRuntime"),
 	);
 	expect(factories).toHaveLength(1);
-	const factory = modules.observeFactoryBinding<CreateHookRuntime>(
-		"./src/agent/local-executor.ts",
-		factories[0]!.name!.text,
+	const factoryDecl = factories[0];
+	if (!factoryDecl?.name) {
+		throw new Error("Expected named hook runtime factory declaration");
+	}
+	const factory = requireFunction(
+		modules.observeFactoryBinding("./src/agent/local-executor.ts", factoryDecl.name.text),
 	);
 	const base = process.env.PI_CURSOR_TEST_EVIDENCE_DIR ?? tmpdir();
 	mkdirSync(base, { recursive: true });
@@ -71,24 +67,41 @@ async function hookResponse(output: Record<string, unknown>, exitCode = 0) {
 			hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: hookCommand, timeout: 10 }] }] },
 		}),
 	);
-	const runtime = await factory(
-		{ workingDirectory: root, projectRoot: root, workspaceRoots: [root] },
-		{
-			includeUserHooks: false,
-			includeEnterpriseHooks: false,
-			useCommandHookStdinTransport: true,
-		},
+	const runtime = requireRecord(
+		await Promise.resolve(
+			factory(
+				{ workingDirectory: root, projectRoot: root, workspaceRoots: [root] },
+				{
+					includeUserHooks: false,
+					includeEnterpriseHooks: false,
+					useCommandHookStdinTransport: true,
+				},
+			),
+		),
 	);
-	const session = runtime.createSessionRuntime();
+	if (typeof runtime.createSessionRuntime !== "function" || typeof runtime.dispose !== "function") {
+		throw new Error("Expected createSessionRuntime and dispose methods on hook runtime");
+	}
+	const session = requireRecord(Reflect.apply(runtime.createSessionRuntime, runtime, []));
+	const hookExecutor = requireRecord(session.hookExecutor);
+	if (typeof hookExecutor.executeHookForStep !== "function" || typeof session.dispose !== "function") {
+		throw new Error("Expected executeHookForStep and dispose methods on hook session");
+	}
 	try {
-		return await session.hookExecutor.executeHookForStep("preToolUse", {
-			tool_name: "Shell",
-			tool_input: { command },
-			tool_use_id: "offline-hook-contract",
-		});
+		const rawResult: unknown = await Promise.resolve(
+			Reflect.apply(hookExecutor.executeHookForStep, hookExecutor, [
+				"preToolUse",
+				{
+					tool_name: "Shell",
+					tool_input: { command },
+					tool_use_id: "offline-hook-contract",
+				},
+			]),
+		);
+		return rawResult === undefined ? undefined : requireRecord(rawResult);
 	} finally {
-		await session.dispose();
-		await runtime.dispose();
+		await Promise.resolve(Reflect.apply(session.dispose, session, []));
+		await Promise.resolve(Reflect.apply(runtime.dispose, runtime, []));
 	}
 }
 

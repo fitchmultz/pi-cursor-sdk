@@ -115,7 +115,8 @@ export function filterCursorAgentsContextFiles(
 	const realRoot = canonicalPath(root);
 	// Preserve the caller's lexical spelling of the Git root (for example macOS /var/folders
 	// vs git's /private/var/folders) without accepting external symlink aliases into the workspace.
-	const derivedLexicalRoot = repoRoot ? resolve(workspace, relative(canonicalPath(workspace), realRoot)) : workspace;
+	const derivedLexicalRoot =
+		repoRoot !== undefined ? resolve(workspace, relative(canonicalPath(workspace), realRoot)) : workspace;
 	const lexicalRoot = canonicalPath(derivedLexicalRoot) === realRoot ? derivedLexicalRoot : root;
 	const home = homedir();
 	const scanNested = repoRoot !== undefined && relative(canonicalPath(home), realRoot) !== "";
@@ -125,17 +126,17 @@ export function filterCursorAgentsContextFiles(
 	const duplicates = new Set(
 		candidates.filter(({ path }) => {
 			const directory = dirname(resolve(path));
-			const matchedRoot = isWithin(root, directory) ? root : isWithin(lexicalRoot, directory) ? lexicalRoot : undefined;
+			const matchedRoot = [root, lexicalRoot].find((candidate) => isWithin(candidate, directory));
 			if (matchedRoot === undefined) {
 				return false;
 			}
 			const nested = relative(matchedRoot, directory);
-			if (nested && (!scanNested || nested.split(sep).some((part) => part.startsWith(".")))) {
+			if (nested !== "" && (!scanNested || nested.split(sep).some((part) => part.startsWith(".")))) {
 				return false;
 			}
 			const realPath = canonicalPath(path);
 			// User settings don't load standalone AGENTS.md/CLAUDE.md from ~/.cursor.
-			if (cursorUserRoot && isWithin(cursorUserRoot, realPath)) {
+			if (cursorUserRoot !== undefined && isWithin(cursorUserRoot, realPath)) {
 				return false;
 			}
 			return isWithin(realRoot, realPath);
@@ -154,8 +155,9 @@ export function resolveCursorFacingSystemPrompt(
 	cwd = systemPromptOptions?.cwd,
 ): string {
 	const contextFiles = systemPromptOptions?.contextFiles ?? [];
-	const retained = cwd
-		? filterCursorAgentsContextFiles(model, contextFiles, cwd, settingSourcesRaw, runtime)
-		: undefined;
+	const retained =
+		cwd !== undefined && cwd !== ""
+			? filterCursorAgentsContextFiles(model, contextFiles, cwd, settingSourcesRaw, runtime)
+			: undefined;
 	return retained ? replacePiProjectContextSection(systemPrompt, contextFiles, retained) : systemPrompt;
 }

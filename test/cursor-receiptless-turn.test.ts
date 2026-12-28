@@ -1,6 +1,9 @@
 import { captureProviderTestOwnership } from "./helpers/cursor-provider-ownership.js";
 import { describe, expect, it, vi } from "vitest";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+import type * as CloudLocalStateModule from "../src/cursor-cloud-local-state.js";
+import type * as LiveRunDrainModule from "../src/cursor-provider-live-run-drain.js";
+import type * as TurnPrepareModule from "../src/cursor-provider-turn-prepare.js";
 import { resolveCursorSdkConfig, type CursorResolvedSdkConfig } from "../src/cursor-config.js";
 import { installCursorSdkProcessErrorGuard } from "../src/cursor-sdk-process-error-guard.js";
 import { makeAssistantMessage, makeContext, makeModel } from "./helpers/pi-harness.js";
@@ -34,15 +37,15 @@ describe("receiptless side calls never reach a tool-bearing turn", () => {
 					...captureProviderTestOwnership(model, context),
 					model,
 					context,
-					stream: { push: vi.fn() } as never,
-					partial: { content: [] } as never,
+					stream: createAssistantMessageEventStream(),
+					partial: makeAssistantMessage(""),
 					sdkEventDebugRef: {},
 					request: receiptless,
 				},
 				cwd: process.cwd(),
 				resolvedApiKey: "key",
 				sdkEventDebug: undefined,
-				throwIfAborted: vi.fn(),
+				throwIfAborted: vi.fn<() => void>(),
 				resolvedConfig: configFor("cloud"),
 			}),
 		).rejects.toThrow(/only served on the local runtime/);
@@ -53,11 +56,11 @@ describe("receiptless side calls never reach a tool-bearing turn", () => {
 		// Cloud preparation inspects local state before dispatch. A sentinel from that call proves
 		// the cloud path was actually entered, not some earlier guard or unrelated throw.
 		const sentinel = new Error("cloud preparation reached dispatch");
-		const inspected = vi.fn(async () => {
+		const inspected = vi.fn<() => Promise<never>>(async () => {
 			throw sentinel;
 		});
 		vi.doMock("../src/cursor-cloud-local-state.js", async (importOriginal) => ({
-			...(await importOriginal<typeof import("../src/cursor-cloud-local-state.js")>()),
+			...(await importOriginal<typeof CloudLocalStateModule>()),
 			inspectCursorCloudLocalState: inspected,
 		}));
 		try {
@@ -72,15 +75,15 @@ describe("receiptless side calls never reach a tool-bearing turn", () => {
 						...captureProviderTestOwnership(model, context),
 						model,
 						context,
-						stream: { push: vi.fn() } as never,
-						partial: { content: [] } as never,
+						stream: createAssistantMessageEventStream(),
+						partial: makeAssistantMessage(""),
 						sdkEventDebugRef: {},
 						request: { purpose: "compaction" },
 					},
 					cwd: process.cwd(),
 					resolvedApiKey: "key",
 					sdkEventDebug: undefined,
-					throwIfAborted: vi.fn(),
+					throwIfAborted: vi.fn<() => void>(),
 					resolvedConfig: configFor("cloud"),
 				}),
 			).rejects.toBe(sentinel);
@@ -92,17 +95,17 @@ describe("receiptless side calls never reach a tool-bearing turn", () => {
 	});
 	it("skips the live-run drain, which belongs to conversation turns", async () => {
 		vi.resetModules();
-		const drain = vi.fn(async () => "continueSend" as const);
+		const drain = vi.fn<() => Promise<"continueSend">>(async () => "continueSend" as const);
 		vi.doMock("../src/cursor-provider-live-run-drain.js", async (importOriginal) => ({
-			...(await importOriginal<typeof import("../src/cursor-provider-live-run-drain.js")>()),
+			...(await importOriginal<typeof LiveRunDrainModule>()),
 			drainExistingCursorLiveRunBeforeSend: drain,
 		}));
 		try {
-			const prepare = vi.fn(async () => {
+			const prepare = vi.fn<() => Promise<never>>(async () => {
 				throw new Error("stop after the drain decision");
 			});
 			vi.doMock("../src/cursor-provider-turn-prepare.js", async (importOriginal) => ({
-				...(await importOriginal<typeof import("../src/cursor-provider-turn-prepare.js")>()),
+				...(await importOriginal<typeof TurnPrepareModule>()),
 				resolveCursorProviderTurnConfig: () => configFor("local"),
 				prepareCursorProviderTurn: prepare,
 			}));

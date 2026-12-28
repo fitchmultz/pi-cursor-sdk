@@ -5,7 +5,7 @@ import { buildCursorModelSelection, getCursorModelMetadata } from "./model-disco
 export function buildCursorCustomSubagentDefinitions(
 	config: CursorCustomSubagentsConfig | undefined,
 ): AgentOptions["agents"] {
-	if (!config || !Object.keys(config).length) {
+	if (!config || Object.keys(config).length === 0) {
 		return undefined;
 	}
 	return Object.fromEntries(

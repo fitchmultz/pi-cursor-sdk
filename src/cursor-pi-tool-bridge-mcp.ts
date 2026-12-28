@@ -7,10 +7,61 @@ import { isNonImageMediaType } from "./cursor-pi-context.js";
 import type { CursorPiBridgeToolDefinition, CursorPiMcpInputSchema } from "./cursor-pi-tool-bridge-types.js";
 import { asRecord, getString, stringifyUnknown } from "./cursor-record-utils.js";
 
+type McpSchemaJsonValue = NonNullable<CursorPiMcpInputSchema["properties"]>[string];
+
+function isMcpSchemaJsonValue(value: unknown, seen = new Set<object>()): value is McpSchemaJsonValue {
+	if (value === null || typeof value === "string" || typeof value === "boolean") {
+		return true;
+	}
+	if (typeof value === "number") {
+		return Number.isFinite(value);
+	}
+	if (typeof value !== "object") {
+		return false;
+	}
+	if (seen.has(value)) {
+		return false;
+	}
+	seen.add(value);
+	try {
+		if (Array.isArray(value)) {
+			return value.every((item) => isMcpSchemaJsonValue(item, seen));
+		}
+		return Object.values(value).every((entry) => entry === undefined || isMcpSchemaJsonValue(entry, seen));
+	} finally {
+		seen.delete(value);
+	}
+}
+
+function isMcpSchemaProperties(value: unknown): value is NonNullable<CursorPiMcpInputSchema["properties"]> {
+	const record = asRecord(value);
+	if (!record) {
+		return false;
+	}
+	return Object.values(record).every((entry) => entry === undefined || isMcpSchemaJsonValue(entry));
+}
+
+function isStringArray(value: unknown): value is string[] {
+	return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+
+function isMcpInputSchema(value: unknown): value is CursorPiMcpInputSchema {
+	const record = asRecord(value);
+	if (record?.type !== "object") {
+		return false;
+	}
+	if (record.properties !== undefined && !isMcpSchemaProperties(record.properties)) {
+		return false;
+	}
+	if (record.required !== undefined && !isStringArray(record.required)) {
+		return false;
+	}
+	return true;
+}
+
 export function normalizeMcpInputSchema(schema: unknown): CursorPiMcpInputSchema {
-	const record = asRecord(schema);
-	if (record?.type === "object") {
-		return record as CursorPiMcpInputSchema;
+	if (isMcpInputSchema(schema)) {
+		return schema;
 	}
 	return { type: "object", properties: {} };
 }
@@ -29,7 +80,7 @@ function sanitizeMcpToolNameStem(toolName: string): string {
 		.trim()
 		.replace(/[^A-Za-z0-9_-]+/g, "_")
 		.replace(/^_+|_+$/g, "");
-	return stem || "tool";
+	return stem === "" ? "tool" : stem;
 }
 
 export function stableNameHash(value: string): string {
@@ -89,12 +140,12 @@ export function convertPiContentToMcpContent(content: unknown): CallToolResult["
 			mcpContent.push({ type: "image", data: record.data, mimeType: record.mimeType });
 			continue;
 		}
-		if (record && isNonImageMediaType(record.type)) {
+		if (typeof record?.type === "string" && isNonImageMediaType(record.type)) {
 			const metadata = ["mimeType", "filename", "note"]
 				.map((key) => getString(record, key))
 				.filter(Boolean)
 				.join(", ");
-			mcpContent.push({ type: "text", text: `[${record.type} omitted${metadata ? `: ${metadata}` : ""}]` });
+			mcpContent.push({ type: "text", text: `[${record.type} omitted${metadata !== "" ? `: ${metadata}` : ""}]` });
 			continue;
 		}
 		mcpContent.push({ type: "text", text: stringifyUnknown(block) });

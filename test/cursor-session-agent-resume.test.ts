@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionManager, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
 	cursorSessionScopeKeyForManager,
@@ -136,17 +136,17 @@ describe("cursor-session-agent-resume", () => {
 		await pi.runSessionStart({
 			cwd: "/tmp/project",
 			sessionManager: {
-				getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-				getSessionId: vi.fn(() => "session-1"),
-				getBranch: vi.fn(() => persistedBranch),
+				getSessionFile: vi.fn<() => string>(() => "/tmp/session.jsonl"),
+				getSessionId: vi.fn<() => string>(() => "session-1"),
+				getBranch: vi.fn<() => SessionEntry[]>(() => persistedBranch),
 			},
 		});
 		await pi.runBeforeAgentStart({
 			cwd: "/tmp/project",
 			sessionManager: {
-				getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-				getSessionId: vi.fn(() => "session-1"),
-				getBranch: vi.fn(() => [...persistedBranch, messageEntry("u2", "r1")]),
+				getSessionFile: vi.fn<() => string>(() => "/tmp/session.jsonl"),
+				getSessionId: vi.fn<() => string>(() => "session-1"),
+				getBranch: vi.fn<() => SessionEntry[]>(() => [...persistedBranch, messageEntry("u2", "r1")]),
 			},
 		});
 
@@ -201,13 +201,15 @@ describe("cursor-session-agent-resume", () => {
 			manager.appendMessage(makeAssistantMessage("completed answer"));
 			const branch = manager.getBranch();
 			const branchPathHash = branch.reduce(resumeTestUtils.hashBranchStep, resumeTestUtils.EMPTY_BRANCH_HASH);
+			const sessionFile = manager.getSessionFile();
+			assert.isDefined(sessionFile);
 			manager.appendCustomEntry(CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE, {
 				version: 2,
 				storeIdentity: { version: 1, stateRoot: "/tmp/cursor-sdk-state/workspace" },
 				runtime: "local",
 				agentId: "agent-before-crash",
-				scopeKey: manager.getSessionFile()!,
-				sessionFile: manager.getSessionFile()!,
+				scopeKey: sessionFile,
+				sessionFile,
 				sessionId: manager.getSessionId(),
 				cwd: tempDir,
 				poolKey: "pool-1",
@@ -221,13 +223,13 @@ describe("cursor-session-agent-resume", () => {
 				[
 					"--input-type=module",
 					"-e",
-					`import { SessionManager } from "@earendil-works/pi-coding-agent"; const manager = SessionManager.open(${JSON.stringify(manager.getSessionFile()!)}); manager.appendMessage({ role: "user", content: "submitted before crash", timestamp: 2 }); process.kill(process.pid, "SIGKILL");`,
+					`import { SessionManager } from "@earendil-works/pi-coding-agent"; const manager = SessionManager.open(${JSON.stringify(sessionFile)}); manager.appendMessage({ role: "user", content: "submitted before crash", timestamp: 2 }); process.kill(process.pid, "SIGKILL");`,
 				],
 				{ cwd: process.cwd(), encoding: "utf8" },
 			);
 			expect(child.status).not.toBe(0);
 
-			const reopened = SessionManager.open(manager.getSessionFile()!, tempDir, tempDir);
+			const reopened = SessionManager.open(sessionFile, tempDir, tempDir);
 			const pi = createPiHarness();
 			registerCursorSessionScope(pi);
 			registerCursorSessionAgentResume(pi);
@@ -251,17 +253,17 @@ describe("cursor-session-agent-resume", () => {
 		await pi.runSessionStart({
 			cwd: "/tmp/project",
 			sessionManager: {
-				getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-				getSessionId: vi.fn(() => "session-1"),
-				getBranch: vi.fn(() => [first]),
+				getSessionFile: vi.fn<() => string>(() => "/tmp/session.jsonl"),
+				getSessionId: vi.fn<() => string>(() => "session-1"),
+				getBranch: vi.fn<() => SessionEntry[]>(() => [first]),
 			},
 		});
 		await pi.runBeforeAgentStart({
 			cwd: "/tmp/project",
 			sessionManager: {
-				getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-				getSessionId: vi.fn(() => "session-1"),
-				getBranch: vi.fn(() => [first, second]),
+				getSessionFile: vi.fn<() => string>(() => "/tmp/session.jsonl"),
+				getSessionId: vi.fn<() => string>(() => "session-1"),
+				getBranch: vi.fn<() => SessionEntry[]>(() => [first, second]),
 			},
 		});
 
@@ -280,9 +282,9 @@ describe("cursor-session-agent-resume", () => {
 			{
 				cwd: "/tmp/project",
 				sessionManager: {
-					getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-					getSessionId: vi.fn(() => "session-1"),
-					getBranch: vi.fn(() => [first, second, assistant]),
+					getSessionFile: vi.fn<() => string>(() => "/tmp/session.jsonl"),
+					getSessionId: vi.fn<() => string>(() => "session-1"),
+					getBranch: vi.fn<() => SessionEntry[]>(() => [first, second, assistant]),
 				},
 			},
 		);
@@ -322,9 +324,13 @@ describe("cursor-session-agent-resume", () => {
 		await pi.runSessionStart({
 			cwd: "/tmp/project",
 			sessionManager: {
-				getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-				getSessionId: vi.fn(() => "session-1"),
-				getBranch: vi.fn(() => [first, resumeEntry("r1", "u1", handle), messageEntry("a1", "r1", "assistant")]),
+				getSessionFile: vi.fn<() => string>(() => "/tmp/session.jsonl"),
+				getSessionId: vi.fn<() => string>(() => "session-1"),
+				getBranch: vi.fn<() => SessionEntry[]>(() => [
+					first,
+					resumeEntry("r1", "u1", handle),
+					messageEntry("a1", "r1", "assistant"),
+				]),
 			},
 		});
 
@@ -376,10 +382,10 @@ describe("cursor-session-agent-resume", () => {
 		await pi.runSessionStart({
 			cwd: "/tmp/project",
 			sessionManager: {
-				getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-				getSessionId: vi.fn(() => "session-1"),
-				getBranch: vi.fn(() => [first, assistant, oldResume, treeUser]),
-				getEntries: vi.fn(() => allEntries),
+				getSessionFile: vi.fn<() => string>(() => "/tmp/session.jsonl"),
+				getSessionId: vi.fn<() => string>(() => "session-1"),
+				getBranch: vi.fn<() => SessionEntry[]>(() => [first, assistant, oldResume, treeUser]),
+				getEntries: vi.fn<() => SessionEntry[]>(() => allEntries),
 			},
 		});
 
@@ -388,10 +394,17 @@ describe("cursor-session-agent-resume", () => {
 		await pi.runSessionStart({
 			cwd: "/tmp/project",
 			sessionManager: {
-				getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-				getSessionId: vi.fn(() => "session-1"),
-				getBranch: vi.fn(() => [first, assistant, oldResume, futureUser, futureAssistant, newerResume]),
-				getEntries: vi.fn(() => allEntries),
+				getSessionFile: vi.fn<() => string>(() => "/tmp/session.jsonl"),
+				getSessionId: vi.fn<() => string>(() => "session-1"),
+				getBranch: vi.fn<() => SessionEntry[]>(() => [
+					first,
+					assistant,
+					oldResume,
+					futureUser,
+					futureAssistant,
+					newerResume,
+				]),
+				getEntries: vi.fn<() => SessionEntry[]>(() => allEntries),
 			},
 		});
 
@@ -422,20 +435,20 @@ describe("cursor-session-agent-resume", () => {
 				createdAt: "2026-07-07T00:00:00.000Z",
 			}),
 		);
-		entries.indexOf = vi.fn(() => {
+		entries.indexOf = vi.fn<typeof entries.indexOf>(() => {
 			throw new Error("indexOf rescan");
 		});
-		entries.findIndex = vi.fn(() => {
+		entries.findIndex = vi.fn<typeof entries.findIndex>(() => {
 			throw new Error("findIndex rescan");
 		});
 
 		await pi.runSessionStart({
 			cwd: "/tmp/project",
 			sessionManager: {
-				getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-				getSessionId: vi.fn(() => "session-1"),
-				getBranch: vi.fn(() => entries),
-				getEntries: vi.fn(() => entries),
+				getSessionFile: vi.fn<() => string>(() => "/tmp/session.jsonl"),
+				getSessionId: vi.fn<() => string>(() => "session-1"),
+				getBranch: vi.fn<() => SessionEntry[]>(() => entries),
+				getEntries: vi.fn<() => SessionEntry[]>(() => entries),
 			},
 		});
 
@@ -473,10 +486,10 @@ describe("cursor-session-agent-resume", () => {
 		await pi.runSessionStart({
 			cwd: "/tmp/project",
 			sessionManager: {
-				getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-				getSessionId: vi.fn(() => "session-1"),
-				getBranch: vi.fn(() => branch),
-				getEntries: vi.fn(() => branch),
+				getSessionFile: vi.fn<() => string>(() => "/tmp/session.jsonl"),
+				getSessionId: vi.fn<() => string>(() => "session-1"),
+				getBranch: vi.fn<() => SessionEntry[]>(() => branch),
+				getEntries: vi.fn<() => SessionEntry[]>(() => branch),
 			},
 		});
 		publishSend(pi, {
@@ -487,7 +500,7 @@ describe("cursor-session-agent-resume", () => {
 			storeIdentity: { version: 1, stateRoot: "/tmp/store-new" },
 		});
 
-		await pi.runTurnEnd({}, { sessionManager: { getBranch: vi.fn(() => branch) } });
+		await pi.runTurnEnd({}, { sessionManager: { getBranch: vi.fn<() => SessionEntry[]>(() => branch) } });
 
 		expect(pi.appendEntry).toHaveBeenCalledWith(
 			CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE,
@@ -525,9 +538,9 @@ describe("cursor-session-agent-resume", () => {
 		await pi.runSessionStart({
 			cwd: "/tmp/project",
 			sessionManager: {
-				getSessionFile: vi.fn(() => "/tmp/clone.jsonl"),
-				getSessionId: vi.fn(() => "clone-session"),
-				getBranch: vi.fn(() => [first, resumeEntry("r1", "u1", copied)]),
+				getSessionFile: vi.fn<() => string>(() => "/tmp/clone.jsonl"),
+				getSessionId: vi.fn<() => string>(() => "clone-session"),
+				getBranch: vi.fn<() => SessionEntry[]>(() => [first, resumeEntry("r1", "u1", copied)]),
 			},
 		});
 
@@ -605,10 +618,10 @@ describe("cursor-session-agent-resume", () => {
 		await pi.runSessionStart({
 			cwd: "/tmp/project",
 			sessionManager: {
-				getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-				getSessionId: vi.fn(() => "session-1"),
-				getBranch: vi.fn(() => [first]),
-				getEntries: vi.fn(() => [first]),
+				getSessionFile: vi.fn<() => string>(() => "/tmp/session.jsonl"),
+				getSessionId: vi.fn<() => string>(() => "session-1"),
+				getBranch: vi.fn<() => SessionEntry[]>(() => [first]),
+				getEntries: vi.fn<() => SessionEntry[]>(() => [first]),
 			},
 		});
 		publishSend(pi, {
@@ -626,10 +639,10 @@ describe("cursor-session-agent-resume", () => {
 			},
 			{
 				sessionManager: {
-					getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-					getSessionId: vi.fn(() => "session-1"),
-					getBranch: vi.fn(() => [first, compact, after]),
-					getEntries: vi.fn(() => [first, compact, after]),
+					getSessionFile: vi.fn<() => string>(() => "/tmp/session.jsonl"),
+					getSessionId: vi.fn<() => string>(() => "session-1"),
+					getBranch: vi.fn<() => SessionEntry[]>(() => [first, compact, after]),
+					getEntries: vi.fn<() => SessionEntry[]>(() => [first, compact, after]),
 				},
 			},
 		);
@@ -640,9 +653,9 @@ describe("cursor-session-agent-resume", () => {
 			{},
 			{
 				sessionManager: {
-					getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-					getSessionId: vi.fn(() => "session-1"),
-					getBranch: vi.fn(() => [first, compact, after]),
+					getSessionFile: vi.fn<() => string>(() => "/tmp/session.jsonl"),
+					getSessionId: vi.fn<() => string>(() => "session-1"),
+					getBranch: vi.fn<() => SessionEntry[]>(() => [first, compact, after]),
 				},
 			},
 		);
@@ -672,13 +685,13 @@ describe("cursor-session-agent-resume", () => {
 		expect(manager.getEntries()).toHaveLength(0);
 		publishSend(pi, pending);
 		await pi.runTurnEnd({}, ctx);
-		expect(manager.getEntries()).toEqual([
-			expect.objectContaining({
-				type: "custom",
-				customType: CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE,
-				data: expect.objectContaining({ agentId: "agent-conversation", compactionGeneration: 0 }),
-			}),
-		]);
+		const entries = manager.getEntries();
+		expect(entries).toHaveLength(1);
+		expect(entries[0]).toMatchObject({
+			type: "custom",
+			customType: CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE,
+			data: { agentId: "agent-conversation", compactionGeneration: 0 },
+		});
 	});
 
 	it("publishes a send only at a turn boundary in the session lineage that issued it", async () => {
@@ -713,12 +726,12 @@ describe("cursor-session-agent-resume", () => {
 		manager.appendMessage(makeAssistantMessage("delivered answer"));
 		committed.publish();
 		await pi.runTurnEnd({}, ctx);
-		expect(manager.getBranch().slice(-2)).toEqual([
-			expect.objectContaining({ type: "message", message: expect.objectContaining({ role: "assistant" }) }),
-			expect.objectContaining({
-				data: expect.objectContaining({ agentId: "agent-live", sendState: handle.sendState }),
-			}),
-		]);
+		const tail = manager.getBranch().slice(-2);
+		expect(tail).toHaveLength(2);
+		expect(tail[0]).toMatchObject({ type: "message", message: { role: "assistant" } });
+		expect(tail[1]).toMatchObject({ data: { agentId: "agent-live" } });
+		assert(tail[1]?.type === "custom" && typeof tail[1].data === "object" && tail[1].data !== null);
+		expect("sendState" in tail[1].data ? tail[1].data.sendState : undefined).toEqual(handle.sendState);
 
 		for (const [lineageChange, change] of [
 			["tree navigation", () => pi.runSessionTree({}, ctx)],

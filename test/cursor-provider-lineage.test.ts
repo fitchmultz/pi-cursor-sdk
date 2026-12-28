@@ -18,15 +18,21 @@ import { __testUtils as sessionAgentTestUtils } from "../src/cursor-session-agen
 import { registerCursorSessionScope } from "../src/cursor-session-scope.js";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 
+import type { Run, RunResult, SDKAgent } from "@cursor/sdk";
+
 function successfulAgent(agentId: string) {
 	return asMockSdkAgent({
 		agentId,
-		send: vi.fn().mockResolvedValue(
+		send: vi.fn<SDKAgent["send"]>().mockResolvedValue(
 			asMockCursorRun({
 				id: `run-${agentId}`,
 				agentId,
 				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: `run-${agentId}`, status: "finished", result: "done" }),
+				wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({
+					id: `run-${agentId}`,
+					status: "finished",
+					result: "done",
+				}),
 			}),
 		),
 	});
@@ -45,9 +51,9 @@ describe("cursor provider lineage", () => {
 		await pi.runSessionStart({
 			cwd: "/tmp/project",
 			sessionManager: {
-				getSessionId: vi.fn(() => "session-1"),
-				getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-				getEntries: vi.fn(() => []),
+				getSessionId: vi.fn<() => string>(() => "session-1"),
+				getSessionFile: vi.fn<() => string>(() => "/tmp/session.jsonl"),
+				getEntries: vi.fn<() => []>(() => []),
 			},
 		});
 		mockedCreate.mockResolvedValueOnce(successfulAgent("agent-1")).mockResolvedValueOnce(successfulAgent("agent-2"));
@@ -74,13 +80,13 @@ describe("cursor provider lineage", () => {
 		await pi.runSessionStart({
 			cwd: "/tmp/project",
 			sessionManager: {
-				getSessionId: vi.fn(() => "session-1"),
-				getSessionFile: vi.fn(() => "/tmp/session.jsonl"),
-				getEntries: vi.fn(() => []),
+				getSessionId: vi.fn<() => string>(() => "session-1"),
+				getSessionFile: vi.fn<() => string>(() => "/tmp/session.jsonl"),
+				getEntries: vi.fn<() => []>(() => []),
 			},
 		});
 		const controller = new AbortController();
-		const send = vi.fn();
+		const send = vi.fn<() => Promise<Run>>();
 		mockedCreate.mockImplementationOnce(async () => {
 			controller.abort();
 			return asMockSdkAgent({ agentId: "agent-unused", send });

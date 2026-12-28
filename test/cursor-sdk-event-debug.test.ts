@@ -2,7 +2,7 @@ import { ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
+import { setImmediate as nextImmediate, setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
@@ -25,18 +25,25 @@ import {
 import { DEFAULT_CHILD_SHUTDOWN_GRACE_MS } from "../scripts/lib/cursor-child-process.mjs";
 import { resolveCursorSettingSources, serializeCursorSettingSources } from "../shared/cursor-setting-sources.mjs";
 
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+import { makeAssistantMessage } from "./helpers/pi-harness.js";
+import { required } from "./helpers/required.js";
+import { getField } from "../src/cursor-record-utils.js";
+
 function createPinnedRunSink(prefix: string) {
 	const artifactDir = mkdtempSync(join(tmpdir(), prefix));
 	onTestFinished(() => rmSync(artifactDir, { recursive: true, force: true }));
-	const sink = CursorSdkEventDebugSink.maybeCreate({
-		cwd: "/repo",
-		modelId: "composer-2.5",
-		provider: "cursor",
-		env: {
-			PI_CURSOR_SDK_EVENT_DEBUG: "1",
-			PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR: artifactDir,
-		},
-	})!;
+	const sink = required(
+		CursorSdkEventDebugSink.maybeCreate({
+			cwd: "/repo",
+			modelId: "composer-2.5",
+			provider: "cursor",
+			env: {
+				PI_CURSOR_SDK_EVENT_DEBUG: "1",
+				PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR: artifactDir,
+			},
+		}),
+	);
 	const artifactPath = (name: keyof typeof sdkEventDebugTestUtils.ARTIFACTS) =>
 		join(artifactDir, sdkEventDebugTestUtils.ARTIFACTS[name]);
 	return { sink, artifactPath };
@@ -59,10 +66,10 @@ describe("cursor sdk event debug sink", () => {
 		const artifactDir = mkdtempSync(join(tmpdir(), "pi-cursor-sdk-event-debug-"));
 		const stderrLines: string[] = [];
 		const originalWrite = process.stderr.write.bind(process.stderr);
-		process.stderr.write = ((chunk: string | Uint8Array) => {
+		process.stderr.write = (chunk: string | Uint8Array) => {
 			stderrLines.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
 			return true;
-		}) as typeof process.stderr.write;
+		};
 
 		try {
 			const sink = CursorSdkEventDebugSink.maybeCreate({
@@ -113,8 +120,10 @@ describe("cursor sdk event debug sink", () => {
 			sink?.recordWaitResult({ status: "finished", result: "Hi" });
 			await sink?.finalize();
 
-			const metadata = JSON.parse(readFileSync(join(artifactDir, sdkEventDebugTestUtils.ARTIFACTS.metadata), "utf8"));
-			expect(metadata.send.promptText).toBe("hello");
+			const metadata: unknown = JSON.parse(
+				readFileSync(join(artifactDir, sdkEventDebugTestUtils.ARTIFACTS.metadata), "utf8"),
+			);
+			expect(metadata).toHaveProperty("send.promptText", "hello");
 			expect(readFileSync(join(artifactDir, sdkEventDebugTestUtils.ARTIFACTS.onDelta), "utf8")).toContain(
 				'"text-delta"',
 			);
@@ -175,17 +184,17 @@ describe("cursor sdk event debug sink", () => {
 			const [piStreamEvent] = readFileSync(join(artifactDir, sdkEventDebugTestUtils.ARTIFACTS.piStreamEvents), "utf8")
 				.trim()
 				.split("\n")
-				.map((line) => JSON.parse(line));
-			expect(piStreamEvent.event.delta).toBe("before");
-			expect(piStreamEvent.event.partial.content[0].text).toBe("before");
+				.map((line): unknown => JSON.parse(line));
+			expect(piStreamEvent).toHaveProperty("event.delta", "before");
+			expect(piStreamEvent).toHaveProperty("event.partial.content[0].text", "before");
 
 			const timelineEvents = readFileSync(join(artifactDir, sdkEventDebugTestUtils.ARTIFACTS.timeline), "utf8")
 				.trim()
 				.split("\n")
-				.map((line) => JSON.parse(line));
-			const piStreamTimelineEvent = timelineEvents.find((event) => event.layer === "pi-stream-events");
-			expect(piStreamTimelineEvent.payload.delta).toBe("before");
-			expect(piStreamTimelineEvent.payload.partial.content[0].text).toBe("before");
+				.map((line): unknown => JSON.parse(line));
+			const piStreamTimelineEvent = timelineEvents.find((entry) => getField(entry, "layer") === "pi-stream-events");
+			expect(piStreamTimelineEvent).toHaveProperty("payload.delta", "before");
+			expect(piStreamTimelineEvent).toHaveProperty("payload.partial.content[0].text", "before");
 		} finally {
 			rmSync(artifactDir, { recursive: true, force: true });
 		}
@@ -207,7 +216,7 @@ describe("cursor sdk event debug sink", () => {
 			const circular: Record<string, unknown> = { value: 123n };
 			circular.self = circular;
 
-			expect(() => sink?.recordPiStreamEvent({ type: "text_delta", payload: circular } as never)).not.toThrow();
+			expect(() => sink?.recordPiStreamEvent({ type: "text_delta", payload: circular })).not.toThrow();
 			await sink?.finalize();
 
 			const artifact = readFileSync(join(artifactDir, sdkEventDebugTestUtils.ARTIFACTS.piStreamEvents), "utf8");
@@ -218,21 +227,26 @@ describe("cursor sdk event debug sink", () => {
 		}
 	});
 
-	it("never blocks the pi stream when debug recording throws", () => {
+	it("never blocks the pi stream when debug recording throws", async () => {
 		const originalDebug = process.env.PI_CURSOR_SDK_EVENT_DEBUG;
 		process.env.PI_CURSOR_SDK_EVENT_DEBUG = "1";
 		try {
-			const originalPush = vi.fn();
-			const stream = { push: originalPush };
-			const sink = {
-				recordPiStreamEvent: () => {
-					throw new Error("debug failed");
-				},
+			const stream = createAssistantMessageEventStream();
+			const originalPush = vi.spyOn(stream, "push");
+			const { sink } = createPinnedRunSink("pi-cursor-sdk-event-debug-tap-");
+			vi.spyOn(sink, "recordPiStreamEvent").mockImplementation(() => {
+				throw new Error("debug failed");
+			});
+			attachCursorSdkEventDebugPiStreamTap(stream, { current: sink });
+			const event = {
+				type: "text_delta" as const,
+				delta: "still delivered",
+				contentIndex: 0,
+				partial: makeAssistantMessage(""),
 			};
-			attachCursorSdkEventDebugPiStreamTap(stream as never, { current: sink as never });
-
-			expect(() => stream.push({ type: "text_delta", delta: "still delivered" })).not.toThrow();
-			expect(originalPush).toHaveBeenCalledWith({ type: "text_delta", delta: "still delivered" });
+			expect(() => stream.push(event)).not.toThrow();
+			expect(originalPush).toHaveBeenCalledWith(event);
+			await sink.finalize();
 		} finally {
 			if (originalDebug === undefined) {
 				delete process.env.PI_CURSOR_SDK_EVENT_DEBUG;
@@ -269,8 +283,10 @@ describe("cursor sdk event debug sink", () => {
 				expect(statSync(path).size).toBeLessThanOrEqual(sdkEventDebugTestUtils.MAX_CURSOR_SDK_EVENT_DEBUG_JSONL_BYTES);
 				expect(readFileSync(path, "utf8")).toContain('"type":"artifact_truncated"');
 			}
-			const summary = JSON.parse(readFileSync(join(artifactDir, sdkEventDebugTestUtils.ARTIFACTS.summary), "utf8"));
-			expect(summary.truncatedJsonlFiles).toEqual([
+			const summary: unknown = JSON.parse(
+				readFileSync(join(artifactDir, sdkEventDebugTestUtils.ARTIFACTS.summary), "utf8"),
+			);
+			expect(summary).toHaveProperty("truncatedJsonlFiles", [
 				sdkEventDebugTestUtils.ARTIFACTS.piStreamEvents,
 				sdkEventDebugTestUtils.ARTIFACTS.timeline,
 			]);
@@ -296,15 +312,15 @@ describe("cursor sdk event debug sink", () => {
 		const [errorRecord] = readFileSync(artifactPath("errors"), "utf8")
 			.trim()
 			.split("\n")
-			.map((line) => JSON.parse(line));
-		expect(errorRecord.error.label).toBe("wait_result");
+			.map((line): unknown => JSON.parse(line));
+		expect(errorRecord).toHaveProperty("error.label", "wait_result");
 	});
 
 	it("waits for its owned stream capture, then ignores records after finalization", async () => {
 		const { sink, artifactPath } = createPinnedRunSink("pi-cursor-sdk-event-debug-cutoff-");
 		let releaseLateStreamEvent!: () => void;
-		const lateStreamEventReleased = new Promise<void>((resolve) => {
-			releaseLateStreamEvent = resolve;
+		const lateStreamEventReleased = new Promise<void>((release) => {
+			releaseLateStreamEvent = release;
 		});
 		sink.attachRunStream({
 			stream: async function* () {
@@ -316,7 +332,7 @@ describe("cursor sdk event debug sink", () => {
 
 		const finalization = sink.finalize();
 		sink.recordProviderEvent("while_finalizing", {});
-		await new Promise((resolve) => setImmediate(resolve));
+		await nextImmediate();
 		expect(existsSync(artifactPath("summary"))).toBe(false);
 
 		releaseLateStreamEvent();
@@ -387,15 +403,15 @@ describe("cursor sdk event debug session grouping", () => {
 			});
 			await sink?.finalize();
 
-			const summary = JSON.parse(
-				readFileSync(join(sink!.artifactDir, sdkEventDebugTestUtils.ARTIFACTS.summary), "utf8"),
+			const summary: unknown = JSON.parse(
+				readFileSync(join(required(sink).artifactDir, sdkEventDebugTestUtils.ARTIFACTS.summary), "utf8"),
 			);
-			expect(summary.piSessionSnapshot).toMatchObject({
+			expect(getField(summary, "piSessionSnapshot")).toMatchObject({
 				copied: false,
 				sessionFile: missingSessionFile,
 				reason: "session file not found at debug finalization",
 			});
-			expect(summary.counts.errors).toBe(0);
+			expect(summary).toHaveProperty("counts.errors", 0);
 		} finally {
 			sdkEventDebugTestUtils.resetSessionDebugState();
 			scopeTestUtils.reset();
@@ -436,13 +452,13 @@ describe("cursor sdk event debug session grouping", () => {
 			expect(sink1?.sessionDir).toBe(sink2?.sessionDir);
 			expect(sink1?.artifactDir).not.toBe(sink2?.artifactDir);
 
-			const manifest = JSON.parse(
-				readFileSync(join(sink1!.sessionDir!, sdkEventDebugTestUtils.SESSION_MANIFEST), "utf8"),
+			const manifest: unknown = JSON.parse(
+				readFileSync(join(required(sink1?.sessionDir), sdkEventDebugTestUtils.SESSION_MANIFEST), "utf8"),
 			);
-			expect(manifest.turns).toHaveLength(2);
-			expect(manifest.sessionFile).toBe(sessionFile);
-			expect(manifest.turns[0].summary?.turn).toBe(1);
-			expect(manifest.turns[1].summary?.turn).toBe(2);
+			expect(getField(manifest, "turns")).toHaveLength(2);
+			expect(manifest).toHaveProperty("sessionFile", sessionFile);
+			expect(manifest).toHaveProperty("turns[0].summary.turn", 1);
+			expect(manifest).toHaveProperty("turns[1].summary.turn", 2);
 		} finally {
 			sdkEventDebugTestUtils.resetSessionDebugState();
 			scopeTestUtils.reset();
@@ -467,15 +483,15 @@ describe("cursor sdk event debug session grouping", () => {
 				env: { PI_CURSOR_SDK_EVENT_DEBUG: "1", PI_CURSOR_SDK_EVENT_DEBUG_DIR: join(root, "events") },
 			});
 			scopeTestUtils.set(root, sessionB);
-			await sink!.finalize();
-			expect(readFileSync(join(sink!.artifactDir, sdkEventDebugTestUtils.ARTIFACTS.piSessionSnapshot), "utf8")).toBe(
-				"parent journal\n",
+			await required(sink).finalize();
+			expect(
+				readFileSync(join(required(sink).artifactDir, sdkEventDebugTestUtils.ARTIFACTS.piSessionSnapshot), "utf8"),
+			).toBe("parent journal\n");
+			const manifest: unknown = JSON.parse(
+				readFileSync(join(required(sink?.sessionDir), sdkEventDebugTestUtils.SESSION_MANIFEST), "utf8"),
 			);
-			const manifest = JSON.parse(
-				readFileSync(join(sink!.sessionDir!, sdkEventDebugTestUtils.SESSION_MANIFEST), "utf8"),
-			);
-			expect(manifest.sessionFile).toBe(sessionA);
-			expect(manifest.turns[0].summary.sessionFile).toBe(sessionA);
+			expect(manifest).toHaveProperty("sessionFile", sessionA);
+			expect(manifest).toHaveProperty("turns[0].summary.sessionFile", sessionA);
 		} finally {
 			sdkEventDebugTestUtils.resetSessionDebugState();
 			scopeTestUtils.reset();
@@ -566,28 +582,32 @@ describe("cursor sdk event debug session grouping", () => {
 			expect(sink2?.turn).toBe(2);
 			expect(sink1?.artifactDir).not.toBe(sink2?.artifactDir);
 
-			const manifest = JSON.parse(
-				readFileSync(join(sink1!.sessionDir!, sdkEventDebugTestUtils.SESSION_MANIFEST), "utf8"),
+			const manifest: unknown = JSON.parse(
+				readFileSync(join(required(sink1?.sessionDir), sdkEventDebugTestUtils.SESSION_MANIFEST), "utf8"),
 			);
-			expect(manifest.turns).toHaveLength(2);
-			expect(manifest.turns[0]).toMatchObject({
+			const turns = getField(manifest, "turns");
+			if (!Array.isArray(turns)) {
+				throw new Error("Expected manifest turns");
+			}
+			expect(turns).toHaveLength(2);
+			expect(turns[0]).toMatchObject({
 				turn: 1,
 				artifactDir: sink1?.artifactDir,
 				summary: { turn: 1, artifactDir: sink1?.artifactDir },
 			});
-			expect(manifest.turns[1]).toMatchObject({
+			expect(turns[1]).toMatchObject({
 				turn: 2,
 				artifactDir: sink2?.artifactDir,
 				summary: { turn: 2, artifactDir: sink2?.artifactDir },
 			});
-			const turnOneMetadata = JSON.parse(
-				readFileSync(join(sink1!.artifactDir, sdkEventDebugTestUtils.ARTIFACTS.metadata), "utf8"),
+			const turnOneMetadata: unknown = JSON.parse(
+				readFileSync(join(required(sink1).artifactDir, sdkEventDebugTestUtils.ARTIFACTS.metadata), "utf8"),
 			);
-			const turnTwoMetadata = JSON.parse(
-				readFileSync(join(sink2!.artifactDir, sdkEventDebugTestUtils.ARTIFACTS.metadata), "utf8"),
+			const turnTwoMetadata: unknown = JSON.parse(
+				readFileSync(join(required(sink2).artifactDir, sdkEventDebugTestUtils.ARTIFACTS.metadata), "utf8"),
 			);
-			expect(turnOneMetadata.send.promptText).toBe("turn-one");
-			expect(turnTwoMetadata.send.promptText).toBe("turn-two");
+			expect(turnOneMetadata).toHaveProperty("send.promptText", "turn-one");
+			expect(turnTwoMetadata).toHaveProperty("send.promptText", "turn-two");
 		} finally {
 			sdkEventDebugTestUtils.resetSessionDebugState();
 			scopeTestUtils.reset();
@@ -645,10 +665,10 @@ describe("discarded incomplete started tool calls", () => {
 		const artifactDir = mkdtempSync(join(tmpdir(), "pi-cursor-sdk-discarded-debug-"));
 		const stderrLines: string[] = [];
 		const originalWrite = process.stderr.write.bind(process.stderr);
-		process.stderr.write = ((chunk: string | Uint8Array) => {
+		process.stderr.write = (chunk: string | Uint8Array) => {
 			stderrLines.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
 			return true;
-		}) as typeof process.stderr.write;
+		};
 
 		try {
 			const sink = CursorSdkEventDebugSink.maybeCreate({
@@ -741,7 +761,7 @@ describe("debug-provider-events maintainer probe", () => {
 			const updated = backfillPiSessionSnapshot(summary, artifactDir, sessionDir);
 
 			expect(updated).toBeDefined();
-			expect(updated!.piSessionSnapshot).toMatchObject({
+			expect(required(updated).piSessionSnapshot).toMatchObject({
 				copied: true,
 				sessionFile,
 				recoveredAfterChildExit: true,
@@ -846,21 +866,20 @@ process.on("SIGTERM", () => process.exit(143));
 				`import { parseDebugProviderEventsArgs, runDebugProviderEvents } from ${JSON.stringify(moduleUrl)};
 console.log(JSON.stringify(await runDebugProviderEvents(parseDebugProviderEventsArgs(process.argv.slice(1)))));`,
 				"--",
-				...[
-					"--cwd",
-					baseDir,
-					"--out",
-					out,
-					"--model",
-					"cursor/test",
-					"--prompt",
-					"hello",
-					"--api-key",
-					"test-dummy-key",
-				],
+
+				"--cwd",
+				baseDir,
+				"--out",
+				out,
+				"--model",
+				"cursor/test",
+				"--prompt",
+				"hello",
+				"--api-key",
+				"test-dummy-key",
 			],
 			{
-				env: { PATH: `${bin}${delimiter}${process.env.PATH}`, HOME: baseDir, ...env },
+				env: { PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`, HOME: baseDir, ...env },
 				stdio: ["ignore", "pipe", "pipe"],
 			},
 		);
@@ -874,7 +893,9 @@ console.log(JSON.stringify(await runDebugProviderEvents(parseDebugProviderEvents
 		driver.stderr.on("data", (chunk: string) => {
 			stderr += chunk;
 		});
-		const closed = new Promise<number | null>((resolveClose) => driver.once("close", resolveClose));
+		const closed = new Promise<number | null>((resolveClose) => {
+			driver.once("close", resolveClose);
+		});
 		const piAndDescendantPids = () =>
 			existsSync(pidsPath) ? readFileSync(pidsPath, "utf8").split(" ").map(Number) : [];
 		return {

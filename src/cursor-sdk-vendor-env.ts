@@ -11,7 +11,7 @@ export function ensureCursorTreeSitterVendorDir(): void {
 		return;
 	}
 	const packageDirectory = resolveCursorSdkPlatformPackageDirectory();
-	if (!packageDirectory) {
+	if (packageDirectory === undefined || packageDirectory.length === 0) {
 		return;
 	}
 	const vendor = join(packageDirectory, "vendor");

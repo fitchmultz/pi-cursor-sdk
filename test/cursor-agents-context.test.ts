@@ -1,10 +1,11 @@
+import { required } from "./helpers/required.js";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { runGit } from "./helpers/git-repo.js";
 
-import type { BeforeAgentStartEvent, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { BeforeAgentStartEvent } from "@earendil-works/pi-coding-agent";
 import type { Context } from "@earendil-works/pi-ai";
 import {
 	CURSOR_PRESERVE_PI_AGENTS_MD_ENV,
@@ -16,7 +17,7 @@ import {
 import { registerCursorAgentsContextDedup } from "../src/cursor-agents-context-registration.js";
 import { buildCursorPrompt } from "../src/context.js";
 import { CURSOR_SETTING_SOURCES_ENV } from "../src/cursor-setting-sources.js";
-import { createEventHarness, makeModel } from "./helpers/pi-harness.js";
+import { createEventHarness, makeModel, makeHarnessModel } from "./helpers/pi-harness.js";
 import {
 	buildPiSystemPromptWithContextFiles,
 	loadInstalledPiBuildSystemPrompt,
@@ -86,7 +87,7 @@ describe("installed Pi context deduplication", () => {
 		}
 		if (process.platform !== "win32") {
 			const path = join(cwd, "AGENTS.md");
-			symlinkSync(files[3]!.path, path);
+			symlinkSync(required(files[3]).path, path);
 			files.push({ path, content: "Outside via workspace symlink" });
 			const externalAgentDir = join(root, "pi-agent-link");
 			symlinkSync(repo, externalAgentDir);
@@ -99,9 +100,8 @@ describe("installed Pi context deduplication", () => {
 		expect(resolved).toContain("Ancestor outside the Git root");
 		expect(resolved).not.toContain("Repo instructions");
 		expect(resolved).not.toContain("Workspace instructions");
-		if (process.platform !== "win32") {
-			expect(resolved).toContain("Outside via workspace symlink");
-			expect(resolved).toContain("External symlinked agent dir");
+		for (const linked of files.slice(4)) {
+			expect(resolved).toContain(linked.content);
 		}
 	});
 });
@@ -148,9 +148,9 @@ describe("system prompt fallback with pi project_context fixtures", () => {
 });
 
 describe("resolveCursorFacingSystemPrompt", () => {
-	const cursorModel = { provider: "cursor", id: "composer-2.5" } as ExtensionContext["model"];
-	const cursorSdkModel = { provider: "other", api: "cursor-sdk", id: "composer-2.5" } as ExtensionContext["model"];
-	const otherModel = { provider: "anthropic", id: "claude-sonnet-4-5" } as ExtensionContext["model"];
+	const cursorModel = makeHarnessModel("cursor", "openai-responses", "composer-2.5");
+	const cursorSdkModel = makeHarnessModel("other", "cursor-sdk", "composer-2.5");
+	const otherModel = makeHarnessModel("anthropic", "anthropic-messages", "claude-sonnet-4-5");
 
 	it("strips for cursor-sdk api models when Cursor loads overlapping rules", () => {
 		const prompt = buildPiSystemPromptWithContextFiles([PROJECT_FILE]);
@@ -241,7 +241,7 @@ describe("registerCursorAgentsContextDedup", () => {
 			systemPromptOptions: makeSystemPromptOptions([PROJECT_FILE]),
 		} satisfies BeforeAgentStartEvent & { messageType: "user" };
 		const result = await pi.invokeEvent("before_agent_start", event, {
-			model: { provider: "anthropic", id: "claude-sonnet-4-5" } as ExtensionContext["model"],
+			model: makeHarnessModel("anthropic", "anthropic-messages", "claude-sonnet-4-5"),
 		});
 
 		expect(result).toBeUndefined();

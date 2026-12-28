@@ -11,11 +11,17 @@ import { stripVTControlCharacters } from "node:util";
 
 import { buildTerminalHtml, writeTerminalScreenshot } from "../lib/cursor-visual-render.mjs";
 
+/** @typedef {Partial<Parameters<typeof buildTerminalHtml>[0]["options"]> & {plain?:string}} RenderOptions */
 const COLS = 150;
 const ROWS = 45;
 const HISTORY_LINES = 3_000;
 
 /** Render terminal.ansi to terminal.html using the shared xterm.js renderer. */
+/**
+ * @param {string} ansiPath
+ * @param {string} htmlPath
+ * @param {RenderOptions} [options]
+ */
 export async function renderHTML(ansiPath, htmlPath, options = {}) {
 	const ansi = readFileSync(ansiPath, "utf8");
 	const plain = options.plain ?? stripVTControlCharacters(ansi);
@@ -38,6 +44,12 @@ export async function renderHTML(ansiPath, htmlPath, options = {}) {
 }
 
 /** Render terminal.html to terminal.full.png and terminal.final-viewport.png using Playwright. */
+/**
+ * @param {string} htmlPath
+ * @param {string} fullPNGPath
+ * @param {string} viewportPNGPath
+ * @param {RenderOptions} [options]
+ */
 export async function renderPNG(htmlPath, fullPNGPath, viewportPNGPath, options = {}) {
 	try {
 		await writeTerminalScreenshot(htmlPath, fullPNGPath, options.width ?? COLS, options.height ?? ROWS);
@@ -51,6 +63,11 @@ export async function renderPNG(htmlPath, fullPNGPath, viewportPNGPath, options 
 }
 
 /** Full render pipeline: ANSI → HTML → PNG. */
+/**
+ * @param {string} ansiPath
+ * @param {string} dir
+ * @param {RenderOptions} [options]
+ */
 export async function renderAll(ansiPath, dir, options = {}) {
 	mkdirSync(dir, { recursive: true });
 	const htmlPath = resolve(dir, "terminal.html");

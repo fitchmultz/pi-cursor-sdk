@@ -10,8 +10,13 @@ export function resolveInstalledPackageRoot(packageName: string): string {
 	for (let depth = 0; depth < 6; depth += 1) {
 		const packageJsonPath = join(directory, "package.json");
 		try {
-			const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8")) as { name?: string };
-			if (packageJson.name === packageName) {
+			const packageJson: unknown = JSON.parse(readFileSync(packageJsonPath, "utf8"));
+			if (
+				packageJson !== null &&
+				typeof packageJson === "object" &&
+				"name" in packageJson &&
+				packageJson.name === packageName
+			) {
 				return directory;
 			}
 		} catch {
@@ -27,12 +32,15 @@ export function resolveInstalledPackageRoot(packageName: string): string {
 }
 
 export function readInstalledPackageVersion(packageName: string): string {
-	const packageJson = JSON.parse(
+	const packageJson: unknown = JSON.parse(
 		readFileSync(join(resolveInstalledPackageRoot(packageName), "package.json"), "utf8"),
-	) as {
-		version?: string;
-	};
-	if (typeof packageJson.version !== "string") {
+	);
+	if (
+		packageJson === null ||
+		typeof packageJson !== "object" ||
+		!("version" in packageJson) ||
+		typeof packageJson.version !== "string"
+	) {
 		throw new Error(`could not resolve installed version for ${packageName}`);
 	}
 	return packageJson.version;

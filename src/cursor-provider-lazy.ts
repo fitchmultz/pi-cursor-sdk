@@ -48,7 +48,7 @@ export function createCursorLazyStream(
 			fail(error);
 			return outer;
 		}
-		queueMicrotask(async () => {
+		const pump = async (): Promise<void> => {
 			try {
 				for await (const event of streamCursor(model, context, options, ownership)) {
 					outer.push(event);
@@ -56,6 +56,9 @@ export function createCursorLazyStream(
 			} catch (error) {
 				fail(error);
 			}
+		};
+		queueMicrotask(() => {
+			pump().catch(fail);
 		});
 		return outer;
 	};

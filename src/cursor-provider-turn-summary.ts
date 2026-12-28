@@ -18,15 +18,19 @@ import { getCursorPromptOptions } from "./cursor-usage-accounting.js";
 
 function summaryLifecycle(agent: SDKAgent, sessionStore: OpenCursorSessionStore): CursorProviderTurnLifecycle {
 	let disposal: Promise<void> | undefined;
-	const dispose = () =>
-		(disposal ??= (async () => {
-			try {
-				await agent[Symbol.asyncDispose]();
-			} finally {
-				await sessionStore.dispose();
-			}
-		})());
-	return { trackRunCompletion: () => {}, commitSend: () => undefined, abandon: dispose, dispose };
+	const dispose = () => {
+		if (!disposal) {
+			disposal = (async () => {
+				try {
+					await agent[Symbol.asyncDispose]();
+				} finally {
+					await sessionStore.dispose();
+				}
+			})();
+		}
+		return disposal;
+	};
+	return { trackRunCompletion: () => undefined, commitSend: () => undefined, abandon: dispose, dispose };
 }
 
 /** A native summary never enters the conversation pool or inherits its tool/mode/resume state. */
@@ -123,9 +127,9 @@ export async function prepareCursorSummaryProviderTurn(
 	} finally {
 		if (!completed) {
 			try {
-				await agent?.[Symbol.asyncDispose]().catch(() => {});
+				await agent?.[Symbol.asyncDispose]().catch(() => undefined);
 			} finally {
-				await sessionStore?.dispose().catch(() => {});
+				await sessionStore?.dispose().catch(() => undefined);
 				restoreCursorSdkOutputFilter?.();
 			}
 		}

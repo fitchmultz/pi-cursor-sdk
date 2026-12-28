@@ -18,13 +18,34 @@ import { gzipSync } from "node:zlib";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { warmUpExtractor } from "./helpers/platform-extractor.js";
 
-const artifactsModule = "../scripts/platform-smoke/artifacts.mjs";
 const tempDirs: string[] = [];
 
 function tempDir(prefix: string): string {
 	const dir = mkdtempSync(join(tmpdir(), prefix));
 	tempDirs.push(dir);
 	return dir;
+}
+
+function firstBundleFile(result: { files: Array<{ path: string; contentBase64: string }> }) {
+	const first = result.files[0];
+	if (!first) {
+		throw new Error("Expected at least one file in artifact bundle");
+	}
+	return first;
+}
+
+function readReasons(jsonText: string): string[] {
+	const parsed: unknown = JSON.parse(jsonText);
+	if (
+		typeof parsed !== "object" ||
+		parsed === null ||
+		!("reasons" in parsed) ||
+		!Array.isArray(parsed.reasons) ||
+		!parsed.reasons.every((item): item is string => typeof item === "string")
+	) {
+		throw new Error("Expected reasons string array in artifact report");
+	}
+	return parsed.reasons;
 }
 
 function bundle(path: string) {
@@ -54,7 +75,7 @@ describe("platform artifact bundle boundaries", () => {
 
 	it("rejects a raw marker payload without writing files", async () => {
 		const { extractPlatformArtifactBundle, PLATFORM_ARTIFACT_BUNDLE_END, PLATFORM_ARTIFACT_BUNDLE_START } =
-			await import(artifactsModule);
+			await import("../scripts/platform-smoke/artifacts.mjs");
 		const out = tempDir("platform-raw-bundle-");
 		const stdout = `${PLATFORM_ARTIFACT_BUNDLE_START}\n${JSON.stringify(bundle("artifacts/raw.txt"))}\n${PLATFORM_ARTIFACT_BUNDLE_END}\n`;
 
@@ -63,7 +84,8 @@ describe("platform artifact bundle boundaries", () => {
 	});
 
 	it("round-trips an empty canonical bundle without filesystem mutation", async () => {
-		const { extractPlatformArtifactBundle, formatPlatformArtifactBundle } = await import(artifactsModule);
+		const { extractPlatformArtifactBundle, formatPlatformArtifactBundle } =
+			await import("../scripts/platform-smoke/artifacts.mjs");
 		const out = tempDir("platform-empty-bundle-");
 
 		expect(extractPlatformArtifactBundle(out, formatPlatformArtifactBundle({ files: [] }))).toEqual({
@@ -93,25 +115,26 @@ describe("platform artifact bundle boundaries", () => {
 			formatPlatformArtifactBundle,
 			PLATFORM_ARTIFACT_BUNDLE_END,
 			PLATFORM_ARTIFACT_BUNDLE_START,
-		} = await import(artifactsModule);
+		} = await import("../scripts/platform-smoke/artifacts.mjs");
 		const invalidBundle = bundle(path);
-		expect(() => formatPlatformArtifactBundle(invalidBundle)).toThrow();
+		expect(() => formatPlatformArtifactBundle(invalidBundle)).toThrow(Error);
 
 		const compressed = gzipSync(Buffer.from(JSON.stringify(invalidBundle)));
-		const envelope = {
+		const rawEnvelope = {
 			encoding: "gzip-base64",
 			size: compressed.length,
 			sha256: createHash("sha256").update(compressed).digest("hex"),
 			contentBase64: compressed.toString("base64"),
 		};
 		const out = tempDir("platform-path-bundle-");
-		const stdout = `${PLATFORM_ARTIFACT_BUNDLE_START}\n${JSON.stringify(envelope)}\n${PLATFORM_ARTIFACT_BUNDLE_END}\n`;
+		const stdout = `${PLATFORM_ARTIFACT_BUNDLE_START}\n${JSON.stringify(rawEnvelope)}\n${PLATFORM_ARTIFACT_BUNDLE_END}\n`;
 		expect(extractPlatformArtifactBundle(out, stdout).ok).toBe(false);
 		expect(readdirSync(out)).toEqual([]);
 	});
 
 	it("rejects aggregate path-component work before extraction", async () => {
-		const { extractPlatformArtifactBundle, formatPlatformArtifactBundle } = await import(artifactsModule);
+		const { extractPlatformArtifactBundle, formatPlatformArtifactBundle } =
+			await import("../scripts/platform-smoke/artifacts.mjs");
 		const files = Array.from({ length: 512 }, (_, index) => ({
 			path: `root-${index}/a/b/c/d/e/f/g/file.txt`,
 			contentBase64: "",
@@ -119,14 +142,14 @@ describe("platform artifact bundle boundaries", () => {
 		}));
 		const out = tempDir("platform-path-work-");
 
-		expect(() => formatPlatformArtifactBundle({ files })).toThrow();
+		expect(() => formatPlatformArtifactBundle({ files })).toThrow(Error);
 		expect(readdirSync(out)).toEqual([]);
 		expect(extractPlatformArtifactBundle(out, envelope({ files })).ok).toBe(false);
 		expect(readdirSync(out)).toEqual([]);
 	});
 
 	it("fails closed on file and directory symlinks without following them", async () => {
-		const { buildPlatformArtifactBundle, scanArtifacts } = await import(artifactsModule);
+		const { buildPlatformArtifactBundle, scanArtifacts } = await import("../scripts/platform-smoke/artifacts.mjs");
 		const root = tempDir("platform-symlink-root-");
 		const outside = tempDir("platform-symlink-target-");
 		writeFileSync(join(outside, "secret.txt"), "outside target");
@@ -144,13 +167,13 @@ describe("platform artifact bundle boundaries", () => {
 			]),
 		);
 		const result = buildPlatformArtifactBundle(root, "evidence");
-		const evidence = JSON.parse(Buffer.from(result.files[0].contentBase64, "base64").toString("utf8"));
-		expect(result.files[0].path).toBe("evidence/bundle-limit-exceeded.json");
-		expect(evidence.reasons).toEqual(["non-regular-entry"]);
+		const firstFile = firstBundleFile(result);
+		expect(firstFile.path).toBe("evidence/bundle-limit-exceeded.json");
+		expect(readReasons(Buffer.from(firstFile.contentBase64, "base64").toString("utf8"))).toEqual(["non-regular-entry"]);
 	});
 
 	it("rejects intermediate root links and never reports or bundles bytes from a racing nested ancestor", async () => {
-		const { buildPlatformArtifactBundle, scanArtifacts } = await import(artifactsModule);
+		const { buildPlatformArtifactBundle, scanArtifacts } = await import("../scripts/platform-smoke/artifacts.mjs");
 		const root = tempDir("platform-traversal-race-");
 		const outside = tempDir("platform-traversal-race-outside-");
 		const linkedBase = tempDir("platform-traversal-linked-base-");
@@ -160,7 +183,7 @@ describe("platform artifact bundle boundaries", () => {
 		const linkedRoot = join(linkedBase, "parent", "root");
 		expect(scanArtifacts(linkedRoot)).toEqual([{ file: ".", violation: "artifact scan directory-read" }]);
 		const linkedBundle = buildPlatformArtifactBundle(linkedRoot, "evidence");
-		expect(JSON.parse(Buffer.from(linkedBundle.files[0].contentBase64, "base64").toString()).reasons).toContain(
+		expect(readReasons(Buffer.from(firstBundleFile(linkedBundle).contentBase64, "base64").toString("utf8"))).toContain(
 			"directory-read",
 		);
 
@@ -205,28 +228,26 @@ while (true) {
 				const findings = scanArtifacts(root);
 				expect(JSON.stringify(findings)).not.toMatch(/outside-secret|sentinel\.txt|bearer token/);
 				const result = buildPlatformArtifactBundle(root, "evidence");
-				const decoded = result.files
-					.map((file: { contentBase64: string }) => Buffer.from(file.contentBase64, "base64").toString())
-					.join("\n");
+				const decoded = result.files.map((file) => Buffer.from(file.contentBase64, "base64").toString()).join("\n");
 				expect(decoded).not.toMatch(/outside-secret|sentinel\.txt|bearer token/);
-				if (result.files[0]?.path === "evidence/nested/deep/safe.txt") {
-					expect(decoded).toBe("safe-evidence");
-				} else {
-					expect(result.files.map((file: { path: string }) => file.path)).toEqual([
-						"evidence/bundle-limit-exceeded.json",
-					]);
-				}
+				const paths = result.files.map((file) => file.path);
+				const isSafe = result.files[0]?.path === "evidence/nested/deep/safe.txt";
+				expect(isSafe ? decoded : paths).toEqual(isSafe ? "safe-evidence" : ["evidence/bundle-limit-exceeded.json"]);
 			}
 		} finally {
 			if (toggler.exitCode === null) {
 				toggler.kill();
-				await new Promise((resolveExit) => toggler.once("exit", resolveExit));
+				await new Promise<void>((resolveExit) => {
+					toggler.once("exit", () => {
+						resolveExit();
+					});
+				});
 			}
 		}
 	});
 
 	it("rejects duplicate and file-prefix paths before filesystem mutation", async () => {
-		const { extractPlatformArtifactBundle } = await import(artifactsModule);
+		const { extractPlatformArtifactBundle } = await import("../scripts/platform-smoke/artifacts.mjs");
 		const out = tempDir("platform-conflicting-paths-");
 		const entry = (path: string, content = "safe") => ({
 			path,
@@ -247,7 +268,8 @@ while (true) {
 	});
 
 	it("rejects symlinked output, parent, and final destinations without changing outside files", async () => {
-		const { extractPlatformArtifactBundle, formatPlatformArtifactBundle } = await import(artifactsModule);
+		const { extractPlatformArtifactBundle, formatPlatformArtifactBundle } =
+			await import("../scripts/platform-smoke/artifacts.mjs");
 		const root = tempDir("platform-destination-links-");
 		const outside = tempDir("platform-destination-outside-");
 		const sentinel = join(outside, "sentinel.txt");
@@ -289,7 +311,8 @@ while (true) {
 	});
 
 	it("fails closed while a destination parent races with an outside symlink", async () => {
-		const { extractPlatformArtifactBundle, formatPlatformArtifactBundle } = await import(artifactsModule);
+		const { extractPlatformArtifactBundle, formatPlatformArtifactBundle } =
+			await import("../scripts/platform-smoke/artifacts.mjs");
 		const out = tempDir("platform-destination-race-");
 		const outside = tempDir("platform-destination-race-outside-");
 		const parent = join(out, "parent");
@@ -345,7 +368,11 @@ while (true) {
 		} finally {
 			if (toggler.exitCode === null) {
 				toggler.kill();
-				await new Promise((resolveExit) => toggler.once("exit", resolveExit));
+				await new Promise<void>((resolveExit) => {
+					toggler.once("exit", () => {
+						resolveExit();
+					});
+				});
 			}
 		}
 		for (const path of sentinelPaths) {
@@ -389,7 +416,8 @@ while (true) {
 	}, 20_000);
 
 	it("pins the output root while its host path races with an outside symlink", async () => {
-		const { extractPlatformArtifactBundle, formatPlatformArtifactBundle } = await import(artifactsModule);
+		const { extractPlatformArtifactBundle, formatPlatformArtifactBundle } =
+			await import("../scripts/platform-smoke/artifacts.mjs");
 		const container = tempDir("platform-output-root-race-");
 		const out = join(container, "output");
 		const outside = tempDir("platform-output-root-race-outside-");
@@ -440,7 +468,11 @@ while (true) {
 		} finally {
 			if (toggler.exitCode === null) {
 				toggler.kill();
-				await new Promise((resolveExit) => toggler.once("exit", resolveExit));
+				await new Promise<void>((resolveExit) => {
+					toggler.once("exit", () => {
+						resolveExit();
+					});
+				});
 			}
 		}
 		expect(readdirSync(outside)).toEqual(["sentinel.txt"]);
@@ -464,31 +496,37 @@ console.log(JSON.stringify({ outcome: writeExtractedFilesAnchored(out, files, ls
 		});
 		let stdout = "";
 		let stderr = "";
-		child.stdout.setEncoding("utf8").on("data", (chunk) => {
+		child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
 			stdout += chunk;
 		});
-		child.stderr.setEncoding("utf8").on("data", (chunk) => {
+		child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
 			stderr += chunk;
 		});
 		const status = await new Promise<number | null>((resolveStatus, reject) => {
 			const timer = setTimeout(() => {
-				try {
-					process.kill(-child.pid!, "SIGKILL");
-				} catch {}
+				const pid = child.pid;
+				if (pid !== undefined) {
+					try {
+						process.kill(-pid, "SIGKILL");
+					} catch {
+						// Child process group may have already exited before the timeout fired.
+					}
+				}
 				reject(new Error("large-frame extractor timed out"));
 			}, 20_000);
 			child.once("error", (error) => {
 				clearTimeout(timer);
 				reject(error);
 			});
-			child.once("close", (code) => {
+			child.once("close", (exitCode) => {
 				clearTimeout(timer);
-				resolveStatus(code);
+				resolveStatus(exitCode);
 			});
 		});
 
 		expect(status, stderr).toBe(0);
-		expect(JSON.parse(stdout)).toEqual({ outcome: "committed" });
+		const parsedStdout: unknown = JSON.parse(stdout);
+		expect(parsedStdout).toEqual({ outcome: "committed" });
 		for (let index = 0; index < 4; index++) {
 			expect(statSync(join(out, `large-${index}.txt`)).size).toBe(4 * 1024 * 1024);
 		}
@@ -545,7 +583,8 @@ console.log(JSON.stringify({ rollback, exhausted, spawn: { outcome, files: readd
 		);
 
 		expect(result.status, result.stderr).toBe(0);
-		expect(JSON.parse(result.stdout)).toEqual({
+		const parsedResult: unknown = JSON.parse(result.stdout);
+		expect(parsedResult).toEqual({
 			rollback: { outcome: "rolled-back", files: [] },
 			exhausted: "EMFILE",
 			spawn: { outcome: "unknown", files: [] },
@@ -584,7 +623,7 @@ console.log(JSON.stringify({ rollback, exhausted, spawn: { outcome, files: readd
 	);
 
 	it("prunes non-artifact infrastructure", async () => {
-		const { buildPlatformArtifactBundle, scanArtifacts } = await import(artifactsModule);
+		const { buildPlatformArtifactBundle, scanArtifacts } = await import("../scripts/platform-smoke/artifacts.mjs");
 		const root = tempDir("platform-infrastructure-");
 		mkdirSync(join(root, "node_modules", "dependency"), { recursive: true });
 		mkdirSync(join(root, ".git", "objects"), { recursive: true });
@@ -597,25 +636,27 @@ console.log(JSON.stringify({ rollback, exhausted, spawn: { outcome, files: readd
 
 		expect(scanArtifacts(root)).toEqual([]);
 		const result = buildPlatformArtifactBundle(root, "evidence");
-		expect(result.files.map((file: { path: string }) => file.path)).toEqual(["evidence/evidence.txt"]);
+		expect(result.files.map((file) => file.path)).toEqual(["evidence/evidence.txt"]);
 	});
 
 	it("turns an invalid production path prefix into safe bounded evidence", async () => {
-		const { extractPlatformArtifactBundle, writePlatformArtifactBundle } = await import(artifactsModule);
+		const { extractPlatformArtifactBundle, writePlatformArtifactBundle } =
+			await import("../scripts/platform-smoke/artifacts.mjs");
 		const root = tempDir("platform-writer-prefix-");
 		const out = tempDir("platform-writer-prefix-out-");
 		writeFileSync(join(root, "evidence.txt"), "safe");
 		let stdout = "";
-		vi.spyOn(process.stdout, "write").mockImplementation(((chunk: string | Uint8Array) => {
-			stdout += chunk.toString();
+		vi.spyOn(process.stdout, "write").mockImplementation((chunk: string | Uint8Array) => {
+			stdout += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
 			return true;
-		}) as typeof process.stdout.write);
+		});
 
 		const result = writePlatformArtifactBundle(root, "../escape");
 
 		expect(result.files).toHaveLength(1);
-		expect(result.files[0].path).toBe("artifacts/bundle-limit-exceeded.json");
+		const firstFile = firstBundleFile(result);
+		expect(firstFile.path).toBe("artifacts/bundle-limit-exceeded.json");
 		expect(extractPlatformArtifactBundle(out, stdout).ok).toBe(true);
-		expect(JSON.parse(readFileSync(join(out, result.files[0].path), "utf8")).reasons).toEqual(["invalid-path-prefix"]);
+		expect(readReasons(readFileSync(join(out, firstFile.path), "utf8"))).toEqual(["invalid-path-prefix"]);
 	});
 });

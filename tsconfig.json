@@ -4,10 +4,14 @@
 		"module": "NodeNext",
 		"moduleResolution": "NodeNext",
 		"strict": true,
+		"noCheck": false,
 		"skipLibCheck": true,
+		"allowJs": true,
+		"checkJs": true,
+		"allowImportingTsExtensions": true,
 		"types": ["node"],
 		"outDir": "dist",
-		"rootDir": "src",
+		"rootDir": ".",
 		"noEmit": true,
 		"lib": ["ES2025", "ESNext.Disposable"],
 		"noUnusedLocals": true,
@@ -22,6 +26,13 @@
 		"erasableSyntaxOnly": true,
 		"verbatimModuleSyntax": true
 	},
-	"include": ["src"],
+	"include": [
+		"src/**/*.ts",
+		"shared/**/*.mjs",
+		"scripts/**/*.mjs",
+		"scripts/**/*.ts",
+		"platform-smoke.config.mjs",
+		"vitest.config.ts"
+	],
 	"exclude": ["node_modules", "dist"]
 }

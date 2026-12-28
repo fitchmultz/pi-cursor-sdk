@@ -13,17 +13,17 @@ REAL_HOME="${REAL_HOME:-$HOME}"
 PI_AGENT_DIR="${PI_AGENT_DIR:-$REAL_HOME/.pi/agent}"
 AUTH_JSON="${AUTH_JSON:-$PI_AGENT_DIR/auth.json}"
 REPO="${REPO:-$ROOT}"
-ISOLATED="${ISOLATED:-/tmp/pi-cursor-sdk-isolated-$(date +%Y%m%dT%H%M%S)}"
+ISOLATED="${ISOLATED:-}"
 PI_LIVE_TIMEOUT="${PI_LIVE_TIMEOUT:-45}"
 SKIP_LIVE="${SKIP_LIVE:-0}"
 SKIP_UNIT="${SKIP_UNIT:-0}"
 
-PACK_DIR="$ISOLATED/pack"
-EXTRACT_DIR="$ISOLATED/extract"
-PROJECT_DIR="$ISOLATED/project"
-SESSION_ROOT="$ISOLATED/sessions"
+PACK_DIR=""
+EXTRACT_DIR=""
+PROJECT_DIR=""
+SESSION_ROOT=""
 SHIM_DIR="$ROOT/scripts/fixtures/plan-strip-shim"
-HOME_DIR="$ISOLATED/home"
+HOME_DIR=""
 
 PI_BIN="${PI_BIN:-}"
 NODE_BIN=""
@@ -37,9 +37,11 @@ TOOL_ENV=()
 PI_DEFAULT_ENV=()
 PI_NONE_ENV=()
 SELF_TEST_TEMP_DIR=""
+seeded_auth=""
 
 print_help() {
-	printf '%s\n' 'Isolated /tmp install smoke for pi-cursor-sdk (native replay + plan-strip resync).
+	cat <<'EOF'
+Isolated /tmp install smoke for pi-cursor-sdk (native replay + plan-strip resync).
 
 Usage:
   ./scripts/isolated-cursor-smoke.sh
@@ -48,7 +50,7 @@ Usage:
 
 Environment:
   REPO                          Repo under test (default: script parent directory).
-  ISOLATED                      Artifact root (default: /tmp/pi-cursor-sdk-isolated-<timestamp>).
+  ISOLATED                      Artifact root (default: temporary directory created with mktemp -d).
   REAL_HOME                     Base for auth.json and the secrets helper (default: $HOME).
   AUTH_JSON                     Path to pi auth.json to seed isolated HOME (default: ~/.pi/agent/auth.json).
   PI_LIVE_TIMEOUT               Per live pi check timeout in seconds (default: 45).
@@ -72,7 +74,8 @@ Options:
 
 Exit codes:
   0  all requested checks passed
-  1  prerequisite, unit, pack, live smoke, or JSONL replay validation failure'
+  1  prerequisite, unit, pack, live smoke, or JSONL replay validation failure
+EOF
 }
 
 log() { smoke_log "$@"; }
@@ -81,22 +84,18 @@ seed_pi_agent_home() { smoke_seed_pi_agent_home "$@"; }
 has_auth_provider() { smoke_has_auth_provider "$1" "$HOME_DIR/.pi/agent/auth.json"; }
 run_with_timeout() { smoke_run_with_timeout_or_fail "$@"; }
 
-interrupt_smoke() {
-	local pid
-	trap '' INT TERM
-	# The timeout helper owns both PIDs while its wait is interruptible.
-	for pid in "${smoke_watcher_pid:-}" "${smoke_child_pid:-}"; do
-		[[ -n "$pid" ]] || continue
-		kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
-	done
-	sleep 0.2
-	for pid in "${smoke_watcher_pid:-}" "${smoke_child_pid:-}"; do
-		[[ -n "$pid" ]] || continue
-		kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
-		wait "$pid" 2>/dev/null || true
-	done
-	exit "$1"
+cleanup_smoke() {
+	smoke_stop_children
+	if [[ -n "${seeded_auth:-}" ]]; then
+		rm -f -- "$seeded_auth"
+	fi
+	if [[ -n "$SELF_TEST_TEMP_DIR" ]]; then
+		rm -rf -- "$SELF_TEST_TEMP_DIR"
+	fi
 }
+trap cleanup_smoke EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 build_smoke_env_arrays() {
 	smoke_build_cursor_sdk_event_debug_unsets
@@ -111,6 +110,8 @@ run_in_dir() {
 	local timeout_secs="$2"
 	local dir="$3"
 	shift 3
+	# Inner shell expands positional arguments after cd.
+	# shellcheck disable=SC2016
 	run_with_timeout "$label" "$timeout_secs" "$SHELL_BIN" -c 'cd "$1" || exit 97; shift; exec "$@"' sh "$dir" "$@"
 }
 
@@ -120,6 +121,8 @@ run_in_dir_capture_combined() {
 	local dir="$3"
 	local output="$4"
 	shift 4
+	# Inner shell expands positional arguments after cd.
+	# shellcheck disable=SC2016
 	run_with_timeout "$label" "$timeout_secs" "$SHELL_BIN" -c 'cd "$1" || exit 97; output="$2"; shift 2; exec "$@" >"$output" 2>&1' sh "$dir" "$output" "$@"
 }
 
@@ -130,6 +133,8 @@ run_in_dir_capture_split() {
 	local stdout="$4"
 	local stderr="$5"
 	shift 5
+	# Inner shell expands positional arguments after cd.
+	# shellcheck disable=SC2016
 	run_with_timeout "$label" "$timeout_secs" "$SHELL_BIN" -c 'cd "$1" || exit 97; stdout="$2"; stderr="$3"; shift 3; exec "$@" </dev/null >"$stdout" 2>"$stderr"' sh "$dir" "$stdout" "$stderr" "$@"
 }
 
@@ -141,10 +146,9 @@ validate_replay_jsonl() {
 run_self_test() {
 	local temp_dir bin_dir fake_pi fake_node fake_node_marker env_capture hostile_path captured_path node_dir name
 	local old_path old_pi_bin old_pi_bin_was_set
-	local no_pi_bin fake_npm fake_npm_marker no_pi_repo no_pi_isolated no_pi_path no_pi_output_file no_pi_status
-	temp_dir="$(mktemp -d /tmp/pi-cursor-sdk-isolated-smoke-self-test.XXXXXX)"
+	local no_pi_bin fake_npm fake_npm_marker no_pi_repo no_pi_isolated no_pi_path no_pi_output_file
+	temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/pi-cursor-sdk-isolated-smoke-self-test.XXXXXX")"
 	SELF_TEST_TEMP_DIR="$temp_dir"
-	trap '[[ -z "${SELF_TEST_TEMP_DIR:-}" ]] || rm -rf "$SELF_TEST_TEMP_DIR"' EXIT
 	bin_dir="$temp_dir/bin"
 	mkdir -p "$bin_dir"
 	fake_pi="$bin_dir/pi"
@@ -276,11 +280,7 @@ EOF_SELFTEST_NPM
 	chmod +x "$fake_npm"
 	no_pi_path="$no_pi_bin:/usr/bin:/bin"
 	no_pi_output_file="$temp_dir/no-pi-output.txt"
-	set +e
-	env -i PATH="$no_pi_path" REAL_HOME="$temp_dir/no-auth" PI_BIN=pi-must-not-exist REPO="$no_pi_repo" ISOLATED="$no_pi_isolated" SKIP_LIVE=1 SKIP_UNIT=1 "$SHELL_BIN" "$ROOT/scripts/isolated-cursor-smoke.sh" >"$no_pi_output_file" 2>&1
-	no_pi_status=$?
-	set -e
-	if [[ "$no_pi_status" != "0" ]]; then
+	if ! env -i PATH="$no_pi_path" REAL_HOME="$temp_dir/no-auth" PI_BIN=pi-must-not-exist REPO="$no_pi_repo" ISOLATED="$no_pi_isolated" SKIP_LIVE=1 SKIP_UNIT=1 "$SHELL_BIN" "$ROOT/scripts/isolated-cursor-smoke.sh" >"$no_pi_output_file" 2>&1; then
 		cat "$no_pi_output_file" >&2 || true
 		fail "self-test failed: SKIP_LIVE=1 required pi or another live-only prerequisite"
 	fi
@@ -322,14 +322,21 @@ smoke_load_cursor_sdk_event_debug_env_names "$NODE_BIN" "$ROOT/shared/cursor-sdk
 SEALED_PATH="$(smoke_build_sealed_node_path "$NODE_BIN" "$PATH")"
 build_smoke_env_arrays
 
-mkdir -p "$PACK_DIR" "$EXTRACT_DIR" "$PROJECT_DIR" "$SESSION_ROOT" "$HOME_DIR"
-seeded_auth="$HOME_DIR/.pi/agent/auth.json"
-if [[ -f "$AUTH_JSON" ]]; then
-	[[ ! -e "$seeded_auth" && ! -L "$seeded_auth" ]] || fail "refusing to overwrite $seeded_auth"
-	trap 'rm -f -- "$seeded_auth"' EXIT
+if [[ -z "$ISOLATED" ]]; then
+	ISOLATED="$(mktemp -d "${TMPDIR:-/tmp}/pi-cursor-sdk-isolated.XXXXXX")"
 fi
-trap 'interrupt_smoke 130' INT
-trap 'interrupt_smoke 143' TERM
+PACK_DIR="$ISOLATED/pack"
+EXTRACT_DIR="$ISOLATED/extract"
+PROJECT_DIR="$ISOLATED/project"
+SESSION_ROOT="$ISOLATED/sessions"
+HOME_DIR="$ISOLATED/home"
+
+mkdir -p "$PACK_DIR" "$EXTRACT_DIR" "$PROJECT_DIR" "$SESSION_ROOT" "$HOME_DIR"
+if [[ -f "$AUTH_JSON" ]]; then
+	candidate_auth="$HOME_DIR/.pi/agent/auth.json"
+	[[ ! -e "$candidate_auth" && ! -L "$candidate_auth" ]] || fail "refusing to overwrite $candidate_auth"
+	seeded_auth="$candidate_auth"
+fi
 seed_pi_agent_home "$HOME_DIR"
 
 log "isolated root: $ISOLATED"

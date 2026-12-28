@@ -1,12 +1,4 @@
 // Install the external SDK transport mock before the static provider dependency graph evaluates.
-import "./helpers/cursor-provider-harness.js";
-import { readFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SendOptions } from "@cursor/sdk";
-import { AssistantMessageComponent, initTheme } from "@earendil-works/pi-coding-agent";
-import { visibleWidth } from "@earendil-works/pi-tui";
-import { CLOUD_AGENT_ID_PATTERN } from "../shared/cursor-cloud-lifecycle-constants.mjs";
-import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 import {
 	asMockCursorRun,
 	collectEvents,
@@ -23,6 +15,13 @@ import {
 	registerBridgeForProviderTest,
 	resetCursorProviderTestState,
 } from "./helpers/cursor-provider-harness.js";
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Run, RunResult, SendOptions } from "@cursor/sdk";
+import { AssistantMessageComponent, initTheme } from "@earendil-works/pi-coding-agent";
+import { visibleWidth } from "@earendil-works/pi-tui";
+import { CLOUD_AGENT_ID_PATTERN } from "../shared/cursor-cloud-lifecycle-constants.mjs";
+import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 const CLOUD_RUN_ID_PATTERN = /^run-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RENDER_WIDTH = 80;
 
@@ -50,9 +49,170 @@ interface CapturedCallbackFixture {
 	>;
 }
 
-const fixture = JSON.parse(
-	readFileSync(new URL("./fixtures/cursor-cloud-activity-callbacks-2026-07-19.json", import.meta.url), "utf8"),
-) as CapturedCallbackFixture;
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null;
+}
+
+function isReadToolCall(value: Record<string, unknown>, requireResult: boolean): boolean {
+	if (value.type !== "read" || !isRecord(value.args) || typeof value.args.path !== "string") {
+		return false;
+	}
+	if (!requireResult) {
+		return true;
+	}
+	return (
+		isRecord(value.result) &&
+		value.result.status === "success" &&
+		isRecord(value.result.value) &&
+		typeof value.result.value.content === "string" &&
+		typeof value.result.value.totalLines === "number" &&
+		typeof value.result.value.fileSize === "number"
+	);
+}
+
+function isShellToolCall(value: Record<string, unknown>, requireResult: boolean): boolean {
+	if (value.type !== "shell" || !isRecord(value.args) || typeof value.args.command !== "string") {
+		return false;
+	}
+	if (!requireResult) {
+		return true;
+	}
+	return (
+		isRecord(value.result) &&
+		value.result.status === "success" &&
+		isRecord(value.result.value) &&
+		typeof value.result.value.stdout === "string" &&
+		typeof value.result.value.stderr === "string" &&
+		typeof value.result.value.exitCode === "number"
+	);
+}
+
+function isTaskToolCall(value: Record<string, unknown>, requireResult: boolean): boolean {
+	if (value.type !== "task" || !isRecord(value.args) || typeof value.args.description !== "string") {
+		return false;
+	}
+	if (!requireResult) {
+		return true;
+	}
+	return (
+		isRecord(value.result) &&
+		value.result.status === "success" &&
+		isRecord(value.result.value) &&
+		typeof value.result.value.description === "string" &&
+		typeof value.result.value.result === "string"
+	);
+}
+
+function isToolCallShape(value: unknown, requireResult: boolean): boolean {
+	if (!isRecord(value)) {
+		return false;
+	}
+	return (
+		isReadToolCall(value, requireResult) ||
+		isShellToolCall(value, requireResult) ||
+		isTaskToolCall(value, requireResult)
+	);
+}
+
+function isOnDeltaArgs(value: unknown): value is Parameters<NonNullable<SendOptions["onDelta"]>>[0] {
+	if (!isRecord(value) || !isRecord(value.update)) {
+		return false;
+	}
+	const { type } = value.update;
+	if (type === "text-delta") {
+		return typeof value.update.text === "string";
+	}
+	if (type === "tool-call-started") {
+		return typeof value.update.callId === "string" && isToolCallShape(value.update.toolCall, false);
+	}
+	if (type === "tool-call-completed") {
+		return typeof value.update.callId === "string" && isToolCallShape(value.update.toolCall, true);
+	}
+	return false;
+}
+
+function isOnStepArgs(value: unknown): value is Parameters<NonNullable<SendOptions["onStep"]>>[0] {
+	return (
+		isRecord(value) &&
+		isRecord(value.step) &&
+		value.step.type === "toolCall" &&
+		isToolCallShape(value.step.message, true)
+	);
+}
+
+function parseSourceCapture(raw: unknown): CapturedCallbackFixture["sourceCapture"] {
+	if (
+		!isRecord(raw) ||
+		typeof raw.agentId !== "string" ||
+		typeof raw.runId !== "string" ||
+		typeof raw.onDeltaCount !== "number" ||
+		typeof raw.onStepCount !== "number" ||
+		raw.terminalStatus !== "finished" ||
+		!isRecord(raw.cleanup) ||
+		raw.cleanup.archived !== true ||
+		raw.cleanup.deleted !== true ||
+		raw.cleanup.getNotFound !== true ||
+		raw.cleanup.listExcluded !== true
+	) {
+		throw new Error("Captured callback fixture sourceCapture missing required fields");
+	}
+	return {
+		agentId: raw.agentId,
+		runId: raw.runId,
+		onDeltaCount: raw.onDeltaCount,
+		onStepCount: raw.onStepCount,
+		terminalStatus: raw.terminalStatus,
+		cleanup: {
+			archived: true,
+			deleted: true,
+			getNotFound: true,
+			listExcluded: true,
+		},
+	};
+}
+
+function parseCapturedCallbackFixture(raw: unknown): CapturedCallbackFixture {
+	if (!isRecord(raw)) {
+		throw new Error("Expected captured callback fixture object");
+	}
+	const { fixtureKind, sdkVersion, sourceCapture, normalizedAgentId, normalizedRunId, callbacks } = raw;
+	if (
+		typeof fixtureKind !== "string" ||
+		typeof sdkVersion !== "string" ||
+		typeof normalizedAgentId !== "string" ||
+		typeof normalizedRunId !== "string" ||
+		!Array.isArray(callbacks)
+	) {
+		throw new Error("Captured callback fixture missing required fields");
+	}
+	const parsedCallbacks: CapturedCallbackFixture["callbacks"] = [];
+	for (const entry of callbacks) {
+		if (!isRecord(entry)) {
+			throw new Error("Expected callback fixture entry object");
+		}
+		if (entry.channel === "onDelta" && isOnDeltaArgs(entry.args)) {
+			parsedCallbacks.push({ channel: "onDelta", args: entry.args });
+		} else if (entry.channel === "onStep" && isOnStepArgs(entry.args)) {
+			parsedCallbacks.push({ channel: "onStep", args: entry.args });
+		} else {
+			throw new Error(`Unexpected callback fixture entry: ${String(entry.channel)}`);
+		}
+	}
+	return {
+		fixtureKind,
+		sdkVersion,
+		sourceCapture: parseSourceCapture(sourceCapture),
+		normalizedAgentId,
+		normalizedRunId,
+		callbacks: parsedCallbacks,
+	};
+}
+
+const fixture = parseCapturedCallbackFixture(
+	JSON.parse(
+		readFileSync(new URL("./fixtures/cursor-cloud-activity-callbacks-2026-07-19.json", import.meta.url), "utf8"),
+	),
+);
 
 describe("cloud provider captured activity callbacks", () => {
 	beforeEach(async () => {
@@ -90,31 +250,33 @@ describe("cloud provider captured activity callbacks", () => {
 		registerBridgeForProviderTest({ active: ["read"], tools: [createBuiltinToolInfo("read")] });
 
 		let observedSendOptions: SendOptions | undefined;
-		const send = vi.fn(async (_message: unknown, options: SendOptions = {}) => {
-			observedSendOptions = options;
-			for (const callback of fixture.callbacks) {
-				if (callback.channel === "onDelta") {
-					await options.onDelta?.(callback.args);
-				} else {
-					await options.onStep?.(callback.args);
+		const send = vi.fn<(_message: unknown, options?: SendOptions) => Promise<Run>>(
+			async (_message: unknown, options: SendOptions = {}) => {
+				observedSendOptions = options;
+				for (const callback of fixture.callbacks) {
+					if (callback.channel === "onDelta") {
+						await options.onDelta?.(callback.args);
+					} else {
+						await options.onStep?.(callback.args);
+					}
 				}
-			}
-			return asMockCursorRun({
-				id: fixture.normalizedRunId,
-				agentId: fixture.normalizedAgentId,
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({
+				return asMockCursorRun({
 					id: fixture.normalizedRunId,
+					agentId: fixture.normalizedAgentId,
 					status: "finished",
-					result: "CLOUD_ACTIVITY_FIXTURE_OK",
-					git: { branches: [] },
-				}),
-			});
-		});
+					wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({
+						id: fixture.normalizedRunId,
+						status: "finished",
+						result: "CLOUD_ACTIVITY_FIXTURE_OK",
+						git: { branches: [] },
+					}),
+				});
+			},
+		);
 		mockCreatedAgent({
 			agentId: fixture.normalizedAgentId,
 			send,
-			listArtifacts: vi.fn().mockResolvedValue([]),
+			listArtifacts: vi.fn<() => Promise<never[]>>().mockResolvedValue([]),
 		});
 
 		const events = await collectEvents(streamCursor(makeModel("composer-2-5"), makeContext(), { apiKey: "test-key" }));

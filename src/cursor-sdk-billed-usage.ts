@@ -1,4 +1,4 @@
-import type { AgentUsage, SDKAgent, TokenUsage, UsageCost } from "@cursor/sdk";
+import type { AgentUsage, TokenUsage, UsageCost } from "@cursor/sdk";
 import { asRecord } from "./cursor-record-utils.js";
 
 export type CursorBillingObservation =
@@ -6,39 +6,53 @@ export type CursorBillingObservation =
 	| { status: "unavailable"; reason: "timeout" | "unsupported" | "request-failed" | "invalid-response" };
 
 const fields = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "totalTokens"] as const;
+function readNonNegativeSafeInt(value: unknown): number | undefined {
+	return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+function readNonNegativeFinite(value: unknown): number | undefined {
+	return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
 export function readCursorUsageTokens(value: unknown): TokenUsage | undefined {
 	const record = asRecord(value);
-	if (!record || fields.some((key) => !Number.isSafeInteger(record[key]) || (record[key] as number) < 0)) {
+	if (!record) {
 		return undefined;
 	}
+	const inputTokens = readNonNegativeSafeInt(record.inputTokens);
+	const outputTokens = readNonNegativeSafeInt(record.outputTokens);
+	const cacheReadTokens = readNonNegativeSafeInt(record.cacheReadTokens);
+	const cacheWriteTokens = readNonNegativeSafeInt(record.cacheWriteTokens);
+	const totalTokens = readNonNegativeSafeInt(record.totalTokens);
 	if (
-		record.reasoningTokens !== undefined &&
-		(!Number.isSafeInteger(record.reasoningTokens) ||
-			(record.reasoningTokens as number) < 0 ||
-			(record.reasoningTokens as number) > (record.outputTokens as number))
+		inputTokens === undefined ||
+		outputTokens === undefined ||
+		cacheReadTokens === undefined ||
+		cacheWriteTokens === undefined ||
+		totalTokens === undefined
 	) {
 		return undefined;
 	}
-	return {
-		inputTokens: record.inputTokens as number,
-		outputTokens: record.outputTokens as number,
-		cacheReadTokens: record.cacheReadTokens as number,
-		cacheWriteTokens: record.cacheWriteTokens as number,
-		totalTokens: record.totalTokens as number,
-		...(record.reasoningTokens === undefined ? {} : { reasoningTokens: record.reasoningTokens as number }),
-	};
+	if (record.reasoningTokens === undefined) {
+		return { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, totalTokens };
+	}
+	const reasoningTokens = readNonNegativeSafeInt(record.reasoningTokens);
+	if (reasoningTokens === undefined || reasoningTokens > outputTokens) {
+		return undefined;
+	}
+	return { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, totalTokens, reasoningTokens };
 }
 function readCost(value: unknown): UsageCost | undefined {
 	const record = asRecord(value);
-	if (
-		!record ||
-		["rawCostCents", "chargedCents"].some(
-			(key) => typeof record[key] !== "number" || !Number.isFinite(record[key]) || (record[key] as number) < 0,
-		)
-	) {
+	if (!record) {
 		return undefined;
 	}
-	return { rawCostCents: record.rawCostCents as number, chargedCents: record.chargedCents as number };
+	const rawCostCents = readNonNegativeFinite(record.rawCostCents);
+	const chargedCents = readNonNegativeFinite(record.chargedCents);
+	if (rawCostCents === undefined || chargedCents === undefined) {
+		return undefined;
+	}
+	return { rawCostCents, chargedCents };
 }
 function billedTokens(value: unknown): TokenUsage | undefined {
 	const usage = readCursorUsageTokens(value);
@@ -49,6 +63,22 @@ function billedTokens(value: unknown): TokenUsage | undefined {
 		return undefined;
 	}
 	return usage;
+}
+function parseBilledRunRow(item: unknown, seenIds: Set<string>): AgentUsage["runs"][number] | undefined {
+	const row = asRecord(item);
+	const tokens = billedTokens(row?.usage);
+	if (!row || typeof row.runId !== "string" || row.runId.length === 0 || row.runId.length > 256 || !tokens) {
+		return undefined;
+	}
+	if (seenIds.has(row.runId)) {
+		return undefined;
+	}
+	const rowCost = row.cost === undefined ? undefined : readCost(row.cost);
+	if (row.cost !== undefined && !rowCost) {
+		return undefined;
+	}
+	seenIds.add(row.runId);
+	return { runId: row.runId, usage: tokens, ...(rowCost ? { cost: rowCost } : {}) };
 }
 export function readCursorBilledSnapshot(value: unknown): AgentUsage | undefined {
 	const record = asRecord(value);
@@ -63,22 +93,11 @@ export function readCursorBilledSnapshot(value: unknown): AgentUsage | undefined
 	const runs: AgentUsage["runs"] = [];
 	const ids = new Set<string>();
 	for (const item of record.runs) {
-		const row = asRecord(item);
-		const tokens = billedTokens(row?.usage);
-		const rowCost = row?.cost === undefined ? undefined : readCost(row.cost);
-		if (
-			!row ||
-			typeof row.runId !== "string" ||
-			!row.runId ||
-			row.runId.length > 256 ||
-			ids.has(row.runId) ||
-			!tokens ||
-			(row.cost !== undefined && !rowCost)
-		) {
+		const parsed = parseBilledRunRow(item, ids);
+		if (!parsed) {
 			return undefined;
 		}
-		ids.add(row.runId);
-		runs.push({ runId: row.runId, usage: tokens, ...(rowCost ? { cost: rowCost } : {}) });
+		runs.push(parsed);
 	}
 	if (fields.some((key) => runs.reduce((sum, row) => sum + row.usage[key], 0) > usage[key])) {
 		return undefined;
@@ -87,27 +106,28 @@ export function readCursorBilledSnapshot(value: unknown): AgentUsage | undefined
 }
 
 /** Fetch is only observation; the origin journal owns recognition. No run-ID guesses or private fallback. */
-export async function fetchCursorSdkAgentUsage(agent: Pick<SDKAgent, "getUsage">): Promise<CursorBillingObservation> {
+export async function fetchCursorSdkAgentUsage(agent: {
+	getUsage?: () => Promise<unknown>;
+}): Promise<CursorBillingObservation> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
 		const timeout = new Promise<CursorBillingObservation>((resolve) => {
 			timer = setTimeout(() => resolve({ status: "unavailable", reason: "timeout" }), 5000);
-			timer.unref?.();
+			timer.unref();
 		});
-		return await Promise.race([
-			Promise.resolve()
-				.then(() => agent.getUsage())
-				.then(
-					(value) => {
-						const snapshot = readCursorBilledSnapshot(value);
-						return snapshot
-							? { status: "observed-pending-settlement" as const, snapshot }
-							: { status: "unavailable" as const, reason: "invalid-response" as const };
-					},
-					() => ({ status: "unavailable" as const, reason: "request-failed" as const }),
-				),
-			timeout,
-		]);
+		const attempt = Promise.resolve()
+			.then(async (): Promise<CursorBillingObservation> => {
+				const getUsage = agent.getUsage;
+				if (typeof getUsage !== "function") {
+					return { status: "unavailable", reason: "unsupported" };
+				}
+				const snapshot = readCursorBilledSnapshot(await getUsage.call(agent));
+				return snapshot
+					? { status: "observed-pending-settlement", snapshot }
+					: { status: "unavailable", reason: "invalid-response" };
+			})
+			.catch((): CursorBillingObservation => ({ status: "unavailable", reason: "request-failed" }));
+		return await Promise.race([attempt, timeout]);
 	} finally {
 		if (timer) {
 			clearTimeout(timer);

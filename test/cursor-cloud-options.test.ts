@@ -22,7 +22,7 @@ describe("Cursor cloud options", () => {
 			/autoCreatePR\?: boolean;[\s\S]*?openAsCursorGithubApp\?: boolean;[\s\S]*?skipReviewerRequest\?: boolean;/,
 		);
 		expect(runtime).toBeDefined();
-		if (!runtime) {
+		if (runtime === undefined) {
 			return;
 		}
 		const autoCreatePrIndex = runtime.indexOf("autoCreatePR:");

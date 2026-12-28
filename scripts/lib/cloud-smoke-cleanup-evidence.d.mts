@@ -1,4 +1,5 @@
-import type { CloudSmokeOwnedRepository } from "./cloud-smoke-github.mjs";
+import type { lstatSync, readFileSync, readdirSync } from "node:fs";
+import type { CloudSmokeOwnedRepository, CloudSmokeSpawnSync } from "./cloud-smoke-github.mjs";
 
 export type CloudSmokeLaneName =
 	| "cancel"
@@ -89,6 +90,9 @@ export type CloudSmokeThrowawayRepositoryEvidence = {
 	httpStatus: 404;
 };
 
+/** The release gate validates independent HTTP proof before publishing the cleanup receipt. */
+type RepositoryCleanupReceipt = { deleted: boolean; httpStatus?: number };
+
 export type CloudSmokeEvidenceProvenance = {
 	extensionVersion: string;
 	cursorSdkVersion: string;
@@ -165,19 +169,19 @@ export function validateCloudSmokeMatrixEvidence(input: unknown): CloudSmokeMatr
 
 export function listCloudSmokePackageSourcePaths(options?: {
 	root?: string;
-	readFileSync?: typeof import("node:fs").readFileSync;
-	lstatSync?: typeof import("node:fs").lstatSync;
-	readdirSync?: typeof import("node:fs").readdirSync;
+	readFileSync?: typeof readFileSync;
+	lstatSync?: typeof lstatSync;
+	readdirSync?: typeof readdirSync;
 }): string[];
 
 export function buildCloudSmokeEvidenceProvenance(options?: {
 	root?: string;
 	packageSourcePaths?: readonly string[];
 	gitRevision?: string;
-	readFileSync?: typeof import("node:fs").readFileSync;
-	lstatSync?: typeof import("node:fs").lstatSync;
-	readdirSync?: typeof import("node:fs").readdirSync;
-	spawnSync?: typeof import("node:child_process").spawnSync;
+	readFileSync?: typeof readFileSync;
+	lstatSync?: typeof lstatSync;
+	readdirSync?: typeof readdirSync;
+	spawnSync?: CloudSmokeSpawnSync;
 	env?: NodeJS.ProcessEnv;
 	timeoutMs?: number;
 }): CloudSmokeEvidenceProvenance;
@@ -189,7 +193,7 @@ export function coordinateCloudSmokeReleaseGate(callbacks: {
 	cleanupAgent: (agentId: string) => CloudSmokeCleanupEvidence | Promise<CloudSmokeCleanupEvidence>;
 	cleanupRepository?: (
 		repository: CloudSmokeOwnedRepository,
-	) => { deleted: true; httpStatus: 404 } | Promise<{ deleted: true; httpStatus: 404 }>;
+	) => RepositoryCleanupReceipt | Promise<RepositoryCleanupReceipt>;
 	writeEvidence: (input: {
 		lanes: unknown[];
 		cleanup: CloudSmokeCleanupEvidence[];

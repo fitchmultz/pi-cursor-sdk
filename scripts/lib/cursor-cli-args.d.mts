@@ -47,17 +47,17 @@ export declare function requireApiKey(
 	fail: (message: string) => never,
 ): string;
 export declare function defaultTimestampedDir(prefix: string, baseDir?: string): string;
-export declare const commonProbePathFlag: <TKey extends string>(key: TKey) => CursorCliValueFlagSpec<string>;
-export declare const commonProbeStringFlag: <TKey extends string>(key: TKey) => CursorCliValueFlagSpec<string>;
-export declare const commonBooleanFlag: (...names: string[]) => CursorCliBooleanFlagSpec<boolean>;
-export declare const commonRepeatStringFlag: (...names: string[]) => CursorCliValueFlagSpec<string>;
+export declare const commonProbePathFlag: (key: string) => CursorCliValueFlagSpec;
+export declare const commonProbeStringFlag: (key: string) => CursorCliValueFlagSpec;
+export declare const commonBooleanFlag: (...names: string[]) => CursorCliBooleanFlagSpec;
+export declare const commonRepeatStringFlag: (...names: string[]) => CursorCliValueFlagSpec;
 export declare const commonProbeFlags: {
-	readonly cwd: CursorCliValueFlagSpec<string>;
-	readonly model: CursorCliValueFlagSpec<string>;
-	readonly prompt: CursorCliValueFlagSpec<string>;
-	readonly out: CursorCliValueFlagSpec<string>;
-	readonly sessionDir: CursorCliValueFlagSpec<string>;
-	readonly promptFile: CursorCliValueFlagSpec<string>;
-	readonly apiKey: CursorCliValueFlagSpec<string>;
+	readonly cwd: CursorCliValueFlagSpec;
+	readonly model: CursorCliValueFlagSpec;
+	readonly prompt: CursorCliValueFlagSpec;
+	readonly out: CursorCliValueFlagSpec;
+	readonly sessionDir: CursorCliValueFlagSpec;
+	readonly promptFile: CursorCliValueFlagSpec;
+	readonly apiKey: CursorCliValueFlagSpec;
 	readonly settingSources: CursorCliValueFlagSpec<string[] | undefined>;
 };

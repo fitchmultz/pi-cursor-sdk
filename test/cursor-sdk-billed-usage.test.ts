@@ -36,7 +36,7 @@ describe("public SDK billed observations", () => {
 				},
 			}),
 		).toEqual({ status: "unavailable", reason: "request-failed" });
-		expect(await fetchCursorSdkAgentUsage({ getUsage: async () => ({}) as AgentUsage })).toEqual({
+		expect(await fetchCursorSdkAgentUsage({ getUsage: async () => ({}) })).toEqual({
 			status: "unavailable",
 			reason: "invalid-response",
 		});

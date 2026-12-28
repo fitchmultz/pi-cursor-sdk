@@ -39,7 +39,10 @@ export function buildCursorToolManifestText(
 		} else if (bridgeTools.length === 0) {
 			lines.push("- Pi bridge: no pi__* tools exposed this run.");
 		} else {
-			const names = [...bridgeTools.map((tool) => tool.mcpToolName)].sort().join(", ");
+			const names = bridgeTools
+				.map((tool) => tool.mcpToolName)
+				.sort()
+				.join(", ");
 			lines.push(`- Pi bridge: call exposed pi__* MCP names (${names}); pi shows real pi names.`);
 		}
 	}

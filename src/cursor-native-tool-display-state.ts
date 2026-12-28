@@ -38,7 +38,7 @@ export function getCursorNativeToolDisplayState(pi?: object): CursorNativeToolDi
 }
 
 export function registerCursorNativeToolDisplayState(pi: {
-	on(event: "session_shutdown", handler: ExtensionHandler<SessionShutdownEvent>): void;
+	on: (event: "session_shutdown", handler: ExtensionHandler<SessionShutdownEvent>) => void;
 }): void {
 	const state = createDisplayState();
 	displayStates.set(pi, state);
@@ -65,10 +65,11 @@ export function isCursorNativeToolDisplayRequested(mode?: string): boolean {
 	if (override !== undefined) {
 		return override;
 	}
-	if (mode) {
+	if (mode !== undefined && mode !== "") {
 		return mode === "tui" || mode === "json" || mode === "rpc";
 	}
-	return process.stdout.isTTY === true;
+	const output: NodeJS.WritableStream & { isTTY?: boolean } = process.stdout;
+	return output.isTTY === true;
 }
 
 export function isCursorNativeToolRegistrationRequested(mode?: string): boolean {
@@ -135,7 +136,7 @@ export function isCursorReplayToolCallId(toolCallId: string): boolean {
 }
 
 export const __testUtils = {
-	nativeToolResultCount: () => nativeToolResults.size,
+	nativeToolResultCount: (): number => nativeToolResults.size,
 	registerNativeToolNameForTests(toolName: string, pi?: object): void {
 		const state = getCursorNativeToolDisplayState(pi);
 		state.runtimeRequested = true;

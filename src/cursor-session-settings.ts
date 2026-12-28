@@ -46,15 +46,25 @@ export function saveCursorPreference(writes: {
 	return { kind: "saved" };
 }
 
-function createCliSettings() {
+interface CursorCliSettings {
+	forceFast: boolean;
+	forceNoFast: boolean;
+	mode: CursorCliModeState;
+	invalidModeNoticeScopes: Set<string>;
+	config: CursorExplicitSdkConfig;
+	cloudEnvNames: string | undefined;
+	localForce: CursorCliLocalForce;
+}
+
+function createCliSettings(): CursorCliSettings {
 	return {
 		forceFast: false,
 		forceNoFast: false,
-		mode: { kind: "unset" } as CursorCliModeState,
+		mode: { kind: "unset" },
 		invalidModeNoticeScopes: new Set<string>(),
-		config: {} as CursorExplicitSdkConfig,
-		cloudEnvNames: undefined as string | undefined,
-		localForce: "notRequested" as CursorCliLocalForce,
+		config: {},
+		cloudEnvNames: undefined,
+		localForce: "notRequested",
 	};
 }
 
@@ -79,10 +89,20 @@ const settings = new Map<string, ReturnType<typeof createSettings>>();
 let cliOwners = new WeakMap<object, ReturnType<typeof createCliSettings>>();
 // Share one-shot force consumption across module copies, keeping other CLI flags isolated per binding.
 type ConsumedCliForceState = { managers: WeakSet<object>; pendingReplacements?: Set<string> };
-const consumedCliForce = processState<ConsumedCliForceState>("pi-cursor-sdk.cli-local-force-consumed.v1", () => ({
-	managers: new WeakSet(),
-}));
-const pendingForceReplacements = (consumedCliForce.pendingReplacements ??= new Set());
+const consumedCliForce = processState<ConsumedCliForceState>(
+	"pi-cursor-sdk.cli-local-force-consumed.v1",
+	() => ({ managers: new WeakSet() }),
+	(value): value is ConsumedCliForceState =>
+		typeof value === "object" &&
+		value !== null &&
+		"managers" in value &&
+		value.managers instanceof WeakSet &&
+		(!("pendingReplacements" in value) ||
+			value.pendingReplacements === undefined ||
+			value.pendingReplacements instanceof Set),
+);
+const pendingForceReplacements = consumedCliForce.pendingReplacements ?? new Set<string>();
+consumedCliForce.pendingReplacements = pendingForceReplacements;
 let legacySettings = createSettings();
 
 function forceReplacementKey(
@@ -96,13 +116,13 @@ function forceReplacementKey(
 	const [previous, target] =
 		event.type === "session_start" ? [event.previousSessionFile, file] : [file, event.targetSessionFile];
 	// Require a persisted target session file so pure in-memory replacements cannot collide across runtimes.
-	if (!target) {
+	if (target === undefined || target.length === 0) {
 		return;
 	}
 	return JSON.stringify([event.reason, previous ?? null, target]);
 }
 
-export function getCursorSessionSettings(scopeKey?: string) {
+export function getCursorSessionSettings(scopeKey?: string): ReturnType<typeof createSettings> {
 	if (scopeKey === undefined) {
 		return legacySettings;
 	}
@@ -127,7 +147,7 @@ export function registerCursorSessionSettings(
 	let scopeKey: string | undefined;
 	let cli = createCliSettings();
 	pi.on("session_start", (event, ctx) => {
-		if (scopeKey) {
+		if (scopeKey !== undefined && scopeKey.length > 0) {
 			settings.delete(scopeKey);
 		}
 		scopeKey = cursorRuntimeSessionScopeKeyForManager(ctx.sessionManager);
@@ -162,7 +182,7 @@ export function registerCursorSessionSettings(
 				pendingForceReplacements.delete(replacement);
 			}
 		}
-		if (scopeKey) {
+		if (scopeKey !== undefined && scopeKey.length > 0) {
 			settings.delete(scopeKey);
 		}
 	});

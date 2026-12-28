@@ -1,6 +1,6 @@
 # pi-cursor-sdk
 
-Follow the [agent baseline](https://fitchhub.com/standards/agent-baseline.md) and [Oxlint and Oxfmt standard](https://fitchhub.com/standards/oxlint-oxfmt.md).
+Follow the [agent baseline](https://fitchhub.com/standards/agent-baseline.md), [Oxlint and Oxfmt standard](https://fitchhub.com/standards/oxlint-oxfmt.md), and [ISO C23 standard](https://fitchhub.com/standards/c23.md). The [adoption record](docs/code-quality.md) pins Baseline v1.5, Oxlint/Oxfmt v6.2, and C23 v1.2 and documents scope, exceptions, and verification.
 
 ## Overview
 
@@ -35,7 +35,9 @@ Install with `pi install npm:pi-cursor-sdk`. Pi loads `dist/index.js` on officia
 
 ## Verification
 
-- **Docs and metadata:** run `npm run verify` and `npm pack --dry-run`. No paid Cursor runs.
+- **Formatting and static checks:** `npm run format:check` covers maintained docs, JSON, YAML, and code. Run `npm run lint` for type-aware Oxlint, `npm run lint:shell` for Bash and ShellCheck, and `npm run lint:workflows` for actionlint with ShellCheck. Use the [pinned tools](docs/development.md#static-checks).
+- **Types:** build before `npm run typecheck` so the native tests resolve the compiled package's declarations. Keep same-stem `.d.mts` globs out of `tsconfig.check.json`; TypeScript otherwise skips the `.mjs` implementations. Keep negative tests in `*.test-d.ts` or `*.spec-d.ts`.
+- **Docs and metadata:** `npm run verify` and `npm pack --dry-run` are offline checks. No paid Cursor runs.
 - **Release qualification:** [release CI](docs/development.md#release-qualification) checks the live Cursor catalog and runs `scripts/qualify-zod-installers.mjs` against the retained candidate.
 - **Runtime:** `npm run check:compat` builds, runs the offline suite and checks native compatibility. Start with focused tests via `npm test -- <file>`. Reuse valid proof for unchanged inputs.
 - **Minimal paid local proof:** when changed runtime/TUI behavior genuinely needs live proof not covered by offline/faux contracts, run the single smallest check on one representative environment (default live model: `cursor/grok-4.6:slow`, or `cursor/grok-4.6` if `:slow` is unavailable), such as a single `--suite` in `scripts/platform-smoke.mjs` (`docs/platform-smoke.md`). Never replay full paid matrices for routine coverage or auto-retry paid failures before offline diagnosis.

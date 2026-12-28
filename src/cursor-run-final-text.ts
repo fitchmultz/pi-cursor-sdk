@@ -15,13 +15,16 @@ function trimAlreadyEmittedCursorText(
 	emittedText: string,
 	options?: { allowPartialPrefix?: boolean },
 ): string {
-	if (!text || !emittedText) {
+	if (text.length === 0 || emittedText.length === 0) {
 		return text;
 	}
 	if (text === emittedText) {
 		return "";
 	}
-	if (text.startsWith(emittedText) && (options?.allowPartialPrefix || isCursorTextBoundary(text, emittedText.length))) {
+	if (
+		text.startsWith(emittedText) &&
+		(options?.allowPartialPrefix === true || isCursorTextBoundary(text, emittedText.length))
+	) {
 		return text.slice(emittedText.length);
 	}
 	if (emittedText.endsWith(text) && isCursorTextBoundary(emittedText, emittedText.length - text.length)) {
@@ -32,7 +35,7 @@ function trimAlreadyEmittedCursorText(
 	if (trimmedText === trimmedEmittedText) {
 		return "";
 	}
-	if (trimmedText && trimmedEmittedText.endsWith(trimmedText)) {
+	if (trimmedText.length > 0 && trimmedEmittedText.endsWith(trimmedText)) {
 		const suffixStart = trimmedEmittedText.length - trimmedText.length;
 		if (isCursorTextBoundary(trimmedEmittedText, suffixStart)) {
 			return "";
@@ -46,7 +49,7 @@ export function trimCurrentTurnAlreadyEmittedCursorText(
 	currentTurnEmittedText: string,
 	emittedText = currentTurnEmittedText,
 ): string {
-	if (!currentTurnEmittedText) {
+	if (currentTurnEmittedText.length === 0) {
 		return trimAlreadyEmittedCursorText(text, emittedText);
 	}
 	const currentTurnTrimmedText = trimAlreadyEmittedCursorText(text, currentTurnEmittedText, {
@@ -70,7 +73,7 @@ export function getFinalAssistantText(message: Pick<AssistantMessage, "content">
 		if (block?.type !== "text" || typeof block.text !== "string") {
 			continue;
 		}
-		if (hasUsableText(block.text)) {
+		if (block.text.trim().length > 0) {
 			return block.text;
 		}
 	}
@@ -90,7 +93,7 @@ export function selectCursorFinalText(
 			continue;
 		}
 		const trimmedCandidate = trimAlreadyEmittedCursorText(candidate, emittedText, options);
-		if (hasUsableText(trimmedCandidate)) {
+		if (trimmedCandidate.trim().length > 0) {
 			return trimmedCandidate;
 		}
 	}

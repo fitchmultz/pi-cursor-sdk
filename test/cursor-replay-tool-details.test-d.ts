@@ -10,6 +10,7 @@ import {
 } from "../src/cursor-replay-tool-details.js";
 
 type Expect<T extends true> = T;
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- QX-001: Conditional type equality check requires separate generic callbacks.
 type Equal<X, Y> = (<T>() => T extends X ? 1 : 2) extends <T>() => T extends Y ? 1 : 2 ? true : false;
 type NotExtends<A, B> = A extends B ? false : true;
 
@@ -77,10 +78,12 @@ const _acceptEditOnActivityDetails = assembleCursorReplayActivityDetails(
 	undefined,
 );
 
-void _acceptEditOnActivityDetails;
-void _acceptGenerateImageDetails;
-void _rejectGenerateImageOnActivity;
-void _rejectEditOnGenericFallback;
-void _rejectWriteOnGenericFallback;
-void _rejectGenerateImageOnGenericFallback;
-void _rejectImageFieldsOnActivityDetails;
+export {
+	_acceptEditOnActivityDetails,
+	_acceptGenerateImageDetails,
+	_rejectGenerateImageOnActivity,
+	_rejectEditOnGenericFallback,
+	_rejectWriteOnGenericFallback,
+	_rejectGenerateImageOnGenericFallback,
+	_rejectImageFieldsOnActivityDetails,
+};

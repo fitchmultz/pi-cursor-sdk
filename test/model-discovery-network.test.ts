@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import { discoverModels, type CursorModelCatalogProvenance } from "../src/model-discovery.js";
 import { fingerprintApiKey, saveModelListCache } from "../src/model-list-cache.js";
 
-it.each([false, true])("does not promise an automatic discovery retry (cached=%s)", async (cached) => {
+async function runDiscoveryNetworkCase(cached: boolean) {
 	const root = mkdtempSync(join(tmpdir(), "cursor-discovery-network-"));
 	const apiKey = "synthetic-offline-key";
 	vi.stubEnv("PI_CODING_AGENT_DIR", root);
@@ -22,32 +22,49 @@ it.each([false, true])("does not promise an automatic discovery retry (cached=%s
 		);
 	});
 	try {
-		if (cached) {
-			expect(saveModelListCache(fingerprintApiKey(apiKey), [{ id: "cached-model", displayName: "Cached model" }])).toBe(
-				true,
-			);
-		}
+		const seeded = cached
+			? saveModelListCache(fingerprintApiKey(apiKey), [{ id: "cached-model", displayName: "Cached model" }])
+			: true;
 		const catalogs: CursorModelCatalogProvenance[] = [];
 		const models = await discoverModels({ apiKey, forceRefresh: true, onCatalog: (catalog) => catalogs.push(catalog) });
-		expect(models.length).toBeGreaterThan(0);
-		expect(urls.filter((url) => url.endsWith("/v1/models"))).toHaveLength(1);
-		expect(catalogs).toEqual([
-			{
-				...(cached ? { source: "cache", keyFingerprint: fingerprintApiKey(apiKey) } : { source: "bundled" }),
-				issue: expect.objectContaining({ reason: cached ? "cached-after-error" : "discovery-failed" }),
-			},
-		]);
-		const issue = catalogs[0]?.issue;
-		expect(issue?.errorMessage).toContain("Network error");
-		expect(issue?.message).not.toMatch(/automatically|auto-retry/i);
-		if (cached) {
-			expect(models.map((model) => model.id)).toEqual(["cached-model"]);
-		} else {
-			expect(issue?.message).toContain("/cursor-refresh-models");
-		}
+		return { apiKey, seeded, urls, catalogs, models };
 	} finally {
 		vi.unstubAllGlobals();
 		vi.unstubAllEnvs();
 		rmSync(root, { recursive: true, force: true });
 	}
+}
+
+it("does not promise an automatic discovery retry when uncached", async () => {
+	const { urls, catalogs, models } = await runDiscoveryNetworkCase(false);
+	expect(models.length).toBeGreaterThan(0);
+	expect(urls.filter((url) => url.endsWith("/v1/models"))).toHaveLength(1);
+	expect(catalogs).toHaveLength(1);
+	const catalog = catalogs[0];
+	if (!catalog) {
+		throw new Error("Expected catalog provenance");
+	}
+	expect(catalog.source).toBe("bundled");
+	expect(catalog.keyFingerprint).toBeUndefined();
+	expect(catalog.issue?.reason).toBe("discovery-failed");
+	expect(catalog.issue?.errorMessage).toContain("Network error");
+	expect(catalog.issue?.message).not.toMatch(/automatically|auto-retry/i);
+	expect(catalog.issue?.message).toContain("/cursor-refresh-models");
+});
+
+it("does not promise an automatic discovery retry when cached", async () => {
+	const { apiKey, seeded, urls, catalogs, models } = await runDiscoveryNetworkCase(true);
+	expect(seeded).toBe(true);
+	expect(models.map((model) => model.id)).toEqual(["cached-model"]);
+	expect(urls.filter((url) => url.endsWith("/v1/models"))).toHaveLength(1);
+	expect(catalogs).toHaveLength(1);
+	const catalog = catalogs[0];
+	if (!catalog) {
+		throw new Error("Expected catalog provenance");
+	}
+	expect(catalog.source).toBe("cache");
+	expect(catalog.keyFingerprint).toBe(fingerprintApiKey(apiKey));
+	expect(catalog.issue?.reason).toBe("cached-after-error");
+	expect(catalog.issue?.errorMessage).toContain("Network error");
+	expect(catalog.issue?.message).not.toMatch(/automatically|auto-retry/i);
 });

@@ -47,9 +47,9 @@ export function buildCursorPiToolBridgeSurfaceSignature(snapshot: CursorPiToolBr
 				description: tool.description,
 				promptGuidelines: tool.promptGuidelines,
 				inputSchema: tool.inputSchema,
-				source: tool.sourceInfo?.source,
-				path: tool.sourceInfo?.path,
-				scope: tool.sourceInfo?.scope,
+				source: tool.sourceInfo.source,
+				path: tool.sourceInfo.path,
+				scope: tool.sourceInfo.scope,
 			}),
 		)
 		.sort()
@@ -82,7 +82,7 @@ export function buildCursorPiToolBridgeSnapshot(
 		}
 
 		const mcpToolName = createMcpToolName(tool.name, usedMcpToolNames);
-		const description = tool.description || `Run pi tool ${tool.name}`;
+		const description = tool.description === "" ? `Run pi tool ${tool.name}` : tool.description;
 		mcpToolNameToPiToolName.set(mcpToolName, tool.name);
 		piToolNameToMcpToolName.set(tool.name, mcpToolName);
 		tools.push({

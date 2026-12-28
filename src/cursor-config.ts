@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { CONFIG_DIR_NAME, getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { parseOptionalEnvBoolean } from "./cursor-env-boolean.js";
-import { isErrnoException, asRecord } from "./cursor-record-utils.js";
+import { isErrnoException, asRecord, hasUsableText } from "./cursor-record-utils.js";
 
 export const CURSOR_SDK_CONFIG_FILE = "cursor-sdk.json";
 
@@ -53,7 +53,7 @@ export type CursorCloudContextHandoff = "never" | "fresh" | "bootstrap";
 export type CursorCloudEnvironmentType = "cloud" | "pool" | "machine";
 
 export interface CursorCloudEnvironmentConfig {
-	type?: CursorCloudEnvironmentType | string;
+	type?: CursorCloudEnvironmentType | (string & {});
 	name?: string;
 }
 
@@ -211,7 +211,7 @@ function validateExplicitValue<T extends string>(
 	validValues: string,
 ): T | undefined {
 	const value = raw?.trim();
-	if (!value) {
+	if (value === undefined || value === "") {
 		return undefined;
 	}
 	if (!isValid(value)) {
@@ -229,7 +229,7 @@ function parseNonEmptyString(value: unknown): string | undefined {
 		return undefined;
 	}
 	const trimmed = value.trim();
-	return trimmed ? trimmed : undefined;
+	return trimmed !== "" ? trimmed : undefined;
 }
 
 function isAllowedEnvName(value: unknown): value is string {
@@ -237,8 +237,8 @@ function isAllowedEnvName(value: unknown): value is string {
 }
 
 function parseEnvNames(value: unknown): string[] | undefined {
-	const names = Array.isArray(value) ? value : typeof value === "string" ? value.split(",") : undefined;
-	if (!names) {
+	const names: unknown = typeof value === "string" ? value.split(",") : value;
+	if (!Array.isArray(names)) {
 		return undefined;
 	}
 	const parsed = [
@@ -249,11 +249,11 @@ function parseEnvNames(value: unknown): string[] | undefined {
 
 export function parseExplicitCursorCloudEnvNames(value: string | undefined, name: string): string[] | undefined {
 	const request = parseNonEmptyString(value);
-	if (!request) {
+	if (request === undefined) {
 		return undefined;
 	}
 	const parsed = parseEnvNames(request);
-	if (!parsed?.length) {
+	if (parsed === undefined || parsed.length === 0) {
 		throw new Error(`Invalid ${name}: no valid environment variable names were requested.`);
 	}
 	return parsed;
@@ -267,10 +267,10 @@ function parseCloudEnvironment(value: unknown): CursorCloudEnvironmentConfig | u
 	const parsed: CursorCloudEnvironmentConfig = {};
 	const rawType = parseNonEmptyString(environment.type);
 	const name = parseNonEmptyString(environment.name);
-	if (rawType) {
+	if (rawType !== undefined) {
 		parsed.type = rawType;
 	}
-	if (name) {
+	if (name !== undefined) {
 		parsed.name = name;
 	}
 	return Object.keys(parsed).length > 0 ? parsed : undefined;
@@ -304,7 +304,7 @@ function parseCustomSubagents(value: unknown): CursorCustomSubagentsConfig | und
 		const entry = asRecord(raw);
 		const description = parseNonEmptyString(entry?.description);
 		const prompt = parseNonEmptyString(entry?.prompt);
-		if (!entry || !description || !prompt) {
+		if (!entry || description === undefined || prompt === undefined) {
 			continue;
 		}
 		const model = parseNonEmptyString(entry.model);
@@ -314,13 +314,84 @@ function parseCustomSubagents(value: unknown): CursorCustomSubagentsConfig | und
 			{
 				description,
 				prompt,
-				...(model ? { model } : {}),
+				...(model !== undefined ? { model } : {}),
 				...(isCursorSubagentThinkingLevel(thinking) ? { thinking } : {}),
 				...(typeof entry.fast === "boolean" ? { fast: entry.fast } : {}),
 			},
 		]);
 	}
-	return entries.length ? Object.fromEntries(entries) : undefined;
+	return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
+function parseCloudConfig(cloud: Record<string, unknown>): CursorSdkConfig["cloud"] {
+	const parsedCloud: NonNullable<CursorSdkConfig["cloud"]> = {};
+	const repo = parseNonEmptyString(cloud.repo);
+	const branch = parseNonEmptyString(cloud.branch);
+	const envNames = parseEnvNames(cloud.envNames);
+	const environment = parseCloudEnvironment(cloud.environment);
+	if (repo !== undefined) {
+		parsedCloud.repo = repo;
+	}
+	if (branch !== undefined) {
+		parsedCloud.branch = branch;
+	}
+	if (isCursorCloudContextHandoff(cloud.contextHandoff)) {
+		parsedCloud.contextHandoff = cloud.contextHandoff;
+	}
+	if (typeof cloud.directPush === "boolean") {
+		parsedCloud.directPush = cloud.directPush;
+	}
+	if (typeof cloud.autoCreatePR === "boolean") {
+		parsedCloud.autoCreatePR = cloud.autoCreatePR;
+	}
+	if (typeof cloud.skipReviewerRequest === "boolean") {
+		parsedCloud.skipReviewerRequest = cloud.skipReviewerRequest;
+	}
+	if (typeof cloud.allowLocalState === "boolean") {
+		parsedCloud.allowLocalState = cloud.allowLocalState;
+	}
+	if (envNames) {
+		parsedCloud.envNames = envNames;
+	}
+	if (typeof cloud.envFromFiles === "boolean") {
+		parsedCloud.envFromFiles = cloud.envFromFiles;
+	}
+	if (environment) {
+		parsedCloud.environment = environment;
+	}
+	if (typeof cloud.acknowledged === "boolean") {
+		parsedCloud.acknowledged = cloud.acknowledged;
+	}
+
+	return Object.keys(parsedCloud).length > 0 ? parsedCloud : undefined;
+}
+
+function parseLocalConfig(local: Record<string, unknown>): NonNullable<CursorSdkConfig["local"]> {
+	const parsedLocal: NonNullable<CursorSdkConfig["local"]> = {};
+	if (typeof local.storeRoot === "string" && local.storeRoot.trim() !== "") {
+		parsedLocal.storeRoot = local.storeRoot;
+	}
+	if (typeof local.autoReview === "boolean") {
+		parsedLocal.autoReview = local.autoReview;
+	}
+	if (typeof local.sandbox === "boolean") {
+		parsedLocal.sandbox = local.sandbox;
+	}
+	if (typeof local.force === "boolean") {
+		parsedLocal.force = local.force;
+	}
+	if (typeof local.resume === "boolean") {
+		parsedLocal.resume = local.resume;
+	}
+	if (typeof local.useHttp1ForAgent === "boolean") {
+		parsedLocal.useHttp1ForAgent = local.useHttp1ForAgent;
+	}
+	const sandboxOptions = asRecord(local.sandboxOptions);
+	if (typeof sandboxOptions?.enabled === "boolean") {
+		parsedLocal.sandboxOptions = { enabled: sandboxOptions.enabled };
+	}
+
+	return parsedLocal;
 }
 
 export function parseCursorSdkConfig(value: unknown): CursorSdkConfig | undefined {
@@ -348,74 +419,14 @@ export function parseCursorSdkConfig(value: unknown): CursorSdkConfig | undefine
 
 	const cloud = asRecord(record.cloud);
 	if (cloud) {
-		const parsedCloud: NonNullable<CursorSdkConfig["cloud"]> = {};
-		const repo = parseNonEmptyString(cloud.repo);
-		const branch = parseNonEmptyString(cloud.branch);
-		const envNames = parseEnvNames(cloud.envNames);
-		const environment = parseCloudEnvironment(cloud.environment);
-		if (repo) {
-			parsedCloud.repo = repo;
-		}
-		if (branch) {
-			parsedCloud.branch = branch;
-		}
-		if (isCursorCloudContextHandoff(cloud.contextHandoff)) {
-			parsedCloud.contextHandoff = cloud.contextHandoff;
-		}
-		if (typeof cloud.directPush === "boolean") {
-			parsedCloud.directPush = cloud.directPush;
-		}
-		if (typeof cloud.autoCreatePR === "boolean") {
-			parsedCloud.autoCreatePR = cloud.autoCreatePR;
-		}
-		if (typeof cloud.skipReviewerRequest === "boolean") {
-			parsedCloud.skipReviewerRequest = cloud.skipReviewerRequest;
-		}
-		if (typeof cloud.allowLocalState === "boolean") {
-			parsedCloud.allowLocalState = cloud.allowLocalState;
-		}
-		if (envNames) {
-			parsedCloud.envNames = envNames;
-		}
-		if (typeof cloud.envFromFiles === "boolean") {
-			parsedCloud.envFromFiles = cloud.envFromFiles;
-		}
-		if (environment) {
-			parsedCloud.environment = environment;
-		}
-		if (typeof cloud.acknowledged === "boolean") {
-			parsedCloud.acknowledged = cloud.acknowledged;
-		}
-		if (Object.keys(parsedCloud).length > 0) {
+		const parsedCloud = parseCloudConfig(cloud);
+		if (parsedCloud) {
 			config.cloud = parsedCloud;
 		}
 	}
-
 	const local = asRecord(record.local);
 	if (local) {
-		const parsedLocal: NonNullable<CursorSdkConfig["local"]> = {};
-		if (typeof local.storeRoot === "string" && local.storeRoot.trim()) {
-			parsedLocal.storeRoot = local.storeRoot;
-		}
-		if (typeof local.autoReview === "boolean") {
-			parsedLocal.autoReview = local.autoReview;
-		}
-		if (typeof local.sandbox === "boolean") {
-			parsedLocal.sandbox = local.sandbox;
-		}
-		if (typeof local.force === "boolean") {
-			parsedLocal.force = local.force;
-		}
-		if (typeof local.resume === "boolean") {
-			parsedLocal.resume = local.resume;
-		}
-		if (typeof local.useHttp1ForAgent === "boolean") {
-			parsedLocal.useHttp1ForAgent = local.useHttp1ForAgent;
-		}
-		const sandboxOptions = asRecord(local.sandboxOptions);
-		if (typeof sandboxOptions?.enabled === "boolean") {
-			parsedLocal.sandboxOptions = { enabled: sandboxOptions.enabled };
-		}
+		const parsedLocal = parseLocalConfig(local);
 		if (Object.keys(parsedLocal).length > 0) {
 			config.local = parsedLocal;
 		}
@@ -453,6 +464,7 @@ function readCursorSdkConfigObject(path: string): Record<string, unknown> {
 		}
 		throw new Error(
 			`Failed to read Cursor SDK config ${path}: ${error instanceof Error ? error.message : String(error)}`,
+			{ cause: error },
 		);
 	}
 	let parsed: unknown;
@@ -468,23 +480,27 @@ function readCursorSdkConfigObject(path: string): Record<string, unknown> {
 	return record;
 }
 
+function validTeamNumber(value: number): boolean {
+	return Number.isSafeInteger(value) && value > 0;
+}
+
 export function isCursorTeamId(value: unknown): value is number {
-	return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+	return typeof value === "number" && validTeamNumber(value);
 }
 
 /** Billing is personal: never merge trusted project settings into this lookup. */
 export function resolveCursorTeamId(env = process.env, path = getCursorSdkUserConfigPath()): number | undefined {
 	const raw = env.PI_CURSOR_TEAM_ID?.trim();
-	if (raw) {
+	if (raw !== undefined && raw !== "") {
 		const teamId = Number(raw);
-		if (/^\d+$/.test(raw) && isCursorTeamId(teamId)) {
+		if (/^\d+$/.test(raw) && validTeamNumber(teamId)) {
 			return teamId;
 		}
 		throw new Error("Invalid PI_CURSOR_TEAM_ID: expected a positive safe integer.");
 	}
 	// An unreadable or malformed personal file cannot establish that billing was left unset.
 	const { teamId } = readCursorSdkConfigObject(path);
-	if (teamId === undefined || (typeof teamId === "string" && !teamId.trim())) {
+	if (teamId === undefined || (typeof teamId === "string" && teamId.trim() === "")) {
 		return undefined;
 	}
 	if (!isCursorTeamId(teamId)) {
@@ -523,7 +539,10 @@ export function loadCursorSdkConfig(options: LoadCursorSdkConfigOptions = {}): {
 	project?: CursorSdkConfig;
 } {
 	const user = loadCursorSdkUserConfig(getCursorSdkUserConfigPath(options.agentDir));
-	const project = options.cwd ? loadCursorSdkProjectConfig(options.cwd, options.projectTrusted === true) : undefined;
+	const project =
+		options.cwd !== undefined && options.cwd !== ""
+			? loadCursorSdkProjectConfig(options.cwd, options.projectTrusted === true)
+			: undefined;
 	return project ? { user, project } : { user };
 }
 
@@ -556,6 +575,7 @@ function acquireCursorSdkConfigLock(path: string): () => void {
 			if (Date.now() >= deadline) {
 				throw new Error(
 					`Timed out waiting for Cursor SDK config lock ${lockPath}; remove it only if no pi process is writing this config`,
+					{ cause: error },
 				);
 			}
 			sleepForConfigLock();
@@ -747,8 +767,8 @@ export function resolveCursorLocalStoreRoot({
 	user,
 }: Pick<ResolveCursorSdkConfigOptions, "env" | "user"> = {}): CursorResolvedSetting<string | undefined> {
 	return resolveOrdinaryField(STORE_ROOT_ORDER, {
-		environment: env[CURSOR_STATE_ROOT_ENV]?.trim() ? env[CURSOR_STATE_ROOT_ENV] : undefined,
-		user: user?.local?.storeRoot?.trim() ? user.local.storeRoot : undefined,
+		environment: hasUsableText(env[CURSOR_STATE_ROOT_ENV]) ? env[CURSOR_STATE_ROOT_ENV] : undefined,
+		user: hasUsableText(user?.local?.storeRoot) ? user.local.storeRoot : undefined,
 		builtin: undefined,
 	});
 }
@@ -761,74 +781,45 @@ export function cursorSdkConfigFromEnv(env: Record<string, string | undefined> =
 		isCursorRuntime,
 		'"local" or "cloud"',
 	);
-	if (runtime) {
+	if (runtime !== undefined) {
 		config.runtime = runtime;
 	}
-	const repo = parseNonEmptyString(env[CURSOR_CLOUD_REPO_ENV]);
-	const branch = parseNonEmptyString(env[CURSOR_CLOUD_BRANCH_ENV]);
 	const contextHandoff = validateExplicitValue(
 		env[CURSOR_CLOUD_CONTEXT_ENV],
 		CURSOR_CLOUD_CONTEXT_ENV,
 		isCursorCloudContextHandoff,
 		'"never", "fresh", or "bootstrap"',
 	);
-	const directPush = parseOptionalEnvBoolean(env[CURSOR_CLOUD_DIRECT_PUSH_ENV]);
-	const autoCreatePR = parseOptionalEnvBoolean(env[CURSOR_CLOUD_AUTO_CREATE_PR_ENV]);
-	const skipReviewerRequest = parseOptionalEnvBoolean(env[CURSOR_CLOUD_SKIP_REVIEWER_REQUEST_ENV]);
-	const allowLocalState = parseOptionalEnvBoolean(env[CURSOR_CLOUD_ALLOW_LOCAL_STATE_ENV]);
-	const envNames = parseExplicitCursorCloudEnvNames(env[CURSOR_CLOUD_ENV_ENV], CURSOR_CLOUD_ENV_ENV);
-	const envFromFiles = parseOptionalEnvBoolean(env[CURSOR_CLOUD_ENV_FROM_FILES_ENV]);
-	const environment = parseCloudEnvironment({
-		type: env[CURSOR_CLOUD_ENV_TYPE_ENV],
-		name: env[CURSOR_CLOUD_ENV_NAME_ENV],
+	const cloud = parseCloudConfig({
+		repo: env[CURSOR_CLOUD_REPO_ENV],
+		branch: env[CURSOR_CLOUD_BRANCH_ENV],
+		contextHandoff,
+		directPush: parseOptionalEnvBoolean(env[CURSOR_CLOUD_DIRECT_PUSH_ENV]),
+		autoCreatePR: parseOptionalEnvBoolean(env[CURSOR_CLOUD_AUTO_CREATE_PR_ENV]),
+		skipReviewerRequest: parseOptionalEnvBoolean(env[CURSOR_CLOUD_SKIP_REVIEWER_REQUEST_ENV]),
+		allowLocalState: parseOptionalEnvBoolean(env[CURSOR_CLOUD_ALLOW_LOCAL_STATE_ENV]),
+		envNames: parseExplicitCursorCloudEnvNames(env[CURSOR_CLOUD_ENV_ENV], CURSOR_CLOUD_ENV_ENV),
+		envFromFiles: parseOptionalEnvBoolean(env[CURSOR_CLOUD_ENV_FROM_FILES_ENV]),
+		environment: { type: env[CURSOR_CLOUD_ENV_TYPE_ENV], name: env[CURSOR_CLOUD_ENV_NAME_ENV] },
+		acknowledged: parseOptionalEnvBoolean(env[CURSOR_CLOUD_ACK_ENV]),
 	});
-	const acknowledged = parseOptionalEnvBoolean(env[CURSOR_CLOUD_ACK_ENV]);
-	if (
-		repo !== undefined ||
-		branch !== undefined ||
-		isCursorCloudContextHandoff(contextHandoff) ||
-		directPush !== undefined ||
-		autoCreatePR !== undefined ||
-		skipReviewerRequest !== undefined ||
-		allowLocalState !== undefined ||
-		envNames !== undefined ||
-		envFromFiles !== undefined ||
-		environment !== undefined ||
-		acknowledged !== undefined
-	) {
-		config.cloud = {
-			...(repo !== undefined ? { repo } : {}),
-			...(branch !== undefined ? { branch } : {}),
-			...(isCursorCloudContextHandoff(contextHandoff) ? { contextHandoff } : {}),
-			...(directPush !== undefined ? { directPush } : {}),
-			...(autoCreatePR !== undefined ? { autoCreatePR } : {}),
-			...(skipReviewerRequest !== undefined ? { skipReviewerRequest } : {}),
-			...(allowLocalState !== undefined ? { allowLocalState } : {}),
-			...(envNames !== undefined ? { envNames } : {}),
-			...(envFromFiles !== undefined ? { envFromFiles } : {}),
-			...(environment !== undefined ? { environment } : {}),
-			...(acknowledged !== undefined ? { acknowledged } : {}),
-		};
+	if (cloud) {
+		config.cloud = cloud;
 	}
 	const autoReview = parseOptionalEnvBoolean(env[CURSOR_AUTO_REVIEW_ENV]);
 	const sandbox = parseOptionalEnvBoolean(env[CURSOR_SANDBOX_ENV]);
 	const force = parseOptionalEnvBoolean(env[CURSOR_LOCAL_FORCE_ENV]);
 	const resume = parseOptionalEnvBoolean(env[CURSOR_LOCAL_RESUME_ENV]);
 	const useHttp1ForAgent = parseOptionalEnvBoolean(env[CURSOR_HTTP1_ENV]);
-	if (
-		autoReview !== undefined ||
-		sandbox !== undefined ||
-		force !== undefined ||
-		resume !== undefined ||
-		useHttp1ForAgent !== undefined
-	) {
-		config.local = {
-			...(autoReview !== undefined ? { autoReview } : {}),
-			...(sandbox !== undefined ? { sandboxOptions: { enabled: sandbox } } : {}),
-			...(force !== undefined ? { force } : {}),
-			...(resume !== undefined ? { resume } : {}),
-			...(useHttp1ForAgent !== undefined ? { useHttp1ForAgent } : {}),
-		};
+	const local = {
+		...(autoReview !== undefined ? { autoReview } : {}),
+		...(sandbox !== undefined ? { sandboxOptions: { enabled: sandbox } } : {}),
+		...(force !== undefined ? { force } : {}),
+		...(resume !== undefined ? { resume } : {}),
+		...(useHttp1ForAgent !== undefined ? { useHttp1ForAgent } : {}),
+	};
+	if (Object.keys(local).length > 0) {
+		config.local = local;
 	}
 	return config;
 }
@@ -856,6 +847,162 @@ export function resolveCursorSdkConfig(options: ResolveCursorSdkConfigOptions = 
 	const session = options.session;
 	const project = options.project;
 	const user = options.user;
+	function resolveCloud(): CursorResolvedSdkConfig["cloud"] {
+		const cliCloud = cli?.cloud ?? {};
+		const sessionCloud = session?.cloud ?? {};
+		const userCloud = user?.cloud ?? {};
+		const envCloud = env.cloud ?? {};
+		return {
+			repo: resolveOrdinaryField(CLOUD_ORDER, {
+				cli: cliCloud.repo,
+				environment: envCloud.repo,
+				session: sessionCloud.repo,
+				user: userCloud.repo,
+				builtin: undefined,
+			}),
+			branch: resolveOrdinaryField(CLOUD_ORDER, {
+				cli: cliCloud.branch,
+				environment: envCloud.branch,
+				session: sessionCloud.branch,
+				user: userCloud.branch,
+				builtin: undefined,
+			}),
+			contextHandoff: resolveSafetyField(
+				CLOUD_ORDER,
+				{
+					cli: cliContextHandoff,
+					environment: envCloud.contextHandoff,
+					session: sessionCloud.contextHandoff,
+					user: userCloud.contextHandoff,
+					builtin: builtIn.cloud.contextHandoff,
+				},
+				(value) => ({ never: 0, fresh: 1, bootstrap: 2 })[value],
+			),
+			directPush: resolveSafetyField(
+				CLOUD_ORDER,
+				{
+					cli: cliCloud.directPush,
+					environment: envCloud.directPush,
+					session: sessionCloud.directPush,
+					user: userCloud.directPush,
+					builtin: builtIn.cloud.directPush,
+				},
+				(value) => (value ? 1 : 0),
+			),
+			autoCreatePR: resolveSafetyField(
+				CLOUD_ORDER,
+				{
+					cli: cliCloud.autoCreatePR,
+					environment: envCloud.autoCreatePR,
+					session: sessionCloud.autoCreatePR,
+					user: userCloud.autoCreatePR,
+					builtin: builtIn.cloud.autoCreatePR,
+				},
+				(value) => (value ? 1 : 0),
+			),
+			skipReviewerRequest: resolveSafetyField(
+				CLOUD_ORDER,
+				{
+					cli: cliCloud.skipReviewerRequest,
+					environment: envCloud.skipReviewerRequest,
+					session: sessionCloud.skipReviewerRequest,
+					user: userCloud.skipReviewerRequest,
+					builtin: builtIn.cloud.skipReviewerRequest,
+				},
+				(value) => (value ? 1 : 0),
+			),
+			allowLocalState: resolveSafetyField(
+				CLOUD_ORDER,
+				{
+					cli: cliCloud.allowLocalState,
+					environment: envCloud.allowLocalState,
+					session: sessionCloud.allowLocalState,
+					user: userCloud.allowLocalState,
+					builtin: builtIn.cloud.allowLocalState,
+				},
+				(value) => (value ? 1 : 0),
+			),
+			envNames: resolveEnvNamesSafetyField(CLOUD_ORDER, {
+				cli: cliCloud.envNames,
+				environment: envCloud.envNames,
+				session: sessionCloud.envNames,
+				user: userCloud.envNames,
+				builtin: builtIn.cloud.envNames,
+			}),
+			envFromFiles: resolveSafetyField(
+				CLOUD_ORDER,
+				{
+					cli: cliCloud.envFromFiles,
+					environment: envCloud.envFromFiles,
+					session: sessionCloud.envFromFiles,
+					user: userCloud.envFromFiles,
+					builtin: builtIn.cloud.envFromFiles,
+				},
+				(value) => (value ? 1 : 0),
+			),
+			environment: resolveOrdinaryField(CLOUD_ORDER, {
+				cli: cliCloud.environment,
+				environment: envCloud.environment,
+				session: sessionCloud.environment,
+				user: userCloud.environment,
+				builtin: undefined,
+			}),
+			acknowledged: resolveOrdinaryField(CLOUD_ORDER, {
+				cli: cliCloud.acknowledged,
+				environment: envCloud.acknowledged,
+				session: sessionCloud.acknowledged,
+				user: userCloud.acknowledged,
+				builtin: builtIn.cloud.acknowledged,
+			}),
+		};
+	}
+	function sandboxEnabled(local: NonNullable<CursorSdkConfig["local"]>): boolean | undefined {
+		return local.sandboxOptions?.enabled ?? local.sandbox;
+	}
+
+	function resolveLocal(): CursorResolvedSdkConfig["local"] {
+		const cliLocal = cli?.local ?? {};
+		const projectLocal = project?.local ?? {};
+		const sessionLocal = session?.local ?? {};
+		const userLocal = user?.local ?? {};
+		const envLocal = env.local ?? {};
+		return {
+			storeRoot: resolveCursorLocalStoreRoot({ env: options.env, user }),
+			autoReview: resolveOrdinaryField(LOCAL_ORDER, {
+				cli: cliLocal.autoReview,
+				environment: envLocal.autoReview,
+				project: projectLocal.autoReview,
+				user: userLocal.autoReview,
+				builtin: false,
+			}),
+			sandboxEnabled: resolveOrdinaryField(LOCAL_ORDER, {
+				cli: sandboxEnabled(cliLocal),
+				environment: sandboxEnabled(envLocal),
+				// Even a trusted project may only opt in, never cancel the user's Pi or SDK policy.
+				project: sandboxEnabled(projectLocal) === true ? true : undefined,
+				user: sandboxEnabled(userLocal),
+				builtin: undefined,
+			}),
+			force: resolveOrdinaryField(LOCAL_FORCE_ORDER, {
+				cli: cliLocal.force,
+				environment: envLocal.force,
+				builtin: false,
+			}),
+			resume: resolveOrdinaryField(LOCAL_ORDER, {
+				cli: cliLocal.resume,
+				environment: envLocal.resume,
+				project: projectLocal.resume,
+				user: userLocal.resume,
+				builtin: true,
+			}),
+			useHttp1ForAgent: resolveOrdinaryField(HTTP1_ORDER, {
+				session: sessionLocal.useHttp1ForAgent,
+				environment: envLocal.useHttp1ForAgent,
+				user: userLocal.useHttp1ForAgent,
+				builtin: false,
+			}),
+		};
+	}
 	return {
 		runtime: resolveSafetyField(
 			RUNTIME_ORDER,
@@ -874,145 +1021,8 @@ export function resolveCursorSdkConfig(options: ResolveCursorSdkConfigOptions = 
 			user: parseCustomSubagents(user?.subagents),
 			builtin: undefined,
 		}),
-		cloud: {
-			repo: resolveOrdinaryField(CLOUD_ORDER, {
-				cli: cli?.cloud?.repo,
-				environment: env.cloud?.repo,
-				session: session?.cloud?.repo,
-				user: user?.cloud?.repo,
-				builtin: undefined,
-			}),
-			branch: resolveOrdinaryField(CLOUD_ORDER, {
-				cli: cli?.cloud?.branch,
-				environment: env.cloud?.branch,
-				session: session?.cloud?.branch,
-				user: user?.cloud?.branch,
-				builtin: undefined,
-			}),
-			contextHandoff: resolveSafetyField(
-				CLOUD_ORDER,
-				{
-					cli: cliContextHandoff,
-					environment: env.cloud?.contextHandoff,
-					session: session?.cloud?.contextHandoff,
-					user: user?.cloud?.contextHandoff,
-					builtin: builtIn.cloud.contextHandoff,
-				},
-				(value) => ({ never: 0, fresh: 1, bootstrap: 2 })[value],
-			),
-			directPush: resolveSafetyField(
-				CLOUD_ORDER,
-				{
-					cli: cli?.cloud?.directPush,
-					environment: env.cloud?.directPush,
-					session: session?.cloud?.directPush,
-					user: user?.cloud?.directPush,
-					builtin: builtIn.cloud.directPush,
-				},
-				(value) => (value ? 1 : 0),
-			),
-			autoCreatePR: resolveSafetyField(
-				CLOUD_ORDER,
-				{
-					cli: cli?.cloud?.autoCreatePR,
-					environment: env.cloud?.autoCreatePR,
-					session: session?.cloud?.autoCreatePR,
-					user: user?.cloud?.autoCreatePR,
-					builtin: builtIn.cloud.autoCreatePR,
-				},
-				(value) => (value ? 1 : 0),
-			),
-			skipReviewerRequest: resolveSafetyField(
-				CLOUD_ORDER,
-				{
-					cli: cli?.cloud?.skipReviewerRequest,
-					environment: env.cloud?.skipReviewerRequest,
-					session: session?.cloud?.skipReviewerRequest,
-					user: user?.cloud?.skipReviewerRequest,
-					builtin: builtIn.cloud.skipReviewerRequest,
-				},
-				(value) => (value ? 1 : 0),
-			),
-			allowLocalState: resolveSafetyField(
-				CLOUD_ORDER,
-				{
-					cli: cli?.cloud?.allowLocalState,
-					environment: env.cloud?.allowLocalState,
-					session: session?.cloud?.allowLocalState,
-					user: user?.cloud?.allowLocalState,
-					builtin: builtIn.cloud.allowLocalState,
-				},
-				(value) => (value ? 1 : 0),
-			),
-			envNames: resolveEnvNamesSafetyField(CLOUD_ORDER, {
-				cli: cli?.cloud?.envNames,
-				environment: env.cloud?.envNames,
-				session: session?.cloud?.envNames,
-				user: user?.cloud?.envNames,
-				builtin: builtIn.cloud.envNames,
-			}),
-			envFromFiles: resolveSafetyField(
-				CLOUD_ORDER,
-				{
-					cli: cli?.cloud?.envFromFiles,
-					environment: env.cloud?.envFromFiles,
-					session: session?.cloud?.envFromFiles,
-					user: user?.cloud?.envFromFiles,
-					builtin: builtIn.cloud.envFromFiles,
-				},
-				(value) => (value ? 1 : 0),
-			),
-			environment: resolveOrdinaryField(CLOUD_ORDER, {
-				cli: cli?.cloud?.environment,
-				environment: env.cloud?.environment,
-				session: session?.cloud?.environment,
-				user: user?.cloud?.environment,
-				builtin: undefined,
-			}),
-			acknowledged: resolveOrdinaryField(CLOUD_ORDER, {
-				cli: cli?.cloud?.acknowledged,
-				environment: env.cloud?.acknowledged,
-				session: session?.cloud?.acknowledged,
-				user: user?.cloud?.acknowledged,
-				builtin: builtIn.cloud.acknowledged,
-			}),
-		},
-		local: {
-			storeRoot: resolveCursorLocalStoreRoot({ env: options.env, user }),
-			autoReview: resolveOrdinaryField(LOCAL_ORDER, {
-				cli: cli?.local?.autoReview,
-				environment: env.local?.autoReview,
-				project: project?.local?.autoReview,
-				user: user?.local?.autoReview,
-				builtin: false,
-			}),
-			sandboxEnabled: resolveOrdinaryField(LOCAL_ORDER, {
-				cli: cli?.local?.sandboxOptions?.enabled ?? cli?.local?.sandbox,
-				environment: env.local?.sandboxOptions?.enabled ?? env.local?.sandbox,
-				// Even a trusted project may only opt in, never cancel the user's Pi or SDK policy.
-				project: (project?.local?.sandboxOptions?.enabled ?? project?.local?.sandbox) === true ? true : undefined,
-				user: user?.local?.sandboxOptions?.enabled ?? user?.local?.sandbox,
-				builtin: undefined,
-			}),
-			force: resolveOrdinaryField(LOCAL_FORCE_ORDER, {
-				cli: cli?.local?.force,
-				environment: env.local?.force,
-				builtin: false,
-			}),
-			resume: resolveOrdinaryField(LOCAL_ORDER, {
-				cli: cli?.local?.resume,
-				environment: env.local?.resume,
-				project: project?.local?.resume,
-				user: user?.local?.resume,
-				builtin: true,
-			}),
-			useHttp1ForAgent: resolveOrdinaryField(HTTP1_ORDER, {
-				session: session?.local?.useHttp1ForAgent,
-				environment: env.local?.useHttp1ForAgent,
-				user: user?.local?.useHttp1ForAgent,
-				builtin: false,
-			}),
-		},
+		cloud: resolveCloud(),
+		local: resolveLocal(),
 	};
 }
 
@@ -1024,10 +1034,10 @@ export function resolveCursorFastDefault(options: {
 	userValue?: boolean | undefined;
 	modelDefault: boolean;
 }): CursorResolvedSetting<boolean> {
-	if (options.cliForceNoFast) {
+	if (options.cliForceNoFast === true) {
 		return resolved("cli", false);
 	}
-	if (options.cliForceFast) {
+	if (options.cliForceFast === true) {
 		return resolved("cli", true);
 	}
 	if (options.aliasOverride !== undefined) {

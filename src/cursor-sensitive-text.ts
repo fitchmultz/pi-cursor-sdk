@@ -21,10 +21,42 @@ function scrubDisplayValue(value: unknown, apiKey?: string): unknown {
 	return Object.fromEntries(Object.entries(record).map(([key, entry]) => [key, scrubDisplayValue(entry, apiKey)]));
 }
 
+function scrubDisplayRecord(record: Record<string, unknown>, apiKey?: string): Record<string, unknown> {
+	return Object.fromEntries(Object.entries(record).map(([key, entry]) => [key, scrubDisplayValue(entry, apiKey)]));
+}
+
+function scrubContentItem(
+	item: CursorPiToolDisplay["result"]["content"][number],
+	apiKey?: string,
+): CursorPiToolDisplay["result"]["content"][number] {
+	const extraEntries = Object.entries(item)
+		.filter(([key]) => key !== "type" && key !== "text")
+		.map(([key, entry]) => [key, scrubDisplayValue(entry, apiKey)] as const);
+	return {
+		...Object.fromEntries(extraEntries),
+		type: "text",
+		text: scrubSensitiveText(item.text, apiKey),
+	};
+}
+
+function scrubDisplayResult(result: CursorPiToolDisplay["result"], apiKey?: string): CursorPiToolDisplay["result"] {
+	const extraEntries = Object.entries(result)
+		.filter(([key]) => key !== "content" && key !== "details")
+		.map(([key, entry]) => [key, scrubDisplayValue(entry, apiKey)] as const);
+	const scrubbed: CursorPiToolDisplay["result"] = {
+		...Object.fromEntries(extraEntries),
+		content: result.content.map((item) => scrubContentItem(item, apiKey)),
+	};
+	if ("details" in result) {
+		scrubbed.details = scrubDisplayValue(result.details, apiKey);
+	}
+	return scrubbed;
+}
+
 export function scrubPiToolDisplay(display: CursorPiToolDisplay, apiKey?: string): CursorPiToolDisplay {
 	return {
 		...display,
-		args: scrubDisplayValue(display.args, apiKey) as Record<string, unknown>,
-		result: scrubDisplayValue(display.result, apiKey) as CursorPiToolDisplay["result"],
+		args: scrubDisplayRecord(display.args, apiKey),
+		result: scrubDisplayResult(display.result, apiKey),
 	};
 }

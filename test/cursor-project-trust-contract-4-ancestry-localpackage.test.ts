@@ -1,3 +1,5 @@
+import { deepStrictEqual } from "node:assert";
+import type { SDKAgent } from "@cursor/sdk";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, inject, describe, expect, it, vi } from "vitest";
@@ -31,7 +33,7 @@ describe("non-interactive project trust CLI/provider contract", () => {
 		runPi = makeRunPi(() => ({ runRoot, projectDir, agentDir, homeDir, markerPath, probeExtensionPath }));
 		// Standalone extension config is not a Pi trust resource. No ancestor skills
 		// or inherited trust decisions may silently change the scenario under test.
-		expect(inspectNativeTrust(projectDir, homeDir, agentDir)).toEqual({ requiresTrust: false, decision: null });
+		deepStrictEqual(inspectNativeTrust(projectDir, homeDir, agentDir), { requiresTrust: false, decision: null });
 	});
 
 	afterEach(() => {
@@ -93,7 +95,7 @@ describe("non-interactive project trust CLI/provider contract", () => {
 	it("fails cloud preflight before SDK create or send when project acknowledgement is the only acknowledgement", async () => {
 		writeFileSync(join(projectDir, ".pi", "settings.json"), "{}\n");
 		cursorSessionScopeTestUtils.set(projectDir, join(runRoot, "session.jsonl"), "contract-session", true);
-		const send = vi.fn();
+		const send = vi.fn<SDKAgent["send"]>();
 		mockCreatedAgent({ send });
 
 		const events = await collectEvents(streamCursor(makeModel("composer-2.5"), makeContext(), { apiKey: "test-key" }));

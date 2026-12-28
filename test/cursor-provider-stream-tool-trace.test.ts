@@ -1,3 +1,4 @@
+import type { Run, RunResult, SendOptions } from "@cursor/sdk";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
 	resetCursorProviderTestState,
@@ -14,7 +15,6 @@ import {
 	asMockCursorRun,
 } from "./helpers/cursor-provider-harness.js";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
-import type { SendOptions } from "@cursor/sdk";
 
 type CursorOnStepPayload = Parameters<NonNullable<SendOptions["onStep"]>>[0];
 
@@ -22,38 +22,40 @@ describe("streamCursor tool trace", () => {
 	beforeEach(resetCursorProviderTestState);
 
 	it("surfaces cursor tool results as pi-like trace transcript without polluting final text", async () => {
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({
-				update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "README.md" } }, callId: "c1" },
-			});
-			opts.onDelta({
-				update: {
-					type: "tool-call-completed",
-					toolCall: {
-						name: "read",
-						result: {
-							status: "success",
-							value: { content: "# pi-cursor-sdk\n\nReadme body", totalLines: 3, fileSize: 29 },
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg, opts) => {
+				opts.onDelta({
+					update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "README.md" } }, callId: "c1" },
+				});
+				opts.onDelta({
+					update: {
+						type: "tool-call-completed",
+						toolCall: {
+							name: "read",
+							result: {
+								status: "success",
+								value: { content: "# pi-cursor-sdk\n\nReadme body", totalLines: 3, fileSize: 29 },
+							},
 						},
+						callId: "c1",
 					},
-					callId: "c1",
-				},
+				});
+				opts.onDelta({ update: { type: "summary", summary: "Inspected files" } });
+				opts.onDelta({ update: { type: "text-delta", text: "done" } });
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "finished",
+					wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished" }),
+					cancel: vi.fn<() => Promise<void>>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-			opts.onDelta({ update: { type: "summary", summary: "Inspected files" } });
-			opts.onDelta({ update: { type: "text-delta", text: "done" } });
-			return asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			});
-		});
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const stream = streamCursor(makeModel(), makeContext(), { apiKey: "test-key" });
@@ -73,30 +75,33 @@ describe("streamCursor tool trace", () => {
 	});
 
 	it("uses Cursor onStep tool-call results when delta tool completion is absent", async () => {
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onStep: (a: unknown) => void }) => {
-			opts.onStep({
-				step: {
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onStep: (a: CursorOnStepPayload) => void }) => Promise<Run>>()
+			.mockImplementation(async (_msg, opts) => {
+				const step: CursorOnStepPayload["step"] = {
 					type: "toolCall",
 					message: {
 						type: "read",
 						args: { path: "README.md" },
-						result: { status: "success", value: { content: "# pi-cursor-sdk" } },
+						result: { status: "success", value: { content: "# pi-cursor-sdk", totalLines: 1, fileSize: 15 } },
 					},
-				} as CursorOnStepPayload["step"],
+				};
+				opts.onStep({ step });
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "finished",
+					wait: vi
+						.fn<() => Promise<RunResult>>()
+						.mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
+					cancel: vi.fn<() => Promise<void>>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-			return asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			});
-		});
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const stream = streamCursor(makeModel(), makeContext(), { apiKey: "test-key" });
@@ -109,7 +114,7 @@ describe("streamCursor tool trace", () => {
 
 	it("does not mark a started tool incomplete when onStep reports its result without a completion delta", async () => {
 		mockCreatedAgent({
-			send: vi.fn(async (_msg: unknown, opts: SendOptions = {}) => {
+			send: vi.fn<(_msg: unknown, opts?: SendOptions) => Promise<Run>>(async (_msg, opts: SendOptions = {}) => {
 				await opts.onDelta?.({
 					update: {
 						type: "tool-call-started",
@@ -135,7 +140,9 @@ describe("streamCursor tool trace", () => {
 					id: "run-1",
 					agentId: "agent-1",
 					status: "finished",
-					wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
+					wait: vi
+						.fn<() => Promise<RunResult>>()
+						.mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
 				});
 			}),
 		});
@@ -147,32 +154,36 @@ describe("streamCursor tool trace", () => {
 	});
 
 	it("renders a completed tool call re-delivered with the same call ID once", async () => {
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({
-				update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "README.md" } }, callId: "c1" },
-			});
-			for (let delivery = 0; delivery < 2; delivery++) {
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg, opts) => {
 				opts.onDelta({
-					update: {
-						type: "tool-call-completed",
-						toolCall: { name: "read", result: { status: "success", value: { content: "# pi-cursor-sdk" } } },
-						callId: "c1",
-					},
+					update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "README.md" } }, callId: "c1" },
 				});
-			}
-			return asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
+				for (let delivery = 0; delivery < 2; delivery++) {
+					opts.onDelta({
+						update: {
+							type: "tool-call-completed",
+							toolCall: { name: "read", result: { status: "success", value: { content: "# pi-cursor-sdk" } } },
+							callId: "c1",
+						},
+					});
+				}
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "finished",
+					wait: vi
+						.fn<() => Promise<RunResult>>()
+						.mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
+					cancel: vi.fn<() => Promise<void>>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-		});
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const trace = collectThinkingDeltas(
@@ -184,22 +195,26 @@ describe("streamCursor tool trace", () => {
 	});
 
 	it("streams Cursor text deltas live and only falls back to final result when no deltas arrive", async () => {
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({ update: { type: "text-delta", text: "Final " } });
-			opts.onDelta({ update: { type: "text-delta", text: "answer." } });
-			return asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "Final answer." }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg, opts) => {
+				opts.onDelta({ update: { type: "text-delta", text: "Final " } });
+				opts.onDelta({ update: { type: "text-delta", text: "answer." } });
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "finished",
+					wait: vi
+						.fn<() => Promise<RunResult>>()
+						.mockResolvedValue({ id: "run-1", status: "finished", result: "Final answer." }),
+					cancel: vi.fn<() => Promise<void>>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-		});
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const stream = streamCursor(makeModel(), makeContext(), { apiKey: "test-key" });
@@ -212,23 +227,25 @@ describe("streamCursor tool trace", () => {
 	});
 
 	it("trims same-turn final text when streamed text is only a word prefix", async () => {
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({ update: { type: "text-delta", text: "Disconnect" } });
-			return asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi
-					.fn()
-					.mockResolvedValue({ id: "run-1", status: "finished", result: "Disconnecting the CDP session..." }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg, opts) => {
+				opts.onDelta({ update: { type: "text-delta", text: "Disconnect" } });
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "finished",
+					wait: vi
+						.fn<() => Promise<RunResult>>()
+						.mockResolvedValue({ id: "run-1", status: "finished", result: "Disconnecting the CDP session..." }),
+					cancel: vi.fn<() => Promise<void>>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-		});
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
@@ -240,40 +257,44 @@ describe("streamCursor tool trace", () => {
 	});
 
 	it("omits raw cursor call ids while rendering completed cursor tools", async () => {
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({
-				update: {
-					type: "tool-call-started",
-					toolCall: { name: "shell", args: { command: "date" } },
-					callId: "call_abc\nfc_secret",
-				},
-			});
-			opts.onDelta({
-				update: {
-					type: "tool-call-completed",
-					toolCall: {
-						name: "shell",
-						result: {
-							status: "success",
-							value: { stdout: "Sat May  9\n", stderr: "", exitCode: 0, executionTime: 12 },
-						},
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg, opts) => {
+				opts.onDelta({
+					update: {
+						type: "tool-call-started",
+						toolCall: { name: "shell", args: { command: "date" } },
+						callId: "call_abc\nfc_secret",
 					},
-					callId: "call_abc\nfc_secret",
-				},
+				});
+				opts.onDelta({
+					update: {
+						type: "tool-call-completed",
+						toolCall: {
+							name: "shell",
+							result: {
+								status: "success",
+								value: { stdout: "Sat May  9\n", stderr: "", exitCode: 0, executionTime: 12 },
+							},
+						},
+						callId: "call_abc\nfc_secret",
+					},
+				});
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "finished",
+					wait: vi
+						.fn<() => Promise<RunResult>>()
+						.mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
+					cancel: vi.fn<() => Promise<void>>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-			return asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			});
-		});
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const stream = streamCursor(makeModel(), makeContext(), { apiKey: "test-key" });
@@ -290,38 +311,42 @@ describe("streamCursor tool trace", () => {
 	it.each([true, false])(
 		"keeps distinct completed tool calls with identical display payloads (started=%s)",
 		async (started) => {
-			const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-				for (const callId of ["c1", "c2"]) {
-					if (started) {
+			const mockSend = vi
+				.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+				.mockImplementation(async (_msg, opts) => {
+					for (const callId of ["c1", "c2"]) {
+						if (started) {
+							opts.onDelta({
+								update: { type: "tool-call-started", toolCall: { name: "shell", args: { command: "date" } }, callId },
+							});
+						}
 						opts.onDelta({
-							update: { type: "tool-call-started", toolCall: { name: "shell", args: { command: "date" } }, callId },
+							update: {
+								type: "tool-call-completed",
+								toolCall: {
+									name: "shell",
+									...(started ? {} : { args: { command: "date" } }),
+									result: { status: "success", value: { stdout: "Thu May 14\n", stderr: "", exitCode: 0 } },
+								},
+								callId,
+							},
 						});
 					}
-					opts.onDelta({
-						update: {
-							type: "tool-call-completed",
-							toolCall: {
-								name: "shell",
-								...(started ? {} : { args: { command: "date" } }),
-								result: { status: "success", value: { stdout: "Thu May 14\n", stderr: "", exitCode: 0 } },
-							},
-							callId,
-						},
+					return asMockCursorRun({
+						id: "run-1",
+						agentId: "agent-1",
+						status: "finished",
+						wait: vi
+							.fn<() => Promise<RunResult>>()
+							.mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
+						cancel: vi.fn<() => Promise<void>>(),
+						supports: () => true,
+						unsupportedReason: () => undefined,
 					});
-				}
-				return asMockCursorRun({
-					id: "run-1",
-					agentId: "agent-1",
-					status: "finished",
-					wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
-					cancel: vi.fn(),
-					supports: () => true,
-					unsupportedReason: () => undefined,
 				});
-			});
 			mockCreatedAgent({
 				send: mockSend,
-				[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+				[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 			});
 
 			const stream = streamCursor(makeModel(), makeContext(), { apiKey: "test-key" });
@@ -334,36 +359,44 @@ describe("streamCursor tool trace", () => {
 	);
 
 	it("scrubs secrets from cursor tool transcript output", async () => {
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({
-				update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "secrets.txt" } }, callId: "c1" },
-			});
-			opts.onDelta({
-				update: {
-					type: "tool-call-completed",
-					toolCall: {
-						name: "read",
-						result: {
-							status: "success",
-							value: { content: "token=super-secret-key-12345\nAuthorization: Bearer bearer-token-value" },
-						},
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg, opts) => {
+				opts.onDelta({
+					update: {
+						type: "tool-call-started",
+						toolCall: { name: "read", args: { path: "secrets.txt" } },
+						callId: "c1",
 					},
-					callId: "c1",
-				},
+				});
+				opts.onDelta({
+					update: {
+						type: "tool-call-completed",
+						toolCall: {
+							name: "read",
+							result: {
+								status: "success",
+								value: { content: "token=super-secret-key-12345\nAuthorization: Bearer bearer-token-value" },
+							},
+						},
+						callId: "c1",
+					},
+				});
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "finished",
+					wait: vi
+						.fn<() => Promise<RunResult>>()
+						.mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
+					cancel: vi.fn<() => Promise<void>>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-			return asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			});
-		});
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const stream = streamCursor(makeModel(), makeContext(), { apiKey: "super-secret-key-12345" });

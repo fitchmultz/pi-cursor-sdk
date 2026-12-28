@@ -4,7 +4,6 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { AgentUsage, SDKAgent, TokenUsage, UsageCost } from "@cursor/sdk";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import { cursorTeamOptions } from "./cursor-config.js";
 import {
@@ -20,6 +19,19 @@ import {
 	type CursorBillingObservation,
 } from "./cursor-sdk-billed-usage.js";
 import { asRecord } from "./cursor-record-utils.js";
+import {
+	ClaimSchema,
+	cleanModel,
+	cleanSelection,
+	validateRecord,
+	type CursorBillingRevision as BillingRevision,
+	type CursorUsageEvent as Event,
+	type CursorUsageOrigin,
+	type CursorUsageRecord,
+	type CursorUsageStartData as StartData,
+} from "./cursor-usage-ledger-schema.js";
+
+export type { CursorUsageOrigin, CursorUsageRecord } from "./cursor-usage-ledger-schema.js";
 
 export type CursorUsageApi = Pick<ExtensionAPI, "appendEntry">;
 export type CursorUsageLedgerApi = Pick<ExtensionAPI, "appendEntry" | "on">;
@@ -38,19 +50,19 @@ export interface CursorUsageStart {
 	newlyCreated: boolean;
 }
 export interface CursorUsageTurnRecorder {
-	observeRawTurn(usage: unknown): void;
-	recordRun(ids: { runId?: string; requestId?: string | undefined }): Promise<void>;
-	recordTerminal(result: {
+	observeRawTurn: (usage: unknown) => void;
+	recordRun: (ids: { runId?: string; requestId?: string | undefined }) => Promise<void>;
+	recordTerminal: (result: {
 		status: "success" | "error" | "abort" | "abandon";
 		waitUsage?: unknown;
 		handleUsage?: unknown;
-	}): Promise<CursorBillingObservation | undefined>;
-	recordSnapshot(): Promise<CursorBillingObservation>;
-	notePersistenceFailure(error: unknown): void;
+	}) => Promise<CursorBillingObservation | undefined>;
+	recordSnapshot: () => Promise<CursorBillingObservation>;
+	notePersistenceFailure: (error: unknown) => void;
 }
 export interface CursorUsageRecorder {
-	start(input: CursorUsageStart): Promise<CursorUsageTurnRecorder>;
-	notePersistenceFailure(error: unknown): void;
+	start: (input: CursorUsageStart) => Promise<CursorUsageTurnRecorder>;
+	notePersistenceFailure: (error: unknown) => void;
 }
 type UsageAggregate = Pick<AgentUsage, "usage" | "cost">;
 type BillingFold = {
@@ -112,273 +124,13 @@ function originOf(ctx: ExtensionContext): CursorUsageOrigin {
 	};
 }
 function journalPath(origin: CursorUsageOrigin): string | undefined {
-	if (!origin.sessionFile) {
+	if (origin.sessionFile === undefined || origin.sessionFile.length === 0) {
 		return undefined;
 	}
 	const digest = hash("sha256", origin.sessionId, "hex").slice(0, 32);
 	return join(dirname(origin.sessionFile), `cursor-usage-${digest}.journal`);
 }
 const storageKey = (origin: CursorUsageOrigin) => journalPath(origin) ?? origin.sessionId;
-const TextOptions = { minLength: 1, maxLength: 4096, pattern: "^[^\\x00-\\x1f]*$" };
-const TextSchema = Type.String(TextOptions);
-const OriginSchema = Type.Object(
-	{
-		sessionId: TextSchema,
-		// In-memory origins retain this key for ephemeral sessions; JSON omits it.
-		sessionFile: Type.Optional(Type.Union([TextSchema, Type.Undefined()])),
-		anchorId: Type.Union([TextSchema, Type.Null()]),
-	},
-	{ additionalProperties: false },
-);
-const ClaimSchema = Type.Object(
-	{
-		version: Type.Literal(1),
-		turnId: TextSchema,
-		origin: OriginSchema,
-	},
-	{ additionalProperties: false },
-);
-
-const ModelSelectionSchema = Type.Object(
-	{
-		id: TextSchema,
-		params: Type.Optional(
-			Type.Array(Type.Object({ id: TextSchema, value: TextSchema }, { additionalProperties: false })),
-		),
-	},
-	{ additionalProperties: false },
-);
-const RateSchema = Type.Number({ minimum: 0 });
-const RateFields = { input: RateSchema, output: RateSchema, cacheRead: RateSchema, cacheWrite: RateSchema };
-const ModelSchema = Type.Object(
-	{
-		id: TextSchema,
-		provider: TextSchema,
-		cost: Type.Object(
-			{
-				...RateFields,
-				imageOutput: Type.Optional(RateSchema),
-				tiers: Type.Optional(
-					Type.Array(
-						Type.Object(
-							{
-								...RateFields,
-								inputTokensAbove: Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
-							},
-							{ additionalProperties: false },
-						),
-					),
-				),
-			},
-			{ additionalProperties: false },
-		),
-	},
-	{ additionalProperties: false },
-);
-const TeamIdSchema = Type.Optional(Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }));
-const StartSchema = Type.Object(
-	{
-		agentId: TextSchema,
-		teamId: TeamIdSchema,
-		runtime: Type.Union([Type.Literal("local"), Type.Literal("cloud")]),
-		model: ModelSchema,
-		modelSelection: ModelSelectionSchema,
-		purpose: Type.Union([Type.Literal("normal"), Type.Literal("compaction"), Type.Literal("tree")]),
-		storeIdentity: Type.Optional(TextSchema),
-		resumed: Type.Boolean(),
-		newlyCreated: Type.Boolean(),
-	},
-	{ additionalProperties: false },
-);
-const BillingRevisionSchema = Type.Union([
-	Type.Object(
-		{
-			status: Type.Literal("unavailable"),
-			reason: Type.Union([
-				Type.Literal("timeout"),
-				Type.Literal("unsupported"),
-				Type.Literal("request-failed"),
-				Type.Literal("invalid-response"),
-			]),
-		},
-		{ additionalProperties: false },
-	),
-	Type.Object(
-		{
-			status: Type.Literal("observed-pending-settlement"),
-			usage: Type.Unknown(),
-			cost: Type.Optional(Type.Unknown()),
-			upsertRuns: Type.Array(Type.Unknown()),
-			deletedRunIds: Type.Array(Type.String({ ...TextOptions, maxLength: 256 }), { uniqueItems: true }),
-		},
-		{ additionalProperties: false },
-	),
-]);
-const RecordFields = {
-	version: Type.Literal(1),
-	id: TextSchema,
-	turnId: TextSchema,
-	timestamp: Type.String({ format: "date-time" }),
-	origin: OriginSchema,
-};
-const RecordSchema = Type.Union([
-	Type.Object({ ...RecordFields, kind: Type.Literal("start"), data: StartSchema }, { additionalProperties: false }),
-	Type.Object(
-		{
-			...RecordFields,
-			kind: Type.Literal("raw"),
-			reported: Type.Unknown(),
-			reportedTotalSource: Type.Union([Type.Literal("sdk"), Type.Literal("derived-additive")]),
-			normalization: Type.Union([
-				Type.Literal("local-full-prompt"),
-				Type.Literal("invalid-local-partition"),
-				Type.Literal("cloud-unqualified"),
-			]),
-			corrected: Type.Optional(Type.Unknown()),
-		},
-		{ additionalProperties: false },
-	),
-	Type.Object(
-		{
-			...RecordFields,
-			kind: Type.Literal("run"),
-			runId: Type.Optional(TextSchema),
-			requestId: Type.Optional(TextSchema),
-		},
-		{ additionalProperties: false },
-	),
-	Type.Object(
-		{
-			...RecordFields,
-			kind: Type.Literal("terminal"),
-			status: Type.Union([
-				Type.Literal("success"),
-				Type.Literal("error"),
-				Type.Literal("abort"),
-				Type.Literal("abandon"),
-			]),
-			waitUsage: Type.Optional(Type.Unknown()),
-			handleUsage: Type.Optional(Type.Unknown()),
-			invalidReportedUsage: Type.Optional(Type.Boolean()),
-		},
-		{ additionalProperties: false },
-	),
-	Type.Object(
-		{ ...RecordFields, kind: Type.Literal("billing"), observation: BillingRevisionSchema },
-		{ additionalProperties: false },
-	),
-	Type.Object(
-		{
-			...RecordFields,
-			kind: Type.Literal("refresh"),
-			agentId: TextSchema,
-			teamId: TeamIdSchema,
-			sourceOrigin: OriginSchema,
-			observation: BillingRevisionSchema,
-		},
-		{ additionalProperties: false },
-	),
-]);
-
-export type CursorUsageOrigin = Static<typeof OriginSchema>;
-type StartData = Static<typeof StartSchema>;
-
-// Unknown SDK fields are validated and normalized separately from the journal envelope.
-type WithNormalizedFields<T, Fields> = { [Key in keyof T]: Key extends keyof Fields ? Fields[Key] : T[Key] };
-type BillingRevision = WithNormalizedFields<
-	Static<typeof BillingRevisionSchema>,
-	{
-		usage: TokenUsage;
-		cost: UsageCost | undefined;
-		upsertRuns: AgentUsage["runs"];
-	}
->;
-export type CursorUsageRecord = WithNormalizedFields<
-	Static<typeof RecordSchema>,
-	{
-		reported: TokenUsage;
-		corrected: TokenUsage | undefined;
-		waitUsage: TokenUsage | undefined;
-		handleUsage: TokenUsage | undefined;
-		observation: BillingRevision;
-	}
->;
-type Event = {
-	[Kind in CursorUsageRecord["kind"]]: Omit<Extract<CursorUsageRecord, { kind: Kind }>, keyof typeof RecordFields>;
-}[CursorUsageRecord["kind"]];
-
-function validateOriginPath(origin: CursorUsageOrigin): void {
-	if (origin.sessionFile !== undefined && !isAbsolute(origin.sessionFile)) {
-		throw new Error("invalid Cursor usage origin");
-	}
-}
-function cleanSelection(value: unknown): StartData["modelSelection"] {
-	if (!Value.Check(ModelSelectionSchema, value)) {
-		throw new Error("invalid Cursor model selection");
-	}
-	return { id: value.id, ...(value.params === undefined ? {} : { params: structuredClone(value.params) }) };
-}
-function cleanModel(value: unknown): StartData["model"] {
-	if (!Value.Check(ModelSchema, value)) {
-		throw new Error("invalid Cursor model pricing");
-	}
-	return structuredClone(value);
-}
-function validateRecord(value: unknown): CursorUsageRecord {
-	if (!Value.Check(RecordSchema, value)) {
-		throw new Error("invalid Cursor usage journal record");
-	}
-	validateOriginPath(value.origin);
-	switch (value.kind) {
-		case "start":
-			if (value.data.resumed && value.data.newlyCreated) {
-				break;
-			}
-			return structuredClone(value);
-		case "run":
-			return structuredClone(value);
-		case "raw": {
-			const reported = readCursorUsageTokens(value.reported);
-			const corrected = readCursorUsageTokens(value.corrected);
-			if (!reported || (value.normalization === "local-full-prompt" ? !corrected : value.corrected !== undefined)) {
-				break;
-			}
-			return structuredClone({ ...value, reported, corrected });
-		}
-		case "terminal": {
-			const waitUsage = readCursorUsageTokens(value.waitUsage);
-			const handleUsage = readCursorUsageTokens(value.handleUsage);
-			if ((value.waitUsage !== undefined && !waitUsage) || (value.handleUsage !== undefined && !handleUsage)) {
-				break;
-			}
-			return structuredClone({ ...value, waitUsage, handleUsage });
-		}
-		case "refresh":
-		case "billing": {
-			if (value.kind === "refresh") {
-				validateOriginPath(value.sourceOrigin);
-			}
-			const observation = value.observation;
-			if (observation.status === "unavailable") {
-				return structuredClone({ ...value, observation });
-			}
-			const snapshot = readCursorBilledSnapshot({
-				usage: observation.usage,
-				cost: observation.cost,
-				runs: observation.upsertRuns,
-			});
-			const deletedRunIds = new Set(observation.deletedRunIds);
-			if (!snapshot || snapshot.runs.some((row) => deletedRunIds.has(row.runId))) {
-				break;
-			}
-			return structuredClone({
-				...value,
-				observation: { ...observation, usage: snapshot.usage, cost: snapshot.cost, upsertRuns: snapshot.runs },
-			});
-		}
-	}
-	throw new Error("invalid Cursor usage journal payload");
-}
 function indexTurnAgents(records: CursorUsageRecord[]): Map<string, string> {
 	const turns = new Map<string, string>();
 	for (const record of records) {
@@ -400,7 +152,7 @@ function foldOriginBilling(
 	const folds = new Map<string, BillingFold>();
 	for (const record of records) {
 		const agentId = turns.get(record.turnId);
-		if ((record.kind !== "billing" && record.kind !== "refresh") || !agentId) {
+		if ((record.kind !== "billing" && record.kind !== "refresh") || agentId === undefined || agentId.length === 0) {
 			continue;
 		}
 		folds.set(agentId, foldHistoryRecord(folds.get(agentId), record, { reconstructRuns }));
@@ -451,57 +203,74 @@ function emptyHistoryState(sessionId: string): HistoryValidationState {
 	};
 }
 
+function assertValidRawPartition(
+	start: Extract<CursorUsageRecord, { kind: "start" | "refresh" }>,
+	record: Extract<CursorUsageRecord, { kind: "raw" }>,
+): void {
+	if (!record.corrected) {
+		return;
+	}
+	const expected = record.reported.inputTokens - record.reported.cacheReadTokens - record.reported.cacheWriteTokens;
+	const corrected = record.corrected;
+	const expectedTotal =
+		expected + record.reported.cacheReadTokens + record.reported.cacheWriteTokens + record.reported.outputTokens;
+	const mismatchedPart = (["outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const).some(
+		(key) => corrected[key] !== record.reported[key],
+	);
+	if (
+		start.kind !== "start" ||
+		start.data.runtime !== "local" ||
+		corrected.inputTokens !== expected ||
+		corrected.totalTokens !== expectedTotal ||
+		mismatchedPart
+	) {
+		throw new Error("Cursor usage raw partition mismatch");
+	}
+}
+
+function resolveRecordStartAndTurn(
+	state: HistoryValidationState,
+	record: CursorUsageRecord,
+): Pick<HistoryRecordPlan, "turn" | "start"> {
+	if (record.kind === "start" || record.kind === "refresh") {
+		if (state.starts.has(record.turnId)) {
+			throw new Error("duplicate Cursor usage turn");
+		}
+		return {
+			start: record,
+			turn: {
+				turnId: record.turnId,
+				agentId: record.kind === "start" ? record.data.agentId : record.agentId,
+			},
+		};
+	}
+	const start = state.starts.get(record.turnId);
+	if (!start || JSON.stringify(start.origin) !== JSON.stringify(record.origin)) {
+		throw new Error("Cursor usage lineage mismatch");
+	}
+	if (record.kind === "raw") {
+		assertValidRawPartition(start, record);
+	}
+	return {};
+}
+
 function planHistoryRecord(state: HistoryValidationState, value: unknown): HistoryRecordPlan {
 	const record = validateRecord(value);
 	if (record.origin.sessionId !== state.sessionId || state.ids.has(record.id)) {
 		throw new Error("Cursor usage journal origin or identity mismatch");
 	}
-	let turn: HistoryRecordPlan["turn"];
-	let startRecord: HistoryRecordPlan["start"];
-	if (record.kind === "start" || record.kind === "refresh") {
-		if (state.starts.has(record.turnId)) {
-			throw new Error("duplicate Cursor usage turn");
-		}
-		startRecord = record;
-		turn = {
-			turnId: record.turnId,
-			agentId: record.kind === "start" ? record.data.agentId : record.agentId,
-		};
-	} else {
-		const start = state.starts.get(record.turnId);
-		if (!start || JSON.stringify(start.origin) !== JSON.stringify(record.origin)) {
-			throw new Error("Cursor usage lineage mismatch");
-		}
-		if (record.kind === "raw" && record.corrected) {
-			const expected = record.reported.inputTokens - record.reported.cacheReadTokens - record.reported.cacheWriteTokens;
-			if (
-				start.kind !== "start" ||
-				start.data.runtime !== "local" ||
-				record.corrected.inputTokens !== expected ||
-				record.corrected.totalTokens !==
-					expected +
-						record.reported.cacheReadTokens +
-						record.reported.cacheWriteTokens +
-						record.reported.outputTokens ||
-				(["outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const).some(
-					(key) => record.corrected?.[key] !== record.reported[key],
-				)
-			) {
-				throw new Error("Cursor usage raw partition mismatch");
-			}
-		}
-	}
+	const { turn, start } = resolveRecordStartAndTurn(state, record);
 	let fold: HistoryRecordPlan["fold"];
 	if (record.kind === "billing" || record.kind === "refresh") {
 		const agentId = turn ? turn.agentId : state.turns.get(record.turnId);
-		if (agentId) {
+		if (agentId !== undefined && agentId.length > 0) {
 			fold = { agentId, fold: foldHistoryRecord(state.folds.get(agentId), record, { reconstructRuns: true }) };
 		}
 	}
 	return {
 		record,
 		...(turn ? { turn } : {}),
-		...(startRecord ? { start: startRecord } : {}),
+		...(start ? { start } : {}),
 		...(fold ? { fold } : {}),
 	};
 }
@@ -614,14 +383,14 @@ function historyValidator(origin: CursorUsageOrigin): DurableFrameValidator<Hist
 
 function readOrigin(pi: CursorUsageApi, origin: CursorUsageOrigin): HistoryValidationState {
 	const path = journalPath(origin);
-	if (!path) {
+	if (path === undefined) {
 		return validateHistoryState(ephemeral.get(pi)?.get(origin.sessionId) ?? [], origin);
 	}
 	return readDurableFramesValidated(path, historyValidator(origin)).state;
 }
 function persist(pi: CursorUsageApi, record: CursorUsageRecord): void {
 	const path = journalPath(record.origin);
-	if (path) {
+	if (path !== undefined) {
 		appendDurableFrame(path, record, historyValidator(record.origin));
 	} else {
 		let sessions = ephemeral.get(pi);
@@ -643,7 +412,7 @@ function currentMatches(pi: CursorUsageApi, origin: CursorUsageOrigin): boolean 
 	const current = originOf(ctx);
 	return (
 		ownerKey(current) === ownerKey(origin) &&
-		(origin.anchorId
+		(origin.anchorId !== null
 			? ctx.sessionManager.getBranch().some((entry) => entry.id === origin.anchorId)
 			: current.anchorId === null)
 	);
@@ -665,7 +434,12 @@ function claimOrigin(pi: CursorUsageApi, captured: CursorUsageOrigin, turnId: st
 	if (ownerKey(origin) !== ownerKey(captured)) {
 		throw new Error("Cursor usage origin changed during claim");
 	}
-	if (origin.sessionFile && existsSync(origin.sessionFile) && !fsyncExistingRegularFile(origin.sessionFile)) {
+	if (
+		origin.sessionFile !== undefined &&
+		origin.sessionFile.length > 0 &&
+		existsSync(origin.sessionFile) &&
+		!fsyncExistingRegularFile(origin.sessionFile)
+	) {
 		throw new Error("Cursor usage origin claim was not durable");
 	}
 	return origin;
@@ -801,39 +575,39 @@ export function captureCursorUsageRecorder(pi: CursorUsageApi, ctx: ExtensionCon
 	};
 }
 
-/** Append chronology owns revisions. Wall clocks are display metadata, never reconciliation authority. */
-export function readCursorUsageView(pi: CursorUsageApi, ctx: ExtensionContext): CursorUsageView {
-	const origin = originOf(ctx);
-	const branch = ctx.sessionManager.getBranch();
-	const mirrors = branch.flatMap((entry) =>
-		entry.type === "custom" && entry.customType === CUSTOM_TYPE ? [validateRecord(entry.data)] : [],
-	);
-	const lineageGaps: string[] = [];
-	const readClaims = (entries: typeof branch, recordGap: boolean) =>
-		entries.flatMap((entry) => {
-			if (entry.type !== "custom" || entry.customType !== CLAIM_TYPE) {
-				return [];
+function readUsageOriginClaims(
+	entries: ReturnType<ExtensionContext["sessionManager"]["getBranch"]>,
+	lineageGaps: string[],
+	recordGap: boolean,
+) {
+	return entries.flatMap((entry) => {
+		if (entry.type !== "custom" || entry.customType !== CLAIM_TYPE) {
+			return [];
+		}
+		if (!Value.Check(ClaimSchema, entry.data)) {
+			throw new Error("invalid Cursor usage origin claim");
+		}
+		const { turnId, origin: rawOrigin } = entry.data;
+		if (rawOrigin.sessionFile !== undefined && !isAbsolute(rawOrigin.sessionFile)) {
+			if (recordGap) {
+				lineageGaps.push(
+					`Origin ${rawOrigin.sessionId}: skipped legacy usage claim with relative sessionFile; accounting may be incomplete.`,
+				);
 			}
-			if (!Value.Check(ClaimSchema, entry.data)) {
-				throw new Error("invalid Cursor usage origin claim");
-			}
-			const { turnId, origin: rawOrigin } = entry.data;
-			if (rawOrigin.sessionFile !== undefined && !isAbsolute(rawOrigin.sessionFile)) {
-				if (recordGap) {
-					lineageGaps.push(
-						`Origin ${rawOrigin.sessionId}: skipped legacy usage claim with relative sessionFile; accounting may be incomplete.`,
-					);
-				}
-				return [];
-			}
-			return [{ entryId: entry.id, turnId, origin: rawOrigin }];
-		});
-	const claims = readClaims(branch, true);
-	const sessionClaims = readClaims(ctx.sessionManager.getEntries(), false);
-	const origins = new Map<string, CursorUsageOrigin>();
-	for (const inherited of [...claims.map((claim) => claim.origin), ...mirrors.map((record) => record.origin), origin]) {
-		origins.set(storageKey(inherited), inherited);
-	}
+			return [];
+		}
+		return [{ entryId: entry.id, turnId, origin: rawOrigin }];
+	});
+}
+
+function loadUsageOriginGroups(
+	pi: CursorUsageApi,
+	origin: CursorUsageOrigin,
+	origins: Map<string, CursorUsageOrigin>,
+	mirrors: CursorUsageRecord[],
+	claims: ReturnType<typeof readUsageOriginClaims>,
+	lineageGaps: string[],
+) {
 	const groups = new Map<string, CursorUsageRecord[]>();
 	const incompleteGroups = new Set<string>();
 	const incompleteJournals: string[] = [];
@@ -841,7 +615,7 @@ export function readCursorUsageView(pi: CursorUsageApi, ctx: ExtensionContext): 
 		let records: CursorUsageRecord[];
 		try {
 			const path = journalPath(owner);
-			if (path) {
+			if (path !== undefined) {
 				const journal = readDurableFramesValidated(path, historyValidator(owner));
 				records = journal.state.records;
 				if (journal.incompleteTail) {
@@ -851,7 +625,7 @@ export function readCursorUsageView(pi: CursorUsageApi, ctx: ExtensionContext): 
 				records = readOrigin(pi, owner).records;
 			}
 			if (
-				!records.length &&
+				records.length === 0 &&
 				(mirrors.some((record) => storageKey(record.origin) === key) ||
 					claims.some((claim) => storageKey(claim.origin) === key))
 			) {
@@ -874,34 +648,90 @@ export function readCursorUsageView(pi: CursorUsageApi, ctx: ExtensionContext): 
 		}
 		groups.set(key, records);
 	}
-	const all = [...groups.values()].flat();
-	const claimedTurns = (items: typeof claims) =>
-		new Set(
-			items
-				.filter((claim) =>
-					all.some(
-						(record) =>
-							(record.kind === "start" || record.kind === "refresh") &&
-							record.turnId === claim.turnId &&
-							record.origin.anchorId === claim.entryId &&
-							ownerKey(record.origin) === ownerKey(claim.origin),
-					),
-				)
-				.map((claim) => claim.turnId),
-		);
-	const selected = claimedTurns(claims);
-	const knownClaims = claimedTurns(sessionClaims);
-	const records = all.filter((record) => selected.has(record.turnId));
-	const outsideBranch = all.filter((record) => !selected.has(record.turnId));
-	const otherBranchRecords = outsideBranch.filter((record) => knownClaims.has(record.turnId));
-	const unclaimedRecords = outsideBranch.filter(
-		(record) => !knownClaims.has(record.turnId) && storageKey(record.origin) === storageKey(origin),
+	return { groups, incompleteGroups, incompleteJournals };
+}
+
+function resolveUsageAgentSource(record: CursorUsageRecord): { agentId: string; teamId?: number } | undefined {
+	if (record.kind === "start") {
+		return record.data;
+	}
+	return record.kind === "refresh" ? record : undefined;
+}
+
+function populateAgentBillingView(
+	agent: CursorUsageAgentView,
+	all: CursorUsageRecord[],
+	selected: Set<string>,
+	turnAgents: Map<string, string>,
+	originBilling: Array<{ incompleteHistory: boolean; folds: Map<string, BillingFold> }>,
+): void {
+	const agentRecords = all.filter((record) => turnAgents.get(record.turnId) === agent.agentId);
+	agent.sharedAcrossBranches =
+		agentRecords.some((record) => !selected.has(record.turnId)) ||
+		new Set(agentRecords.map((record) => ownerKey(record.origin))).size > 1;
+	agent.unknownHistory = !agentRecords.some((record) => record.kind === "start" && record.data.newlyCreated);
+	for (const { incompleteHistory, folds } of originBilling) {
+		const fold = folds.get(agent.agentId);
+		if (fold) {
+			agent.observationsByOrigin.push({ ...fold, incompleteHistory });
+		}
+	}
+	if (agent.observationsByOrigin.length > 1) {
+		agent.billingStatus = "ambiguous-shared-lineage";
+		return;
+	}
+	const observation = agent.observationsByOrigin[0];
+	if (!observation) {
+		return;
+	}
+	agent.lastAttempt = observation.lastAttempt;
+	agent.latestAggregate = observation.latestAggregate;
+	agent.wholeAgent = observation.wholeAgent;
+	agent.billingStatus = observation.lastAttempt.status;
+	if (!agent.wholeAgent || observation.incompleteHistory) {
+		return;
+	}
+	const remainder = { ...agent.wholeAgent.usage };
+	for (const row of agent.wholeAgent.runs) {
+		for (const key of tokenKeys) {
+			remainder[key] -= row.usage[key];
+		}
+	}
+	agent.aggregateOnly = remainder;
+	agent.costReconciliation = "not-reported";
+	const runCosts = agent.wholeAgent.runs.map((row) => row.cost);
+	if (agent.wholeAgent.cost && runCosts.every((cost) => cost !== undefined)) {
+		const cost = {
+			rawCostCents: agent.wholeAgent.cost.rawCostCents - runCosts.reduce((sum, row) => sum + row.rawCostCents, 0),
+			chargedCents: agent.wholeAgent.cost.chargedCents - runCosts.reduce((sum, row) => sum + row.chargedCents, 0),
+		};
+		if (cost.rawCostCents >= 0 && cost.chargedCents >= 0) {
+			agent.aggregateOnlyCost = cost;
+			agent.costReconciliation = "observed";
+		} else {
+			agent.costReconciliation = "inconsistent";
+		}
+	}
+}
+
+function collectClaimedTurnIds(items: ReturnType<typeof readUsageOriginClaims>, all: CursorUsageRecord[]): Set<string> {
+	return new Set(
+		items
+			.filter((claim) =>
+				all.some(
+					(record) =>
+						(record.kind === "start" || record.kind === "refresh") &&
+						record.turnId === claim.turnId &&
+						record.origin.anchorId === claim.entryId &&
+						ownerKey(record.origin) === ownerKey(claim.origin),
+				),
+			)
+			.map((claim) => claim.turnId),
 	);
-	const inheritedUnclaimedRecords = outsideBranch.filter(
-		(record) => !knownClaims.has(record.turnId) && storageKey(record.origin) !== storageKey(origin),
-	);
+}
+
+function summarizeViewRecords(records: CursorUsageRecord[]) {
 	const agents = new Map<string, CursorUsageAgentView>();
-	const turnAgents = indexTurnAgents(all);
 	const correctedRawTotal = zero();
 	for (const record of records) {
 		if (record.kind === "raw" && record.corrected) {
@@ -912,7 +742,7 @@ export function readCursorUsageView(pi: CursorUsageApi, ctx: ExtensionContext): 
 				}
 			}
 		}
-		const source = record.kind === "start" ? record.data : record.kind === "refresh" ? record : undefined;
+		const source = resolveUsageAgentSource(record);
 		if (source && !agents.has(source.agentId)) {
 			agents.set(source.agentId, {
 				agentId: source.agentId,
@@ -924,65 +754,59 @@ export function readCursorUsageView(pi: CursorUsageApi, ctx: ExtensionContext): 
 			});
 		}
 	}
+	return { agents, correctedRawTotal };
+}
+
+/** Append chronology owns revisions. Wall clocks are display metadata, never reconciliation authority. */
+export function readCursorUsageView(pi: CursorUsageApi, ctx: ExtensionContext): CursorUsageView {
+	const origin = originOf(ctx);
+	const branch = ctx.sessionManager.getBranch();
+	const mirrors = branch.flatMap((entry) =>
+		entry.type === "custom" && entry.customType === CUSTOM_TYPE ? [validateRecord(entry.data)] : [],
+	);
+	const lineageGaps: string[] = [];
+	const claims = readUsageOriginClaims(branch, lineageGaps, true);
+	const sessionClaims = readUsageOriginClaims(ctx.sessionManager.getEntries(), lineageGaps, false);
+	const origins = new Map<string, CursorUsageOrigin>();
+	for (const inherited of [...claims.map((claim) => claim.origin), ...mirrors.map((record) => record.origin), origin]) {
+		origins.set(storageKey(inherited), inherited);
+	}
+	const { groups, incompleteGroups, incompleteJournals } = loadUsageOriginGroups(
+		pi,
+		origin,
+		origins,
+		mirrors,
+		claims,
+		lineageGaps,
+	);
+	const all = [...groups.values()].flat();
+	const selected = collectClaimedTurnIds(claims, all);
+	const knownClaims = collectClaimedTurnIds(sessionClaims, all);
+	const records = all.filter((record) => selected.has(record.turnId));
+	const outsideBranch = all.filter((record) => !selected.has(record.turnId));
+	const otherBranchRecords = outsideBranch.filter((record) => knownClaims.has(record.turnId));
+	const unclaimedRecords = outsideBranch.filter(
+		(record) => !knownClaims.has(record.turnId) && storageKey(record.origin) === storageKey(origin),
+	);
+	const inheritedUnclaimedRecords = outsideBranch.filter(
+		(record) => !knownClaims.has(record.turnId) && storageKey(record.origin) !== storageKey(origin),
+	);
+	const turnAgents = indexTurnAgents(all);
+	const { agents, correctedRawTotal } = summarizeViewRecords(records);
 	const originBilling = [...groups].map(([key, group]) => {
 		const incompleteHistory = incompleteGroups.has(key);
 		return { incompleteHistory, folds: foldOriginBilling(group, { reconstructRuns: !incompleteHistory }) };
 	});
 	for (const agent of agents.values()) {
-		const agentRecords = all.filter((record) => turnAgents.get(record.turnId) === agent.agentId);
-		agent.sharedAcrossBranches =
-			agentRecords.some((record) => !selected.has(record.turnId)) ||
-			new Set(agentRecords.map((record) => ownerKey(record.origin))).size > 1;
-		agent.unknownHistory = !agentRecords.some((record) => record.kind === "start" && record.data.newlyCreated);
-		for (const { incompleteHistory, folds } of originBilling) {
-			const fold = folds.get(agent.agentId);
-			if (fold) {
-				agent.observationsByOrigin.push({ ...fold, incompleteHistory });
-			}
-		}
-		if (agent.observationsByOrigin.length > 1) {
-			agent.billingStatus = "ambiguous-shared-lineage";
-			continue;
-		}
-		const observation = agent.observationsByOrigin[0];
-		if (!observation) {
-			continue;
-		}
-		agent.lastAttempt = observation.lastAttempt;
-		agent.latestAggregate = observation.latestAggregate;
-		agent.wholeAgent = observation.wholeAgent;
-		agent.billingStatus = observation.lastAttempt.status;
-		if (!agent.wholeAgent || observation.incompleteHistory) {
-			continue;
-		}
-		const remainder = { ...agent.wholeAgent.usage };
-		for (const row of agent.wholeAgent.runs) {
-			for (const key of tokenKeys) {
-				remainder[key] -= row.usage[key];
-			}
-		}
-		agent.aggregateOnly = remainder;
-		agent.costReconciliation = "not-reported";
-		const runCosts = agent.wholeAgent.runs.map((row) => row.cost);
-		if (agent.wholeAgent.cost && runCosts.every((cost) => cost !== undefined)) {
-			const cost = {
-				rawCostCents: agent.wholeAgent.cost.rawCostCents - runCosts.reduce((sum, row) => sum + row.rawCostCents, 0),
-				chargedCents: agent.wholeAgent.cost.chargedCents - runCosts.reduce((sum, row) => sum + row.chargedCents, 0),
-			};
-			if (cost.rawCostCents >= 0 && cost.chargedCents >= 0) {
-				agent.aggregateOnlyCost = cost;
-				agent.costReconciliation = "observed";
-			} else {
-				agent.costReconciliation = "inconsistent";
-			}
-		}
+		populateAgentBillingView(agent, all, selected, turnAgents, originBilling);
 	}
+	const hasFailures = failures.get(pi)?.has(ownerKey(origin)) === true;
+	const incomplete = hasFailures || lineageGaps.length > 0 || incompleteJournals.length > 0;
 	return {
 		version: 1,
-		durability: origin.sessionFile ? "durable" : "ephemeral",
+		durability: origin.sessionFile !== undefined && origin.sessionFile.length > 0 ? "durable" : "ephemeral",
 		origin,
-		persistenceStatus:
-			failures.get(pi)?.has(ownerKey(origin)) || lineageGaps.length || incompleteJournals.length ? "incomplete" : "ok",
+		persistenceStatus: incomplete ? "incomplete" : "ok",
 		lineageGaps,
 		incompleteJournals,
 		journalLimit: JOURNAL_LIMIT,

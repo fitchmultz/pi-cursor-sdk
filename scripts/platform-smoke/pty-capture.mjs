@@ -20,6 +20,11 @@ const ROWS = 45;
  *
  * Uses node-pty if available, otherwise falls back to plain child_process.
  */
+/**
+ * @param {string} dir
+ * @param {string[]} command
+ * @param {{cwd?:string,env?:NodeJS.ProcessEnv}} [opts]
+ */
 export async function capturePTY(dir, command, opts = {}) {
 	mkdirSync(dir, { recursive: true });
 
@@ -29,15 +34,18 @@ export async function capturePTY(dir, command, opts = {}) {
 
 	let ansiBuffer = "";
 
+	/** @param {unknown} event */
 	function appendEvent(event) {
 		appendFileSync(eventsPath, JSON.stringify(event) + "\n");
 	}
+	/** @param {string | Buffer} data */
 	function appendOutput(data) {
 		const text = typeof data === "string" ? data : data.toString();
 		ansiBuffer += text;
 	}
 
 	// Try node-pty first
+	/** @type {typeof import("node-pty")|undefined} */
 	let pty;
 	try {
 		const ptyModule = await import("node-pty");
@@ -63,6 +71,7 @@ export async function capturePTY(dir, command, opts = {}) {
 			appendEvent({ type: "output", time: Date.now() - startTime, bytes: data.length });
 		});
 
+		/** @type {{code:number,signal:number|undefined}} */
 		const { code, signal } = await new Promise((resolvePromise) => {
 			ptyProcess.onExit((e) => {
 				appendEvent({ type: "exit", time: Date.now() - startTime, code: e.exitCode, signal: e.signal });
@@ -73,40 +82,44 @@ export async function capturePTY(dir, command, opts = {}) {
 		writeFileSync(ansiPath, ansiBuffer);
 		writeFileSync(txtPath, stripVTControlCharacters(ansiBuffer));
 
-		return { code: code ?? (signal ? 1 : 0), signal, ansiPath, txtPath, eventsPath };
-	} else {
-		// Fallback: plain child_process
-		const child = spawn(command[0], command.slice(1), {
-			stdio: ["pipe", "pipe", "pipe"],
-			cwd: opts.cwd ?? process.cwd(),
-			env: { ...process.env, ...opts.env, COLUMNS: String(COLS), LINES: String(ROWS) },
-		});
-
-		child.stdout.on("data", (d) => {
-			appendOutput(d.toString());
-			appendEvent({ type: "output", time: Date.now() - startTime, bytes: d.length });
-		});
-		child.stderr.on("data", (d) => {
-			appendOutput(d.toString());
-			appendEvent({ type: "stderr", time: Date.now() - startTime, bytes: d.length });
-		});
-
-		const { code, signal } = await new Promise((resolvePromise) => {
-			child.on("close", (c, s) => {
-				appendEvent({ type: "exit", time: Date.now() - startTime, code: c, signal: s });
-				resolvePromise({ code: c, signal: s });
-			});
-			child.on("error", (err) => {
-				appendEvent({ type: "error", time: Date.now() - startTime, error: err.message });
-				resolvePromise({ code: 1, signal: null });
-			});
-		});
-
-		writeFileSync(ansiPath, ansiBuffer);
-		writeFileSync(txtPath, stripVTControlCharacters(ansiBuffer));
-
-		return { code: code ?? (signal ? 1 : 0), signal, ansiPath, txtPath, eventsPath };
+		return { code, signal, ansiPath, txtPath, eventsPath };
 	}
+	// Fallback: plain child_process
+	const executable = command[0];
+	if (executable === undefined) {
+		throw new Error("Missing command");
+	}
+	const child = spawn(executable, command.slice(1), {
+		stdio: ["pipe", "pipe", "pipe"],
+		cwd: opts.cwd ?? process.cwd(),
+		env: { ...process.env, ...opts.env, COLUMNS: String(COLS), LINES: String(ROWS) },
+	});
+
+	child.stdout.on("data", (/** @type {Buffer} */ d) => {
+		appendOutput(d.toString());
+		appendEvent({ type: "output", time: Date.now() - startTime, bytes: d.length });
+	});
+	child.stderr.on("data", (/** @type {Buffer} */ d) => {
+		appendOutput(d.toString());
+		appendEvent({ type: "stderr", time: Date.now() - startTime, bytes: d.length });
+	});
+
+	/** @type {{code:number|null,signal:NodeJS.Signals|null}} */
+	const { code, signal } = await new Promise((resolvePromise) => {
+		child.on("close", (c, s) => {
+			appendEvent({ type: "exit", time: Date.now() - startTime, code: c, signal: s });
+			resolvePromise({ code: c, signal: s });
+		});
+		child.on("error", (err) => {
+			appendEvent({ type: "error", time: Date.now() - startTime, error: err.message });
+			resolvePromise({ code: 1, signal: null });
+		});
+	});
+
+	writeFileSync(ansiPath, ansiBuffer);
+	writeFileSync(txtPath, stripVTControlCharacters(ansiBuffer));
+
+	return { code: code ?? (signal === null ? 0 : 1), signal, ansiPath, txtPath, eventsPath };
 }
 
 /** Self-test: can we create a simple PTY? */

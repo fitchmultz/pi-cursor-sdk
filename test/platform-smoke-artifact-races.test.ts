@@ -4,13 +4,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { buildPlatformArtifactBundle, MAX_BUNDLE_FILE_BYTES } from "../scripts/platform-smoke/artifacts.mjs";
 import { run } from "./helpers/smoke-command.js";
-
-const artifactsModule = "../scripts/platform-smoke/artifacts.mjs";
 
 describe("platform smoke artifact races", () => {
 	it("fails closed when a regular file changes in place without changing identity or size", async () => {
-		const { buildPlatformArtifactBundle, MAX_BUNDLE_FILE_BYTES } = await import(artifactsModule);
 		const root = mkdtempSync(join(tmpdir(), "platform-same-size-race-"));
 		const path = join(root, "evidence.txt");
 		writeFileSync(path, Buffer.alloc(MAX_BUNDLE_FILE_BYTES, 65));
@@ -49,8 +47,13 @@ while (true) {
 			let detected = false;
 			for (let attempt = 0; attempt < 30 && !detected; attempt++) {
 				const bundle = buildPlatformArtifactBundle(root, "evidence");
-				if (bundle.files[0]?.path === "evidence/bundle-limit-exceeded.json") {
-					const reasons = JSON.parse(Buffer.from(bundle.files[0].contentBase64, "base64").toString("utf8")).reasons;
+				const firstFile = bundle.files[0];
+				if (firstFile?.path === "evidence/bundle-limit-exceeded.json") {
+					const parsed: unknown = JSON.parse(Buffer.from(firstFile.contentBase64, "base64").toString("utf8"));
+					const reasons =
+						typeof parsed === "object" && parsed !== null && "reasons" in parsed && Array.isArray(parsed.reasons)
+							? parsed.reasons
+							: [];
 					detected = reasons.includes("file-changed");
 				}
 			}
@@ -58,7 +61,11 @@ while (true) {
 		} finally {
 			if (writer.exitCode === null) {
 				writer.kill();
-				await new Promise((resolveExit) => writer.once("exit", resolveExit));
+				await new Promise<void>((resolveExit) => {
+					writer.once("exit", () => {
+						resolveExit();
+					});
+				});
 			}
 			rmSync(root, { recursive: true, force: true });
 		}
@@ -126,15 +133,17 @@ while (Date.now() < end) {
 				{ stdio: ["ignore", "pipe", "pipe"] },
 			);
 			toggler = runningToggler;
+			const togglerStdout = runningToggler.stdout;
 			await new Promise<void>((resolveReady, reject) => {
 				const timer = setTimeout(() => reject(new Error("symlink toggler did not start")), 2_000);
-				runningToggler.stdout!.once("data", () => {
+				togglerStdout.once("data", () => {
 					clearTimeout(timer);
 					resolveReady();
 				});
 				runningToggler.once("error", reject);
 			});
 			let successfulReads = 0;
+			const successfulPayloads: string[] = [];
 			for (let index = 0; index < 30; index++) {
 				const result = run(
 					process.execPath,
@@ -146,15 +155,28 @@ while (Date.now() < end) {
 				expect(result.stdout + result.stderr).not.toContain(Buffer.from(sentinel).toString("base64"));
 				if (result.status === 0) {
 					successfulReads += 1;
-					const payload = JSON.parse(result.stdout.slice(result.stdout.indexOf("=") + 1));
-					expect(Buffer.from(payload.contentBase64, "base64").toString()).toBe("safe-bundle");
+					const payload: unknown = JSON.parse(result.stdout.slice(result.stdout.indexOf("=") + 1));
+					const contentBase64 =
+						typeof payload === "object" &&
+						payload !== null &&
+						"contentBase64" in payload &&
+						typeof payload.contentBase64 === "string"
+							? payload.contentBase64
+							: "";
+					successfulPayloads.push(Buffer.from(contentBase64, "base64").toString());
 				}
 			}
 			expect(successfulReads).toBeGreaterThan(0);
+			expect(successfulPayloads).toEqual(Array.from({ length: successfulReads }, () => "safe-bundle"));
 		} finally {
-			if (toggler?.exitCode === null) {
-				toggler.kill();
-				await new Promise((resolveExit) => toggler!.once("exit", resolveExit));
+			const activeToggler = toggler;
+			if (activeToggler && activeToggler.exitCode === null) {
+				activeToggler.kill();
+				await new Promise<void>((resolveExit) => {
+					activeToggler.once("exit", () => {
+						resolveExit();
+					});
+				});
 			}
 			rmSync(root, { recursive: true, force: true });
 			rmSync(outside, { recursive: true, force: true });

@@ -46,7 +46,7 @@ const CURSOR_THROTTLE_PATTERN = /too many requests|rate.?limit|throttl|retry.?af
  */
 function normalizeCursorOverflowErrorMessage(errorMessage: string | undefined): string | undefined {
 	const message = errorMessage?.trim();
-	if (!message) {
+	if (message === undefined || message.length === 0) {
 		return undefined;
 	}
 	// Idempotent: never double-prefix an already-normalized message.
@@ -62,7 +62,9 @@ function normalizeCursorOverflowErrorMessage(errorMessage: string | undefined): 
 	return undefined;
 }
 
-export type CursorOverflowExtensionApi = Pick<ExtensionAPI, "on">;
+export interface CursorOverflowExtensionApi {
+	on: ExtensionAPI["on"];
+}
 
 /**
  * Register a `message_end` handler that rewrites Cursor context-overflow
@@ -75,15 +77,15 @@ export function registerCursorOverflowNormalization(pi: CursorOverflowExtensionA
 	pi.on("message_end", (event, ctx) => {
 		const message = event.message;
 		if (message.role !== "assistant") {
-			return undefined;
+			return;
 		}
 		const isCursorProvider = message.provider === CURSOR_PROVIDER || ctx.model?.provider === CURSOR_PROVIDER;
 		if (!isCursorProvider || message.stopReason !== "error") {
-			return undefined;
+			return;
 		}
 		const rewritten = normalizeCursorOverflowErrorMessage(message.errorMessage);
-		if (!rewritten) {
-			return undefined;
+		if (rewritten === undefined || rewritten.length === 0) {
+			return;
 		}
 		return { message: { ...message, errorMessage: rewritten } };
 	});

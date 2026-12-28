@@ -1,19 +1,29 @@
+import { asMockSdkAgent } from "./helpers/sdk-fixtures.js";
 import { scheduler } from "node:timers/promises";
 import type { SDKAgent } from "@cursor/sdk";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import { makeAssistantMessage, makeContext, makeModel } from "./helpers/pi-harness.js";
 import { assert, afterEach, describe, expect, it, vi } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { Type } from "typebox";
-import { createBridgePiHarness, createTestToolInfo, getCursorPiBridgeMcpUrl } from "./helpers/pi-harness.js";
-import { __testUtils as bridgeTestUtils, type CursorPiBridgeToolRequest } from "../src/cursor-pi-tool-bridge.js";
+import {
+	makeAssistantMessage,
+	makeContext,
+	makeModel,
+	createBridgePiHarness,
+	createTestToolInfo,
+	getCursorPiBridgeMcpUrl,
+} from "./helpers/pi-harness.js";
+import {
+	__testUtils as bridgeTestUtils,
+	type CursorPiBridgeToolRequest,
+	type CursorPiToolBridgeRun,
+} from "../src/cursor-pi-tool-bridge.js";
 import {
 	CursorLiveRunAbortError,
 	createCursorLiveRunCoordinator,
 	hasTrailingUserMessagesAfterToolResults,
 	type CursorLiveRun,
 } from "../src/cursor-live-run-coordinator.js";
-import type { CursorPiToolBridgeRun } from "../src/cursor-pi-tool-bridge.js";
 import {
 	cursorLiveRuns,
 	drainCursorLiveRunTurn,
@@ -23,23 +33,17 @@ import {
 } from "../src/cursor-provider-live-run-drain.js";
 import { __testUtils as cursorSdkProcessGuardTestUtils } from "../src/cursor-sdk-process-error-guard.js";
 
-const emitProcessEvent = (event: string | symbol, ...args: unknown[]): boolean =>
-	(process.emit as (event: string | symbol, ...args: unknown[]) => boolean).call(process, event, ...args);
-
 function makeAgent(agentId = "agent-1"): SDKAgent {
-	return { agentId } as SDKAgent;
+	return asMockSdkAgent({ agentId });
 }
 
 function makeCursorSdkAbortConnectError(): Error & { rawMessage: string; code: number; cause: DOMException } {
-	const error = new Error("[canceled] This operation was aborted") as Error & {
-		rawMessage: string;
-		code: number;
-		cause: DOMException;
-	};
-	error.name = "ConnectError";
-	error.rawMessage = "This operation was aborted";
-	error.code = 1;
-	error.cause = new DOMException("This operation was aborted", "AbortError");
+	const error = Object.assign(new Error("[canceled] This operation was aborted"), {
+		name: "ConnectError",
+		rawMessage: "This operation was aborted",
+		code: 1,
+		cause: new DOMException("This operation was aborted", "AbortError"),
+	});
 	// Synthetic canceled input; vendored frames are from the retained SDK 1.0.35 offline capture.
 	error.stack =
 		"ConnectError: [canceled] This operation was aborted\n" +
@@ -55,23 +59,27 @@ function makeBridgeRun(id: string, pendingPiToolCallIds: string[] = []): CursorP
 		id,
 		enabled: true,
 		snapshot: { tools: [], mcpToolNameToPiToolName: new Map(), piToolNameToMcpToolName: new Map() },
-		takeQueuedToolRequests: vi.fn(() => []),
-		resolveToolResults: vi.fn().mockResolvedValue(undefined),
-		resolveToolResultsFromContext: vi.fn().mockResolvedValue(undefined),
+		takeQueuedToolRequests: vi.fn<CursorPiToolBridgeRun["takeQueuedToolRequests"]>(() => []),
+		resolveToolResults: vi.fn<CursorPiToolBridgeRun["resolveToolResults"]>().mockResolvedValue(undefined),
+		resolveToolResultsFromContext: vi
+			.fn<CursorPiToolBridgeRun["resolveToolResultsFromContext"]>()
+			.mockResolvedValue(undefined),
 		hasPendingToolCalls: () => pending.size > 0,
 		onPendingToolCallsChanged: () => () => {},
-		hasPendingPiToolCallId: vi.fn((piToolCallId: string) => pending.has(piToolCallId)),
-		isBridgeMcpToolCall: vi.fn(() => false),
-		setOnToolRequest: vi.fn(),
-		setDebugRecorder: vi.fn(),
-		cancel: vi.fn(),
-		dispose: vi.fn().mockResolvedValue(undefined),
+		hasPendingPiToolCallId: vi.fn<CursorPiToolBridgeRun["hasPendingPiToolCallId"]>((piToolCallId: string) =>
+			pending.has(piToolCallId),
+		),
+		isBridgeMcpToolCall: vi.fn<CursorPiToolBridgeRun["isBridgeMcpToolCall"]>(() => false),
+		setOnToolRequest: vi.fn<CursorPiToolBridgeRun["setOnToolRequest"]>(),
+		setDebugRecorder: vi.fn<CursorPiToolBridgeRun["setDebugRecorder"]>(),
+		cancel: vi.fn<CursorPiToolBridgeRun["cancel"]>(),
+		dispose: vi.fn<CursorPiToolBridgeRun["dispose"]>().mockResolvedValue(undefined),
 	};
 }
 
 function makeCoordinator(options: { scopeKey?: string; idleDisposeMs?: number } = {}) {
-	const deleteNativeToolDisplay = vi.fn();
-	const abandonSessionAgent = vi.fn().mockResolvedValue(undefined);
+	const deleteNativeToolDisplay = vi.fn<(id: string) => void>();
+	const abandonSessionAgent = vi.fn<(scopeKey: string | undefined) => Promise<void>>().mockResolvedValue(undefined);
 	const coordinator = createCursorLiveRunCoordinator({
 		getScopeKey: () => options.scopeKey ?? "scope-1",
 		getIdleDisposeMs: () => options.idleDisposeMs ?? 10,
@@ -119,7 +127,7 @@ describe("cursor live run coordinator", () => {
 		vi.unstubAllEnvs();
 		vi.useRealTimers();
 		vi.restoreAllMocks();
-		expect(cursorLiveRuns.count()).toBe(0);
+		assert.strictEqual(cursorLiveRuns.count(), 0);
 	});
 
 	it.each([
@@ -148,7 +156,7 @@ describe("cursor live run coordinator", () => {
 		resetCursorNativeReplayIdleDisposeMs();
 		vi.useFakeTimers();
 		const run = startRun(cursorLiveRuns, { scopeKey: "env-window" });
-		const cancel = vi.fn().mockResolvedValue(undefined);
+		const cancel = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 		cursorLiveRuns.attachSdkRun(run, { cancel });
 		cursorLiveRuns.requestIdleDispose(run);
 		await vi.advanceTimersByTimeAsync(expected - 1);
@@ -313,12 +321,12 @@ describe("cursor live run coordinator", () => {
 		const run = startRun(coordinator);
 		const order: string[] = [];
 		let releaseFirst: () => void = () => {};
-		const entered = Promise.withResolvers<void>();
+		const entered = Promise.withResolvers<undefined>();
 		const abortQueued = new AbortController();
 
 		const firstLease = coordinator.withRunLease(run, undefined, async () => {
 			order.push("first-enter");
-			entered.resolve();
+			entered.resolve(undefined);
 			await new Promise<void>((resolve) => {
 				releaseFirst = resolve;
 			});
@@ -344,10 +352,10 @@ describe("cursor live run coordinator", () => {
 
 	it("gives callers queued behind a releasing holder an explicit released result while pre-send still continues", async () => {
 		const run = startRun(cursorLiveRuns, { id: "released-while-queued", scopeKey: "released-while-queued" });
-		const holderEntered = Promise.withResolvers<void>();
-		const holderExit = Promise.withResolvers<void>();
+		const holderEntered = Promise.withResolvers<undefined>();
+		const holderExit = Promise.withResolvers<undefined>();
 		const holder = cursorLiveRuns.withRunLease(run, undefined, async () => {
-			holderEntered.resolve();
+			holderEntered.resolve(undefined);
 			await holderExit.promise;
 			// A drain releases its run before its lease ends.
 			await cursorLiveRuns.release(run);
@@ -360,17 +368,15 @@ describe("cursor live run coordinator", () => {
 		});
 		const stream = createAssistantMessageEventStream();
 		const push = vi.spyOn(stream, "push");
-		const preSend = drainExistingCursorLiveRunBeforeSend(
+		const preSend = drainExistingCursorLiveRunBeforeSend({
 			stream,
-			makeAssistantMessage(""),
-			makeModel(),
-			makeContext(),
-			undefined,
-			undefined,
-			"released-while-queued",
-		);
+			partial: makeAssistantMessage(""),
+			model: makeModel(),
+			context: makeContext(),
+			scopeKey: "released-while-queued",
+		});
 
-		holderExit.resolve();
+		holderExit.resolve(undefined);
 		await Promise.all([holder, queued, preSend]);
 
 		expect(queuedBodies).toEqual([]);
@@ -383,12 +389,12 @@ describe("cursor live run coordinator", () => {
 	it.each(["revert", "abort"])("waits for a late steer acknowledgement after SDK completion: %s", async (action) => {
 		const bridgeRun = makeBridgeRun("bridge", ["call"]);
 		const run = startRun(cursorLiveRuns, { bridgeRun, scopeKey: "late-steer" });
-		const started = Promise.withResolvers<void>();
+		const started = Promise.withResolvers<undefined>();
 		const ack = Promise.withResolvers<"revert_to_followup">();
 		cursorLiveRuns.attachSdkRun(run, {
-			cancel: vi.fn().mockResolvedValue(undefined),
+			cancel: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 			steer: () => {
-				started.resolve();
+				started.resolve(undefined);
 				return ack.promise;
 			},
 		});
@@ -402,37 +408,37 @@ describe("cursor live run coordinator", () => {
 		const controller = new AbortController();
 		const stream = createAssistantMessageEventStream();
 		const push = vi.spyOn(stream, "push");
-		const drain = drainExistingCursorLiveRunBeforeSend(
+		const drain = drainExistingCursorLiveRunBeforeSend({
 			stream,
-			makeAssistantMessage(""),
-			makeModel(),
+			partial: makeAssistantMessage(""),
+			model: makeModel(),
 			context,
-			controller.signal,
-			undefined,
-			run.sessionAgentScopeKey,
-			undefined,
-			{},
-			{ purpose: "normal", background: { index, toolCallId: "call", persistedLength: index + 1 } },
-		);
+			signal: controller.signal,
+			scopeKey: run.sessionAgentScopeKey,
+			request: { purpose: "normal", background: { index, toolCallId: "call", persistedLength: index + 1 } },
+		});
 		await started.promise;
 		cursorLiveRuns.settle(run, { kind: "finished", finalText: "" });
 		await scheduler.yield();
 		expect(push).not.toHaveBeenCalledWith(expect.objectContaining({ type: "done" }));
 		if (action === "abort") {
 			controller.abort();
-			await expect(drain).rejects.toBeInstanceOf(CursorLiveRunAbortError);
 		} else {
 			ack.resolve("revert_to_followup");
-			await expect(drain).resolves.toMatchObject({ messages: [overlay] });
 		}
+		const [outcome] = await Promise.allSettled([drain]);
+		const reason: unknown = expect.any(CursorLiveRunAbortError);
+		const aborted = { status: "rejected", reason };
+		const reverted = { status: "fulfilled", value: { messages: [overlay] } };
+		expect(outcome).toMatchObject(action === "abort" ? aborted : reverted);
 		expect(run.resources.kind).toBe("released");
 	});
 
 	it("does not steer a run released during bridge result delivery", async () => {
 		const bridgeRun = makeBridgeRun("bridge", ["call"]);
 		const run = startRun(cursorLiveRuns, { bridgeRun, scopeKey: "released-during-delivery" });
-		const steer = vi.fn().mockResolvedValue("complete_delivered");
-		cursorLiveRuns.attachSdkRun(run, { cancel: vi.fn().mockResolvedValue(undefined), steer });
+		const steer = vi.fn<(text: string) => Promise<"complete_delivered">>().mockResolvedValue("complete_delivered");
+		cursorLiveRuns.attachSdkRun(run, { cancel: vi.fn<() => Promise<void>>().mockResolvedValue(undefined), steer });
 		vi.mocked(bridgeRun.resolveToolResults).mockImplementationOnce(() => cursorLiveRuns.release(run));
 		const context = makeContext();
 		const index = context.messages.length;
@@ -440,21 +446,17 @@ describe("cursor live run coordinator", () => {
 			{ role: "toolResult", toolCallId: "call", toolName: "read", content: [], isError: false, timestamp: 2 },
 			{ role: "user", content: "overlay", timestamp: 3 },
 		);
-		const result = await drainExistingCursorLiveRunBeforeSend(
-			createAssistantMessageEventStream(),
-			makeAssistantMessage(""),
-			makeModel(),
+		const result = await drainExistingCursorLiveRunBeforeSend({
+			stream: createAssistantMessageEventStream(),
+			partial: makeAssistantMessage(""),
+			model: makeModel(),
 			context,
-			undefined,
-			undefined,
-			run.sessionAgentScopeKey,
-			undefined,
-			{},
-			{
+			scopeKey: run.sessionAgentScopeKey,
+			request: {
 				purpose: "normal",
 				background: { index, toolCallId: "call", persistedLength: index + 1 },
 			},
-		);
+		});
 		expect(result).toBe("continueSend");
 		expect(bridgeRun.resolveToolResults).toHaveBeenCalledWith([context.messages[index]]);
 		expect(steer).not.toHaveBeenCalled();
@@ -464,17 +466,17 @@ describe("cursor live run coordinator", () => {
 		vi.useFakeTimers();
 		const { coordinator, abandonSessionAgent } = makeCoordinator({ idleDisposeMs: 5 });
 		const run = startRun(coordinator);
-		const sdkCancel = vi.fn().mockResolvedValue(undefined);
+		const sdkCancel = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 		coordinator.attachSdkRun(run, { cancel: sdkCancel });
 		let releaseLease: () => void = () => {};
-		const leaseWaiting = Promise.withResolvers<void>();
+		const leaseWaiting = Promise.withResolvers<undefined>();
 
 		const lease = coordinator.withRunLease(run, undefined, async () => {
 			coordinator.requestIdleDispose(run);
 			await vi.advanceTimersByTimeAsync(20);
 			expect(coordinator.count()).toBe(1);
 			expect(sdkCancel).not.toHaveBeenCalled();
-			leaseWaiting.resolve();
+			leaseWaiting.resolve(undefined);
 			await new Promise<void>((resolve) => {
 				releaseLease = resolve;
 			});
@@ -497,7 +499,7 @@ describe("cursor live run coordinator", () => {
 			vi.useFakeTimers();
 			const { coordinator, abandonSessionAgent } = makeCoordinator({ idleDisposeMs: 300_000 });
 			const run = startRun(coordinator);
-			const cancel = vi.fn().mockResolvedValue(undefined);
+			const cancel = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 			coordinator.attachSdkRun(run, { cancel });
 			try {
 				coordinator.requestIdleDispose(run);
@@ -529,7 +531,7 @@ describe("cursor live run coordinator", () => {
 			const coordinator = cursorLiveRuns;
 			let pending = 2;
 			let notify = () => {};
-			const unsubscribe = vi.fn();
+			const unsubscribe = vi.fn<() => void>();
 			const bridge = makeBridgeRun("owned-question");
 			bridge.hasPendingToolCalls = () => pending > 0;
 			bridge.onPendingToolCallsChanged = (listener) => {
@@ -543,7 +545,7 @@ describe("cursor live run coordinator", () => {
 				scopeKey: "pending-scope",
 				bridgeRun: makeBridgeRun("other-bridge", ["other-call"]),
 			});
-			const cancel = vi.fn().mockResolvedValue(undefined);
+			const cancel = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 			coordinator.attachSdkRun(run, { cancel });
 			coordinator.requestIdleDispose(run);
 			coordinator.requestIdleDispose(sibling);
@@ -572,12 +574,12 @@ describe("cursor live run coordinator", () => {
 		vi.useFakeTimers();
 		const { coordinator } = makeCoordinator({ idleDisposeMs: 5 });
 		let pending = false;
-		const unsubscribe = vi.fn(() => {
+		const unsubscribe = vi.fn<() => void>(() => {
 			throw new Error("detach failed");
 		});
 		const bridge = makeBridgeRun("same-bridge");
 		bridge.hasPendingToolCalls = () => pending;
-		bridge.onPendingToolCallsChanged = vi.fn(() => unsubscribe);
+		bridge.onPendingToolCallsChanged = vi.fn<CursorPiToolBridgeRun["onPendingToolCallsChanged"]>(() => unsubscribe);
 		const run = startRun(coordinator, { bridgeRun: bridge, sessionBridgeRun: bridge });
 		coordinator.requestIdleDispose(run);
 		pending = true;
@@ -626,7 +628,7 @@ describe("cursor live run coordinator", () => {
 		const client = new Client({ name: "pending-idle-regression", version: "1" });
 		const transport = new StreamableHTTPClientTransport(new URL(getCursorPiBridgeMcpUrl(bridgeRun)));
 		const { coordinator, abandonSessionAgent } = makeCoordinator({ idleDisposeMs: 300_000 });
-		const sdkCancel = vi.fn().mockResolvedValue(undefined);
+		const sdkCancel = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 		let run: CursorLiveRun | undefined;
 		try {
 			await client.connect(transport);
@@ -700,7 +702,7 @@ describe("cursor live run coordinator", () => {
 		const bridgeRun = makeBridgeRun("non-session-bridge");
 		const sessionBridgeRun = makeBridgeRun("session-bridge");
 		const run = startRun(coordinator, { bridgeRun, sessionBridgeRun });
-		const sdkCancel = vi.fn().mockResolvedValue(undefined);
+		const sdkCancel = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 		coordinator.attachSdkRun(run, { cancel: sdkCancel });
 		run.recordedToolDisplayIds.push("tool-1", "tool-2");
 		const waitForProgress = coordinator.waitForProgress(run);
@@ -737,11 +739,13 @@ describe("cursor live run coordinator", () => {
 		async ({ settled, abandonsSdkRun }) => {
 			const { coordinator, deleteNativeToolDisplay, abandonSessionAgent } = makeCoordinator();
 			const sessionBridgeRun = makeBridgeRun("session-bridge", ["pending-tool"]);
-			const unsubscribe = vi.fn();
-			sessionBridgeRun.onPendingToolCallsChanged = vi.fn(() => unsubscribe);
+			const unsubscribe = vi.fn<() => void>();
+			sessionBridgeRun.onPendingToolCallsChanged = vi.fn<CursorPiToolBridgeRun["onPendingToolCallsChanged"]>(
+				() => unsubscribe,
+			);
 			const run = startRun(coordinator, { bridgeRun: sessionBridgeRun, sessionBridgeRun, scopeKey: "scope-error" });
-			const sdkCancel = vi.fn().mockResolvedValue(undefined);
-			const onAbandon = vi.fn().mockResolvedValue(undefined);
+			const sdkCancel = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+			const onAbandon = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 			coordinator.attachSdkRun(run, { cancel: sdkCancel });
 			run.onAbandon = onAbandon;
 			run.recordedToolDisplayIds.push("tool-1");
@@ -774,21 +778,20 @@ describe("cursor live run coordinator", () => {
 		{ label: "fails", failure: new Error("abandon failed") },
 	])("gives every release caller the same completion and keeps the result when cleanup $label", async ({ failure }) => {
 		const { coordinator, abandonSessionAgent } = makeCoordinator();
-		const cleanup = Promise.withResolvers<void>();
+		const cleanup = Promise.withResolvers<undefined>();
 		abandonSessionAgent.mockReturnValueOnce(cleanup.promise);
 		const run = startRun(coordinator, { scopeKey: "scope-release" });
-		const sdkCancel = vi.fn().mockResolvedValue(undefined);
+		const sdkCancel = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 		coordinator.attachSdkRun(run, { cancel: sdkCancel });
 		const settledCallers: string[] = [];
-		const callRelease = (caller: string) =>
-			coordinator.release(run).then(
-				() => {
-					settledCallers.push(`${caller}: released`);
-				},
-				(error: unknown) => {
-					settledCallers.push(`${caller}: ${error instanceof Error ? error.message : String(error)}`);
-				},
-			);
+		const callRelease = async (caller: string) => {
+			try {
+				await coordinator.release(run);
+				settledCallers.push(`${caller}: released`);
+			} catch (error) {
+				settledCallers.push(`${caller}: ${error instanceof Error ? error.message : String(error)}`);
+			}
+		};
 
 		const concurrentCallers = [callRelease("first"), callRelease("second")];
 		await vi.waitFor(() => expect(abandonSessionAgent).toHaveBeenCalledOnce(), { interval: 1 });
@@ -799,7 +802,7 @@ describe("cursor live run coordinator", () => {
 		if (failure) {
 			cleanup.reject(failure);
 		} else {
-			cleanup.resolve();
+			cleanup.resolve(undefined);
 		}
 		await Promise.all(concurrentCallers);
 		const result = failure ? failure.message : "released";
@@ -818,8 +821,9 @@ describe("cursor live run coordinator", () => {
 		const { coordinator, abandonSessionAgent } = makeCoordinator();
 		const run = startRun(coordinator, { scopeKey: "scope-abort" });
 		const sdkCancelError = makeCursorSdkAbortConnectError();
-		const sdkCancel = vi.fn().mockImplementation(async () => {
-			emitProcessEvent("uncaughtException", sdkCancelError, "uncaughtException");
+		const sdkCancel = vi.fn<() => Promise<void>>().mockImplementation(async () => {
+			const emitter: NodeJS.EventEmitter = process;
+			emitter.emit("uncaughtException", sdkCancelError, "uncaughtException");
 			throw sdkCancelError;
 		});
 		coordinator.attachSdkRun(run, { cancel: sdkCancel });
@@ -847,7 +851,9 @@ describe("cursor live run coordinator", () => {
 		const bridgeRun: CursorPiToolBridgeRun = {
 			...makeBridgeRun("bridge-1"),
 			hasPendingToolCalls: () => pending.size > 0,
-			hasPendingPiToolCallId: vi.fn((piToolCallId: string) => pending.has(piToolCallId)),
+			hasPendingPiToolCallId: vi.fn<(piToolCallId: string) => boolean>((piToolCallId: string) =>
+				pending.has(piToolCallId),
+			),
 		};
 		const run = startRun(coordinator, { id: "bridge-1", bridgeRun });
 		coordinator.queueEvent(run, {

@@ -1,3 +1,4 @@
+import { Theme } from "@earendil-works/pi-coding-agent";
 import type { RegisteredTool } from "./pi-harness-types.js";
 
 type ToolRenderCall = NonNullable<RegisteredTool["renderCall"]>;
@@ -12,12 +13,69 @@ type HarnessRenderContextWithObjectArgs = Omit<HarnessRenderContext, "args"> & {
 };
 export type HarnessRenderResultOptions = Parameters<ToolRenderResult>[1];
 
+const EMPTY_FG_COLORS: ConstructorParameters<typeof Theme>[0] = {
+	accent: "",
+	border: "",
+	borderAccent: "",
+	borderMuted: "",
+	success: "",
+	error: "",
+	warning: "",
+	muted: "",
+	dim: "",
+	text: "",
+	thinkingText: "",
+	userMessageText: "",
+	customMessageText: "",
+	customMessageLabel: "",
+	toolTitle: "",
+	toolOutput: "",
+	mdHeading: "",
+	mdLink: "",
+	mdLinkUrl: "",
+	mdCode: "",
+	mdCodeBlock: "",
+	mdCodeBlockBorder: "",
+	mdQuote: "",
+	mdQuoteBorder: "",
+	mdHr: "",
+	mdListBullet: "",
+	toolDiffAdded: "",
+	toolDiffRemoved: "",
+	toolDiffContext: "",
+	syntaxComment: "",
+	syntaxKeyword: "",
+	syntaxFunction: "",
+	syntaxVariable: "",
+	syntaxString: "",
+	syntaxNumber: "",
+	syntaxType: "",
+	syntaxOperator: "",
+	syntaxPunctuation: "",
+	thinkingOff: "",
+	thinkingMinimal: "",
+	thinkingLow: "",
+	thinkingMedium: "",
+	thinkingHigh: "",
+	thinkingXhigh: "",
+	bashMode: "",
+};
+
+const EMPTY_BG_COLORS: ConstructorParameters<typeof Theme>[1] = {
+	selectedBg: "",
+	userMessageBg: "",
+	customMessageBg: "",
+	toolPendingBg: "",
+	toolSuccessBg: "",
+	toolErrorBg: "",
+};
+
 export function createRenderTheme(overrides: Partial<HarnessRenderTheme> = {}): HarnessRenderTheme {
-	return {
-		fg: (_style: string, text: string) => text,
-		bold: (text: string) => text,
-		...overrides,
-	} as HarnessRenderTheme;
+	const theme = new Theme(EMPTY_FG_COLORS, EMPTY_BG_COLORS, "truecolor");
+	theme.fg = (_style, text) => text;
+	theme.bold = (text) => text;
+	Object.assign(theme, overrides);
+	return theme;
 }
 
 export function createRenderOptions(overrides: Partial<HarnessRenderResultOptions> = {}): HarnessRenderResultOptions {

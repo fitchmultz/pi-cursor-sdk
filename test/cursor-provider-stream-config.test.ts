@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, type Mock } from "vitest";
+import type { Run, SDKAgent, SDKUserMessage } from "@cursor/sdk";
 import {
 	resetCursorProviderTestState,
 	getCreatedAgentOptions,
@@ -16,12 +17,15 @@ import {
 	mockedMessagesList,
 	asMockSdkAgent,
 	createMockAgentPlatform,
+	type CursorAgentPlatformForTest,
 } from "./helpers/cursor-provider-harness.js";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
+import { required } from "./helpers/required.js";
+import { asMockCursorRun } from "./helpers/sdk-fixtures.js";
 import { cursorLiveRuns } from "../src/cursor-provider-live-run-drain.js";
 import { CLOUD_LIFECYCLE_ENTRY_TYPE, registerCursorCloudLifecycleLedger } from "../src/cursor-cloud-lifecycle.js";
 import { registerCursorRuntimeControls } from "../src/cursor-state.js";
-import { registerCursorSessionScope } from "../src/cursor-session-scope.js";
+import { __testUtils as cursorSessionScopeTestUtils, registerCursorSessionScope } from "../src/cursor-session-scope.js";
 import { __testUtils as contextWindowCacheTestUtils } from "../src/context-window-cache.js";
 import {
 	__testUtils as modelDiscoveryTestUtils,
@@ -29,11 +33,42 @@ import {
 	getCursorModelMetadata,
 } from "../src/model-discovery.js";
 import { fingerprintApiKey, saveModelListCache } from "../src/model-list-cache.js";
-import { __testUtils as cursorSessionScopeTestUtils } from "../src/cursor-session-scope.js";
 import type { Context } from "@earendil-works/pi-ai";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
+
+function createFinishedRun(overrides: Partial<Run> & { result?: string } = {}): Run {
+	const { result, ...runOverrides } = overrides;
+	const id = runOverrides.id ?? "run-1";
+	return asMockCursorRun({
+		id,
+		agentId: runOverrides.agentId ?? "agent-1",
+		status: "finished",
+		wait: vi.fn<Run["wait"]>().mockResolvedValue({
+			id,
+			status: "finished",
+			...(result !== undefined ? { result } : {}),
+		}),
+		...runOverrides,
+	});
+}
+
+function createMockSend(overrides: Partial<Run> & { result?: string } = {}): Mock<SDKAgent["send"]> {
+	return vi.fn<SDKAgent["send"]>().mockResolvedValue(createFinishedRun(overrides));
+}
+
+function getSentUserMessage(send: Mock<SDKAgent["send"]>, callIndex = 0): SDKUserMessage {
+	const message = send.mock.calls[callIndex]?.[0];
+	if (typeof message !== "object") {
+		throw new Error(`Expected SDKUserMessage at send call ${callIndex}`);
+	}
+	return message;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null;
+}
 
 async function setCursorModeForProviderTest(mode: "agent" | "plan", existing?: ReturnType<typeof createPiHarness>) {
 	const pi = existing ?? createPiHarness();
@@ -71,17 +106,7 @@ describe("streamCursor prompt and model config", () => {
 			expect(getCursorModelMetadata(id)).toBeUndefined();
 
 			await discoverModels({ allowNetwork: false });
-			mockCreatedAgent({
-				send: vi.fn().mockResolvedValue({
-					id: "run-1",
-					agentId: "agent-1",
-					status: "finished",
-					wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-					cancel: vi.fn(),
-					supports: () => true,
-					unsupportedReason: () => undefined,
-				}),
-			});
+			mockCreatedAgent({ send: createMockSend() });
 			await collectEvents(streamCursor(makeModel("auto-smart@cost"), makeContext(), { apiKey: "key-b" }));
 			expect(getCreatedAgentOptions().model).toEqual({
 				id: "auto-smart",
@@ -105,22 +130,13 @@ describe("streamCursor prompt and model config", () => {
 	});
 
 	it("leaves local safety controls to the SDK by default", async () => {
-		mockCreatedAgent({
-			send: vi.fn().mockResolvedValue({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			}),
-		});
+		mockCreatedAgent({ send: createMockSend() });
 
 		await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
 
 		const local = getCreatedAgentOptions().local;
-		expect(local).toMatchObject({ cwd: process.cwd(), settingSources: ["all"], store: expect.any(Object) });
+		const expectedStore: unknown = expect.any(Object);
+		expect(local).toMatchObject({ cwd: process.cwd(), settingSources: ["all"], store: expectedStore });
 		expect(getCreatedAgentOptions()).not.toHaveProperty("teamId");
 		expect(getCreatedAgentOptions()).not.toHaveProperty("tools");
 		expect(local).not.toHaveProperty("autoReview");
@@ -130,18 +146,13 @@ describe("streamCursor prompt and model config", () => {
 	it("restricts ordinary local turns to MCP without implicitly exposing Pi builtins", async () => {
 		process.env.PI_CURSOR_NATIVE_TOOLS = " off ";
 		process.env.PI_CURSOR_TOOL_MANIFEST = "1";
-		const send = vi.fn().mockResolvedValue({
-			id: "run-mcp",
-			status: "finished",
-			wait: vi.fn().mockResolvedValue({ status: "finished", result: "done" }),
-			supports: () => false,
-		});
+		const send = createMockSend({ id: "run-mcp", result: "done", supports: () => false });
 		mockCreatedAgent({ send });
 		await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 		expect(getCreatedAgentOptions().tools).toEqual(["mcp"]);
 		expect(getCreatedAgentOptions()).not.toHaveProperty("agents");
 		expect(process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS).toBeUndefined();
-		const text = send.mock.calls[0]?.[0].text;
+		const text = getSentUserMessage(send).text;
 		expect(text).toContain("Cursor native tools (including task/subagents): disabled");
 		expect(text).not.toContain("Shell: use explicit");
 		expect(text).not.toContain("Cursor-native subagents only");
@@ -162,36 +173,22 @@ describe("streamCursor prompt and model config", () => {
 		let pathAtCreate: string | undefined;
 		mockedCreate.mockImplementation(async () => {
 			pathAtCreate = process.env.CURSOR_RIPGREP_PATH;
-			return asMockSdkAgent({
-				send: vi.fn().mockResolvedValue({
-					id: "run-1",
-					agentId: "agent-1",
-					status: "finished",
-					wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-					cancel: vi.fn(),
-					supports: () => true,
-					unsupportedReason: () => undefined,
-				}),
-			});
+			return asMockSdkAgent({ send: createMockSend() });
 		});
 
 		await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
 
 		expect(mockedCreate).toHaveBeenCalledTimes(1);
 		expect(pathAtCreate).toBeTruthy();
-		expect(isAbsolute(pathAtCreate!)).toBe(true);
-		expect(pathAtCreate!.replaceAll("\\", "/")).toContain(`@cursor/sdk-${process.platform}-${process.arch}`);
+		const resolvedPath = required(pathAtCreate, "Expected CURSOR_RIPGREP_PATH to be set");
+		expect(isAbsolute(resolvedPath)).toBe(true);
+		expect(resolvedPath.replaceAll("\\", "/")).toContain(`@cursor/sdk-${process.platform}-${process.arch}`);
 	});
 
 	it("passes an explicit environment opt-out to the local SDK", async () => {
 		process.env.PI_CURSOR_SANDBOX = " off ";
 		mockCreatedAgent({
-			send: vi.fn().mockResolvedValue({
-				id: "run-off",
-				status: "finished",
-				wait: async () => ({ status: "finished", result: "done" }),
-				supports: () => false,
-			}),
+			send: createMockSend({ id: "run-off", result: "done", supports: () => false }),
 		});
 		await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 		expect(getCreatedAgentOptions().local?.sandboxOptions).toEqual({ enabled: false });
@@ -200,17 +197,7 @@ describe("streamCursor prompt and model config", () => {
 	it("passes enabled local safety controls from env into Agent.create", async () => {
 		process.env.PI_CURSOR_AUTO_REVIEW = "1";
 		process.env.PI_CURSOR_SANDBOX = "true";
-		mockCreatedAgent({
-			send: vi.fn().mockResolvedValue({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			}),
-		});
+		mockCreatedAgent({ send: createMockSend() });
 
 		await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
 
@@ -227,17 +214,7 @@ describe("streamCursor prompt and model config", () => {
 			JSON.stringify({ local: { autoReview: true, sandboxOptions: { enabled: true } } }),
 		);
 		cursorSessionScopeTestUtils.set(cwd, "/tmp/session-local-safety.jsonl", "test-session", true);
-		mockCreatedAgent({
-			send: vi.fn().mockResolvedValue({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			}),
-		});
+		mockCreatedAgent({ send: createMockSend() });
 
 		try {
 			await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
@@ -255,17 +232,7 @@ describe("streamCursor prompt and model config", () => {
 		registerCursorSessionScope(pi);
 		registerCursorRuntimeControls(pi);
 		await pi.runSessionStart({ model: makeModel("gpt-5.5@1m") });
-		mockCreatedAgent({
-			send: vi.fn().mockResolvedValue({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			}),
-		});
+		mockCreatedAgent({ send: createMockSend() });
 
 		await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
 
@@ -276,7 +243,7 @@ describe("streamCursor prompt and model config", () => {
 		["cursor-runtime", "remote", 'Invalid --cursor-runtime "remote". Use "local" or "cloud".'],
 		["cursor-cloud-context", "reuse", 'Invalid --cursor-cloud-context "reuse". Use "never", "fresh", or "bootstrap".'],
 	])("fails before SDK agent calls for invalid --%s", async (flag, value, expectedError) => {
-		const mockSend = vi.fn();
+		const mockSend = vi.fn<SDKAgent["send"]>();
 		mockCreatedAgent({ send: mockSend });
 		const pi = createPiHarness({ flagValues: { [flag]: value } });
 		registerCursorSessionScope(pi);
@@ -299,7 +266,7 @@ describe("streamCursor prompt and model config", () => {
 			'Invalid PI_CURSOR_CLOUD_CONTEXT "reuse". Use "never", "fresh", or "bootstrap".',
 		],
 	])("fails before SDK agent calls for invalid %s", async (envName, value, expectedError) => {
-		const mockSend = vi.fn();
+		const mockSend = vi.fn<SDKAgent["send"]>();
 		mockCreatedAgent({ send: mockSend });
 		process.env[envName] = value;
 
@@ -328,14 +295,9 @@ describe("streamCursor prompt and model config", () => {
 		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
 		process.env.PI_CURSOR_CLOUD_ACK = "1";
 		process.env.PI_CURSOR_LOCAL_FORCE = "1";
-		const mockSend = vi.fn().mockResolvedValue({
-			id: "run-1",
+		const mockSend = createMockSend({
 			agentId: "bc-00000000-0000-0000-0000-000000000001",
-			status: "finished",
-			wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "cloud done" }),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
+			result: "cloud done",
 		});
 		mockCreatedAgent({ agentId: "bc-00000000-0000-0000-0000-000000000001", send: mockSend });
 		const context: Context = {
@@ -362,7 +324,7 @@ describe("streamCursor prompt and model config", () => {
 		expect(mockSend.mock.calls[0]?.[1]).not.toHaveProperty("cloud");
 		expect(mockSend.mock.calls[0]?.[1]).not.toHaveProperty("mcpServers");
 		expect(mockedMessagesList).not.toHaveBeenCalled();
-		const sentMessage = mockSend.mock.calls[0]?.[0] as { text: string };
+		const sentMessage = getSentUserMessage(mockSend);
 		expect(sentMessage.text).toContain("Keep this Pi project instruction.");
 		expect(sentMessage.text).toContain("fresh cloud request");
 		expect(sentMessage.text).not.toContain("old local context");
@@ -379,14 +341,9 @@ describe("streamCursor prompt and model config", () => {
 		process.env.PI_CURSOR_CLOUD_SKIP_REVIEWER_REQUEST = "1";
 		mockCreatedAgent({
 			agentId: "bc-00000000-0000-0000-0000-000000000001",
-			send: vi.fn().mockResolvedValue({
-				id: "run-1",
+			send: createMockSend({
 				agentId: "bc-00000000-0000-0000-0000-000000000001",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "cloud done" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
+				result: "cloud done",
 			}),
 		});
 
@@ -418,14 +375,9 @@ describe("streamCursor prompt and model config", () => {
 		await pi.runSessionStart({ model: makeModel("gpt-5.5@1m") });
 		mockCreatedAgent({
 			agentId: "bc-00000000-0000-0000-0000-000000000001",
-			send: vi.fn().mockResolvedValue({
-				id: "run-1",
+			send: createMockSend({
 				agentId: "bc-00000000-0000-0000-0000-000000000001",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "cloud done" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
+				result: "cloud done",
 			}),
 		});
 
@@ -453,14 +405,9 @@ describe("streamCursor prompt and model config", () => {
 		);
 		mockCreatedAgent({
 			agentId: "bc-00000000-0000-0000-0000-000000000001",
-			send: vi.fn().mockResolvedValue({
-				id: "run-1",
+			send: createMockSend({
 				agentId: "bc-00000000-0000-0000-0000-000000000001",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "cloud done" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
+				result: "cloud done",
 			}),
 		});
 
@@ -475,7 +422,7 @@ describe("streamCursor prompt and model config", () => {
 		process.env.PI_CURSOR_CLOUD_ACK = "1";
 		const liveRun = cursorLiveRuns.start({
 			id: "cursor-replay-cloud-boundary",
-			agent: asMockSdkAgent({ agentId: "local-agent", send: vi.fn() }),
+			agent: asMockSdkAgent({ agentId: "local-agent", send: vi.fn<SDKAgent["send"]>() }),
 			promptInputTokens: 0,
 		});
 		cursorLiveRuns.settle(liveRun, { kind: "finished", finalText: "local live result" });
@@ -498,8 +445,8 @@ describe("streamCursor prompt and model config", () => {
 		const abortController = new AbortController();
 		const lifecyclePi = createPiHarness();
 		registerCursorCloudLifecycleLedger(lifecyclePi);
-		const mockDispose = vi.fn().mockResolvedValue(undefined);
-		const mockSend = vi.fn();
+		const mockDispose = vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined);
+		const mockSend = vi.fn<SDKAgent["send"]>();
 		mockedCreate.mockImplementation(async () => {
 			abortController.abort();
 			return asMockSdkAgent({
@@ -525,18 +472,10 @@ describe("streamCursor prompt and model config", () => {
 	});
 
 	it("budgets oversized prompt history before Cursor Agent.send", async () => {
-		const mockSend = vi.fn().mockResolvedValue({
-			id: "run-1",
-			agentId: "agent-1",
-			status: "finished",
-			wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		});
+		const mockSend = createMockSend();
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
 		const context: Context = {
 			systemPrompt: "Keep this system prompt.",
@@ -550,7 +489,7 @@ describe("streamCursor prompt and model config", () => {
 		const stream = streamCursor(smallModel, context, { apiKey: "test-key" });
 		await collectEvents(stream);
 
-		const sentMessage = mockSend.mock.calls[0]?.[0] as { text: string };
+		const sentMessage = getSentUserMessage(mockSend);
 		expect(sentMessage.text).toContain("Keep this system prompt.");
 		expect(sentMessage.text).toContain("latest request must remain");
 		expect(sentMessage.text).toContain("Earlier transcript omitted");
@@ -558,18 +497,10 @@ describe("streamCursor prompt and model config", () => {
 	});
 
 	it("reserves image tokens when budgeting oversized prompt history", async () => {
-		const mockSend = vi.fn().mockResolvedValue({
-			id: "run-1",
-			agentId: "agent-1",
-			status: "finished",
-			wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		});
+		const mockSend = createMockSend();
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
 		const context: Context = {
 			systemPrompt: "Keep image prompt compact.",
@@ -591,7 +522,7 @@ describe("streamCursor prompt and model config", () => {
 		const stream = streamCursor(smallModel, context, { apiKey: "test-key" });
 		await collectEvents(stream);
 
-		const sentMessage = mockSend.mock.calls[0]?.[0] as { text: string; images?: unknown[] };
+		const sentMessage = getSentUserMessage(mockSend);
 		expect(sentMessage.text).toContain("latest image request");
 		expect(sentMessage.text).toContain("Earlier transcript omitted");
 		expect(sentMessage.text).not.toContain("old request");
@@ -599,18 +530,10 @@ describe("streamCursor prompt and model config", () => {
 	});
 
 	it("does not advertise pi bridge calls in Agent.send prompt when context tools are empty", async () => {
-		const mockSend = vi.fn().mockResolvedValue({
-			id: "run-1",
-			agentId: "agent-1",
-			status: "finished",
-			wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		});
+		const mockSend = createMockSend();
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
 		const previousManifest = process.env.PI_CURSOR_TOOL_MANIFEST;
 		delete process.env.PI_CURSOR_TOOL_MANIFEST;
@@ -629,7 +552,7 @@ describe("streamCursor prompt and model config", () => {
 			}
 		}
 
-		const sentMessage = mockSend.mock.calls[0]?.[0] as { text: string };
+		const sentMessage = getSentUserMessage(mockSend);
 		expect(sentMessage.text).toContain("Cursor SDK tool boundary:");
 		expect(sentMessage.text).toContain("Call only Cursor SDK/MCP tools exposed in this run");
 		expect(sentMessage.text).toContain("Callable tool surfaces this run:");
@@ -645,29 +568,23 @@ describe("streamCursor prompt and model config", () => {
 		const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
 		process.env.PI_CODING_AGENT_DIR = tmpAgentDir;
 		try {
-			const loadLatest = vi.fn().mockResolvedValue({ tokenDetails: { usedTokens: 8435, maxTokens: 201000 } });
+			const loadLatest = vi
+				.fn<CursorAgentPlatformForTest["checkpointStore"]["loadLatest"]>()
+				.mockResolvedValue({ tokenDetails: { usedTokens: 8435, maxTokens: 201000 } });
 			mockedCreateAgentPlatform.mockResolvedValue(createMockAgentPlatform(loadLatest));
-			const mockSend = vi.fn().mockResolvedValue({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "ok" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			});
+			const mockSend = createMockSend({ result: "ok" });
 			mockCreatedAgent({
 				agentId: "agent-ctx",
 				send: mockSend,
-				[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+				[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 			});
 
 			const stream = streamCursor(makeModel("composer-2"), makeContext(), { apiKey: "test-key" });
 			await collectEvents(stream);
 
 			expect(loadLatest).toHaveBeenCalledWith("agent-ctx");
-			const cache = JSON.parse(readFileSync(contextWindowCacheTestUtils.getCachePath(), "utf-8"));
-			expect(cache.contextWindows).toEqual({ "composer-2": 201000 });
+			const cache: unknown = JSON.parse(readFileSync(contextWindowCacheTestUtils.getCachePath(), "utf-8"));
+			expect(isRecord(cache) ? cache.contextWindows : undefined).toEqual({ "composer-2": 201000 });
 		} finally {
 			if (originalAgentDir === undefined) {
 				delete process.env.PI_CODING_AGENT_DIR;
@@ -680,18 +597,10 @@ describe("streamCursor prompt and model config", () => {
 
 	it("passes Cursor SDK plan mode through Agent.create and every Agent.send", async () => {
 		await setCursorModeForProviderTest("plan");
-		const mockSend = vi.fn().mockResolvedValue({
-			id: "run-1",
-			agentId: "agent-1",
-			status: "finished",
-			wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		});
+		const mockSend = createMockSend();
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
 
 		await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
@@ -720,22 +629,14 @@ describe("streamCursor prompt and model config", () => {
 				],
 			},
 		});
-		expect((mockSend.mock.calls[0]?.[0] as { text: string }).text).toContain("Cursor SDK mode is plan for this run");
+		expect(getSentUserMessage(mockSend).text).toContain("Cursor SDK mode is plan for this run");
 	});
 
 	it("passes the effective Cursor SDK mode on every send while reusing the agent", async () => {
-		const mockSend = vi.fn().mockResolvedValue({
-			id: "run-1",
-			agentId: "agent-1",
-			status: "finished",
-			wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		});
+		const mockSend = createMockSend();
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
 
 		const pi = await setCursorModeForProviderTest("agent");
@@ -778,18 +679,10 @@ describe("streamCursor prompt and model config", () => {
 				],
 			},
 		]);
-		const mockSend = vi.fn().mockResolvedValue({
-			id: "run-1",
-			agentId: "agent-1",
-			status: "finished",
-			wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		});
+		const mockSend = createMockSend();
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
 
 		const stream = streamCursor(makeModel("gpt-latest@272k"), makeContext(), {
@@ -873,16 +766,8 @@ describe("streamCursor prompt and model config", () => {
 		"passes $modelId with pi thinking=$reasoning to Agent.create",
 		async ({ modelId, reasoning, supportsThinking, selection }) => {
 			mockCreatedAgent({
-				send: vi.fn().mockResolvedValue({
-					id: "run-1",
-					agentId: "agent-1",
-					status: "finished",
-					wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-					cancel: vi.fn(),
-					supports: () => true,
-					unsupportedReason: () => undefined,
-				}),
-				[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+				send: createMockSend(),
+				[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 			});
 			await collectEvents(
 				streamCursor({ ...makeModel(modelId), reasoning: supportsThinking }, makeContext(), {

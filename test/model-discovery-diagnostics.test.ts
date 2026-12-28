@@ -2,11 +2,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assert, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ModelListItem } from "@cursor/sdk";
 import { discoverModels, type CursorModelFallbackIssue } from "../src/model-discovery.js";
 
-vi.mock("@cursor/sdk", () => ({ Cursor: { models: { list: vi.fn() } } }));
-import { Cursor } from "@cursor/sdk";
-const mockedList = vi.mocked(Cursor.models.list);
+const { mockedList } = vi.hoisted(() => ({
+	mockedList: vi.fn<() => Promise<ModelListItem[]>>(),
+}));
+
+vi.mock("@cursor/sdk", () => ({ Cursor: { models: { list: mockedList } } }));
 
 describe("model discovery fallback diagnostics", () => {
 	let tmpAgentDir: string;
@@ -33,13 +36,10 @@ describe("model discovery fallback diagnostics", () => {
 			},
 		});
 		expect(models.some((model) => model.id === "composer-2.5")).toBe(true);
-		expect(issues).toEqual([
-			expect.objectContaining({
-				reason: "discovery-failed",
-				message: expect.stringContaining("Cursor model discovery failed"),
-			}),
-		]);
+		expect(issues).toHaveLength(1);
 		assert.isDefined(issues[0]);
+		expect(issues[0].reason).toBe("discovery-failed");
+		expect(issues[0].message).toContain("Cursor model discovery failed");
 		expect(issues[0].message).toContain("network error");
 		expect(issues[0].errorMessage).toBe("network error");
 		expect(issues[0].message).not.toContain("/login");
@@ -114,13 +114,10 @@ describe("model discovery fallback diagnostics", () => {
 			},
 		});
 		expect(models.some((model) => model.id === "claude-opus-4-8@1m")).toBe(true);
-		expect(issues).toEqual([
-			expect.objectContaining({
-				reason: "empty-model-list",
-				message: expect.stringContaining("Cursor model discovery returned no models"),
-			}),
-		]);
+		expect(issues).toHaveLength(1);
 		assert.isDefined(issues[0]);
+		expect(issues[0].reason).toBe("empty-model-list");
+		expect(issues[0].message).toContain("Cursor model discovery returned no models");
 		expect(issues[0].message).toContain("/login");
 		expect(issues[0].message).toContain("/cursor-refresh-models");
 	});

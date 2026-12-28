@@ -1,4 +1,12 @@
 #!/usr/bin/env node
+/** @import { ChildProcess } from "node:child_process" */
+/** @import {
+	CursorDebugCaptureCounts,
+	CursorDebugCaptureSummary,
+	CursorDebugProviderEventsArgs,
+	CursorDebugProviderEventsRunSummary,
+	CursorPiSessionSnapshotState,
+} from "./debug-provider-events.d.mts" */
 /**
  * Maintainer probe: run one prompt through pi's Cursor provider and capture raw SDK callbacks.
  */
@@ -24,7 +32,6 @@ import { serializeCursorSettingSources } from "../shared/cursor-setting-sources.
 
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL("..", import.meta.url));
-const packageJson = require("../package.json");
 const DEFAULT_MODEL = "cursor/grok-4.6";
 const DEFAULT_OUT_BASE = ".debug/cursor-sdk-events";
 const SDK_EVENT_DEBUG_LOG_PREFIX = "[pi-cursor-sdk:sdk-events]";
@@ -32,11 +39,34 @@ const PI_SESSION_SNAPSHOT_ARTIFACT = "pi-session-snapshot.jsonl";
 const SESSION_PI_SESSION_SNAPSHOT = "pi-session.jsonl";
 const SUMMARY_ARTIFACT = "summary.json";
 
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+function isRecord(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * @param {string} packagePath
+ * @returns {string}
+ */
+function readPackageVersion(packagePath) {
+	/** @type {unknown} */
+	const parsed = JSON.parse(readFileSync(packagePath, "utf8"));
+	return isRecord(parsed) && typeof parsed.version === "string" ? parsed.version : "unknown";
+}
+
+const extensionVersion = readPackageVersion(join(root, "package.json"));
+
+/**
+ * @returns {string}
+ */
 function readSdkVersion() {
 	try {
 		const sdkEntry = require.resolve("@cursor/sdk");
 		const sdkPackagePath = join(dirname(sdkEntry), "../../package.json");
-		return JSON.parse(readFileSync(sdkPackagePath, "utf8")).version;
+		return readPackageVersion(sdkPackagePath);
 	} catch {
 		return "unknown";
 	}
@@ -87,20 +117,27 @@ Safety:
   - Raw artifact files may contain local paths, tool args/results, or secrets. Do not commit or share them.`);
 }
 
+/** @type {(message: string, secrets?: string | string[]) => never} */
 const fail = createScriptFail("debug-provider-events");
 
+/**
+ * @param {string[]} argv
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {CursorDebugProviderEventsArgs}
+ */
 export function parseDebugProviderEventsArgs(argv, env = process.env) {
+	/** @type {Omit<CursorDebugProviderEventsArgs, "help">} */
+	const defaults = {
+		cwd: root,
+		model: DEFAULT_MODEL,
+		settingSources: defaultSettingSourcesFromEnv(env),
+	};
+	const apiKey = defaultApiKeyFromEnv(env);
+	if (apiKey !== undefined) {
+		defaults.apiKey = apiKey;
+	}
 	return parseArgv(argv, {
-		defaults: {
-			cwd: root,
-			model: DEFAULT_MODEL,
-			prompt: undefined,
-			promptFile: undefined,
-			out: undefined,
-			settingSources: defaultSettingSourcesFromEnv(env),
-			sessionDir: undefined,
-			apiKey: defaultApiKeyFromEnv(env),
-		},
+		defaults,
 		flags: {
 			cwd: commonProbeFlags.cwd,
 			model: commonProbeFlags.model,
@@ -115,15 +152,130 @@ export function parseDebugProviderEventsArgs(argv, env = process.env) {
 	});
 }
 
+/**
+ * @param {string} cwd
+ * @returns {string}
+ */
 function defaultOutDir(cwd) {
 	const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 	return join(cwd, DEFAULT_OUT_BASE, stamp);
 }
 
+/**
+ * @param {unknown} value
+ * @returns {Record<string, string> | undefined}
+ */
+function parseStringRecord(value) {
+	if (!isRecord(value)) {
+		return;
+	}
+	/** @type {Record<string, string>} */
+	const result = {};
+	for (const [key, entry] of Object.entries(value)) {
+		if (typeof entry === "string") {
+			result[key] = entry;
+		}
+	}
+	return result;
+}
+
+/**
+ * @param {unknown} value
+ * @returns {CursorDebugCaptureCounts | undefined}
+ */
+function parseCountsRecord(value) {
+	if (!isRecord(value)) {
+		return;
+	}
+	/** @type {CursorDebugCaptureCounts} */
+	const result = {};
+	for (const [key, entry] of Object.entries(value)) {
+		if (typeof entry === "number") {
+			result[key] = entry;
+		} else if (isRecord(entry)) {
+			/** @type {Record<string, number>} */
+			const nested = {};
+			for (const [nestedKey, nestedValue] of Object.entries(entry)) {
+				if (typeof nestedValue === "number") {
+					nested[nestedKey] = nestedValue;
+				}
+			}
+			result[key] = nested;
+		}
+	}
+	return result;
+}
+
+/**
+ * @param {unknown} value
+ * @returns {CursorPiSessionSnapshotState | undefined}
+ */
+function parseSnapshotState(value) {
+	if (!isRecord(value) || typeof value.copied !== "boolean") {
+		return;
+	}
+	/** @type {CursorPiSessionSnapshotState} */
+	const state = { copied: value.copied };
+	if (typeof value.sessionFile === "string") {
+		state.sessionFile = value.sessionFile;
+	}
+	if (typeof value.reason === "string") {
+		state.reason = value.reason;
+	}
+	if (typeof value.recoveredAfterChildExit === "boolean") {
+		state.recoveredAfterChildExit = value.recoveredAfterChildExit;
+	}
+	return state;
+}
+
+/**
+ * @param {string} raw
+ * @returns {CursorDebugCaptureSummary | undefined}
+ */
+function parseCaptureSummary(raw) {
+	/** @type {unknown} */
+	const parsed = JSON.parse(raw);
+	if (!isRecord(parsed) || typeof parsed.artifactDir !== "string") {
+		return;
+	}
+	const counts = parseCountsRecord(parsed.counts);
+	if (!counts) {
+		return;
+	}
+	/** @type {CursorDebugCaptureSummary} */
+	const summary = {
+		artifactDir: parsed.artifactDir,
+		counts,
+	};
+	if (typeof parsed.sessionFile === "string") {
+		summary.sessionFile = parsed.sessionFile;
+	}
+	const piSessionSnapshot = parseSnapshotState(parsed.piSessionSnapshot);
+	if (piSessionSnapshot) {
+		summary.piSessionSnapshot = piSessionSnapshot;
+	}
+	const artifacts = parseStringRecord(parsed.artifacts);
+	if (artifacts) {
+		summary.artifacts = artifacts;
+	}
+	if (typeof parsed.elapsedMs === "number") {
+		summary.elapsedMs = parsed.elapsedMs;
+	}
+	if (typeof parsed.waitResultRecorded === "boolean") {
+		summary.waitResultRecorded = parsed.waitResultRecorded;
+	}
+	return summary;
+}
+
+/**
+ * @param {string} artifactDir
+ * @param {string} stderr
+ * @returns {CursorDebugCaptureSummary | undefined}
+ */
 function readCaptureSummary(artifactDir, stderr) {
 	const summaryPath = join(artifactDir, SUMMARY_ARTIFACT);
 	try {
-		return JSON.parse(readFileSync(summaryPath, "utf8"));
+		return parseCaptureSummary(readFileSync(summaryPath, "utf8"));
 	} catch {
 		for (const line of stderr.split("\n").reverse()) {
 			const markerIndex = line.indexOf(SDK_EVENT_DEBUG_LOG_PREFIX);
@@ -132,42 +284,65 @@ function readCaptureSummary(artifactDir, stderr) {
 			}
 			const payload = line.slice(markerIndex + SDK_EVENT_DEBUG_LOG_PREFIX.length).trim();
 			try {
-				return JSON.parse(payload);
+				const parsed = parseCaptureSummary(payload);
+				if (parsed) {
+					return parsed;
+				}
 			} catch {
 				// keep scanning
 			}
 		}
 	}
-	return undefined;
+	return;
 }
 
+/**
+ * @param {CursorDebugCaptureSummary | undefined} captureSummary
+ * @param {string} artifactDir
+ * @param {string} apiKey
+ * @returns {CursorDebugCaptureSummary & { artifacts: Record<string, string>; elapsedMs: number; waitResultRecorded: boolean }}
+ */
 function assertCompleteCaptureSummary(captureSummary, artifactDir, apiKey) {
-	if (!captureSummary?.artifactDir) {
+	if (captureSummary === undefined || captureSummary.artifactDir === "") {
 		fail(`missing summary.json in ${artifactDir}`, [apiKey]);
 	}
-	if (!captureSummary.artifacts || typeof captureSummary.artifacts !== "object") {
+	if (captureSummary.artifacts === undefined) {
 		fail(`summary.json missing artifacts in ${artifactDir}`, [apiKey]);
 	}
-	if (!captureSummary.counts || typeof captureSummary.counts !== "object") {
-		fail(`summary.json missing counts in ${artifactDir}`, [apiKey]);
-	}
-	if (typeof captureSummary.elapsedMs !== "number") {
+	if (captureSummary.elapsedMs === undefined) {
 		fail(`summary.json missing elapsedMs in ${artifactDir}`, [apiKey]);
 	}
-	if (typeof captureSummary.waitResultRecorded !== "boolean") {
+	if (captureSummary.waitResultRecorded === undefined) {
 		fail(`summary.json missing waitResultRecorded in ${artifactDir}`, [apiKey]);
 	}
-	return captureSummary;
+	return {
+		...captureSummary,
+		artifacts: captureSummary.artifacts,
+		elapsedMs: captureSummary.elapsedMs,
+		waitResultRecorded: captureSummary.waitResultRecorded,
+	};
 }
 
+/**
+ * @param {CursorDebugCaptureSummary | undefined} captureSummary
+ * @param {string} artifactDir
+ * @param {string} sessionDir
+ * @returns {CursorDebugCaptureSummary | undefined}
+ */
 export function backfillPiSessionSnapshot(captureSummary, artifactDir, sessionDir) {
 	const sessionFile = captureSummary?.piSessionSnapshot?.sessionFile ?? captureSummary?.sessionFile;
-	if (!captureSummary || captureSummary.piSessionSnapshot?.copied || !sessionFile || !existsSync(sessionFile)) {
+	if (
+		captureSummary === undefined ||
+		captureSummary.piSessionSnapshot?.copied === true ||
+		sessionFile === undefined ||
+		sessionFile === "" ||
+		!existsSync(sessionFile)
+	) {
 		return captureSummary;
 	}
 	try {
 		copyFileSync(sessionFile, join(artifactDir, PI_SESSION_SNAPSHOT_ARTIFACT));
-		if (sessionDir) {
+		if (sessionDir !== "") {
 			copyFileSync(sessionFile, join(sessionDir, SESSION_PI_SESSION_SNAPSHOT));
 		}
 		const updated = {
@@ -185,6 +360,11 @@ export function backfillPiSessionSnapshot(captureSummary, artifactDir, sessionDi
 	}
 }
 
+/**
+ * @param {ChildProcess} child
+ * @param {number} timeoutMs
+ * @returns {Promise<void>}
+ */
 export async function waitForDebugPiExit(child, timeoutMs) {
 	if (child.exitCode !== null || child.signalCode !== null) {
 		return;
@@ -200,14 +380,20 @@ export async function waitForDebugPiExit(child, timeoutMs) {
 	}
 }
 
+/**
+ * @param {CursorDebugProviderEventsArgs} args
+ * @param {NodeJS.ProcessEnv} [envInput]
+ * @returns {Promise<CursorDebugProviderEventsRunSummary>}
+ */
 export async function runDebugProviderEvents(args, envInput = process.env) {
-	if (args.promptFile) {
+	if (args.promptFile !== undefined && args.promptFile !== "") {
 		args.prompt = readFileSync(args.promptFile, "utf8");
 	}
-	if (!args.prompt?.trim()) {
+	if (args.prompt === undefined || args.prompt.trim() === "") {
 		fail("--prompt or --prompt-file is required");
 	}
-	args.apiKey = requireApiKey(args, envInput, fail);
+	const apiKey = requireApiKey(args, envInput, fail);
+	args.apiKey = apiKey;
 	const timeoutMs = Number(envInput.PI_PROVIDER_EVENT_DEBUG_TIMEOUT_MS ?? 600_000);
 	if (!Number.isFinite(timeoutMs)) {
 		fail("PI_PROVIDER_EVENT_DEBUG_TIMEOUT_MS must be a finite number of milliseconds");
@@ -232,7 +418,7 @@ export async function runDebugProviderEvents(args, envInput = process.env) {
 	];
 	const env = {
 		...envInput,
-		CURSOR_API_KEY: args.apiKey,
+		CURSOR_API_KEY: apiKey,
 		PI_CURSOR_SDK_EVENT_DEBUG: "1",
 		PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR: artifactDir,
 		PI_CURSOR_SETTING_SOURCES: serializeCursorSettingSources(args.settingSources),
@@ -249,13 +435,17 @@ export async function runDebugProviderEvents(args, envInput = process.env) {
 	let closed = false;
 	let stdout = "";
 	let stderr = "";
-	child.stdout.on("data", (chunk) => {
-		stdout += chunk.toString();
+	child.stdout.on("data", (/** @type {Buffer | string} */ chunk) => {
+		stdout += String(chunk);
 	});
-	child.stderr.on("data", (chunk) => {
-		stderr += chunk.toString();
+	child.stderr.on("data", (/** @type {Buffer | string} */ chunk) => {
+		stderr += String(chunk);
 	});
 
+	/**
+	 * @param {Record<string, unknown>} obj
+	 * @returns {void}
+	 */
 	const send = (obj) => {
 		if (!child.stdin.writable) {
 			fail("pi stdin closed before prompt could be sent");
@@ -265,11 +455,11 @@ export async function runDebugProviderEvents(args, envInput = process.env) {
 
 	try {
 		send({ type: "prompt", message: args.prompt });
-		await new Promise((resolve, reject) => {
+		await new Promise((/** @type {(value: unknown[]) => void} */ resolve, reject) => {
 			const start = Date.now();
 			const tick = () => {
 				const events = parseJsonLines(stdout);
-				if (events.some((event) => event.type === "agent_settled")) {
+				if (events.some((event) => isRecord(event) && event.type === "agent_settled")) {
 					resolve(events);
 					return;
 				}
@@ -289,14 +479,14 @@ export async function runDebugProviderEvents(args, envInput = process.env) {
 		closed = true;
 		const exitCode = child.exitCode ?? 1;
 		if (exitCode !== 0) {
-			const status = child.signalCode ? `was killed by ${child.signalCode}` : `exited ${exitCode}`;
-			fail(`pi ${status}\nstderr=${scrubSensitiveText(stderr.slice(-2000), args.apiKey)}`, [args.apiKey]);
+			const status = child.signalCode !== null ? `was killed by ${child.signalCode}` : `exited ${exitCode}`;
+			fail(`pi ${status}\nstderr=${scrubSensitiveText(stderr.slice(-2000), apiKey)}`, [apiKey]);
 		}
 
 		const captureSummary = assertCompleteCaptureSummary(
 			backfillPiSessionSnapshot(readCaptureSummary(artifactDir, stderr), artifactDir, sessionDir),
 			artifactDir,
-			args.apiKey,
+			apiKey,
 		);
 
 		return {
@@ -307,7 +497,7 @@ export async function runDebugProviderEvents(args, envInput = process.env) {
 			model: args.model,
 			cwd: args.cwd,
 			sessionDir,
-			extensionVersion: packageJson.version,
+			extensionVersion,
 			sdkVersion: readSdkVersion(),
 			waitResultRecorded: captureSummary.waitResultRecorded,
 		};
@@ -318,6 +508,11 @@ export async function runDebugProviderEvents(args, envInput = process.env) {
 	}
 }
 
+/**
+ * @param {string | undefined} raw
+ * @param {string} defaultValue
+ * @returns {string}
+ */
 function envFlag(raw, defaultValue) {
 	if (raw === undefined || raw === "") {
 		return defaultValue;
@@ -325,6 +520,11 @@ function envFlag(raw, defaultValue) {
 	return raw;
 }
 
+/**
+ * @param {string[]} [argv]
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {Promise<void>}
+ */
 async function main(argv = process.argv.slice(2), env = process.env) {
 	const args = parseDebugProviderEventsArgs(argv, env);
 	if (args.help) {
@@ -336,7 +536,10 @@ async function main(argv = process.argv.slice(2), env = process.env) {
 }
 
 if (import.meta.main) {
-	main().catch((error) => {
-		fail(error instanceof Error ? error.message : String(error), apiKeySecretsFromProcess());
+	main().catch((/** @type {unknown} */ error) => {
+		fail(
+			error instanceof Error ? error.message : String(error),
+			apiKeySecretsFromProcess().filter((secret) => secret !== undefined),
+		);
 	});
 }

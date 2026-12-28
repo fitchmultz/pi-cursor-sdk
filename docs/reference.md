@@ -395,12 +395,12 @@ Config can also set non-secret defaults in `~/.pi/agent/cursor-sdk.json` or trus
 
 ```json
 {
-  "runtime": "local",
-  "local": {
-    "autoReview": true,
-    "sandboxOptions": { "enabled": true },
-    "resume": true
-  }
+	"runtime": "local",
+	"local": {
+		"autoReview": true,
+		"sandboxOptions": { "enabled": true },
+		"resume": true
+	}
 }
 ```
 
@@ -410,20 +410,20 @@ Define named Cursor delegates in user `~/.pi/agent/cursor-sdk.json` or trusted p
 
 ```json
 {
-  "subagents": {
-    "reviewer": {
-      "description": "Review code changes for correctness and maintainability.",
-      "prompt": "Inspect the changes and report concrete findings without editing.",
-      "model": "grok-4.6:slow",
-      "thinking": "high",
-      "fast": false
-    },
-    "helper": {
-      "description": "Investigate a focused question.",
-      "prompt": "Research the question and return concise evidence.",
-      "model": "inherit"
-    }
-  }
+	"subagents": {
+		"reviewer": {
+			"description": "Review code changes for correctness and maintainability.",
+			"prompt": "Inspect the changes and report concrete findings without editing.",
+			"model": "grok-4.6:slow",
+			"thinking": "high",
+			"fast": false
+		},
+		"helper": {
+			"description": "Investigate a focused question.",
+			"prompt": "Research the question and return concise evidence.",
+			"model": "inherit"
+		}
+	}
 }
 ```
 
@@ -470,11 +470,11 @@ User config uses `cloud.autoCreatePR` and `cloud.skipReviewerRequest`:
 
 ```json
 {
-  "runtime": "cloud",
-  "cloud": {
-    "autoCreatePR": true,
-    "skipReviewerRequest": true
-  }
+	"runtime": "cloud",
+	"cloud": {
+		"autoCreatePR": true,
+		"skipReviewerRequest": true
+	}
 }
 ```
 

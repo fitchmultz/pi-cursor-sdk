@@ -31,6 +31,7 @@ describe("smoke shell timeouts", () => {
 		const pidFile = join(bin, "sleep.pid");
 		const sleep = run("bash", ["-c", "command -v sleep"]).stdout.trim();
 		let leftoverPid: number | undefined;
+		let cleanupError: unknown;
 		try {
 			// The watcher runs our shim; exec preserves its PID. Don't inspect other processes.
 			writeFileSync(join(bin, "sleep"), '#!/bin/sh\necho $$ > "$PID_FILE"\nexec "$REAL_SLEEP" "$@"\n', { mode: 0o755 });
@@ -57,16 +58,19 @@ describe("smoke shell timeouts", () => {
 			});
 			leftoverPid = undefined;
 		} finally {
-			if (leftoverPid) {
+			if (leftoverPid !== undefined) {
 				try {
 					process.kill(leftoverPid, "SIGKILL");
 				} catch (error) {
-					if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
-						throw error;
+					if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) {
+						cleanupError = error;
 					}
 				}
 			}
 			rmSync(bin, { recursive: true, force: true });
+		}
+		if (cleanupError !== undefined) {
+			throw cleanupError instanceof Error ? cleanupError : new Error("Failed to kill leftover test process");
 		}
 	}, 10_000);
 });

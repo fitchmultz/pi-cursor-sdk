@@ -3,7 +3,11 @@ import ts from "@typescript/typescript6";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentUsage } from "@cursor/sdk";
 import { loadCursorSdk } from "../src/cursor-sdk-runtime.js";
-import { installedCursorModuleDeclarations, installedCursorModules } from "./helpers/cursor-sdk-installed-modules.js";
+import {
+	installedCursorModuleDeclarations,
+	installedCursorModules,
+	requireFunction,
+} from "./helpers/cursor-sdk-installed-modules.js";
 
 afterEach(() => vi.unstubAllGlobals());
 describe("installed Cursor SDK getUsage contract", () => {
@@ -15,20 +19,22 @@ describe("installed Cursor SDK getUsage contract", () => {
 		// https://cursor.com/docs/cloud-agent/api/endpoints#usage (four disjoint categories).
 		const usage = { inputTokens: 136, outputTokens: 3, cacheReadTokens: 4096, cacheWriteTokens: 0, totalTokens: 4235 };
 		const cost = { rawCostCents: 0.1, chargedCents: 0.2 };
-		const transport = vi.fn(async (request: string | URL | Request, _init?: RequestInit) => {
-			const path = new URL(request instanceof Request ? request.url : String(request)).pathname;
-			// Cold SDK privacy bootstrap tolerates a failed key exchange before fetching usage.
-			if (path === "/auth/exchange_user_api_key") {
-				return new Response("", { status: 401 });
-			}
-			if (path === "/v1/agents/agent-local-contract/usage") {
-				return new Response(
-					JSON.stringify({ totalUsage: usage, cost, runs: runs.map((row) => ({ ...row, usage, cost })) }),
-					{ status: 200, headers: { "content-type": "application/json" } },
-				);
-			}
-			throw new Error(`Unexpected SDK request: ${path}`);
-		});
+		const transport = vi.fn<(request: string | URL | Request, _init?: RequestInit) => Promise<Response>>(
+			async (request: string | URL | Request, _init?: RequestInit) => {
+				const path = new URL(request instanceof Request ? request.url : String(request)).pathname;
+				// Cold SDK privacy bootstrap tolerates a failed key exchange before fetching usage.
+				if (path === "/auth/exchange_user_api_key") {
+					return new Response("", { status: 401 });
+				}
+				if (path === "/v1/agents/agent-local-contract/usage") {
+					return new Response(
+						JSON.stringify({ totalUsage: usage, cost, runs: runs.map((row) => ({ ...row, usage, cost })) }),
+						{ status: 200, headers: { "content-type": "application/json" } },
+					);
+				}
+				throw new Error(`Unexpected SDK request: ${path}`);
+			},
+		);
 		vi.stubGlobal("fetch", transport);
 		const { Agent } = await loadCursorSdk();
 		const result: AgentUsage = await Agent.getUsage("agent-local-contract", { apiKey });
@@ -58,7 +64,11 @@ describe("installed Cursor SDK getUsage contract", () => {
 			if (!ts.isFunctionDeclaration(node) || node.parameters.length !== 2) {
 				return false;
 			}
-			const stream = node.parameters[0]!.name.getText();
+			const firstParam = node.parameters[0];
+			if (!firstParam) {
+				return false;
+			}
+			const stream = firstParam.name.getText();
 			const methods = new Set<string>();
 			function visit(child: ts.Node) {
 				if (
@@ -75,12 +85,11 @@ describe("installed Cursor SDK getUsage contract", () => {
 			return methods.has("write") && node.getText().includes(".destroy()");
 		});
 		expect(writers).toHaveLength(1);
-		const write = execute<
-			(
-				stream: (EventEmitter & { write(text: string, done: () => void): void; destroy(): void }) | null | undefined,
-				text: string,
-			) => void
-		>(writers[0]!);
+		const writer = writers[0];
+		if (!writer) {
+			throw new Error("Expected shell snapshot writer declaration");
+		}
+		const write = requireFunction(execute(writer));
 		const calls: string[] = [];
 		const stream = Object.assign(new EventEmitter(), {
 			write(this: EventEmitter, text: string, done: () => void) {
@@ -97,11 +106,15 @@ describe("installed Cursor SDK getUsage contract", () => {
 		expect(() => write(stream, "shell snapshot")).not.toThrow();
 		expect(calls).toEqual(["shell snapshot", "destroy"]);
 		expect(on).toHaveBeenCalledExactlyOnceWith("error", expect.any(Function));
-		const listener = stream.listeners("error")[0]!;
+		const rawListener = stream.listeners("error")[0];
+		if (typeof rawListener !== "function") {
+			throw new Error("Expected error listener function");
+		}
+		const listener = requireFunction(rawListener);
 		expect(listener(new Error("offline listener error"))).toBeUndefined();
 		const listenerAst = ts.createSourceFile(
 			"listener.js",
-			`(${listener.toString()})`,
+			`(${rawListener.toString()})`,
 			ts.ScriptTarget.Latest,
 			true,
 			ts.ScriptKind.JS,

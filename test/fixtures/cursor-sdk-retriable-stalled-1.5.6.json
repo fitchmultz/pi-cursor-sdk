@@ -1,72 +1,72 @@
 {
-  "provenance": {
-    "sdkPackage": "@cursor/sdk",
-    "sdkVersion": "1.5.6",
-    "verified": "2026-12-10",
-    "sourceFile": "node_modules/@cursor/sdk/dist/esm/110.js",
-    "sourceSha256": "bfcba3ce030e972b0cbc633351e80ce472ee02e76266853c9e3023804c7f1ed0",
-    "method": "Executed installed local-executor stall factory and its installed retry helpers/private error classes via installedCursorModuleDeclarations; undefined, zero, one and two transport retries. No Agent/send or backend call. VM coordinates are harness-relative, not original bundle coordinates."
-  },
-  "branches": [
-    {
-      "transportErrorRetries": null,
-      "error": {
-        "name": "RetriableError",
-        "kind": "RetriableError",
-        "message": "Connection stalled",
-        "code": "connection_stalled",
-        "displayInfo": {
-          "title": "Connection stalled",
-          "detail": "The connection stalled. Please try again.",
-          "isRetryable": true,
-          "connectCode": 1
-        }
-      }
-    },
-    {
-      "transportErrorRetries": 0,
-      "error": {
-        "name": "RetriableError",
-        "kind": "RetriableError",
-        "message": "Connection stalled",
-        "code": "connection_stalled",
-        "displayInfo": {
-          "title": "Connection stalled",
-          "detail": "The connection stalled. Please try again.",
-          "isRetryable": true,
-          "connectCode": 1
-        }
-      }
-    },
-    {
-      "transportErrorRetries": 1,
-      "error": {
-        "name": "RetriableError",
-        "kind": "RetriableError",
-        "message": "Connection stalled repeatedly",
-        "code": "connection_stalled",
-        "displayInfo": {
-          "title": "Connection stalled",
-          "detail": "The connection stalled 2 times. Please check your network connection and try again.",
-          "isRetryable": true,
-          "connectCode": 1
-        }
-      }
-    },
-    {
-      "transportErrorRetries": 2,
-      "error": {
-        "name": "RetriableError",
-        "kind": "RetriableError",
-        "message": "Connection stalled repeatedly",
-        "code": "connection_stalled",
-        "displayInfo": {
-          "title": "Connection stalled",
-          "detail": "The connection stalled 3 times. Please check your network connection and try again.",
-          "isRetryable": true,
-          "connectCode": 1
-        }
-      }
-    }
-  ]
+	"provenance": {
+		"sdkPackage": "@cursor/sdk",
+		"sdkVersion": "1.5.6",
+		"verified": "2026-12-10",
+		"sourceFile": "node_modules/@cursor/sdk/dist/esm/110.js",
+		"sourceSha256": "bfcba3ce030e972b0cbc633351e80ce472ee02e76266853c9e3023804c7f1ed0",
+		"method": "Executed installed local-executor stall factory and its installed retry helpers/private error classes via installedCursorModuleDeclarations; undefined, zero, one and two transport retries. No Agent/send or backend call. VM coordinates are harness-relative, not original bundle coordinates."
+	},
+	"branches": [
+		{
+			"transportErrorRetries": null,
+			"error": {
+				"name": "RetriableError",
+				"kind": "RetriableError",
+				"message": "Connection stalled",
+				"code": "connection_stalled",
+				"displayInfo": {
+					"title": "Connection stalled",
+					"detail": "The connection stalled. Please try again.",
+					"isRetryable": true,
+					"connectCode": 1
+				}
+			}
+		},
+		{
+			"transportErrorRetries": 0,
+			"error": {
+				"name": "RetriableError",
+				"kind": "RetriableError",
+				"message": "Connection stalled",
+				"code": "connection_stalled",
+				"displayInfo": {
+					"title": "Connection stalled",
+					"detail": "The connection stalled. Please try again.",
+					"isRetryable": true,
+					"connectCode": 1
+				}
+			}
+		},
+		{
+			"transportErrorRetries": 1,
+			"error": {
+				"name": "RetriableError",
+				"kind": "RetriableError",
+				"message": "Connection stalled repeatedly",
+				"code": "connection_stalled",
+				"displayInfo": {
+					"title": "Connection stalled",
+					"detail": "The connection stalled 2 times. Please check your network connection and try again.",
+					"isRetryable": true,
+					"connectCode": 1
+				}
+			}
+		},
+		{
+			"transportErrorRetries": 2,
+			"error": {
+				"name": "RetriableError",
+				"kind": "RetriableError",
+				"message": "Connection stalled repeatedly",
+				"code": "connection_stalled",
+				"displayInfo": {
+					"title": "Connection stalled",
+					"detail": "The connection stalled 3 times. Please check your network connection and try again.",
+					"isRetryable": true,
+					"connectCode": 1
+				}
+			}
+		}
+	]
 }

@@ -21,10 +21,25 @@ import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { MAX_BUNDLE_FILE_BYTES } from "./artifact-bundle-contract.mjs";
 import { writeExtractedFilesAnchored } from "./artifact-anchored-extract.mjs";
 
+/** @import {Stats} from "node:fs" */
+/** @typedef {{dev:number|bigint,ino:number|bigint}} Identity */
+/** @typedef {ReturnType<typeof openTrustedDirectory>} Directory */
+/** @typedef {Omit<Directory,"descriptor"> & {descriptor?:number}} DirectorySnapshot */
+/** @typedef {(path:string,parents:undefined,root:string)=>void} Report */
+/** @typedef {Parameters<typeof writeExtractedFilesAnchored>[1]} Files */
+/** @typedef {{ok:true,content:Buffer} | {ok:false,reason:string,size?:number}} FileSnapshot */
+/**
+ * @param {Identity} left
+ * @param {Identity} right
+ */
 function sameFileIdentity(left, right) {
 	return left.dev === right.dev && left.ino === right.ino;
 }
 
+/**
+ * @param {import('node:fs').BigIntStats} left
+ * @param {import('node:fs').BigIntStats} right
+ */
 function sameStableFileSnapshot(left, right) {
 	return (
 		sameFileIdentity(left, right) &&
@@ -36,6 +51,11 @@ function sameStableFileSnapshot(left, right) {
 	);
 }
 
+/**
+ * @param {Stats} left
+ * @param {Stats} right
+ * @param {boolean} immutable
+ */
 function sameDirectorySnapshot(left, right, immutable) {
 	return (
 		sameFileIdentity(left, right) &&
@@ -48,6 +68,7 @@ function sameDirectorySnapshot(left, right, immutable) {
 	);
 }
 
+/** @param {DirectorySnapshot} directory */
 export function reverifyDirectory(directory) {
 	try {
 		const current = lstatSync(directory.path);
@@ -63,10 +84,15 @@ export function reverifyDirectory(directory) {
 	}
 }
 
+/** @param {Directory[]} directories */
 export function reverifyDirectories(directories) {
 	return directories.every(reverifyDirectory);
 }
 
+/**
+ * @param {string} path
+ * @param {Directory[]} [parentDirectories]
+ */
 export function openRegularFileNoFollow(path, parentDirectories = []) {
 	if (!reverifyDirectories(parentDirectories)) {
 		throw new Error("parent directory changed before file open");
@@ -78,6 +104,7 @@ export function openRegularFileNoFollow(path, parentDirectories = []) {
 	if (!reverifyDirectories(parentDirectories)) {
 		throw new Error("parent directory changed before file open");
 	}
+	/** @type {number|undefined} */
 	let descriptor;
 	try {
 		descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -98,14 +125,24 @@ export function openRegularFileNoFollow(path, parentDirectories = []) {
 		if (descriptor !== undefined) {
 			try {
 				closeSync(descriptor);
-			} catch {}
+			} catch {
+				// Preserve the original operation result.
+			}
 		}
 		throw error;
 	}
 }
 
+/**
+ * @param {string} path
+ * @param {number} [maxBytes]
+ * @param {Directory[]} [parentDirectories]
+ * @returns {FileSnapshot}
+ */
 export function boundedFileSnapshot(path, maxBytes = MAX_BUNDLE_FILE_BYTES, parentDirectories = []) {
+	/** @type {number|undefined} */
 	let descriptor;
+	/** @type {FileSnapshot} */
 	let result;
 	try {
 		descriptor = openRegularFileNoFollow(path, parentDirectories);
@@ -156,11 +193,16 @@ export function boundedFileSnapshot(path, maxBytes = MAX_BUNDLE_FILE_BYTES, pare
  * `immutable: false` (default) marks an extraction destination, where only device+inode identity
  * is pinned, since mtime/size legitimately change as files are written into it.
  */
+/**
+ * @param {string} path
+ * @param {{immutable?:boolean,created?:boolean}} [options]
+ */
 export function openTrustedDirectory(path, { immutable = false, created = false } = {}) {
 	const before = lstatSync(path);
 	if (!before.isDirectory() || before.isSymbolicLink()) {
 		throw new Error("trusted directory target is not a real directory");
 	}
+	/** @type {number|undefined} */
 	let descriptor;
 	try {
 		descriptor = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
@@ -180,18 +222,22 @@ export function openTrustedDirectory(path, { immutable = false, created = false 
 		if (descriptor !== undefined) {
 			try {
 				closeSync(descriptor);
-			} catch {}
+			} catch {
+				// Preserve the original operation result.
+			}
 		}
 		throw error;
 	}
 }
 
+/** @param {Directory | undefined} directory */
 function closeDirectory(directory) {
 	if (directory?.descriptor !== undefined) {
 		closeSync(directory.descriptor);
 	}
 }
 
+/** @param {string} root */
 function canonicalTraversalRoot(root) {
 	const lexicalRoot = resolve(root);
 	const final = lstatSync(lexicalRoot);
@@ -211,12 +257,18 @@ function canonicalTraversalRoot(root) {
 	throw new Error("artifact root is outside a trusted canonical base");
 }
 
+/** @param {string} name */
 function isNonArtifactInfrastructureDirectory(name) {
 	return /^(?:node_modules|\.git)$/i.test(name);
 }
 
 /** Binary-safe, no-follow, symlink-race-proof walk of every file under a trusted root. */
+/**
+ * @param {string} root
+ * @param {{directoryRead:Report,fileRead:Report,nonRegular:Report,file:(path:string,parents:Directory[],root:string)=>void}} handlers
+ */
 export function walkArtifactTree(root, handlers) {
+	/** @type {Directory} */
 	let rootDirectory;
 	try {
 		rootDirectory = openTrustedDirectory(canonicalTraversalRoot(root), { immutable: true });
@@ -224,11 +276,53 @@ export function walkArtifactTree(root, handlers) {
 		handlers.directoryRead(resolve(root), undefined, resolve(root));
 		return;
 	}
+	/**
+	 * @param {Report} handler
+	 * @param {string} path
+	 */
 	function report(handler, path) {
 		handler(path, undefined, rootDirectory.path);
 	}
+	/**
+	 * @param {Directory} directory
+	 * @param {Report} handler
+	 * @param {string} path
+	 */
+	function closeDirectorySafely(directory, handler, path) {
+		try {
+			closeDirectory(directory);
+		} catch {
+			report(handler, path);
+		}
+	}
+	/**
+	 * @param {string} path
+	 * @param {Directory[]} guards
+	 */
+	function walkChild(path, guards) {
+		/** @type {Directory|undefined} */
+		let child;
+		try {
+			child = openTrustedDirectory(path, { immutable: true });
+			if (!reverifyDirectories(guards)) {
+				throw new Error("artifact ancestor changed");
+			}
+			walk(child, guards);
+		} catch {
+			report(handlers.directoryRead, path);
+		} finally {
+			if (child) {
+				closeDirectorySafely(child, handlers.directoryRead, path);
+			}
+		}
+	}
+	/**
+	 * @param {Directory} directory
+	 * @param {Directory[]} ancestors
+	 */
 	function walk(directory, ancestors) {
 		const guards = [...ancestors, directory];
+		/** @type {import("node:fs").Dirent[]} */
 		let entries;
 		try {
 			if (!reverifyDirectories(guards)) {
@@ -248,6 +342,7 @@ export function walkArtifactTree(root, handlers) {
 				return;
 			}
 			const path = resolve(directory.path, entry.name);
+			/** @type {Stats|undefined} */
 			let stat;
 			try {
 				stat = lstatSync(path);
@@ -259,24 +354,7 @@ export function walkArtifactTree(root, handlers) {
 				if (isNonArtifactInfrastructureDirectory(entry.name)) {
 					continue;
 				}
-				let child;
-				try {
-					child = openTrustedDirectory(path, { immutable: true });
-					if (!reverifyDirectories(guards)) {
-						throw new Error("artifact ancestor changed");
-					}
-					walk(child, guards);
-				} catch {
-					report(handlers.directoryRead, path);
-				} finally {
-					if (child) {
-						try {
-							closeDirectory(child);
-						} catch {
-							report(handlers.directoryRead, path);
-						}
-					}
-				}
+				walkChild(path, guards);
 				if (!reverifyDirectories(guards)) {
 					report(handlers.directoryRead, directory.path);
 					return;
@@ -299,17 +377,22 @@ export function walkArtifactTree(root, handlers) {
 	}
 }
 
+/** @param {string} path */
 function missingPath(path) {
 	try {
 		return { stat: lstatSync(path) };
 	} catch (error) {
-		if (error?.code === "ENOENT") {
+		if (error instanceof Error && "code" in error && error.code === "ENOENT") {
 			return {};
 		}
 		throw error;
 	}
 }
 
+/**
+ * @param {string} outputDir
+ * @param {Files} files
+ */
 function preflightExtraction(outputDir, files) {
 	const root = openTrustedDirectory(resolve(outputDir));
 	try {
@@ -336,10 +419,10 @@ function preflightExtraction(outputDir, files) {
 		}
 		return { root };
 	} catch (error) {
-		if (root.descriptor !== undefined) {
-			try {
-				closeSync(root.descriptor);
-			} catch {}
+		try {
+			closeSync(root.descriptor);
+		} catch {
+			// Preserve the original operation result.
 		}
 		throw error;
 	}
@@ -347,26 +430,71 @@ function preflightExtraction(outputDir, files) {
 
 /** Write prevalidated `{path, content}` files through descriptor-relative POSIX extraction and return
  * the `writeExtractedFilesAnchored` outcome; a destination that fails preflight is `rejected`. */
+/**
+ * @param {string} outputDir
+ * @param {Files} files
+ */
 export function writeExtractedFiles(outputDir, files) {
+	/** @type {ReturnType<typeof preflightExtraction>|undefined} */
 	let preflight;
 	let outcome = "rejected";
 	try {
 		preflight = preflightExtraction(outputDir, files);
 		outcome = writeExtractedFilesAnchored(preflight.root.path, files, preflight.root.stat);
-	} catch {}
+	} catch {
+		// A failed preflight rejects extraction.
+	}
 	if (preflight?.root.descriptor !== undefined) {
 		try {
 			closeSync(preflight.root.descriptor);
-		} catch {}
+		} catch {
+			// Preserve the original operation result.
+		}
 	}
 	return outcome;
 }
 
+/**
+ * @param {string} path
+ * @param {number} descriptor
+ * @param {Stats} stat
+ * @param {Uint8Array} content
+ */
+function writeSpillContents(path, descriptor, stat, content) {
+	const afterOpen = lstatSync(path);
+	if (!stat.isFile() || !afterOpen.isFile() || afterOpen.isSymbolicLink() || !sameFileIdentity(stat, afterOpen)) {
+		throw new Error("platform artifact bundle changed while opening");
+	}
+	let offset = 0;
+	while (offset < content.length) {
+		const written = writeSync(descriptor, content, offset, content.length - offset);
+		if (written < 1) {
+			throw new Error("platform artifact bundle write made no progress");
+		}
+		offset += written;
+	}
+	const afterWrite = lstatSync(path);
+	if (
+		!afterWrite.isFile() ||
+		afterWrite.isSymbolicLink() ||
+		!sameFileIdentity(stat, fstatSync(descriptor)) ||
+		!sameFileIdentity(stat, afterWrite)
+	) {
+		throw new Error("platform artifact bundle changed while writing");
+	}
+}
 /** Exclusively create `path` (no-follow, fails if it already exists) and write `content` to it,
  * verifying identity before and after the write and unlinking on any failure. */
+/**
+ * @param {string} path
+ * @param {Uint8Array} content
+ */
 export function writeBundleSpillFile(path, content) {
+	/** @type {number|undefined} */
 	let descriptor;
+	/** @type {Stats|undefined} */
 	let stat;
+	/** @type {unknown} */
 	let failure;
 	try {
 		descriptor = openSync(
@@ -375,27 +503,7 @@ export function writeBundleSpillFile(path, content) {
 			0o600,
 		);
 		stat = fstatSync(descriptor);
-		const afterOpen = lstatSync(path);
-		if (!stat.isFile() || !afterOpen.isFile() || afterOpen.isSymbolicLink() || !sameFileIdentity(stat, afterOpen)) {
-			throw new Error("platform artifact bundle changed while opening");
-		}
-		let offset = 0;
-		while (offset < content.length) {
-			const written = writeSync(descriptor, content, offset, content.length - offset);
-			if (written < 1) {
-				throw new Error("platform artifact bundle write made no progress");
-			}
-			offset += written;
-		}
-		const afterWrite = lstatSync(path);
-		if (
-			!afterWrite.isFile() ||
-			afterWrite.isSymbolicLink() ||
-			!sameFileIdentity(stat, fstatSync(descriptor)) ||
-			!sameFileIdentity(stat, afterWrite)
-		) {
-			throw new Error("platform artifact bundle changed while writing");
-		}
+		writeSpillContents(path, descriptor, stat, content);
 	} catch (error) {
 		failure = error;
 	}
@@ -406,15 +514,19 @@ export function writeBundleSpillFile(path, content) {
 			failure ??= error;
 		}
 	}
-	if (failure) {
+	if (failure !== undefined) {
 		if (stat) {
 			try {
 				const current = lstatSync(path);
 				if (current.isFile() && !current.isSymbolicLink() && sameFileIdentity(stat, current)) {
 					unlinkSync(path);
 				}
-			} catch {}
+			} catch {
+				// Preserve the original operation result.
+			}
 		}
-		throw failure;
+		throw failure instanceof Error
+			? failure
+			: new Error("Failed to write platform artifact bundle", { cause: failure });
 	}
 }

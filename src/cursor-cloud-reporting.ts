@@ -1,7 +1,7 @@
 import type { Run, RunResult, SDKAgent, SDKArtifact, TokenUsage } from "@cursor/sdk";
 import { truncateCursorDisplayLine } from "./cursor-display-text.js";
 import { scrubSensitiveText } from "./cursor-sensitive-text.js";
-import { asRecord, getArray, getNumber, getRecord, getString } from "./cursor-record-utils.js";
+import { asRecord, firstNonEmptyString, getArray, getNumber, getRecord, getString } from "./cursor-record-utils.js";
 
 const DEFAULT_CURSOR_CLOUD_API_BASE_URL = "https://api.cursor.com";
 const CLOUD_REPORT_TIMEOUT_MS = 5000;
@@ -45,7 +45,7 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs = CLOUD_REPORT_TIMEOUT_MS
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const timeout = new Promise<undefined>((resolve) => {
 		timer = setTimeout(() => resolve(undefined), timeoutMs);
-		timer.unref?.();
+		timer.unref();
 	});
 	return Promise.race([promise.catch(() => undefined), timeout]).finally(() => {
 		if (timer) {
@@ -65,16 +65,17 @@ function fetchJsonWithAbortTimeout(
 	const request = (async () => {
 		const response = await fetchImpl(url, { ...init, signal: controller.signal });
 		if (!response.ok) {
-			return undefined;
+			return;
 		}
-		return response.json();
+		const parsed: unknown = await response.json();
+		return parsed;
 	})().catch(() => undefined);
 	const timeout = new Promise<undefined>((resolve) => {
 		timer = setTimeout(() => {
 			controller.abort();
 			resolve(undefined);
 		}, timeoutMs);
-		timer.unref?.();
+		timer.unref();
 	});
 	return Promise.race([request, timeout]).finally(() => {
 		if (timer) {
@@ -117,7 +118,7 @@ function readTokenUsage(value: unknown): TokenUsage | undefined {
 
 function readNonemptyString(record: Record<string, unknown> | undefined, key: string): string | undefined {
 	const value = getString(record, key);
-	return value && truncateCursorDisplayLine(value) ? value : undefined;
+	return value !== undefined && truncateCursorDisplayLine(value) !== "" ? value : undefined;
 }
 
 function normalizeBranches(value: unknown): CursorCloudRunBranch[] {
@@ -127,12 +128,14 @@ function normalizeBranches(value: unknown): CursorCloudRunBranch[] {
 	return value.flatMap((item) => {
 		const record = asRecord(item);
 		const repoUrl = readNonemptyString(record, "repoUrl");
-		if (!repoUrl) {
+		if (repoUrl === undefined) {
 			return [];
 		}
 		const branch = readNonemptyString(record, "branch");
 		const prUrl = readNonemptyString(record, "prUrl");
-		return branch || prUrl ? [{ repoUrl, ...(branch ? { branch } : {}), ...(prUrl ? { prUrl } : {}) }] : [];
+		return branch !== undefined || prUrl !== undefined
+			? [{ repoUrl, ...(branch !== undefined ? { branch } : {}), ...(prUrl !== undefined ? { prUrl } : {}) }]
+			: [];
 	});
 }
 
@@ -148,7 +151,9 @@ function normalizeArtifacts(value: unknown): SDKArtifact[] | undefined {
 		const path = readNonemptyString(record, "path");
 		const sizeBytes = readNonnegativeNumber(record, "sizeBytes");
 		const updatedAt = readNonemptyString(record, "updatedAt");
-		return path && sizeBytes !== undefined && updatedAt ? [{ path, sizeBytes, updatedAt }] : [];
+		return path !== undefined && sizeBytes !== undefined && updatedAt !== undefined
+			? [{ path, sizeBytes, updatedAt }]
+			: [];
 	});
 }
 
@@ -164,13 +169,13 @@ function normalizeUsage(value: unknown): CursorCloudUsageReport | undefined {
 export async function fetchCursorCloudRawUsage(
 	options: FetchCursorCloudRawUsageOptions,
 ): Promise<CursorCloudUsageReport | undefined> {
-	if (!options.apiKey) {
+	if (options.apiKey === undefined || options.apiKey === "") {
 		return undefined;
 	}
 	try {
 		const baseUrl = options.baseUrl ?? DEFAULT_CURSOR_CLOUD_API_BASE_URL;
 		const url = new URL(`/v1/agents/${encodeURIComponent(options.agentId)}/usage`, baseUrl);
-		if (options.runId) {
+		if (options.runId !== undefined && options.runId !== "") {
 			url.searchParams.set("runId", options.runId);
 		}
 		const fetchImpl = options.fetchImpl ?? fetch;
@@ -189,9 +194,10 @@ export async function fetchCursorCloudRawUsage(
 			),
 		);
 		const runs = getArray(body, "runs") ?? [];
-		const matchingRun = options.runId
-			? runs.map(asRecord).find((run) => getString(run, "id") === options.runId)
-			: undefined;
+		const matchingRun =
+			options.runId !== undefined && options.runId !== ""
+				? runs.map(asRecord).find((run) => getString(run, "id") === options.runId)
+				: undefined;
 		return normalizeUsage({
 			totalUsage: getRecord(body, "totalUsage"),
 			runUsage: getRecord(matchingRun, "usage"),
@@ -204,7 +210,8 @@ export async function fetchCursorCloudRawUsage(
 function mapCursorSdkAgentUsageToCloudReport(value: unknown, runId?: string): CursorCloudUsageReport | undefined {
 	const record = asRecord(value);
 	const runs = (getArray(record, "runs") ?? []).map(asRecord);
-	const matchingRun = runId ? runs.find((run) => getString(run, "runId") === runId) : undefined;
+	const matchingRun =
+		runId !== undefined && runId !== "" ? runs.find((run) => getString(run, "runId") === runId) : undefined;
 	return normalizeUsage({
 		totalUsage: getRecord(record, "usage"),
 		runUsage: getRecord(matchingRun, "usage"),
@@ -212,25 +219,20 @@ function mapCursorSdkAgentUsageToCloudReport(value: unknown, runId?: string): Cu
 }
 
 export async function collectCursorCloudRunReport(options: {
-	agent: SDKAgent;
+	agent: Omit<SDKAgent, "listArtifacts"> & { listArtifacts?: () => Promise<unknown> };
 	run: Run;
-	waitResult: RunResult;
+	waitResult: Omit<RunResult, "git"> & { git?: { branches?: unknown } };
 	apiKey: string | undefined;
 	teamId?: number | undefined;
-	agentUsage?: unknown | undefined;
+	agentUsage?: unknown;
 }): Promise<CursorCloudRunReport> {
-	const listArtifacts = options.agent.listArtifacts;
-	const sdkUsage =
-		options.agentUsage !== undefined
-			? mapCursorSdkAgentUsageToCloudReport(options.agentUsage, options.run.id)
-			: typeof options.agent.getUsage === "function"
-				? mapCursorSdkAgentUsageToCloudReport(
-						await withTimeout(Promise.resolve(options.agent.getUsage({ runId: options.run.id }))),
-						options.run.id,
-					)
-				: undefined;
+	let agentUsage = options.agentUsage;
+	if (agentUsage === undefined && typeof options.agent.getUsage === "function") {
+		agentUsage = await withTimeout(Promise.resolve(options.agent.getUsage({ runId: options.run.id })));
+	}
+	const sdkUsage = mapCursorSdkAgentUsageToCloudReport(agentUsage, options.run.id);
 	const [artifactResult, restUsage] = await Promise.all([
-		typeof listArtifacts === "function" ? withTimeout(listArtifacts.call(options.agent)) : undefined,
+		typeof options.agent.listArtifacts === "function" ? withTimeout(options.agent.listArtifacts()) : undefined,
 		sdkUsage
 			? undefined
 			: fetchCursorCloudRawUsage({
@@ -275,10 +277,10 @@ function formatBranchLine(branch: CursorCloudRunBranch, apiKey: string | undefin
 	const branchName = remoteDisplayString(branch.branch, MAX_CLOUD_BRANCH_DISPLAY_LENGTH, apiKey);
 	const repoUrl = remoteDisplayString(branch.repoUrl, MAX_CLOUD_REPO_DISPLAY_LENGTH, apiKey);
 	const prUrl = remoteDisplayString(branch.prUrl, MAX_CLOUD_REPO_DISPLAY_LENGTH, apiKey);
-	if (branchName) {
-		lines.push(`- branch: ${branchName}${repoUrl ? ` (${repoUrl})` : ""}`);
+	if (branchName !== "") {
+		lines.push(`- branch: ${branchName}${repoUrl !== "" ? ` (${repoUrl})` : ""}`);
 	}
-	if (prUrl) {
+	if (prUrl !== "") {
 		lines.push(`- PR: ${prUrl}`);
 	}
 	return lines;
@@ -288,8 +290,10 @@ export function formatCursorCloudRunReport(
 	report: CursorCloudRunReport,
 	options: { apiKey?: string | undefined } = {},
 ): string {
-	const agentId = remoteDisplayString(report.agentId, MAX_CLOUD_ID_DISPLAY_LENGTH, options.apiKey) || "unknown";
-	const runId = remoteDisplayString(report.runId, MAX_CLOUD_ID_DISPLAY_LENGTH, options.apiKey) || "unknown";
+	const agentId =
+		firstNonEmptyString(remoteDisplayString(report.agentId, MAX_CLOUD_ID_DISPLAY_LENGTH, options.apiKey)) ?? "unknown";
+	const runId =
+		firstNonEmptyString(remoteDisplayString(report.runId, MAX_CLOUD_ID_DISPLAY_LENGTH, options.apiKey)) ?? "unknown";
 	const branches = normalizeBranches(report.branches);
 	const artifacts = normalizeArtifacts(report.artifacts);
 	const lines = ["Cursor cloud run:", `- agent: ${agentId}`, `- run: ${runId}`];

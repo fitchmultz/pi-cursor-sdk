@@ -1,6 +1,10 @@
 import { vi } from "vitest";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
-import type { AssistantMessage, AssistantMessageEvent, Context } from "@earendil-works/pi-ai";
+import {
+	InMemoryCredentialStore,
+	type AssistantMessage,
+	type AssistantMessageEvent,
+	type Context,
+} from "@earendil-works/pi-ai";
 import {
 	DEFAULT_COMPACTION_SETTINGS,
 	ModelRegistry,
@@ -13,6 +17,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { makeModel } from "./model-fixtures.js";
 import type { ExtensionCommandContextOverrides, ExtensionContextOverrides } from "./pi-harness-types.js";
+import { createRenderTheme } from "./render-fixtures.js";
 
 const sharedTestModelRegistry = new ModelRegistry(
 	await ModelRuntime.create({
@@ -48,13 +53,9 @@ function createMinimalSessionManager(
 	cwd: string,
 	overrides: Partial<ExtensionContext["sessionManager"]> = {},
 ): ExtensionContext["sessionManager"] {
-	// Native contexts retain the manager object across events and commands.
-	if (overrides.getCwd && overrides.buildSessionProjection && overrides.getTree) {
-		return overrides as ExtensionContext["sessionManager"];
-	}
 	const canonical = SessionManager.inMemory(cwd);
 	// Return-type checking supports the official and fork fixture superset.
-	const sessionManager = {
+	const defaultSessionManager = {
 		getCwd: vi.fn(() => cwd),
 		getSessionDir: vi.fn(() => ""),
 		getSessionId: vi.fn(() => "test-session"),
@@ -73,9 +74,23 @@ function createMinimalSessionManager(
 		getEntriesRevision: vi.fn(() => 0),
 		getTree: vi.fn(() => []),
 		getSessionName: vi.fn(() => undefined),
+	};
+	const sessionManager: ExtensionContext["sessionManager"] = defaultSessionManager;
+	// Native contexts retain the manager object across events and commands.
+	if (isCompleteSessionManager(overrides, sessionManager)) {
+		return overrides;
+	}
+	return {
+		...sessionManager,
 		...overrides,
 	};
-	return sessionManager;
+}
+
+function isCompleteSessionManager(
+	candidate: Partial<ExtensionContext["sessionManager"]>,
+	template: ExtensionContext["sessionManager"],
+): candidate is ExtensionContext["sessionManager"] {
+	return candidate instanceof SessionManager || Object.keys(template).every((key) => Object.hasOwn(candidate, key));
 }
 
 function createMinimalExtensionUi(): ExtensionContext["ui"] {
@@ -94,7 +109,9 @@ function createMinimalExtensionUi(): ExtensionContext["ui"] {
 		setFooter: vi.fn(),
 		setHeader: vi.fn(),
 		setTitle: vi.fn(),
-		custom: vi.fn(<T>() => Promise.resolve(undefined as T)) as ExtensionContext["ui"]["custom"],
+		custom: async () => {
+			throw new Error("Custom UI requires a native session in this test harness.");
+		},
 		pasteToEditor: vi.fn(),
 		setEditorText: vi.fn(),
 		getEditorText: vi.fn(() => ""),
@@ -102,7 +119,7 @@ function createMinimalExtensionUi(): ExtensionContext["ui"] {
 		addAutocompleteProvider: vi.fn(),
 		setEditorComponent: vi.fn(),
 		getEditorComponent: vi.fn(() => undefined),
-		theme: {} as ExtensionContext["ui"]["theme"],
+		theme: createRenderTheme(),
 		getAllThemes: vi.fn(() => []),
 		getTheme: vi.fn(() => undefined),
 		setTheme: vi.fn(() => ({ success: true })),

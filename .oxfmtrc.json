@@ -9,17 +9,13 @@
 	"endOfLine": "lf",
 	"insertFinalNewline": true,
 	"sortImports": false,
-	"sortPackageJson": false,
+	"sortPackageJson": true,
 	"sortTailwindcss": false,
 	"jsdoc": false,
 	"ignorePatterns": [
-		"automation/**",
-		"docs/evidence/**",
+		"dist/**",
 		"package-lock.json",
 		"src/cursor-fallback-models.generated.ts",
-		"src/bundled-context-windows.ts",
-		"test/fixtures/*.json",
-		"test/fixtures/*.jsonl"
-	],
-	"embeddedLanguageFormatting": "off"
+		"src/bundled-context-windows.ts"
+	]
 }

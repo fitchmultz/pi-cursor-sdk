@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import {
 	createBashToolDefinition,
+	defineTool,
 	createEditToolDefinition,
 	createFindToolDefinition,
 	createGrepToolDefinition,
@@ -14,10 +15,16 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import type { TSchema } from "typebox";
-import type { BuiltinNativeCursorToolName, NativeCursorToolName } from "./cursor-native-tool-names.js";
+import { asRecord } from "./cursor-record-utils.js";
+import {
+	BUILTIN_NATIVE_CURSOR_TOOL_NAMES,
+	type BuiltinNativeCursorToolName,
+	type NativeCursorToolName,
+} from "./cursor-native-tool-names.js";
 import { isCursorReplayToolName } from "./cursor-tool-presentation-registry.js";
 import {
 	createCursorReplayOnlyToolDefinition,
+	type CursorReplayToolDetails,
 	isCursorReplayNativeEditDetails,
 	isCursorReplayNativeWriteDetails,
 	parseCursorReplayToolDetails,
@@ -62,7 +69,7 @@ function renderReadReplayCall(
 	renderBase: () => ReturnType<RenderCall>,
 ): ReturnType<RenderCall> {
 	const rendered = renderBase();
-	if ((args as Record<string, unknown>).localReadPreview !== true || context.expanded) {
+	if (asRecord(args)?.localReadPreview !== true || context.expanded) {
 		return rendered;
 	}
 	const baseText = rendered.render(120).join("\n").trimEnd();
@@ -81,13 +88,7 @@ function renderReadReplayResult(
 	context: Parameters<RenderResult>[3],
 	renderBase: () => ReturnType<RenderResult>,
 ): ReturnType<RenderResult> {
-	return renderNativeLookingCursorReadReplayResult(
-		result,
-		options,
-		theme,
-		context as Parameters<typeof renderNativeLookingCursorReadReplayResult>[3],
-		renderBase,
-	);
+	return renderNativeLookingCursorReadReplayResult(result, options, theme, context, renderBase);
 }
 
 function renderEditReplayResult(
@@ -99,13 +100,7 @@ function renderEditReplayResult(
 ): ReturnType<RenderResult> {
 	const details = parseCursorReplayToolDetails(result.details);
 	return details && isCursorReplayNativeEditDetails(details)
-		? renderCursorReplayResult(
-				result,
-				options,
-				theme,
-				context as Parameters<typeof renderCursorReplayResult>[3],
-				context.isError,
-			)
+		? renderCursorReplayResult(result, options, theme, context, context.isError)
 		: renderBase();
 }
 
@@ -118,52 +113,59 @@ function renderWriteReplayResult(
 ): ReturnType<RenderResult> {
 	const details = parseCursorReplayToolDetails(result.details);
 	return details && isCursorReplayNativeWriteDetails(details)
-		? renderCursorReplayResult(
-				result,
-				options,
-				theme,
-				context as Parameters<typeof renderCursorReplayResult>[3],
-				context.isError,
-			)
+		? renderCursorReplayResult(result, options, theme, context, context.isError)
 		: renderBase();
 }
 
 const NATIVE_CURSOR_TOOL_STRATEGIES: Record<BuiltinNativeCursorToolName, NativeReplayStrategy> = {
 	read: {
-		createDefinition: (cwd, options) => createReadToolDefinition(cwd, options?.read) as AnyToolDefinition,
+		createDefinition: (cwd, options) => defineTool(createReadToolDefinition(cwd, options?.read)),
 		renderReplayCall: renderReadReplayCall,
 		renderReplayResult: renderReadReplayResult,
 	},
-	bash: { createDefinition: (cwd, options) => createBashToolDefinition(cwd, options?.bash) as AnyToolDefinition },
+	bash: { createDefinition: (cwd, options) => defineTool(createBashToolDefinition(cwd, options?.bash)) },
 	edit: {
-		createDefinition: (cwd) => createEditToolDefinition(cwd) as AnyToolDefinition,
+		createDefinition: (cwd) => defineTool(createEditToolDefinition(cwd)),
 		renderReplayCall: (args, theme, context) =>
-			renderNativeLookingCursorFileMutationCall("edit", args as Record<string, unknown>, theme, context.isPartial),
+			renderNativeLookingCursorFileMutationCall("edit", asRecord(args), theme, context.isPartial),
 		renderReplayResult: renderEditReplayResult,
 	},
 	write: {
-		createDefinition: (cwd) => createWriteToolDefinition(cwd) as AnyToolDefinition,
+		createDefinition: (cwd) => defineTool(createWriteToolDefinition(cwd)),
 		renderReplayCall: (args, theme, context) =>
-			renderNativeLookingCursorFileMutationCall("write", args as Record<string, unknown>, theme, context.isPartial),
+			renderNativeLookingCursorFileMutationCall("write", asRecord(args), theme, context.isPartial),
 		renderReplayResult: renderWriteReplayResult,
 	},
-	grep: { createDefinition: (cwd) => createGrepToolDefinition(cwd) as AnyToolDefinition },
-	find: { createDefinition: (cwd) => createFindToolDefinition(cwd) as AnyToolDefinition },
-	ls: { createDefinition: (cwd) => createLsToolDefinition(cwd) as AnyToolDefinition },
+	grep: { createDefinition: (cwd) => defineTool(createGrepToolDefinition(cwd)) },
+	find: { createDefinition: (cwd) => defineTool(createFindToolDefinition(cwd)) },
+	ls: { createDefinition: (cwd) => defineTool(createLsToolDefinition(cwd)) },
 };
 
 function getNativeReplayStrategy(toolName: string): NativeReplayStrategy | undefined {
-	return Object.hasOwn(NATIVE_CURSOR_TOOL_STRATEGIES, toolName)
-		? NATIVE_CURSOR_TOOL_STRATEGIES[toolName as BuiltinNativeCursorToolName]
-		: undefined;
+	const builtin = BUILTIN_NATIVE_CURSOR_TOOL_NAMES.find((name) => name === toolName);
+	return builtin === undefined ? undefined : NATIVE_CURSOR_TOOL_STRATEGIES[builtin];
+}
+
+type CursorNativeReplayDetails =
+	| CursorReplayToolDetails
+	| (Record<string, unknown> & { localReadPreview: true })
+	| undefined;
+
+function replayDetails(value: unknown): CursorNativeReplayDetails {
+	const record = asRecord(value);
+	if (record?.localReadPreview === true) {
+		return { ...record, localReadPreview: true };
+	}
+	return parseCursorReplayToolDetails(value);
 }
 
 export function wrapNativeCursorTool<TParams extends TSchema, TDetails, TState>(
 	definition: ToolDefinition<TParams, TDetails, TState>,
 	getCurrentDefinition: () => ToolDefinition<TParams, TDetails, TState>,
 	state: CursorNativeToolDisplayState,
-): ToolDefinition<TParams, TDetails, TState> {
+): ToolDefinition<TParams, TDetails | CursorNativeReplayDetails, TState> {
 	const strategy = getNativeReplayStrategy(definition.name);
+	// Pi registers one definition for native results and independent recorded replay details.
 	return {
 		...definition,
 		defaultActive: false,
@@ -172,14 +174,14 @@ export function wrapNativeCursorTool<TParams extends TSchema, TDetails, TState>(
 			if (cursorDisplay) {
 				if (cursorDisplay.isError) {
 					const text = cursorDisplay.result.content
-						.map((entry) => (entry.type === "text" ? entry.text : undefined))
-						.filter((entry): entry is string => Boolean(entry))
+						.map((entry) => entry.text)
+						.filter((entry) => entry !== "")
 						.join("\n");
-					throw new Error(text || "Cursor tool replay failed");
+					throw new Error(text !== "" ? text : "Cursor tool replay failed");
 				}
 				return {
 					content: cursorDisplay.result.content,
-					details: cursorDisplay.result.details as TDetails,
+					details: replayDetails(cursorDisplay.result.details),
 					terminate: cursorDisplay.terminate ?? true,
 				};
 			}
@@ -195,20 +197,18 @@ export function wrapNativeCursorTool<TParams extends TSchema, TDetails, TState>(
 			const renderBase = () => currentRenderCall?.(args, theme, context) ?? emptyText();
 			const isReplayCall = typeof context.toolCallId === "string" && isCursorReplayToolCallId(context.toolCallId);
 			if (isReplayCall && strategy?.renderReplayCall) {
-				return strategy.renderReplayCall(args, theme, context, renderBase) as ReturnType<
-					NonNullable<ToolDefinition<TParams, TDetails, TState>["renderCall"]>
-				>;
+				return strategy.renderReplayCall(args, theme, context, renderBase);
 			}
 			return renderBase();
 		},
 		renderResult(result, options, theme, context) {
-			const currentRenderResult = getCurrentDefinition().renderResult;
+			const currentDefinition: ToolDefinition<TParams, TDetails | CursorNativeReplayDetails, TState> =
+				defineTool(getCurrentDefinition());
+			const currentRenderResult = currentDefinition.renderResult;
 			const renderBase = () => currentRenderResult?.(result, options, theme, context) ?? emptyText();
 			const isReplayCall = typeof context.toolCallId === "string" && isCursorReplayToolCallId(context.toolCallId);
 			if (isReplayCall && strategy?.renderReplayResult) {
-				return strategy.renderReplayResult(result, options, theme, context, renderBase) as ReturnType<
-					NonNullable<ToolDefinition<TParams, TDetails, TState>["renderResult"]>
-				>;
+				return strategy.renderReplayResult(result, options, theme, context, renderBase);
 			}
 			return renderBase();
 		},
@@ -225,7 +225,7 @@ export function createNativeCursorToolDefinition(
 		return strategy.createDefinition(cwd, options);
 	}
 	if (isCursorReplayToolName(toolName)) {
-		return createCursorReplayOnlyToolDefinition(toolName) as ToolDefinition<TSchema, unknown, unknown>;
+		return defineTool(createCursorReplayOnlyToolDefinition(toolName));
 	}
 	throw new Error(`Unsupported Cursor native replay tool: ${toolName}`);
 }
@@ -234,7 +234,7 @@ function expandShellPath(path: string | undefined): string | undefined {
 	if (path === "~") {
 		return homedir();
 	}
-	if (path?.startsWith("~/") || (process.platform === "win32" && path?.startsWith("~\\"))) {
+	if (path?.startsWith("~/") === true || (process.platform === "win32" && path?.startsWith("~\\") === true)) {
 		return join(homedir(), path.slice(2));
 	}
 	return path;

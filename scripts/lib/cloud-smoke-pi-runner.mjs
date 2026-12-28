@@ -11,28 +11,106 @@ import {
 	stopCloudSmokeTrackedChild,
 } from "./cloud-smoke-shutdown.mjs";
 
+/**
+ * @typedef {import("./cloud-smoke-shutdown.mjs").CloudSmokeShutdownController} CloudSmokeShutdownController
+ * @typedef {import("./cursor-pi-rpc.mjs").PiRpcRecord} PiRpcRecord
+ * @typedef {import("./cursor-pi-rpc.mjs").PiRpcResponse} PiRpcResponse
+ */
+
+/**
+ * @typedef {{
+ *   code: number | null,
+ *   signal: NodeJS.Signals | null,
+ *   stdout: string,
+ *   stderr: string,
+ * }} CloudSmokePiRunResult
+ */
+
+/**
+ * @param {string | Buffer} chunk
+ * @returns {string}
+ */
+function chunkToUtf8(chunk) {
+	return typeof chunk === "string" ? chunk : chunk.toString("utf8");
+}
+
+/**
+ * @param {unknown} value
+ * @param {string} fallbackMessage
+ * @returns {Error}
+ */
+function toError(value, fallbackMessage) {
+	return value instanceof Error ? value : new Error(fallbackMessage, { cause: value });
+}
+
+/**
+ * @param {{
+ *   root: string,
+ *   model: string,
+ *   shutdown: CloudSmokeShutdownController,
+ *   buildEnv: (artifactDir: string, options?: Record<string, unknown>) => NodeJS.ProcessEnv,
+ *   buildWorkspace: (artifactDir: string) => string,
+ * }} options
+ * @returns {{
+ *   runPi: (options: {
+ *     artifactDir: string,
+ *     envOptions?: Record<string, unknown> | undefined,
+ *     message: string,
+ *     sessionId: string,
+ *     timeoutMs: number,
+ *   }) => Promise<CloudSmokePiRunResult>,
+ *   startRpc: (options: {
+ *     artifactDir: string,
+ *     contextHandoff?: string | undefined,
+ *     sessionId: string,
+ *     envOptions?: Record<string, unknown> | undefined,
+ *   }) => Promise<{
+ *     events: PiRpcRecord[],
+ *     send: (type: string, extra?: Record<string, unknown>, timeoutMs?: number) => Promise<PiRpcResponse>,
+ *     stop: () => Promise<void>,
+ *     throwIfFailed: () => void,
+ *     readonly stderr: string,
+ *   }>,
+ * }}
+ */
 export function createCloudSmokePiRunner({ root, model, shutdown, buildEnv, buildWorkspace }) {
+	/** @returns {string} */
 	const findPiBin = () => {
 		const local = join(root, "node_modules", ".bin", "pi");
 		return existsSync(local) ? local : "pi";
 	};
 
-	const spawnPi = (artifactDir, args, envOptions, stdio) => {
+	/**
+	 * @param {string} artifactDir
+	 * @param {Record<string, unknown>} envOptions
+	 * @returns {{ sessionDir: string, cwd: string, env: NodeJS.ProcessEnv }}
+	 */
+	const prepareSpawnContext = (artifactDir, envOptions) => {
 		const sessionDir = join(artifactDir, "sessions");
 		mkdirSync(sessionDir, { recursive: true });
-		return spawn(findPiBin(), args(sessionDir), {
+		return {
+			sessionDir,
 			cwd: buildWorkspace(artifactDir),
 			env: buildEnv(artifactDir, envOptions),
-			stdio,
-			...CHILD_PROCESS_TREE_SPAWN_OPTIONS,
-		});
+		};
 	};
 
+	/**
+	 * @param {{
+	 *   artifactDir: string,
+	 *   envOptions?: Record<string, unknown> | undefined,
+	 *   message: string,
+	 *   sessionId: string,
+	 *   timeoutMs: number,
+	 * }} options
+	 * @returns {Promise<CloudSmokePiRunResult>}
+	 */
 	const runPi = ({ artifactDir, envOptions = {}, message, sessionId, timeoutMs }) => {
 		shutdown.throwIfRequested();
-		const child = spawnPi(
-			artifactDir,
-			(sessionDir) => [
+		const { sessionDir, cwd, env } = prepareSpawnContext(artifactDir, envOptions);
+		const child = spawn(
+			findPiBin(),
+			[
 				"-e",
 				root,
 				"--model",
@@ -45,24 +123,35 @@ export function createCloudSmokePiRunner({ root, model, shutdown, buildEnv, buil
 				"-p",
 				message,
 			],
-			envOptions,
-			["ignore", "pipe", "pipe"],
+			{
+				cwd,
+				env,
+				stdio: ["ignore", "pipe", "pipe"],
+				...CHILD_PROCESS_TREE_SPAWN_OPTIONS,
+			},
 		);
 		const tracking = shutdown.track(child);
 		let stdout = "";
 		let stderr = "";
 		child.stdout.setEncoding("utf8");
 		child.stderr.setEncoding("utf8");
-		child.stdout.on("data", (chunk) => {
-			stdout += chunk;
+		child.stdout.on("data", (/** @type {string | Buffer} */ chunk) => {
+			stdout += chunkToUtf8(chunk);
 		});
-		child.stderr.on("data", (chunk) => {
-			stderr += chunk;
+		child.stderr.on("data", (/** @type {string | Buffer} */ chunk) => {
+			stderr += chunkToUtf8(chunk);
 		});
 		return new Promise((resolveRun, rejectRun) => {
 			let settled = false;
 			let timeoutStarted = false;
+			/** @type {Promise<void>} */
 			let timeoutTermination = Promise.resolve();
+			/**
+			 * @template T
+			 * @param {(value: T) => void} callback
+			 * @param {T} value
+			 * @returns {void}
+			 */
 			const settle = (callback, value) => {
 				if (settled) {
 					return;
@@ -73,61 +162,107 @@ export function createCloudSmokePiRunner({ root, model, shutdown, buildEnv, buil
 				callback(value);
 			};
 			const onShutdown = () => {
-				const termination = Promise.allSettled([tracking, timeoutTermination]).then((results) => {
+				const termination = (async () => {
+					const results = await Promise.allSettled([tracking, timeoutTermination]);
 					const failed = results.find((result) => result.status === "rejected");
 					if (failed) {
-						throw failed.reason;
+						throw toError(failed.reason, "cloud smoke child termination failed");
 					}
-				});
-				void awaitCloudSmokeShutdown(shutdown, termination).then((error) => settle(rejectRun, error));
+				})();
+				awaitCloudSmokeShutdown(shutdown, termination)
+					.then((error) => {
+						settle(rejectRun, error);
+						return true;
+					})
+					.catch((/** @type {unknown} */ error) => {
+						settle(rejectRun, toError(error, "cloud smoke shutdown failed"));
+					});
 			};
 			const timer = setTimeout(() => {
 				if (shutdown.signal.aborted) {
-					return onShutdown();
+					onShutdown();
+					return;
 				}
 				timeoutStarted = true;
 				timeoutTermination = terminateChild(child);
-				void timeoutTermination.then(
-					() =>
-						shutdown.signal.aborted
-							? onShutdown()
-							: settle(rejectRun, new Error(`pi cloud smoke timed out after ${timeoutMs}ms`)),
-					(error) =>
-						shutdown.signal.aborted
-							? onShutdown()
-							: settle(
-									rejectRun,
-									new Error(
-										`pi cloud smoke timed out and cleanup failed: ${error instanceof Error ? error.message : String(error)}`,
-										{ cause: error },
-									),
+				timeoutTermination
+					.then(() => {
+						if (shutdown.signal.aborted) {
+							onShutdown();
+						} else {
+							settle(rejectRun, new Error(`pi cloud smoke timed out after ${timeoutMs}ms`));
+						}
+						return true;
+					})
+					.catch((/** @type {unknown} */ error) => {
+						if (shutdown.signal.aborted) {
+							onShutdown();
+						} else {
+							settle(
+								rejectRun,
+								new Error(
+									`pi cloud smoke timed out and cleanup failed: ${error instanceof Error ? error.message : String(error)}`,
+									{ cause: error },
 								),
-				);
+							);
+						}
+					});
 			}, timeoutMs);
 			shutdown.signal.addEventListener("abort", onShutdown, { once: true });
 			if (shutdown.signal.aborted) {
 				onShutdown();
 			}
-			void tracking.catch((error) => (shutdown.signal.aborted ? onShutdown() : settle(rejectRun, error)));
-			child.once("error", (error) =>
-				routeCloudSmokeChildClose(shutdown, timeoutStarted, onShutdown, (failure) => settle(rejectRun, failure), error),
-			);
-			child.once("close", (code, signal) =>
-				routeCloudSmokeChildClose(shutdown, timeoutStarted, onShutdown, (result) => settle(resolveRun, result), {
-					code,
-					signal,
-					stdout,
-					stderr,
-				}),
-			);
+			tracking.catch((/** @type {unknown} */ error) => {
+				if (shutdown.signal.aborted) {
+					onShutdown();
+				} else {
+					settle(rejectRun, toError(error, "cloud smoke child tracking failed"));
+				}
+			});
+			child.once("error", (error) => {
+				routeCloudSmokeChildClose(
+					shutdown,
+					timeoutStarted,
+					onShutdown,
+					(failure) => {
+						settle(rejectRun, failure);
+					},
+					error,
+				);
+			});
+			child.once("close", (code, signal) => {
+				routeCloudSmokeChildClose(
+					shutdown,
+					timeoutStarted,
+					onShutdown,
+					(result) => {
+						settle(resolveRun, result);
+					},
+					{
+						code,
+						signal,
+						stdout,
+						stderr,
+					},
+				);
+			});
 		});
 	};
 
+	/**
+	 * @param {{
+	 *   artifactDir: string,
+	 *   contextHandoff?: string | undefined,
+	 *   sessionId: string,
+	 *   envOptions?: Record<string, unknown> | undefined,
+	 * }} options
+	 */
 	const startRpc = async ({ artifactDir, contextHandoff = "fresh", sessionId, envOptions = {} }) => {
 		shutdown.throwIfRequested();
-		const child = spawnPi(
-			artifactDir,
-			(sessionDir) => [
+		const { sessionDir, cwd, env } = prepareSpawnContext(artifactDir, { contextHandoff, ...envOptions });
+		const child = spawn(
+			findPiBin(),
+			[
 				"--mode",
 				"rpc",
 				"-e",
@@ -140,19 +275,29 @@ export function createCloudSmokePiRunner({ root, model, shutdown, buildEnv, buil
 				"--session-id",
 				sessionId,
 			],
-			{ contextHandoff, ...envOptions },
-			["pipe", "pipe", "pipe"],
+			{
+				cwd,
+				env,
+				stdio: ["pipe", "pipe", "pipe"],
+				...CHILD_PROCESS_TREE_SPAWN_OPTIONS,
+			},
 		);
 		const tracking = shutdown.track(child);
 		const rpc = createPiRpcChannel(child, { idPrefix: "cloud_smoke" });
-		const terminalState = createCloudSmokeTerminalFailureState(rpc.close);
+		const terminalState = createCloudSmokeTerminalFailureState((error) => {
+			rpc.close(error);
+		});
 		// After a shutdown request, nothing settles until child termination completes.
-		const rejectAfterShutdown = () => rpc.close(awaitCloudSmokeShutdown(shutdown, tracking));
+		const rejectAfterShutdown = () => {
+			rpc.close(awaitCloudSmokeShutdown(shutdown, tracking));
+		};
 		shutdown.signal.addEventListener("abort", rejectAfterShutdown, { once: true });
 		if (shutdown.signal.aborted) {
 			rejectAfterShutdown();
 		}
-		installCloudSmokeChildErrorHandlers(child, shutdown, rejectAfterShutdown, terminalState.record);
+		installCloudSmokeChildErrorHandlers(child, shutdown, rejectAfterShutdown, (error) => {
+			terminalState.record(error);
+		});
 		child.once("close", () => {
 			shutdown.signal.removeEventListener("abort", rejectAfterShutdown);
 			if (shutdown.signal.aborted) {
@@ -161,14 +306,16 @@ export function createCloudSmokePiRunner({ root, model, shutdown, buildEnv, buil
 				terminalState.record(new Error(`cloud smoke RPC exited. Stderr: ${rpc.stderr}`));
 			}
 		});
-		const send = (type, extra = {}, timeoutMs = 120000) => {
-			try {
-				shutdown.throwIfRequested();
-				terminalState.throwIfFailed();
-			} catch (error) {
-				return Promise.reject(error);
-			}
-			return rpc.send(type, extra, timeoutMs);
+		/**
+		 * @param {string} type
+		 * @param {Record<string, unknown>} [extra]
+		 * @param {number} [timeoutMs]
+		 * @returns {Promise<PiRpcResponse>}
+		 */
+		const send = async (type, extra = {}, timeoutMs = 120_000) => {
+			shutdown.throwIfRequested();
+			terminalState.throwIfFailed();
+			return await rpc.send(type, extra, timeoutMs);
 		};
 		const stop = async () => {
 			shutdown.signal.removeEventListener("abort", rejectAfterShutdown);
@@ -183,7 +330,7 @@ export function createCloudSmokePiRunner({ root, model, shutdown, buildEnv, buil
 					rpc.close(shutdownReason);
 				}
 			} catch (error) {
-				rpc.close(error);
+				rpc.close(toError(error, "cloud smoke RPC stop failed"));
 				throw error;
 			}
 		};
@@ -193,14 +340,16 @@ export function createCloudSmokePiRunner({ root, model, shutdown, buildEnv, buil
 				throw await awaitCloudSmokeShutdown(shutdown, tracking);
 			}
 		} catch (error) {
-			rpc.close(error);
+			rpc.close(toError(error, "cloud smoke RPC startup failed"));
 			throw error;
 		}
 		return {
 			events: rpc.events,
 			send,
 			stop,
-			throwIfFailed: terminalState.throwIfFailed,
+			throwIfFailed: () => {
+				terminalState.throwIfFailed();
+			},
 			get stderr() {
 				return rpc.stderr;
 			},

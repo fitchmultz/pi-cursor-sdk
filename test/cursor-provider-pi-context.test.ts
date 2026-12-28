@@ -1,3 +1,4 @@
+import type { Run, RunResult, SDKAgent } from "@cursor/sdk";
 import * as ai from "@earendil-works/pi-ai";
 import { convertToLlm, ModelRegistry, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { assert, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +16,7 @@ import {
 	connectMcpClient,
 	getCreatedAgentOptions,
 	getPiToolsMcpUrlFromAgentCreateOptions,
+	sdkUserMessageText,
 } from "./helpers/cursor-provider-harness.js";
 import {
 	registerCursorNativeToolDisplayState,
@@ -53,23 +55,43 @@ async function boundary() {
 			return streamCursor(model, context, options);
 		},
 	});
-	const model = runtime.getModel("cursor", makeModel().id)!;
+	const model = runtime.getModel("cursor", makeModel().id);
+	if (!model) {
+		throw new Error("Expected registered cursor test model");
+	}
+	const boundStreamSimple = runtime.streamSimple.bind(runtime);
 	return {
 		received,
 		send: (context: ai.Context) => runtime.streamSimple(model, context, { apiKey: "synthetic" }).result(),
+		sendWithCustomMessages: async (context: {
+			systemPrompt?: string;
+			tools?: ai.Tool[];
+			messages: readonly unknown[];
+		}): Promise<void> => {
+			const stream: unknown = Reflect.apply(boundStreamSimple, undefined, [model, context, { apiKey: "synthetic" }]);
+			if (
+				typeof stream !== "object" ||
+				stream === null ||
+				!("result" in stream) ||
+				typeof stream.result !== "function"
+			) {
+				throw new Error("Expected AssistantMessageEventStream with result()");
+			}
+			await Promise.resolve(Reflect.apply(stream.result, stream, []));
+		},
 	};
 }
 
 function mockSend(agentId = "agent-1") {
-	const send = vi.fn().mockImplementation(async () =>
+	const send = vi.fn<SDKAgent["send"]>().mockImplementation(async () =>
 		asMockCursorRun({
 			id: "run-1",
 			agentId,
 			status: "finished",
-			wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "DONE" }),
+			wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished", result: "DONE" }),
 		}),
 	);
-	mockCreatedAgent({ agentId, send, listArtifacts: vi.fn().mockResolvedValue([]) });
+	mockCreatedAgent({ agentId, send, listArtifacts: vi.fn<SDKAgent["listArtifacts"]>().mockResolvedValue([]) });
 	return send;
 }
 
@@ -87,10 +109,19 @@ describe("installed Pi provider context boundary", () => {
 		expect((await send(input)).stopReason).toBe("stop");
 		assert.isDefined(received[0]);
 		expect(Object.keys(received[0])).toEqual(["messages"]);
-		expect(sdkSend.mock.calls[0]?.[0].text).toContain("SYSTEM_SENTINEL");
+		expect(sdkUserMessageText(sdkSend.mock.calls[0]?.[0])).toContain("SYSTEM_SENTINEL");
 		expect(getActiveContextToolNames(received[0])).toEqual(new Set(["audit_tool"]));
 		const fingerprint = computeCursorContextFingerprint(received[0]);
-		expect(JSON.parse(fingerprint).messageHashes.every((hash: unknown) => typeof hash === "string")).toBe(true);
+		const parsedFingerprint: unknown = JSON.parse(fingerprint);
+		const hashes =
+			typeof parsedFingerprint === "object" &&
+			parsedFingerprint !== null &&
+			"messageHashes" in parsedFingerprint &&
+			Array.isArray(parsedFingerprint.messageHashes)
+				? parsedFingerprint.messageHashes
+				: [];
+		expect(hashes.length).toBeGreaterThan(0);
+		expect(hashes.every((hash: unknown) => typeof hash === "string")).toBe(true);
 		expect(shouldBootstrapCursorContext({ bootstrapped: true, contextFingerprint: fingerprint }, received[0])).toBe(
 			false,
 		);
@@ -99,13 +130,13 @@ describe("installed Pi provider context boundary", () => {
 		).toBe("stop");
 		expect(mockedCreate).toHaveBeenCalledTimes(1);
 		assert.isDefined(sdkSend.mock.calls[1]);
-		expect(sdkSend.mock.calls[1][0].text).not.toContain("SYSTEM_SENTINEL");
-		expect(sdkSend.mock.calls[1][0].text).toContain("FOLLOWUP");
+		expect(sdkUserMessageText(sdkSend.mock.calls[1][0])).not.toContain("SYSTEM_SENTINEL");
+		expect(sdkUserMessageText(sdkSend.mock.calls[1][0])).toContain("FOLLOWUP");
 	});
 
 	it("passes Pi's visible ! shell output before the next question to Cursor", async () => {
 		const sdkSend = mockSend();
-		const { received, send } = await boundary();
+		const { received, send, sendWithCustomMessages } = await boundary();
 		const input = { systemPrompt: "SYSTEM", tools: [], messages: [user] };
 		const firstResponse = await send(input);
 		const shell = {
@@ -122,17 +153,12 @@ describe("installed Pi provider context boundary", () => {
 			{ role: "user", content: [{ type: "text", text: shellText }], timestamp: shell.timestamp },
 		]);
 
-		await send({
+		await sendWithCustomMessages({
 			...input,
-			messages: [
-				user,
-				firstResponse,
-				shell as unknown as ai.Context["messages"][number],
-				{ ...user, content: "Where am I?", timestamp: 4 },
-			],
+			messages: [user, firstResponse, shell, { ...user, content: "Where am I?", timestamp: 4 }],
 		});
 		expect(received[1]?.messages).toContainEqual(expect.objectContaining(shell));
-		const text = sdkSend.mock.calls[1]?.[0].text;
+		const text = sdkUserMessageText(sdkSend.mock.calls[1]?.[0]) ?? "";
 		expect(text).toContain(`User: ${shellText}`);
 		expect(text).toContain("User: Where am I?");
 		expect(text.indexOf(shellText)).toBeLessThan(text.indexOf("Where am I?"));
@@ -140,7 +166,7 @@ describe("installed Pi provider context boundary", () => {
 
 	it("keeps Pi's !! shell output private and the next question incremental", async () => {
 		const sdkSend = mockSend();
-		const { send } = await boundary();
+		const { send, sendWithCustomMessages } = await boundary();
 		const input = { systemPrompt: "SYSTEM", tools: [], messages: [user] };
 		const firstResponse = await send(input);
 		const shell = {
@@ -155,19 +181,14 @@ describe("installed Pi provider context boundary", () => {
 		};
 		expect(convertToLlm([shell])).toEqual([]);
 
-		await send({
+		await sendWithCustomMessages({
 			...input,
-			messages: [
-				user,
-				firstResponse,
-				shell as unknown as ai.Context["messages"][number],
-				{ ...user, content: "Follow up", timestamp: 4 },
-			],
+			messages: [user, firstResponse, shell, { ...user, content: "Follow up", timestamp: 4 }],
 		});
 		expect(mockedCreate).toHaveBeenCalledTimes(1);
 		assert.isDefined(sdkSend.mock.calls[1]);
-		expect(sdkSend.mock.calls[1][0].text).toContain("User: Follow up");
-		expect(sdkSend.mock.calls[1][0].text).not.toContain("/fixture/private");
+		expect(sdkUserMessageText(sdkSend.mock.calls[1][0])).toContain("User: Follow up");
+		expect(sdkUserMessageText(sdkSend.mock.calls[1][0])).not.toContain("/fixture/private");
 	});
 
 	it("keeps the empty request snapshot distinct from the bridge's registry-owned surface", async () => {
@@ -181,7 +202,7 @@ describe("installed Pi provider context boundary", () => {
 		// The bridge intentionally uses pi.getActiveTools/getAllTools, not the
 		// provider replay allowlist (the established stock-Pi contract).
 		expect(getCreatedAgentOptions().mcpServers?.pi_tools).toBeDefined();
-		const text = sdkSend.mock.calls[0]?.[0].text;
+		const text = sdkUserMessageText(sdkSend.mock.calls[0]?.[0]) ?? "";
 		expect(text).toContain("For exposed pi bridge tools");
 		expect(text).toContain(
 			"prefer matching exposed pi__* tools using their listed names, schemas, and prompt guidelines",
@@ -212,7 +233,7 @@ describe("installed Pi provider context boundary", () => {
 			await client.close();
 			await transport.close();
 		}
-		const text = sdkSend.mock.calls[0]?.[0].text;
+		const text = sdkUserMessageText(sdkSend.mock.calls[0]?.[0]) ?? "";
 		expect(text).toContain("pi__audit_tool");
 		expect(text).not.toContain("pi__read");
 		expect(text).not.toContain("pi__cursor");
@@ -249,7 +270,7 @@ describe("installed Pi provider context boundary", () => {
 			],
 		});
 		expect(result.stopReason, result.errorMessage).toBe("stop");
-		const text = sdkSend.mock.calls[0]?.[0].text;
+		const text = sdkUserMessageText(sdkSend.mock.calls[0]?.[0]) ?? "";
 		expect(text).toContain("CLOUD_SYSTEM");
 		expect(text.includes("HISTORY")).toBe(policy === "bootstrap");
 		expect(text).toContain("LATEST");
@@ -326,52 +347,61 @@ describe("installed Pi provider context boundary", () => {
 	it.each([true, false])("routes native replay against request tools (active=%s)", async (active) => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
 		await registerNativeToolDisplayForTest([]);
-		const sdkSend = vi.fn().mockImplementation(async (_message: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({
-				update: { type: "tool-call-started", toolCall: { name: "read", args: { path: "fixture.txt" } }, callId: "c1" },
+		const sdkSend = vi
+			.fn<(_message: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_message, opts) => {
+				opts.onDelta({
+					update: {
+						type: "tool-call-started",
+						toolCall: { name: "read", args: { path: "fixture.txt" } },
+						callId: "c1",
+					},
+				});
+				opts.onDelta({
+					update: {
+						type: "tool-call-completed",
+						toolCall: { name: "read", result: { status: "success", value: { content: "RECORDED" } } },
+						callId: "c1",
+					},
+				});
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "finished",
+					wait: vi
+						.fn<() => Promise<RunResult>>()
+						.mockResolvedValue({ id: "run-1", status: "finished", result: "DONE" }),
+				});
 			});
-			opts.onDelta({
-				update: {
-					type: "tool-call-completed",
-					toolCall: { name: "read", result: { status: "success", value: { content: "RECORDED" } } },
-					callId: "c1",
-				},
-			});
-			return asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "DONE" }),
-			});
-		});
 		mockCreatedAgent({ send: sdkSend });
 		const { send } = await boundary();
-		const input = { systemPrompt: "REPLAY_SYSTEM", tools: active ? [{ ...tool, name: "read" }] : [], messages: [user] };
+		const input: ai.Context = {
+			systemPrompt: "REPLAY_SYSTEM",
+			tools: active ? [{ ...tool, name: "read" }] : [],
+			messages: [user],
+		};
 		const first = await send(input);
 		expect(first.stopReason, first.errorMessage).toBe(active ? "toolUse" : "stop");
 		const call = first.content.find((block) => block.type === "toolCall");
-		if (!active) {
-			expect(call).toBeUndefined();
+		expect(call?.name).toBe(active ? "read" : undefined);
+		if (!active || !call) {
 			return;
 		}
-		expect(call?.name).toBe("read");
-		const messages: unknown[] = [
+		const messages: ai.Message[] = [
 			...input.messages,
 			first,
 			{
 				role: "toolResult",
-				toolCallId: call!.id,
+				toolCallId: call.id,
 				toolName: "read",
 				content: [{ type: "text", text: "RECORDED" }],
 				isError: false,
 				timestamp: 3,
 			},
+			{ role: "system", content: "", sections: { note: "NEXT" }, timestamp: 4 },
 		];
-		messages.push({ role: "system", content: "", sections: { note: "NEXT" }, timestamp: 4 });
-		expect(__testUtils.hasTrailingUserMessagesAfterToolResults({ messages: [...messages, user] } as ai.Context)).toBe(
-			true,
-		);
-		const final = await send({ ...input, messages } as ai.Context);
+		expect(__testUtils.hasTrailingUserMessagesAfterToolResults({ messages: [...messages, user] })).toBe(true);
+		const final = await send({ ...input, messages });
 		expect(final.stopReason, final.errorMessage).toBe("stop");
 		expect(sdkSend).toHaveBeenCalledTimes(1);
 	});
@@ -379,7 +409,7 @@ describe("installed Pi provider context boundary", () => {
 	it("replays sections/content and removals using the actual host helpers", async () => {
 		const sdkSend = mockSend();
 		const { received, send } = await boundary();
-		const messages = [
+		const messages: ai.Message[] = [
 			{
 				role: "system",
 				content: [{ type: "text", text: "BASE" }],
@@ -396,8 +426,8 @@ describe("installed Pi provider context boundary", () => {
 				timestamp: 2,
 			},
 		];
-		await send({ messages } as unknown as ai.Context);
-		const text = sdkSend.mock.calls[0]?.[0].text;
+		await send({ messages });
+		const text = sdkUserMessageText(sdkSend.mock.calls[0]?.[0]) ?? "";
 		expect(text).toContain("BASE\n\nADDED\n\nCURRENT");
 		expect(text).not.toContain("OLD");
 		expect(text).not.toContain("REMOVE");
@@ -409,14 +439,15 @@ describe("installed Pi provider context boundary", () => {
 		const state = { bootstrapped: true, contextFingerprint: computeCursorContextFingerprint(received[0]) };
 		expect(shouldBootstrapCursorContext(state, received[0])).toBe(false);
 		expect(computeCursorContextFingerprint(structuredClone(received[0]))).toBe(state.contextFingerprint);
-		for (const delta of [
+		const deltas: Array<Partial<ai.SystemMessage>> = [
 			{ content: "CHANGED_CONTENT" },
 			{ sections: { rule: "CHANGED_SECTION" } },
 			{ toolsAdded: [{ ...tool, description: "CHANGED_TOOL" }] },
-		]) {
-			const changed = {
+		];
+		for (const delta of deltas) {
+			const changed: ai.Context = {
 				messages: [...messages, { role: "system", content: "", timestamp: 5, ...delta }],
-			} as unknown as ai.Context;
+			};
 			expect(shouldBootstrapCursorContext(state, changed)).toBe(true);
 		}
 	});

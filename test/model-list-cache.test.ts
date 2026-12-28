@@ -57,7 +57,8 @@ describe("model-list-cache", () => {
 		expect(statSync(cachePath).mode & 0o777).toBe(0o600);
 		const raw = readFileSync(cachePath, "utf-8");
 		expect(raw).not.toContain("test-key");
-		expect(JSON.parse(raw).keyFingerprint).toBe(fp);
+		const parsed: unknown = JSON.parse(raw);
+		expect(parsed).toMatchObject({ keyFingerprint: fp });
 	});
 
 	it("tightens permissions when rewriting an existing loose cache file", () => {

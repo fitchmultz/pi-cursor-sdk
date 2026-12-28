@@ -2,7 +2,7 @@ import type { AgentOptions, ModelSelection } from "@cursor/sdk";
 import { beforeEach, describe, expect, it } from "vitest";
 import { buildCursorCustomSubagentDefinitions } from "../src/cursor-custom-subagent-definitions.js";
 import { __testUtils as discovery } from "../src/model-discovery.js";
-import { installedCursorModules } from "./helpers/cursor-sdk-installed-modules.js";
+import { installedCursorModules, requireFunction } from "./helpers/cursor-sdk-installed-modules.js";
 
 describe("custom subagent model selections", () => {
 	beforeEach(() => {
@@ -80,9 +80,11 @@ describe("custom subagent model selections", () => {
 
 it("executes the installed SDK converter: LOCAL id/inherit only, cloud full selection, no inline MCP", async () => {
 	const load = await installedCursorModules();
-	const { DB: local, SB: cloud } = load("./src/agent/subagent-conversion.ts");
-	expect(local).toBeTypeOf("function");
-	expect(cloud).toBeTypeOf("function");
+	const { DB, SB } = load("./src/agent/subagent-conversion.ts");
+	expect(DB).toBeTypeOf("function");
+	expect(SB).toBeTypeOf("function");
+	const local = requireFunction(DB);
+	const cloud = requireFunction(SB);
 	const selection: ModelSelection = {
 		id: "fixture",
 		params: [

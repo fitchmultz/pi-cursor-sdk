@@ -27,16 +27,16 @@ export async function cacheSdkContextWindow(
 	try {
 		const { createAgentPlatform } = await loadCursorSdk();
 		const platform = await createAgentPlatform(
-			cwd || store
+			(cwd !== undefined && cwd.length > 0) || store !== undefined
 				? {
-						...(cwd ? { workspaceRef: cwd, scopedWorkspaceRef: cwd } : {}),
-						...(store ? { localStore: store } : {}),
+						...(cwd !== undefined && cwd.length > 0 ? { workspaceRef: cwd, scopedWorkspaceRef: cwd } : {}),
+						...(store !== undefined ? { localStore: store } : {}),
 					}
 				: undefined,
 		);
 		const checkpoint = await platform.checkpointStore.loadLatest(agentId);
 		const contextWindow = getCheckpointContextWindow(checkpoint);
-		if (contextWindow) {
+		if (contextWindow !== undefined && contextWindow > 0) {
 			saveCachedContextWindow(modelId, contextWindow);
 		}
 	} catch {
@@ -149,17 +149,95 @@ export async function recordCursorProviderTerminalUsage(
 	prepared: StartedCursorProviderTurn,
 	status: "success" | "error" | "abort",
 	waitUsage?: unknown,
-) {
-	if (prepared.runtime.usageTerminalAttempted) {
-		return undefined;
+): Promise<Awaited<ReturnType<StartedCursorProviderTurn["usage"]["recordTerminal"]>> | undefined> {
+	if (prepared.runtime.usageTerminalAttempted === true) {
+		return;
 	}
 	prepared.runtime.usageTerminalAttempted = true;
 	try {
 		return await prepared.usage.recordTerminal({ status, waitUsage, handleUsage: prepared.runtime.sdkRun?.usage });
 	} catch (error) {
 		prepared.usage.notePersistenceFailure(error);
+		return;
+	}
+}
+
+function getTerminalUsageStatus(kind: CursorRunOutcome["kind"]): "success" | "error" | "abort" {
+	if (kind === "finished") {
+		return "success";
+	}
+	if (kind === "cancelled") {
+		return "abort";
+	}
+	return "error";
+}
+
+function resolveCloudReportAgentUsage(
+	billing: Awaited<ReturnType<typeof recordCursorProviderTerminalUsage>>,
+): Parameters<typeof collectCursorCloudRunReport>[0]["agentUsage"] {
+	if (billing === undefined) {
 		return undefined;
 	}
+	return billing.status === "observed-pending-settlement" ? billing.snapshot : null;
+}
+
+async function buildCloudDisplayOnlyTraceBlock(
+	params: AwaitFinalizeCursorRunOutcomeParams,
+	waitResult: Awaited<ReturnType<typeof params.run.wait>>,
+	billing: Awaited<ReturnType<typeof recordCursorProviderTerminalUsage>>,
+	apiKey: string | undefined,
+): Promise<string | undefined> {
+	if (params.prepared.runtimeTarget !== "cloud") {
+		return undefined;
+	}
+	let report: CursorCloudRunReport = { agentId: params.run.agentId, runId: params.run.id, branches: [] };
+	try {
+		report = await collectCursorCloudRunReport({
+			agent: params.prepared.agent,
+			run: params.run,
+			waitResult,
+			apiKey,
+			teamId: params.prepared.teamId,
+			agentUsage: resolveCloudReportAgentUsage(billing),
+		});
+	} catch (error) {
+		recordCursorCloudReportingError(params.sdkEventDebug, error, apiKey);
+	}
+	try {
+		params.prepared.recordCloudLifecycle(report, apiKey, params.prepared.teamId);
+	} catch (error) {
+		recordCursorCloudReportingError(params.sdkEventDebug, error, apiKey);
+	}
+	try {
+		params.sdkEventDebug?.recordProviderEvent("cloud_run_report", report);
+	} catch (error) {
+		recordCursorCloudReportingError(params.sdkEventDebug, error, apiKey);
+	}
+	try {
+		return formatCursorCloudRunReport(report, { apiKey });
+	} catch (error) {
+		recordCursorCloudReportingError(params.sdkEventDebug, error, apiKey);
+		return undefined;
+	}
+}
+
+async function waitForNormalizedCursorRunResult(params: AwaitFinalizeCursorRunOutcomeParams) {
+	try {
+		const rawWait = params.waitResult ?? (await params.run.wait());
+		return resolveCursorLocalRunTerminalError(params.run, rawWait, params.signal?.aborted === true);
+	} catch (error) {
+		await recordCursorProviderTerminalUsage(params.prepared, params.signal?.aborted === true ? "abort" : "error");
+		throw error;
+	}
+}
+
+function isLocalConversationTurn(
+	prepared: AwaitFinalizeCursorRunOutcomeParams["prepared"],
+): prepared is Extract<
+	AwaitFinalizeCursorRunOutcomeParams["prepared"],
+	{ runtimeTarget: "local"; execution: "conversation" }
+> {
+	return prepared.runtimeTarget === "local" && prepared.execution === "conversation";
 }
 
 /** Single wait/finalize path for SDK runs: accounting, replay, incomplete tools, artifacts, context cache. */
@@ -167,14 +245,7 @@ export async function awaitFinalizeCursorRunOutcome(
 	params: AwaitFinalizeCursorRunOutcomeParams,
 ): Promise<FinalizedCursorRunOutcome> {
 	const apiKey = params.resolvedApiKey ?? params.optionsApiKey;
-	let waitResult: Awaited<ReturnType<typeof params.run.wait>>;
-	try {
-		waitResult = params.waitResult ?? (await params.run.wait());
-		waitResult = resolveCursorLocalRunTerminalError(params.run, waitResult, params.signal?.aborted === true);
-	} catch (error) {
-		await recordCursorProviderTerminalUsage(params.prepared, params.signal?.aborted ? "abort" : "error");
-		throw error;
-	}
+	const waitResult = await waitForNormalizedCursorRunResult(params);
 	const outcome = buildCursorRunOutcomeFromWait({
 		waitResult,
 		prepared: params.prepared,
@@ -186,50 +257,19 @@ export async function awaitFinalizeCursorRunOutcome(
 	});
 	const billing = await recordCursorProviderTerminalUsage(
 		params.prepared,
-		outcome.kind === "finished" ? "success" : outcome.kind === "cancelled" ? "abort" : "error",
+		getTerminalUsageStatus(outcome.kind),
 		waitResult.usage,
 	);
-	let displayOnlyTraceBlock: string | undefined;
-	if (params.prepared.runtimeTarget === "cloud" && isCursorRunFinishedSuccessfully(outcome)) {
-		let report: CursorCloudRunReport = { agentId: params.run.agentId, runId: params.run.id, branches: [] };
-		try {
-			report = await collectCursorCloudRunReport({
-				agent: params.prepared.agent,
-				run: params.run,
-				waitResult,
-				apiKey,
-				teamId: params.prepared.teamId,
-				agentUsage: billing ? (billing.status === "observed-pending-settlement" ? billing.snapshot : null) : undefined,
-			});
-		} catch (error) {
-			recordCursorCloudReportingError(params.sdkEventDebug, error, apiKey);
-		}
-		try {
-			params.prepared.recordCloudLifecycle(report, apiKey, params.prepared.teamId);
-		} catch (error) {
-			recordCursorCloudReportingError(params.sdkEventDebug, error, apiKey);
-		}
-		try {
-			params.sdkEventDebug?.recordProviderEvent("cloud_run_report", report);
-		} catch (error) {
-			recordCursorCloudReportingError(params.sdkEventDebug, error, apiKey);
-		}
-		try {
-			displayOnlyTraceBlock = formatCursorCloudRunReport(report, { apiKey });
-		} catch (error) {
-			recordCursorCloudReportingError(params.sdkEventDebug, error, apiKey);
-		}
-	}
+	const finishedSuccessfully = isCursorRunFinishedSuccessfully(outcome);
+	const displayOnlyTraceBlock = finishedSuccessfully
+		? await buildCloudDisplayOnlyTraceBlock(params, waitResult, billing, apiKey)
+		: undefined;
 	try {
 		params.sdkEventDebug?.recordWaitResult(waitResult);
 	} catch {
 		// Debug reporting must never affect provider execution.
 	}
-	if (
-		params.prepared.runtimeTarget === "local" &&
-		params.prepared.execution === "conversation" &&
-		isCursorRunFinishedSuccessfully(outcome)
-	) {
+	if (isLocalConversationTurn(params.prepared) && finishedSuccessfully) {
 		await replayCursorTranscriptWebToolCalls(
 			params.run.agentId,
 			params.prepared.cwd,
@@ -245,11 +285,7 @@ export async function awaitFinalizeCursorRunOutcome(
 	} catch {
 		// Debug artifact failures must never affect provider execution.
 	}
-	if (
-		params.prepared.runtimeTarget === "local" &&
-		params.prepared.execution === "conversation" &&
-		params.cacheContextWindow !== false
-	) {
+	if (isLocalConversationTurn(params.prepared) && params.cacheContextWindow !== false) {
 		await cacheSdkContextWindow(
 			params.contextWindowAgentId ?? params.run.agentId,
 			params.modelId,

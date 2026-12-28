@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { BuildSystemPromptOptions, NormalizedBuildSystemPromptOptions } from "@earendil-works/pi-coding-agent";
 import { createDefaultSystemPromptOptions } from "./context-fixtures.js";
+import { requireFunction, requireRecord } from "./cursor-sdk-installed-modules.js";
 import {
 	PI_PROJECT_INSTRUCTIONS_OPEN_PREFIX,
 	serializePiProjectContextSection,
@@ -29,8 +30,15 @@ export function loadInstalledPiBuildSystemPrompt(): PiBuildSystemPrompt {
 	}
 	const piMain = fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"));
 	const require = createRequire(piMain);
-	cachedBuildSystemPrompt = require(join(dirname(dirname(piMain)), "dist/core/system-prompt.js"))
-		.buildSystemPrompt as PiBuildSystemPrompt;
+	const systemPromptModule = requireRecord(require(join(dirname(dirname(piMain)), "dist/core/system-prompt.js")));
+	const buildSystemPrompt = requireFunction(systemPromptModule.buildSystemPrompt);
+	cachedBuildSystemPrompt = (options: BuildSystemPromptOptions): string => {
+		const rendered = buildSystemPrompt(options);
+		if (typeof rendered !== "string") {
+			throw new Error("Installed Pi buildSystemPrompt did not return a string");
+		}
+		return rendered;
+	};
 	return cachedBuildSystemPrompt;
 }
 

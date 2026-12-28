@@ -10,7 +10,7 @@ describe("resolveCursorToolCompletion", () => {
 		ledger.registerStartedToolCall("started-shell", { name: "shell", args: { command: "echo done" } });
 		shellOutput.onShellToolStarted("started-shell");
 		shellOutput.appendShellOutputDelta({ stream: "stdout", data: "done" });
-		const clear = vi.fn();
+		const clear = vi.fn<(callId: string) => void>();
 		const resolution = resolveCursorToolCompletion({
 			source,
 			callId: "completed-shell",
@@ -45,7 +45,7 @@ describe("resolveCursorToolCompletion", () => {
 			shellOutput,
 			liveRun: {
 				bridgeRun: { isBridgeMcpToolCall: () => false },
-			} as never,
+			},
 		});
 
 		expect(resolution).toEqual({
@@ -66,7 +66,7 @@ describe("resolveCursorToolCompletion", () => {
 	it("ignores bridge tool calls detected on the live run", () => {
 		const ledger = new CursorToolCompletionLedger();
 		const shellOutput = new CursorShellOutputTracker();
-		const isBridgeMcpToolCall = vi.fn(() => true);
+		const isBridgeMcpToolCall = vi.fn<(toolCall: unknown) => boolean>(() => true);
 
 		const resolution = resolveCursorToolCompletion({
 			source: "delta",
@@ -74,7 +74,7 @@ describe("resolveCursorToolCompletion", () => {
 			toolCall: { toolName: "pi__cursor_ask_question" },
 			ledger,
 			shellOutput,
-			liveRun: { bridgeRun: { isBridgeMcpToolCall } } as never,
+			liveRun: { bridgeRun: { isBridgeMcpToolCall } },
 		});
 
 		expect(resolution.action).toBe("ignore-bridge");

@@ -65,8 +65,8 @@ export interface SessionCursorAgentLease {
 	resumed?: boolean;
 	resumeNotice?: string | undefined;
 	/** Advances the send state; a resume-enabled send returns its handle for the turn that delivers its terminal output. */
-	commitSend(context: Context, bootstrapped: boolean): CursorSessionAgentResumePublication | undefined;
-	trackRunCompletion(completion: Promise<unknown>): void;
+	commitSend: (context: Context, bootstrapped: boolean) => CursorSessionAgentResumePublication | undefined;
+	trackRunCompletion: (completion: Promise<unknown>) => void;
 }
 
 /** One SDK agent and its owned resources; ready and busy entries share it, so commits survive pool transitions. */
@@ -240,7 +240,11 @@ function getSessionCursorAgentScope(scopeKey: string): SessionCursorAgentScope {
 /** Forgets a scope record once it holds no entry, invalidation, or closure. */
 function pruneIdleSessionCursorAgentScope(scopeKey: string): void {
 	const scope = sessionAgentScopes.get(scopeKey);
-	if (scope?.state.status === "empty" && !scope.invalidation && scope.closedAtSessionGeneration === undefined) {
+	if (
+		scope?.state.status === "empty" &&
+		scope.invalidation === undefined &&
+		scope.closedAtSessionGeneration === undefined
+	) {
 		sessionAgentScopes.delete(scopeKey);
 	}
 }
@@ -278,27 +282,52 @@ function buildBridgePoolKeySuffix(registeredBridge: CursorPiToolBridge | undefin
 	return registeredBridge.getToolSurfaceSignature();
 }
 
+function compareStrings(a: string, b: string): number {
+	if (a < b) {
+		return -1;
+	}
+	return a > b ? 1 : 0;
+}
+
+function compareModelParams(a: { id: string; value: string }, b: { id: string; value: string }): number {
+	const idOrder = compareStrings(a.id, b.id);
+	return idOrder !== 0 ? idOrder : compareStrings(a.value, b.value);
+}
+
+function serializeSubagentModel(
+	model: NonNullable<AgentOptions["agents"]>[string]["model"],
+): null | "inherit" | { id: string; params: Array<{ id: string; value: string }> } {
+	if (model === undefined) {
+		return null;
+	}
+	if (model === "inherit") {
+		return "inherit";
+	}
+	return {
+		id: model.id,
+		params: [...(model.params ?? [])].sort(compareModelParams).map(({ id, value }) => ({ id, value })),
+	};
+}
+
 function buildCustomSubagentPoolKeySuffix(agents: AgentOptions["agents"]): string[] {
-	const definitions = Object.entries(agents ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-	if (!definitions.length) {
+	const definitions = Object.entries(agents ?? {}).sort(([a], [b]) => compareStrings(a, b));
+	if (definitions.length === 0) {
 		return [];
 	}
 	const content = definitions.map(([name, entry]) => [
 		name,
 		entry.description,
 		entry.prompt,
-		entry.model === undefined
-			? null
-			: entry.model === "inherit"
-				? "inherit"
-				: {
-						id: entry.model.id,
-						params: [...(entry.model.params ?? [])]
-							.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : a.value < b.value ? -1 : a.value > b.value ? 1 : 0))
-							.map(({ id, value }) => ({ id, value })),
-					},
+		serializeSubagentModel(entry.model),
 	]);
 	return [`subagents:${hash("sha256", JSON.stringify(content), "hex")}`];
+}
+
+function buildHttp1PoolKey(useHttp1ForAgent: boolean | undefined): string {
+	if (useHttp1ForAgent === undefined) {
+		return "http1:default";
+	}
+	return useHttp1ForAgent ? "http1:on" : "http1:off";
 }
 
 function buildSessionAgentPoolKey(scopeKey: string, params: SessionCursorAgentCreateParams): string {
@@ -308,7 +337,7 @@ function buildSessionAgentPoolKey(scopeKey: string, params: SessionCursorAgentCr
 		buildModelPoolKey(params.modelSelection),
 		buildSettingSourcesPoolKey(params.settingSources),
 		buildLocalSafetyPoolKey(params.localSafety),
-		params.useHttp1ForAgent === undefined ? "http1:default" : params.useHttp1ForAgent ? "http1:on" : "http1:off",
+		buildHttp1PoolKey(params.useHttp1ForAgent),
 		fingerprintApiKey(params.apiKey, params.teamId),
 		buildBridgePoolKeySuffix("bridge" in params ? params.bridge : getRegisteredCursorPiToolBridge()),
 		...buildCustomSubagentPoolKeySuffix(params.agents),
@@ -332,10 +361,13 @@ async function disposeSessionAgentInstance(
 		disposal = Promise.resolve(instance.agent[Symbol.asyncDispose]());
 		// A dead local transport may never settle SDK disposal; bound the wait so the
 		// next acquire recreates instead of hanging on the dead agent.
-		await (options?.deadTransport
+		await (options?.deadTransport === true
 			? Promise.race([
 					disposal,
-					new Promise<void>((resolve) => setTimeout(resolve, DEAD_TRANSPORT_AGENT_DISPOSE_TIMEOUT_MS).unref?.()),
+					new Promise<void>((resolve) => {
+						const timer = setTimeout(resolve, DEAD_TRANSPORT_AGENT_DISPOSE_TIMEOUT_MS);
+						timer.unref();
+					}),
 				])
 			: disposal);
 	} catch {
@@ -343,12 +375,12 @@ async function disposeSessionAgentInstance(
 	}
 	await instance.sessionStore.dispose().catch(() => undefined);
 	// Timeout/rejection is not proof of closure; only successful SDK disposal releases ownership.
-	void disposal?.then(instance.releaseAgentClaim, () => {});
+	void disposal?.then(instance.releaseAgentClaim, () => undefined);
 }
 
 async function disposePoolEntryForScope(scopeKey: string, options?: { terminal?: boolean }): Promise<void> {
 	const scope = getSessionCursorAgentScope(scopeKey);
-	if (options?.terminal) {
+	if (options?.terminal === true) {
 		scope.closedAtSessionGeneration = getCursorSessionScopeGeneration(scopeKey);
 	}
 	const { state, invalidation } = scope;
@@ -427,24 +459,25 @@ function buildBusyPoolEntry(
 	instance: SessionCursorAgentInstance,
 	completionSettled: Promise<void>,
 ): SessionCursorAgentBusyEntry {
-	let releaseBusyWait = (): void => {};
+	let releaseBusyWait = (): void => undefined;
 	const releaseSignal = new Promise<"released">((resolve) => {
 		releaseBusyWait = () => resolve("released");
 	});
+	const entryRef: { current?: SessionCursorAgentBusyEntry } = {};
 	const busyEntry: SessionCursorAgentBusyEntry = {
 		status: "busy",
 		instance,
 		completionSettled,
-		pendingCompletion: Promise.race([completionSettled.then(() => "completed" as const), releaseSignal]).then(
-			(outcome) => {
-				const scope = sessionAgentScopes.get(instance.scopeKey);
-				if (outcome === "completed" && scope?.state === busyEntry) {
-					scope.state = { status: "ready", instance };
-				}
-			},
-		),
+		pendingCompletion: (async () => {
+			const outcome = await Promise.race([completionSettled.then(() => "completed" as const), releaseSignal]);
+			const scope = sessionAgentScopes.get(instance.scopeKey);
+			if (outcome === "completed" && scope && scope.state === entryRef.current) {
+				scope.state = { status: "ready", instance };
+			}
+		})(),
 		releaseBusyWait,
 	};
+	entryRef.current = busyEntry;
 	return busyEntry;
 }
 
@@ -492,7 +525,7 @@ function leaseFromEntry(
 		},
 		created,
 		resumed: instance.resumed,
-		...(resumeNotice ? { resumeNotice } : {}),
+		...(resumeNotice !== undefined && resumeNotice.length > 0 ? { resumeNotice } : {}),
 		commitSend: (context, bootstrapped) => commitSessionAgentSend(instance, context, bootstrapped, resumeOrigin),
 		trackRunCompletion: (completion) => {
 			trackSessionAgentRunCompletion(instance, completion);
@@ -506,7 +539,7 @@ async function tryLeaseCreatedEntry(
 	poolKey: string,
 ): Promise<SessionCursorAgentLease | undefined> {
 	assertScopeAcceptsAcquire(scopeKey);
-	if (sessionAgentScopes.get(scopeKey)?.invalidation) {
+	if (isAcquireStateStale(scopeKey)) {
 		await disposePoolEntryForScope(scopeKey);
 		return undefined;
 	}
@@ -515,6 +548,178 @@ async function tryLeaseCreatedEntry(
 		return undefined;
 	}
 	return leaseFromEntry(state, params, true);
+}
+
+async function createSessionAgentBridgeRun(
+	params: SessionCursorAgentCreateParams,
+	assign: (run: CursorPiToolBridgeRun) => void,
+): Promise<CursorPiToolBridgeRun | undefined> {
+	const registeredBridge = params.bridge;
+	if (!registeredBridge) {
+		return undefined;
+	}
+	const bridgeRun = await registeredBridge.createRun({
+		onToolRequest: params.onBridgeToolRequest,
+		debugRecorder: params.debugRecorder,
+	});
+	assign(bridgeRun);
+	if (!bridgeRun.enabled || !bridgeRun.mcpServers) {
+		await bridgeRun.dispose();
+		return undefined;
+	}
+	return bridgeRun;
+}
+
+async function resolveSessionAgentCreators(
+	params: SessionCursorAgentCreateParams,
+	resumeEligible: boolean,
+): Promise<{
+	createAgent: NonNullable<SessionCursorAgentCreateParams["createAgent"]>;
+	resumeAgent: SessionCursorAgentCreateParams["resumeAgent"];
+}> {
+	let createAgent = params.createAgent;
+	let resumeAgent = params.resumeAgent;
+	if (!createAgent || (resumeEligible && !resumeAgent)) {
+		const sdk = await loadCursorSdk();
+		createAgent ??= (options) => sdk.Agent.create(options);
+		resumeAgent ??= (agentId, options) => sdk.Agent.resume(agentId, options);
+	}
+	return { createAgent, resumeAgent };
+}
+
+function buildSessionAgentOptions(
+	params: SessionCursorAgentCreateParams,
+	bridgeRun: CursorPiToolBridgeRun | undefined,
+	selected: OpenCursorSessionStore,
+) {
+	return {
+		apiKey: params.apiKey,
+		...cursorTeamOptions(params.teamId),
+		model: params.modelSelection,
+		mode: params.agentMode,
+		local: buildCursorLocalAgentOptions({
+			cwd: params.cwd,
+			settingSources: params.settingSources,
+			localSafety: params.localSafety,
+			store: selected.store,
+		}),
+		...(params.nativeToolsEnabled === false ? { tools: ["mcp"] } : {}),
+		...(bridgeRun?.mcpServers ? { mcpServers: bridgeRun.mcpServers } : {}),
+		...(params.agents && Object.keys(params.agents).length > 0 ? { agents: params.agents } : {}),
+	};
+}
+
+async function tryResumeSessionAgent(input: {
+	params: SessionCursorAgentCreateParams;
+	bridgeRun: CursorPiToolBridgeRun | undefined;
+	persistentStore: boolean;
+	resumeHandle: NonNullable<ReturnType<typeof getMatchingCursorSessionAgentResumeHandle>> | undefined;
+	resumeAgent: SessionCursorAgentCreateParams["resumeAgent"];
+	storeSelection: Awaited<ReturnType<typeof openCursorSessionStoreForScope>>;
+}): Promise<{
+	agent: SDKAgent | undefined;
+	sessionStore: OpenCursorSessionStore;
+	releaseAgentClaim: (() => void) | undefined;
+	effectiveSendState: SessionCursorAgentSendState;
+	resumed: boolean;
+	resumeNotice: string | undefined;
+}> {
+	const { params, bridgeRun, persistentStore, resumeHandle, resumeAgent, storeSelection } = input;
+	let sessionStore = storeSelection.sessionStore;
+	let resumeNotice = storeSelection.resumeFallback ? LOCAL_RESUME_FALLBACK_NOTICE : undefined;
+	if (!resumeHandle || !storeSelection.resumeAttemptAllowed || !resumeAgent) {
+		return {
+			agent: undefined,
+			sessionStore,
+			releaseAgentClaim: undefined,
+			effectiveSendState: FRESH_SEND_STATE,
+			resumed: false,
+			resumeNotice,
+		};
+	}
+	const releaseAgentClaim = claimCursorLocalAgent(sessionStore.identity, resumeHandle.agentId);
+	if (!releaseAgentClaim) {
+		return {
+			agent: undefined,
+			sessionStore,
+			releaseAgentClaim: undefined,
+			effectiveSendState: FRESH_SEND_STATE,
+			resumed: false,
+			resumeNotice,
+		};
+	}
+	try {
+		const agent = await resumeAgent(resumeHandle.agentId, buildSessionAgentOptions(params, bridgeRun, sessionStore));
+		return {
+			agent,
+			sessionStore,
+			releaseAgentClaim,
+			effectiveSendState: resumeHandle.sendState,
+			resumed: true,
+			resumeNotice,
+		};
+	} catch {
+		releaseAgentClaim();
+		if (persistentStore) {
+			resumeNotice = LOCAL_RESUME_FALLBACK_NOTICE;
+		}
+		if (!cursorSessionStoreIdentitiesEqual(sessionStore.identity, storeSelection.identities.sessionStore)) {
+			const { identities } = storeSelection;
+			let replacement: OpenCursorSessionStore;
+			try {
+				replacement = await openCursorSessionStore(
+					params.cwd,
+					identities.sessionStore,
+					identities.workspaceRoot,
+					identities.storeRoot,
+				);
+			} catch (error) {
+				await sessionStore.dispose().catch(() => undefined);
+				throw error;
+			}
+			await sessionStore.dispose().catch(() => undefined);
+			sessionStore = replacement;
+		}
+		return {
+			agent: undefined,
+			sessionStore,
+			releaseAgentClaim: undefined,
+			effectiveSendState: FRESH_SEND_STATE,
+			resumed: false,
+			resumeNotice,
+		};
+	}
+}
+
+async function resolveResumeStoreAndAgent(input: {
+	scopeKey: string;
+	persistentStore: boolean;
+	params: SessionCursorAgentCreateParams;
+	bridgeRun: CursorPiToolBridgeRun | undefined;
+	resolvedPoolKey: string;
+}) {
+	const { scopeKey, persistentStore, params, bridgeRun, resolvedPoolKey } = input;
+	const resumeEligible = params.localResume === true && params.forceCreate !== true;
+	const { createAgent, resumeAgent } = await resolveSessionAgentCreators(params, resumeEligible);
+	const resumeHandle = resumeEligible
+		? getMatchingCursorSessionAgentResumeHandle(resolvedPoolKey, scopeKey)
+		: undefined;
+	const storeSelection = await openCursorSessionStoreForScope({
+		cwd: params.cwd,
+		scopeKey: params.scope?.persistentScopeKey ?? scopeKey,
+		persistent: persistentStore,
+		storeRoot: params.storeRoot,
+		resume: resumeHandle ? { identity: resumeHandle.storeIdentity, agentId: resumeHandle.agentId } : undefined,
+	});
+	const resumedAttempt = await tryResumeSessionAgent({
+		params,
+		bridgeRun,
+		persistentStore,
+		resumeHandle,
+		resumeAgent,
+		storeSelection,
+	});
+	return { createAgent, resumedAttempt };
 }
 
 async function createSessionAgentInstance(
@@ -527,100 +732,26 @@ async function createSessionAgentInstance(
 	let sessionStore: OpenCursorSessionStore | undefined;
 	let releaseAgentClaim: (() => void) | undefined;
 	try {
-		const registeredBridge = params.bridge;
-		if (registeredBridge) {
-			bridgeRun = await registeredBridge.createRun({
-				onToolRequest: params.onBridgeToolRequest,
-				debugRecorder: params.debugRecorder,
-			});
-			if (!bridgeRun.enabled || !bridgeRun.mcpServers) {
-				await bridgeRun.dispose();
-				bridgeRun = undefined;
-			}
-		}
-
+		bridgeRun = await createSessionAgentBridgeRun(params, (created) => {
+			bridgeRun = created;
+		});
 		const resolvedPoolKey = buildSessionAgentPoolKey(scopeKey, params);
-		const resumeEligible = params.localResume === true && !params.forceCreate;
-		let createAgent = params.createAgent;
-		let resumeAgent = params.resumeAgent;
-		if (!createAgent || (resumeEligible && !resumeAgent)) {
-			const sdk = await loadCursorSdk();
-			createAgent ??= sdk.Agent.create;
-			resumeAgent ??= sdk.Agent.resume;
-		}
-		const resumeHandle = resumeEligible
-			? getMatchingCursorSessionAgentResumeHandle(resolvedPoolKey, scopeKey)
-			: undefined;
-		const storeSelection = await openCursorSessionStoreForScope({
-			cwd: params.cwd,
-			scopeKey: params.scope?.persistentScopeKey ?? scopeKey,
-			persistent: persistentStore,
-			storeRoot: params.storeRoot,
-			resume: resumeHandle ? { identity: resumeHandle.storeIdentity, agentId: resumeHandle.agentId } : undefined,
+		const { createAgent, resumedAttempt } = await resolveResumeStoreAndAgent({
+			scopeKey,
+			persistentStore,
+			params,
+			bridgeRun,
+			resolvedPoolKey,
 		});
-		sessionStore = storeSelection.sessionStore;
-		const resumeAttemptAllowed = storeSelection.resumeAttemptAllowed;
-		let resumeNotice = storeSelection.resumeFallback ? LOCAL_RESUME_FALLBACK_NOTICE : undefined;
-		const buildAgentOptions = (selected: OpenCursorSessionStore) => ({
-			apiKey: params.apiKey,
-			...cursorTeamOptions(params.teamId),
-			model: params.modelSelection,
-			mode: params.agentMode,
-			local: buildCursorLocalAgentOptions({
-				cwd: params.cwd,
-				settingSources: params.settingSources,
-				localSafety: params.localSafety,
-				store: selected.store,
-			}),
-			...(params.nativeToolsEnabled === false ? { tools: ["mcp"] } : {}),
-			...(bridgeRun?.mcpServers ? { mcpServers: bridgeRun.mcpServers } : {}),
-			...(params.agents && Object.keys(params.agents).length ? { agents: params.agents } : {}),
-		});
-		let agent: SDKAgent | undefined;
-		let effectiveSendState = FRESH_SEND_STATE;
-		let resumed = false;
-		if (resumeHandle && resumeAttemptAllowed && resumeAgent) {
-			releaseAgentClaim = claimCursorLocalAgent(sessionStore.identity, resumeHandle.agentId);
-		}
-		if (resumeHandle && resumeAttemptAllowed && resumeAgent && releaseAgentClaim) {
-			try {
-				agent = await resumeAgent(resumeHandle.agentId, buildAgentOptions(sessionStore));
-				effectiveSendState = resumeHandle.sendState;
-				resumed = true;
-			} catch {
-				releaseAgentClaim();
-				releaseAgentClaim = undefined;
-				if (persistentStore) {
-					resumeNotice = LOCAL_RESUME_FALLBACK_NOTICE;
-				}
-				if (
-					storeSelection.persistent &&
-					!cursorSessionStoreIdentitiesEqual(sessionStore.identity, storeSelection.identities.sessionStore)
-				) {
-					const { identities } = storeSelection;
-					const replacement = await openCursorSessionStore(
-						params.cwd,
-						identities.sessionStore,
-						identities.workspaceRoot,
-						identities.storeRoot,
-					);
-					await sessionStore.dispose().catch(() => undefined);
-					sessionStore = replacement;
-				}
-			}
-		}
-		agent ??= await createAgent(buildAgentOptions(sessionStore));
-		if (!agent) {
-			throw new Error("Cursor SDK agent creation returned no agent");
-		}
-		if (!sessionStore) {
-			throw new Error("Cursor SDK session store was not opened");
-		}
+		sessionStore = resumedAttempt.sessionStore;
+		releaseAgentClaim = resumedAttempt.releaseAgentClaim;
+		const agent =
+			resumedAttempt.agent ?? (await createAgent(buildSessionAgentOptions(params, bridgeRun, sessionStore)));
 		releaseAgentClaim ??= claimCursorLocalAgent(sessionStore.identity, agent.agentId);
 		if (!releaseAgentClaim) {
 			throw new Error("Cursor SDK agent is already owned by another runtime");
 		}
-
+		const notice = resumedAttempt.resumeNotice;
 		return {
 			poolKey: resolvedPoolKey,
 			storeRoot: params.storeRoot,
@@ -629,10 +760,10 @@ async function createSessionAgentInstance(
 			agent,
 			bridgeRun,
 			sessionStore,
-			sendState: effectiveSendState,
-			resumed,
+			sendState: resumedAttempt.effectiveSendState,
+			resumed: resumedAttempt.resumed,
 			releaseAgentClaim,
-			...(resumeNotice ? { resumeNotice } : {}),
+			...(notice !== undefined && notice.length > 0 ? { resumeNotice: notice } : {}),
 		};
 	} catch (error) {
 		bridgeRun?.cancel("Cursor session agent create failed");
@@ -652,25 +783,106 @@ export {
 
 export function invalidateSessionAgent(scopeKey: string, options?: { deadTransport?: boolean }): void {
 	const scope = getSessionCursorAgentScope(scopeKey);
-	scope.invalidation = options?.deadTransport || scope.invalidation === "deadTransport" ? "deadTransport" : "stale";
+	scope.invalidation =
+		options?.deadTransport === true || scope.invalidation === "deadTransport" ? "deadTransport" : "stale";
+}
+
+function isAcquireStateStale(scopeKey: string): boolean {
+	return sessionAgentScopes.get(scopeKey)?.invalidation !== undefined;
+}
+
+async function waitForCreatingEntry(
+	scopeKey: string,
+	state: SessionCursorAgentCreatingEntry,
+	poolKey: string,
+	storeRoot: string | undefined,
+): Promise<void> {
+	if (!samePoolIdentity(state, poolKey, storeRoot)) {
+		await disposePoolEntryForScope(scopeKey);
+		return;
+	}
+	try {
+		await state.creating;
+	} catch (error) {
+		if (error instanceof SessionCursorAgentCreationSupersededError) {
+			assertScopeAcceptsAcquire(scopeKey);
+			rethrowSupersededWhenReplacedByDifferentPoolIdentity(scopeKey, poolKey, storeRoot, error);
+			return;
+		}
+		throw error;
+	}
+}
+
+async function waitForPoolStateIfBusyOrCreating(
+	scopeKey: string,
+	state: SessionCursorAgentPoolState,
+	poolKey: string,
+	storeRoot: string | undefined,
+): Promise<boolean> {
+	if (state.status === "busy") {
+		await state.pendingCompletion;
+		return true;
+	}
+	if (state.status === "creating") {
+		await waitForCreatingEntry(scopeKey, state, poolKey, storeRoot);
+		return true;
+	}
+	return false;
+}
+
+function createPendingSessionAgentPlaceholder(
+	scopeKey: string,
+	persistentStore: boolean,
+	poolKey: string,
+	params: SessionCursorAgentCreateParams,
+): SessionCursorAgentCreatingEntry {
+	const instanceId = allocateSessionAgentInstanceId();
+	const placeholderRef: { current?: SessionCursorAgentCreatingEntry } = {};
+	const creating = createSessionAgentInstance(scopeKey, persistentStore, instanceId, params).then(async (instance) => {
+		// Every reset or terminal disposal replaces the placeholder, so identity alone proves this creation is current.
+		const scope = sessionAgentScopes.get(scopeKey);
+		if (!scope || scope.state !== placeholderRef.current) {
+			await disposeSessionAgentInstance(instance);
+			throw new SessionCursorAgentCreationSupersededError();
+		}
+		scope.state = { status: "ready", instance };
+		return instance;
+	});
+	const placeholder: SessionCursorAgentCreatingEntry = {
+		status: "creating",
+		poolKey,
+		storeRoot: params.storeRoot,
+		creating,
+	};
+	placeholderRef.current = placeholder;
+	getSessionCursorAgentScope(scopeKey).state = placeholder;
+	return placeholder;
+}
+
+function normalizeAcquireParams(
+	input: SessionCursorAgentCreateParams,
+): SessionCursorAgentCreateParams & { scope: NonNullable<SessionCursorAgentCreateParams["scope"]> } {
+	const scope = input.scope ?? getCursorSessionScopeSnapshot();
+	const persistentStore = scope.sessionFile !== undefined;
+	return {
+		...input,
+		scope,
+		bridge: "bridge" in input ? input.bridge : getRegisteredCursorPiToolBridge(),
+		storeRoot:
+			persistentStore && input.storeRoot !== undefined ? normalizeCursorCustomStoreRoot(input.storeRoot) : undefined,
+	};
 }
 
 export async function acquireSessionCursorAgent(
 	input: SessionCursorAgentCreateParams,
 ): Promise<SessionCursorAgentLease> {
-	const params = {
-		...input,
-		scope: input.scope ?? getCursorSessionScopeSnapshot(),
-		bridge: "bridge" in input ? input.bridge : getRegisteredCursorPiToolBridge(),
-	};
+	const params = normalizeAcquireParams(input);
 	const scopeKey = params.scope.scopeKey;
 	const persistentStore = params.scope.sessionFile !== undefined;
-	params.storeRoot =
-		persistentStore && params.storeRoot !== undefined ? normalizeCursorCustomStoreRoot(params.storeRoot) : undefined;
 
 	while (true) {
 		assertScopeAcceptsAcquire(scopeKey);
-		if (sessionAgentScopes.get(scopeKey)?.invalidation) {
+		if (isAcquireStateStale(scopeKey)) {
 			await disposePoolEntryForScope(scopeKey);
 		}
 
@@ -681,56 +893,17 @@ export async function acquireSessionCursorAgent(
 			await disposePoolEntryForScope(scopeKey);
 			continue;
 		}
-
 		if (state.status === "ready") {
 			return leaseFromEntry(state, params, false);
 		}
-
-		if (state.status === "busy") {
-			await state.pendingCompletion;
-			continue;
-		}
-
-		if (state.status === "creating") {
-			if (!samePoolIdentity(state, poolKey, params.storeRoot)) {
-				await disposePoolEntryForScope(scopeKey);
-				continue;
-			}
-			try {
-				await state.creating;
-			} catch (error) {
-				if (error instanceof SessionCursorAgentCreationSupersededError) {
-					assertScopeAcceptsAcquire(scopeKey);
-					rethrowSupersededWhenReplacedByDifferentPoolIdentity(scopeKey, poolKey, params.storeRoot, error);
-					continue;
-				}
-				throw error;
-			}
+		if (state.status === "busy" || state.status === "creating") {
+			await waitForPoolStateIfBusyOrCreating(scopeKey, state, poolKey, params.storeRoot);
 			continue;
 		}
 
 		assertScopeAcceptsAcquire(scopeKey);
-		const instanceId = allocateSessionAgentInstanceId();
-		let placeholder: SessionCursorAgentCreatingEntry;
-		const creating = createSessionAgentInstance(scopeKey, persistentStore, instanceId, params).then(
-			async (instance) => {
-				// Every reset or terminal disposal replaces the placeholder, so identity alone proves this creation is current.
-				const scope = sessionAgentScopes.get(scopeKey);
-				if (scope?.state !== placeholder) {
-					await disposeSessionAgentInstance(instance);
-					throw new SessionCursorAgentCreationSupersededError();
-				}
-				scope.state = { status: "ready", instance };
-				return instance;
-			},
-		);
-		placeholder = {
-			status: "creating",
-			poolKey,
-			storeRoot: params.storeRoot,
-			creating,
-		};
-		getSessionCursorAgentScope(scopeKey).state = placeholder;
+		const placeholder = createPendingSessionAgentPlaceholder(scopeKey, persistentStore, poolKey, params);
+		const { creating } = placeholder;
 
 		try {
 			await creating;

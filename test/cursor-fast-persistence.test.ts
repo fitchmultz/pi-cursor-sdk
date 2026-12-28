@@ -1,3 +1,4 @@
+import { required } from "./helpers/required.js";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -45,10 +46,15 @@ const modelItems: ModelListItem[] = [
 
 function createFastHarness(options: { modelId?: string; branch?: SessionEntry[] } = {}) {
 	const pi = createPiHarness();
+	const ui = {
+		notify: vi.fn<(message: string, type?: "info" | "warning" | "error") => void>(),
+		setStatus: vi.fn<(key: string, value: string | undefined) => void>(),
+	};
 	const ctx = createExtensionTestContext({
-		model: options.modelId ? { ...makeModel(options.modelId), provider: "cursor", api: "cursor-sdk" } : undefined,
+		ui,
+		model: options.modelId !== undefined ? makeModel(options.modelId) : undefined,
 		sessionManager: {
-			getBranch: vi.fn(() => options.branch ?? []),
+			getBranch: vi.fn<() => SessionEntry[]>(() => options.branch ?? []),
 		},
 	});
 	registerCursorRuntimeControls(pi);
@@ -58,7 +64,12 @@ function createFastHarness(options: { modelId?: string; branch?: SessionEntry[] 
 		ui: ctx.ui,
 		sessionManager: ctx.sessionManager,
 	});
-	return { pi, ctx, commandCtx, commands: pi._commands };
+	return {
+		pi,
+		ctx: { ...ctx, ui: { ...ctx.ui, ...ui } },
+		commandCtx: { ...commandCtx, ui: { ...commandCtx.ui, ...ui } },
+		commands: pi._commands,
+	};
 }
 
 describe("Cursor fast preference persistence", () => {
@@ -95,7 +106,7 @@ describe("Cursor fast preference persistence", () => {
 
 		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:on");
 
-		await commands.get("cursor-fast")!.handler("", commandCtx);
+		await required(commands.get("cursor-fast")).handler("", commandCtx);
 
 		expect(pi.appendEntry).toHaveBeenCalledWith("cursor-fast-state", {
 			modelId: "composer-2",
@@ -114,7 +125,7 @@ describe("Cursor fast preference persistence", () => {
 		const { pi, ctx, commandCtx, commands } = createFastHarness({ modelId: "composer-2" });
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-		await commands.get("cursor-fast")!.handler("", commandCtx);
+		await required(commands.get("cursor-fast")).handler("", commandCtx);
 
 		expect(readFileSync(getCursorSdkUserConfigPath(), "utf-8")).toBe(`{"secret":"${sentinel}`);
 		expect(pi.appendEntry).not.toHaveBeenCalled();
@@ -131,7 +142,7 @@ describe("Cursor fast preference persistence", () => {
 
 		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:local · fast:on");
 
-		await commands.get("cursor-fast")!.handler("", commandCtx);
+		await required(commands.get("cursor-fast")).handler("", commandCtx);
 
 		expect(pi.appendEntry).toHaveBeenCalledWith("cursor-fast-state", {
 			modelId: "composer-2-5",
@@ -172,7 +183,7 @@ describe("Cursor fast preference persistence", () => {
 		const { pi, ctx, commandCtx, commands } = createFastHarness({ modelId: "composer-2" });
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-		await commands.get("cursor-fast")!.handler("", commandCtx);
+		await required(commands.get("cursor-fast")).handler("", commandCtx);
 
 		expect(ctx.ui.notify).toHaveBeenCalledWith(
 			expect.stringContaining("Failed to save Cursor fast preference"),
@@ -197,7 +208,7 @@ describe("Cursor fast preference persistence", () => {
 		});
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-		await commands.get("cursor-fast")!.handler("", commandCtx);
+		await required(commands.get("cursor-fast")).handler("", commandCtx);
 
 		expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
 			future: { enabled: true },
@@ -243,7 +254,7 @@ describe("Cursor fast preference persistence", () => {
 			});
 			await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-			await commands.get("cursor-fast")!.handler("", commandCtx);
+			await required(commands.get("cursor-fast")).handler("", commandCtx);
 			await pi.invokeEventWithContext("session_tree", { type: "session_tree", oldLeafId: null, newLeafId: null }, ctx);
 
 			expect(getEffectiveFastForModelId("composer-2")).toBe(false);
@@ -271,8 +282,8 @@ describe("Cursor fast preference persistence", () => {
 		});
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-		await commands.get("cursor-fast")!.handler("", commandCtx);
-		await commands.get("cursor-fast")!.handler("", commandCtx);
+		await required(commands.get("cursor-fast")).handler("", commandCtx);
+		await required(commands.get("cursor-fast")).handler("", commandCtx);
 		branch.splice(0, branch.length, {
 			type: "custom",
 			id: "contrary-fast",
@@ -304,7 +315,7 @@ describe("Cursor fast preference persistence", () => {
 		});
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-		await commands.get("cursor-fast")!.handler("", commandCtx);
+		await required(commands.get("cursor-fast")).handler("", commandCtx);
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "reload" }, ctx);
 
 		expect(getEffectiveFastForModelId("composer-2")).toBe(true);
@@ -328,7 +339,7 @@ describe("Cursor fast preference persistence", () => {
 		});
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 
-		await commands.get("cursor-fast")!.handler("", commandCtx);
+		await required(commands.get("cursor-fast")).handler("", commandCtx);
 		await pi.invokeEventWithContext("session_tree", { type: "session_tree", oldLeafId: null, newLeafId: null }, ctx);
 
 		expect(getEffectiveFastForModelId("composer-2-5")).toBe(true);
@@ -340,13 +351,15 @@ describe("Cursor fast preference persistence", () => {
 		manager.appendMessage({ role: "user", content: "hello", timestamp: 1 });
 		manager.appendMessage(makeAssistantMessage("ready"));
 		const before = manager.getBranch();
-		const sessionFile = manager.getSessionFile()!;
+		const sessionFile = required(manager.getSessionFile());
 		const savedSessionFile = `${sessionFile}.saved`;
 		renameSync(sessionFile, savedSessionFile);
 		mkdirSync(sessionFile);
 
 		try {
-			expect(() => manager.appendCustomEntry("cursor-fast-state", { modelId: "composer-2", fast: false })).toThrow();
+			expect(() => manager.appendCustomEntry("cursor-fast-state", { modelId: "composer-2", fast: false })).toThrow(
+				/EISDIR|directory|EPERM/i,
+			);
 		} finally {
 			// Restore the same journal before reading; native managers may refresh it from disk.
 			rmSync(sessionFile, { recursive: true });
@@ -355,17 +368,11 @@ describe("Cursor fast preference persistence", () => {
 		// Official Pi rolls the failed entry back; the maintained fork keeps it in memory.
 		// persistFastPreference must hold for both observed host outcomes.
 		const after = manager.getBranch();
-		if (after.length === before.length) {
-			expect(after).toEqual(before);
-		} else {
-			expect(after).toEqual([
-				...before,
-				expect.objectContaining({
-					type: "custom",
-					customType: "cursor-fast-state",
-					data: { modelId: "composer-2", fast: false },
-				}),
-			]);
-		}
+		const partialCommit: unknown = expect.objectContaining({
+			type: "custom",
+			customType: "cursor-fast-state",
+			data: { modelId: "composer-2", fast: false },
+		});
+		expect(after).toEqual(after.length === before.length ? before : [...before, partialCommit]);
 	});
 });

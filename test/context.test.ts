@@ -1,9 +1,11 @@
 import { describe, it, expect } from "vitest";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 import {
 	buildCursorPrompt,
 	buildCursorIncrementalPrompt,
 	buildCursorSummaryPrompt,
+	buildCursorPromptFromHistory,
 	computeCursorContextFingerprint,
 	shouldBootstrapCursorContext,
 	CURSOR_IMAGE_TOKEN_ESTIMATE,
@@ -14,6 +16,10 @@ import { buildCursorSessionSendPrompt, planCursorSessionSend } from "../src/curs
 import type { Context, UserMessage, AssistantMessage, ToolResultMessage } from "@earendil-works/pi-ai";
 import { loadInstalledPiBuildSystemPrompt } from "./helpers/pi-system-prompt.js";
 
+// Session history includes Pi-native rows before conversion to API messages.
+function sessionContext(messages: AgentMessage[]) {
+	return { messages };
+}
 const TOOL_TAIL_GUARD = [
 	"Shell: use explicit `cd` to repo path for project commands; session cwd may differ from tool args.",
 	"Exact-output requests: output exactly the requested text; no preamble or checks unless asked.",
@@ -71,28 +77,24 @@ describe("buildCursorPrompt", () => {
 	});
 
 	it("defensively formats assistant string content", () => {
-		const ctx: Context = {
-			messages: [
-				{
-					role: "assistant",
-					content: "String assistant text",
-					api: "cursor-sdk",
-					provider: "cursor",
-					model: "test",
-					usage: {
-						input: 0,
-						output: 0,
-						cacheRead: 0,
-						cacheWrite: 0,
-						totalTokens: 0,
-						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-					},
-					stopReason: "stop",
-					timestamp: 2,
-				} as unknown as Context["messages"][number],
-			],
-		};
-		const result = buildCursorPrompt(ctx);
+		const assistant = {
+			role: "assistant",
+			content: "String assistant text",
+			api: "cursor-sdk",
+			provider: "cursor",
+			model: "test",
+			usage: {
+				input: 0,
+				output: 0,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 0,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
+			stopReason: "stop",
+			timestamp: 2,
+		} satisfies Omit<AssistantMessage, "content"> & { content: string };
+		const result = buildCursorPromptFromHistory({ messages: [assistant] });
 		expect(result.text).toContain("Assistant: String assistant text");
 	});
 
@@ -766,18 +768,16 @@ describe("cursor session prompt assembly", () => {
 	});
 
 	it("includes branch summaries from /tree navigation in bootstrap prompts", () => {
-		const context: Context = {
-			messages: [
-				{ role: "user", content: "Hello", timestamp: 1 },
-				{
-					role: "branchSummary",
-					summary: "We explored approach A and decided against it.",
-					fromId: "entry-a",
-					timestamp: 2,
-				} as unknown as Context["messages"][number],
-				{ role: "user", content: "Continue on approach B", timestamp: 3 },
-			],
-		};
+		const context = sessionContext([
+			{ role: "user", content: "Hello", timestamp: 1 },
+			{
+				role: "branchSummary",
+				summary: "We explored approach A and decided against it.",
+				fromId: "entry-a",
+				timestamp: 2,
+			},
+			{ role: "user", content: "Continue on approach B", timestamp: 3 },
+		]);
 
 		const prompt = buildCursorPrompt(context);
 
@@ -796,17 +796,15 @@ describe("cursor session prompt assembly", () => {
 	});
 
 	it("includes compaction summaries in bootstrap prompts", () => {
-		const context: Context = {
-			messages: [
-				{
-					role: "compactionSummary",
-					summary: "Earlier work covered auth setup.",
-					tokensBefore: 12000,
-					timestamp: 1,
-				} as unknown as Context["messages"][number],
-				{ role: "user", content: "Continue", timestamp: 2 },
-			],
-		};
+		const context = sessionContext([
+			{
+				role: "compactionSummary",
+				summary: "Earlier work covered auth setup.",
+				tokensBefore: 12000,
+				timestamp: 1,
+			},
+			{ role: "user", content: "Continue", timestamp: 2 },
+		]);
 
 		const prompt = buildCursorPrompt(context);
 
@@ -820,13 +818,14 @@ describe("cursor session prompt assembly", () => {
 			content: "",
 			sections: { preamble: "Be helpful.", reply_style: "Label every reply." },
 			timestamp: 1,
-		} as unknown as Context["messages"][number];
+		} satisfies Context["messages"][number];
 		const adhdRules = {
 			role: "custom",
 			customType: "i-have-adhd-rules",
 			content: "ADHD MODE ACTIVE.",
 			display: false,
-		} as unknown as Context["messages"][number];
+			timestamp: 1,
+		} satisfies AgentMessage;
 		const firstUser: UserMessage = { role: "user", content: "Start task", timestamp: 2 };
 		const firstAssistant = {
 			role: "assistant",
@@ -847,12 +846,8 @@ describe("cursor session prompt assembly", () => {
 		} satisfies Context["messages"][number];
 		const secondUser: UserMessage = { role: "user", content: "Continue", timestamp: 4 };
 
-		const turn1LiveContext: Context = {
-			messages: [systemEntry, adhdRules, firstUser, firstAssistant],
-		};
-		const turn2RebuiltContext: Context = {
-			messages: [adhdRules, systemEntry, firstUser, firstAssistant, secondUser],
-		};
+		const turn1LiveContext = sessionContext([systemEntry, adhdRules, firstUser, firstAssistant]);
+		const turn2RebuiltContext = sessionContext([adhdRules, systemEntry, firstUser, firstAssistant, secondUser]);
 		const sendState = {
 			bootstrapped: true,
 			contextFingerprint: computeCursorContextFingerprint(turn1LiveContext),

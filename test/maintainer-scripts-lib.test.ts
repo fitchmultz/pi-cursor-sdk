@@ -40,33 +40,57 @@ function processExists(pid: number): boolean {
 		process.kill(pid, 0);
 		return true;
 	} catch (error) {
-		return (error as NodeJS.ErrnoException).code !== "ESRCH";
+		return !(typeof error === "object" && error !== null && "code" in error && error.code === "ESRCH");
 	}
 }
 
 async function waitUntilGone(pids: number[], timeoutMs = 5_000): Promise<boolean> {
 	const deadline = Date.now() + timeoutMs;
 	while (pids.some(processExists) && Date.now() < deadline) {
-		await new Promise((resolveWait) => setTimeout(resolveWait, 25));
+		await new Promise<void>((resolveWait) => {
+			setTimeout(resolveWait, 25);
+		});
 	}
 	return pids.every((pid) => !processExists(pid));
 }
 
+function parseChildPids(line: string): { parentPid: number; grandchildPid: number } {
+	const parsed: unknown = JSON.parse(line);
+	if (
+		typeof parsed !== "object" ||
+		parsed === null ||
+		!("parentPid" in parsed) ||
+		typeof parsed.parentPid !== "number" ||
+		!("grandchildPid" in parsed) ||
+		typeof parsed.grandchildPid !== "number"
+	) {
+		throw new Error(`unexpected child pid payload: ${line}`);
+	}
+	return { parentPid: parsed.parentPid, grandchildPid: parsed.grandchildPid };
+}
+
 async function readChildPids(parent: ChildProcess): Promise<{ parentPid: number; grandchildPid: number }> {
-	if (!parent.stdout) {
+	const childStdout = parent.stdout;
+	if (!childStdout) {
 		throw new Error("expected child stdout pipe");
 	}
 	return new Promise((resolvePids, rejectPids) => {
 		let stdout = "";
-		const timer = setTimeout(() => rejectPids(new Error("timed out waiting for descendant pids")), 5_000);
-		parent.stdout!.on("data", (chunk) => {
-			stdout += chunk.toString();
+		const timer = setTimeout(() => {
+			rejectPids(new Error("timed out waiting for descendant pids"));
+		}, 5_000);
+		childStdout.on("data", (chunk: Buffer | string) => {
+			stdout += typeof chunk === "string" ? chunk : chunk.toString("utf8");
 			const line = stdout.split("\n").find(Boolean);
-			if (!line) {
+			if (line === undefined || line.length === 0) {
 				return;
 			}
 			clearTimeout(timer);
-			resolvePids(JSON.parse(line));
+			try {
+				resolvePids(parseChildPids(line));
+			} catch (error) {
+				rejectPids(error);
+			}
 		});
 		parent.once("error", (error) => {
 			clearTimeout(timer);
@@ -81,7 +105,9 @@ async function waitForChildCloseWithinTest(parent: ChildProcess, timeoutMs = 5_0
 		return await Promise.race([
 			waitForChildClose(parent),
 			new Promise<never>((_resolve, reject) => {
-				timer = setTimeout(() => reject(new Error("timed out waiting for child close")), timeoutMs);
+				timer = setTimeout(() => {
+					reject(new Error("timed out waiting for child close"));
+				}, timeoutMs);
 			}),
 		]);
 	} finally {
@@ -95,7 +121,10 @@ async function outcomeWithin(promise: Promise<unknown>, timeoutMs: number): Prom
 	return Promise.race([
 		promise.then(
 			() => "resolved",
-			(error: unknown) => `rejected: ${(error instanceof Error ? error.message : String(error)).split("\n")[0]}`,
+			(error: unknown) => {
+				const firstLine = (error instanceof Error ? error.message : String(error)).split("\n")[0] ?? "";
+				return `rejected: ${firstLine}`;
+			},
 		),
 		delay(timeoutMs, "pending", { ref: false }),
 	]);
@@ -118,9 +147,26 @@ grandchild.unref();`;
 
 const localResumeHarnessModule = "../scripts/lib/local-resume-smoke-harness.mjs";
 
+interface LocalResumeRpcResponse {
+	success: boolean;
+	data?: Record<string, unknown> | undefined;
+}
+
+interface LocalResumeRpc {
+	send: (type: string, params: Record<string, unknown>, timeoutMs: number) => Promise<LocalResumeRpcResponse>;
+	stop: () => Promise<void>;
+}
+
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null;
+}
+
 // Real offline Pi RPC child with the built extension: no Cursor credentials and no model turns.
-async function startOfflineLocalResumeRpc(root: string) {
-	const { startRpc } = await import(localResumeHarnessModule);
+async function startOfflineLocalResumeRpc(root: string): Promise<LocalResumeRpc> {
+	const loaded: unknown = await import(localResumeHarnessModule);
+	if (!isObjectRecord(loaded) || typeof loaded.startRpc !== "function") {
+		throw new Error("expected startRpc export from local resume harness");
+	}
 	const extensionPath = join(root, "rpc-lifecycle-extension.mjs");
 	writeFileSync(
 		extensionPath,
@@ -133,22 +179,44 @@ export default function (pi) {
 	);
 	const baseEnv: NodeJS.ProcessEnv = { ...process.env, HOME: root, PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1" };
 	delete baseEnv.CURSOR_API_KEY;
-	return startRpc({
-		artifactDir: root,
-		sessionDir: join(root, "sessions"),
-		sessionId: "rpc-lifecycle",
-		extraExtensions: [extensionPath],
-		baseEnv,
-	});
+	const rawRpc: unknown = await Reflect.apply(loaded.startRpc, undefined, [
+		{
+			artifactDir: root,
+			sessionDir: join(root, "sessions"),
+			sessionId: "rpc-lifecycle",
+			extraExtensions: [extensionPath],
+			baseEnv,
+		},
+	]);
+	if (!isObjectRecord(rawRpc) || typeof rawRpc.send !== "function" || typeof rawRpc.stop !== "function") {
+		throw new Error("expected RPC handle with send and stop methods");
+	}
+	const rawSend = rawRpc.send;
+	const rawStop = rawRpc.stop;
+	return {
+		send: async (type, params, timeoutMs) => {
+			const response: unknown = await Reflect.apply(rawSend, rawRpc, [type, params, timeoutMs]);
+			if (!isObjectRecord(response) || typeof response.success !== "boolean") {
+				throw new Error(`unexpected RPC response for ${type}`);
+			}
+			const data = isObjectRecord(response.data) ? response.data : undefined;
+			return { success: response.success, data };
+		},
+		stop: async () => {
+			await Reflect.apply(rawStop, rawRpc, []);
+		},
+	};
 }
 
 async function forceCleanupProcess(pid: number | undefined): Promise<void> {
-	if (!pid || !processExists(pid)) {
+	if (pid === undefined || pid === 0 || !processExists(pid)) {
 		return;
 	}
 	try {
 		process.kill(pid, "SIGKILL");
-	} catch {}
+	} catch {
+		// Process may have exited before SIGKILL landed.
+	}
 	if (!(await waitUntilGone([pid], 2_000))) {
 		throw new Error(`failed to clean up child process ${pid}`);
 	}
@@ -183,7 +251,9 @@ describe("maintainer scripts shared lib", () => {
 		expect(env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS).toBe("0");
 		expect(env.PI_CURSOR_SDK_EVENT_DEBUG).toBeUndefined();
 		expect(env.PI_CURSOR_SDK_EVENT_DEBUG_DIR).toBeUndefined();
-		expect(() => (sharedSdkEventDebugEnvNames as unknown as string[]).push("MUTATED")).toThrow(TypeError);
+		expect(() => {
+			Reflect.apply(Array.prototype.push, sharedSdkEventDebugEnvNames, ["MUTATED"]);
+		}).toThrow(TypeError);
 
 		const defaultSettingsEnv = buildCursorSmokeEnv({
 			baseEnv: { PATH: "/usr/bin", PI_CURSOR_SETTING_SOURCES: "none" },
@@ -219,7 +289,7 @@ describe("maintainer scripts shared lib", () => {
 
 	it("parses common probe flags and enforces api key requirements", () => {
 		expect(defaultSettingSourcesFromEnv({ PI_CURSOR_SETTING_SOURCES: "none" })).toBeUndefined();
-		const fail = vi.fn((message: string) => {
+		const fail = vi.fn<(message: string) => never>((message: string) => {
 			throw new Error(message);
 		});
 		const args = parseArgv(
@@ -249,10 +319,11 @@ describe("maintainer scripts shared lib", () => {
 			settingSources: undefined,
 			apiKey: "from-env",
 		});
+		const leftoverPatterns: string[] = [];
 		const flagArgs = parseArgv(
 			["--self-test", "--leftover-pattern", "one", "--leftover-pattern=two", "--prompt", "--starts-with-dash"],
 			{
-				defaults: { selfTest: false, leftoverPatterns: [] as string[], prompt: "" },
+				defaults: { selfTest: false, leftoverPatterns, prompt: "" },
 				flags: {
 					selfTest: commonBooleanFlag("--self-test"),
 					leftoverPatterns: commonRepeatStringFlag("--leftover-pattern"),
@@ -305,8 +376,8 @@ describe("maintainer scripts shared lib", () => {
 				{ stdio: ["pipe", "pipe", "pipe"], ...CHILD_PROCESS_TREE_SPAWN_OPTIONS },
 			);
 			let stdout = "";
-			child.stdout?.setEncoding("utf8");
-			child.stdout?.on("data", (chunk) => {
+			child.stdout.setEncoding("utf8");
+			child.stdout.on("data", (chunk: string) => {
 				stdout += chunk;
 			});
 			await terminateChild(child, { graceMs: 2_000 });
@@ -458,7 +529,7 @@ grandchild.stdout.once("data", () => {
 			try {
 				const sessionName = "rpc\u2028lifecycle\u2029name";
 				expect((await rpc.send("set_session_name", { name: sessionName }, 60_000)).success).toBe(true);
-				expect((await rpc.send("get_state", {}, 60_000)).data.sessionName).toBe(sessionName);
+				expect((await rpc.send("get_state", {}, 60_000)).data?.sessionName).toBe(sessionName);
 				const piPid = Number(readFileSync(join(root, "pi.pid"), "utf8"));
 				const outstanding = rpc.send("get_state", {}, 60_000);
 				const stops: Promise<boolean>[] = [rpc.stop(), rpc.stop()].map((stop: Promise<void>) =>
@@ -498,15 +569,21 @@ grandchild.stdout.once("data", () => {
 	);
 
 	it("createScriptFail scrubs generic secrets before applying explicit secrets", () => {
-		const exit = vi.spyOn(process, "exit").mockImplementation((() => undefined) as typeof process.exit);
+		const exitSentinel = new Error("mock-exit");
+		const exit = vi.spyOn(process, "exit").mockImplementation(() => {
+			throw exitSentinel;
+		});
 		const stderr = vi.spyOn(console, "error").mockImplementation(() => undefined);
 		const firstSecret = "super-secret-cursor-key-12345";
 		const secondSecret = "another-secret-token-67890";
 		const fail = createScriptFail("test-script");
-		fail(
-			`failed with Bearer generic-token apiKey=raw-key http://127.0.0.1:4242/cursor-pi-tool-bridge/abc/mcp ${firstSecret} and ${secondSecret}`,
-			[firstSecret, secondSecret],
-		);
+		expect(() =>
+			fail(
+				`failed with Bearer generic-token apiKey=raw-key http://127.0.0.1:4242/cursor-pi-tool-bridge/abc/mcp ${firstSecret} and ${secondSecret}`,
+				[firstSecret, secondSecret],
+			),
+		).toThrow(exitSentinel);
+		expect(exit).toHaveBeenCalledWith(1);
 		const output = stderr.mock.calls.join("");
 		expect(stderr).toHaveBeenCalledWith(expect.stringContaining("[redacted]"));
 		expect(output).toContain("Bearer [redacted]");

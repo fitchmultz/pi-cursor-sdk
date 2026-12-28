@@ -16,7 +16,8 @@ import type { CursorPartialContentEmitter } from "./cursor-partial-content-emitt
 import type { CursorToolDisplaySource } from "./cursor-provider-turn-tool-ledger.js";
 
 function formatCursorToolName(toolCall: unknown): string {
-	return truncateCursorDisplayLine(getToolName(toolCall), 80) || "unknown";
+	const truncated = truncateCursorDisplayLine(getToolName(toolCall), 80);
+	return truncated.length > 0 ? truncated : "unknown";
 }
 
 export interface CursorTurnDisplayRouterOptions {
@@ -68,7 +69,7 @@ export class CursorTurnDisplayRouter {
 		options: { identity?: string | undefined; source?: CursorToolDisplaySource | undefined } = {},
 	): CursorTurnDisplayAction | undefined {
 		const planText = getCursorCreatePlanText(toolCall);
-		if (planText) {
+		if (planText !== undefined && planText.length > 0) {
 			this.planTextCandidate = scrubSensitiveText(planText, this.resolvedApiKey);
 		}
 
@@ -100,10 +101,14 @@ export class CursorTurnDisplayRouter {
 			return { kind: "queue_replay", tool: scrubbedDisplay, replayToolId: id, disposition };
 		}
 
-		const traceText =
-			disposition === "inactive_trace"
-				? formatInactiveCursorReplayTrace(scrubPiToolDisplay(display, this.resolvedApiKey))
-				: transcript || `Cursor tool: ${formatCursorToolName(toolCall)} completed`;
+		let traceText: string;
+		if (disposition === "inactive_trace") {
+			traceText = formatInactiveCursorReplayTrace(scrubPiToolDisplay(display, this.resolvedApiKey));
+		} else if (transcript !== undefined && transcript.length > 0) {
+			traceText = transcript;
+		} else {
+			traceText = `Cursor tool: ${formatCursorToolName(toolCall)} completed`;
+		}
 		this.recordDisplayDecision({
 			action: "emit_trace",
 			disposition,

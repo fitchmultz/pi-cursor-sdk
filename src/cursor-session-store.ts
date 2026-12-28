@@ -22,7 +22,7 @@ export interface OpenCursorSessionStore {
 	identity: CursorSessionStoreIdentity;
 	store: LocalAgentStore;
 	/** Closes once; concurrent and later callers share that outcome. */
-	dispose(): Promise<void>;
+	dispose: () => Promise<void>;
 }
 
 type CursorPersistentStoreIdentities = {
@@ -59,11 +59,11 @@ export type CursorSessionStoreSelection = {
 );
 
 interface CursorSessionStoreSdkOperations {
-	getDefaultStateRoot(cwd: string): string | Promise<string>;
-	openSqliteStore(options: {
+	getDefaultStateRoot: (cwd: string) => string | Promise<string>;
+	openSqliteStore: (options: {
 		workspaceRef: string;
 		stateRoot: string;
-	}): Promise<LocalAgentStore & { dispose(): Promise<void> }>;
+	}) => Promise<LocalAgentStore & { dispose: () => Promise<void> }>;
 }
 
 let sdkOperationsForTests: CursorSessionStoreSdkOperations | undefined;
@@ -182,7 +182,7 @@ export function cursorSessionStoreIdentitiesEqual(
 	left: CursorSessionStoreIdentity,
 	right: CursorSessionStoreIdentity,
 ): boolean {
-	return left.version === right.version && left.stateRoot === right.stateRoot;
+	return left.stateRoot === right.stateRoot;
 }
 
 function rejectedStorePath(stateRoot: string, base: string): string | undefined {
@@ -210,7 +210,7 @@ function rejectedStorePath(stateRoot: string, base: string): string | undefined 
 
 function assertSafeStorePath(stateRoot: string, base: string, label: string): void {
 	const rejected = rejectedStorePath(stateRoot, base);
-	if (rejected) {
+	if (rejected !== undefined && rejected.length > 0) {
 		throw new Error(`Cursor ${label} path contains a link or non-directory: ${rejected}`);
 	}
 }
@@ -240,9 +240,9 @@ function assertSafeWorkspaceLayout(cwd: string): void {
 		.replace(/^-+|-+$/g, "");
 	const prefix = join(homedir(), ".cursor", "projects", slug, "sdk-agent-store");
 	const { current, legacy } = workspaceHashes(cwd);
-	for (const hash of [current, legacy]) {
-		if (hash) {
-			assertSafeStorePath(join(prefix, hash), prefix, "local store");
+	for (const entryHash of [current, legacy]) {
+		if (entryHash !== undefined && entryHash.length > 0) {
+			assertSafeStorePath(join(prefix, entryHash), prefix, "local store");
 		}
 	}
 }
@@ -250,7 +250,7 @@ function assertSafeWorkspaceLayout(cwd: string): void {
 function legacyWorkspaceRoot(cwd: string, defaultStateRoot: string): string | undefined {
 	// The public getter owns migration and may return MD5 after a failed rename.
 	const { current, legacy } = workspaceHashes(cwd);
-	if (!legacy) {
+	if (legacy === undefined || legacy.length === 0) {
 		return undefined;
 	}
 	const prefix = dirname(defaultStateRoot);
@@ -260,43 +260,19 @@ function legacyWorkspaceRoot(cwd: string, defaultStateRoot: string): string | un
 	return join(prefix, legacy);
 }
 
-export async function resolveCursorSessionStoreIdentity(options: {
-	cwd: string;
-	scopeKey: string;
-	identities: CursorPersistentStoreIdentities;
-	recordedIdentity?: CursorSessionStoreIdentity | undefined;
-	agentId: string;
-}): Promise<CursorSessionStoreIdentity | undefined> {
-	const { cwd, scopeKey, identities, agentId } = options;
-	if (identities.domain === "custom") {
-		if (
-			!options.recordedIdentity ||
-			!cursorSessionStoreIdentitiesEqual(options.recordedIdentity, identities.sessionStore)
-		) {
-			return undefined;
-		}
-		// Cleanup admits each candidate before cached-store reuse, which skips the open-time guard.
-		assertSafeStorePath(identities.sessionStore.stateRoot, dirname(identities.workspaceRoot), "local store");
-		guardCursorCustomStorePath(dirname(identities.workspaceRoot), identities.sessionStore.stateRoot).verify();
-		return identities.sessionStore;
-	}
-	const legacyRoot = legacyWorkspaceRoot(cwd, identities.defaultStore.stateRoot);
-	const legacyDefault = legacyRoot ? { version: 1 as const, stateRoot: legacyRoot } : undefined;
-	// A v2 cleanup candidate without an identity still belongs to the original workspace store.
-	const recorded = options.recordedIdentity ?? legacyDefault ?? identities.defaultStore;
+async function resolveLegacyStoreMigration(
+	cwd: string,
+	scopeKey: string,
+	identities: Extract<CursorPersistentStoreIdentities, { domain: "default" }>,
+	recorded: CursorSessionStoreIdentity,
+	agentId: string,
+	legacyRoot: string,
+): Promise<CursorSessionStoreIdentity | undefined> {
 	const base = dirname(identities.defaultStore.stateRoot);
-	const current = [identities.defaultStore, identities.sessionStore];
-	const exact = current.find((identity) => cursorSessionStoreIdentitiesEqual(identity, recorded));
-	if (exact) {
-		assertSafeStorePath(exact.stateRoot, base, "local store");
-		return exact;
-	}
-	if (!legacyRoot) {
-		return undefined;
-	}
+	const legacyDefault = { version: 1 as const, stateRoot: legacyRoot };
 	const legacySession = { version: 1 as const, stateRoot: buildCursorSessionStateRoot(legacyRoot, scopeKey) };
-	const legacy = [legacyDefault, legacySession].find(
-		(identity) => identity && cursorSessionStoreIdentitiesEqual(identity, recorded),
+	const legacy = [legacyDefault, legacySession].find((identity) =>
+		cursorSessionStoreIdentitiesEqual(identity, recorded),
 	);
 	if (!legacy) {
 		return undefined;
@@ -321,6 +297,44 @@ export async function resolveCursorSessionStoreIdentity(options: {
 	}
 }
 
+export async function resolveCursorSessionStoreIdentity(options: {
+	cwd: string;
+	scopeKey: string;
+	identities: CursorPersistentStoreIdentities;
+	recordedIdentity?: CursorSessionStoreIdentity | undefined;
+	agentId: string;
+}): Promise<CursorSessionStoreIdentity | undefined> {
+	const { cwd, scopeKey, identities, agentId } = options;
+	if (identities.domain === "custom") {
+		if (
+			!options.recordedIdentity ||
+			!cursorSessionStoreIdentitiesEqual(options.recordedIdentity, identities.sessionStore)
+		) {
+			return undefined;
+		}
+		// Cleanup admits each candidate before cached-store reuse, which skips the open-time guard.
+		assertSafeStorePath(identities.sessionStore.stateRoot, dirname(identities.workspaceRoot), "local store");
+		guardCursorCustomStorePath(dirname(identities.workspaceRoot), identities.sessionStore.stateRoot).verify();
+		return identities.sessionStore;
+	}
+	const legacyRoot = legacyWorkspaceRoot(cwd, identities.defaultStore.stateRoot);
+	const legacyDefault =
+		legacyRoot !== undefined && legacyRoot.length > 0 ? { version: 1 as const, stateRoot: legacyRoot } : undefined;
+	// A v2 cleanup candidate without an identity still belongs to the original workspace store.
+	const recorded = options.recordedIdentity ?? legacyDefault ?? identities.defaultStore;
+	const exact = [identities.defaultStore, identities.sessionStore].find((identity) =>
+		cursorSessionStoreIdentitiesEqual(identity, recorded),
+	);
+	if (exact) {
+		assertSafeStorePath(exact.stateRoot, dirname(identities.defaultStore.stateRoot), "local store");
+		return exact;
+	}
+	if (legacyRoot === undefined || legacyRoot.length === 0) {
+		return undefined;
+	}
+	return resolveLegacyStoreMigration(cwd, scopeKey, identities, recorded, agentId, legacyRoot);
+}
+
 async function openOwnedCursorSessionStore(
 	cwd: string,
 	identity: CursorSessionStoreIdentity,
@@ -331,12 +345,12 @@ async function openOwnedCursorSessionStore(
 		"workspaceRoot" in options ? retainWorkspaceRoot(cwd, options.workspaceRoot, options.storeRoot) : undefined;
 	const removalRoot = "removalRoot" in options ? options.removalRoot : undefined;
 	const removeTemporaryStore = async () => {
-		if (removalRoot) {
+		if (removalRoot !== undefined && removalRoot.length > 0) {
 			assertSafeStorePath(openedIdentity.stateRoot, removalRoot, "temporary store removal");
 			await rm(removalRoot, { recursive: true, force: true });
 		}
 	};
-	let store: (LocalAgentStore & { dispose(): Promise<void> }) | undefined;
+	let store: (LocalAgentStore & { dispose: () => Promise<void> }) | undefined;
 	try {
 		await lease?.root;
 		const base = "workspaceRoot" in options ? dirname(options.workspaceRoot) : options.removalRoot;
@@ -365,15 +379,19 @@ async function openOwnedCursorSessionStore(
 		store: observeCursorLocalRunTerminalErrors(openedStore),
 		// Overlapping SDK disposals close SQLite twice (ERR_INVALID_STATE), and a repeat
 		// would report an earlier failed close as success or rerun temporary removal.
-		dispose: () =>
-			(disposal ??= (async () => {
-				try {
-					await openedStore.dispose();
-				} finally {
-					lease?.release();
-					await removeTemporaryStore();
-				}
-			})()),
+		dispose: () => {
+			if (!disposal) {
+				disposal = (async () => {
+					try {
+						await openedStore.dispose();
+					} finally {
+						lease?.release();
+						await removeTemporaryStore();
+					}
+				})();
+			}
+			return disposal;
+		},
 	};
 }
 

@@ -17,12 +17,26 @@ import {
 import { digest } from "./lib/release-review-hash.mjs";
 import { writeJson } from "./lib/release-review-io.mjs";
 
+/**
+ * @param {unknown} text
+ * @returns {string}
+ */
 function safeText(text) {
-	return [process.env.CURSOR_API_KEY, process.env.GH_TOKEN]
-		.filter(Boolean)
-		.reduce((value, secret) => scrubSensitiveText(value, secret), scrubSensitiveText(String(text)));
+	/** @type {string[]} */
+	const secrets = [];
+	if (process.env.CURSOR_API_KEY !== undefined && process.env.CURSOR_API_KEY !== "") {
+		secrets.push(process.env.CURSOR_API_KEY);
+	}
+	if (process.env.GH_TOKEN !== undefined && process.env.GH_TOKEN !== "") {
+		secrets.push(process.env.GH_TOKEN);
+	}
+	return secrets.reduce((value, secret) => scrubSensitiveText(value, secret), scrubSensitiveText(String(text)));
 }
 
+/**
+ * @param {string} directory
+ * @returns {NodeJS.ProcessEnv}
+ */
 function catalogEnv(directory) {
 	const home = join(directory, "home");
 	const temp = join(directory, "tmp");
@@ -37,10 +51,19 @@ function catalogEnv(directory) {
 	};
 }
 
+/**
+ * @param {string} root
+ * @param {string} receipt
+ * @param {string} directory
+ * @returns {"passed" | "stale"}
+ */
 function runCatalog(root, receipt, directory) {
 	assert.match(process.env.GITHUB_RUN_ID ?? "", /^\d+$/, "Catalog check needs a GitHub run ID");
 	assert.match(process.env.GITHUB_RUN_ATTEMPT ?? "", /^\d+$/, "Catalog check needs a GitHub run attempt");
-	assert.ok(process.env.CURSOR_API_KEY?.trim(), "CURSOR_API_KEY is required for the authenticated catalog check");
+	assert.ok(
+		process.env.CURSOR_API_KEY !== undefined && process.env.CURSOR_API_KEY.trim() !== "",
+		"CURSOR_API_KEY is required for the authenticated catalog check",
+	);
 	requireCleanCheckout(root);
 	const before = catalogIdentity(root);
 	const outputPath = join(directory, "catalog.log");
@@ -67,7 +90,9 @@ function runCatalog(root, receipt, directory) {
 	);
 	const status = result.status === CATALOG_STALE_EXIT_CODE ? "stale" : "passed";
 	requireCleanCheckout(root);
-	assert.deepEqual(catalogIdentity(root), before, "Catalog inputs changed during the check");
+	/** @type {unknown} */
+	const after = catalogIdentity(root);
+	assert.deepEqual(after, before, "Catalog inputs changed during the check");
 	writeJson(receipt, { ...before, status, outputSha256: digest(output) });
 	if (status === "stale") {
 		console.log(
@@ -77,6 +102,40 @@ function runCatalog(root, receipt, directory) {
 	return status;
 }
 
+/**
+ * @param {string} root
+ * @param {Record<string, string | undefined>} values
+ * @returns {Promise<void>}
+ */
+async function runReleasePrepare(root, values) {
+	const evidenceValue = values.evidence;
+	const source = values.source;
+	const releaseSource = values["release-source"];
+	const artifact = values.artifact;
+	const catalogReceipt = values["catalog-receipt"];
+	assert.ok(
+		evidenceValue !== undefined &&
+			evidenceValue !== "" &&
+			source !== undefined &&
+			source !== "" &&
+			releaseSource !== undefined &&
+			releaseSource !== "" &&
+			artifact !== undefined &&
+			artifact !== "" &&
+			catalogReceipt !== undefined &&
+			catalogReceipt !== "",
+		"Use --source SHA --release-source SHA --artifact DIR --catalog-receipt PATH --evidence DIR",
+	);
+	const evidence = resolve(evidenceValue);
+	mkdirSync(evidence);
+	const scope = await captureReleaseScope(root, { source, releaseSource, artifact, catalogReceipt }, evidence);
+	writeJson(join(evidence, "scope.json"), scope);
+	console.log(`Release scope prepared: ${evidence}`);
+}
+
+/**
+ * @returns {Promise<void>}
+ */
 async function main() {
 	const { positionals, values } = parseArgs({
 		allowPositionals: true,
@@ -91,32 +150,15 @@ async function main() {
 	});
 	const [mode] = positionals;
 	assert.ok(
-		positionals.length === 1 && ["catalog", "release-prepare"].includes(mode),
+		positionals.length === 1 && (mode === "catalog" || mode === "release-prepare"),
 		"Choose catalog or release-prepare",
 	);
 	const root = repositoryRoot();
 	if (mode === "release-prepare") {
-		assert.ok(
-			values.evidence && values.source && values["release-source"] && values.artifact && values["catalog-receipt"],
-			"Use --source SHA --release-source SHA --artifact DIR --catalog-receipt PATH --evidence DIR",
-		);
-		const evidence = resolve(values.evidence);
-		mkdirSync(evidence);
-		const scope = await captureReleaseScope(
-			root,
-			{
-				source: values.source,
-				releaseSource: values["release-source"],
-				artifact: values.artifact,
-				catalogReceipt: values["catalog-receipt"],
-			},
-			evidence,
-		);
-		writeJson(join(evidence, "scope.json"), scope);
-		console.log(`Release scope prepared: ${evidence}`);
+		await runReleasePrepare(root, values);
 		return;
 	}
-	assert.ok(values.receipt, "--receipt is required");
+	assert.ok(values.receipt !== undefined && values.receipt !== "", "--receipt is required");
 	const receipt = resolve(values.receipt);
 	mkdirSync(dirname(receipt), { recursive: true });
 	writeJson(receipt, { status: "pending", mode });
@@ -132,7 +174,7 @@ async function main() {
 	}
 }
 
-main().catch((error) => {
+main().catch((/** @type {unknown} */ error) => {
 	console.error(safeText(error instanceof Error ? (error.stack ?? error.message) : String(error)));
 	process.exitCode = 1;
 });

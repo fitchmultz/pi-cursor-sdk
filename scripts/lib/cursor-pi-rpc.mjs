@@ -1,50 +1,126 @@
 /**
+ * @typedef {{ type: string, [key: string]: unknown }} PiRpcRecord
+ */
+
+/**
+ * @typedef {PiRpcRecord & {
+ *   type: "response",
+ *   id: string,
+ *   success: boolean,
+ *   data?: unknown,
+ *   error?: unknown,
+ * }} PiRpcResponse
+ */
+
+/**
+ * @typedef {{
+ *   readonly events: PiRpcRecord[],
+ *   readonly stderr: string,
+ *   send: (type: string, extra?: Record<string, unknown>, timeoutMs?: number) => Promise<PiRpcResponse>,
+ *   close: (reason: Error | PromiseLike<Error>) => void,
+ * }} PiRpcChannel
+ */
+
+/**
+ * @typedef {{
+ *   resolve: (response: PiRpcResponse) => void,
+ *   reject: (error: Error) => void,
+ *   timer: NodeJS.Timeout,
+ * }} PendingPiRpcRequest
+ */
+
+/**
+ * @param {unknown} value
+ * @returns {value is PiRpcRecord}
+ */
+function isPiRpcRecord(value) {
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		!Array.isArray(value) &&
+		typeof Reflect.get(value, "type") === "string"
+	);
+}
+
+/**
+ * @param {PiRpcRecord} value
+ * @returns {value is PiRpcResponse}
+ */
+function isPiRpcResponse(value) {
+	return value.type === "response" && typeof value.id === "string" && typeof value.success === "boolean";
+}
+
+/**
+ * @param {string | Buffer} chunk
+ * @returns {string}
+ */
+function chunkToUtf8(chunk) {
+	return typeof chunk === "string" ? chunk : chunk.toString("utf8");
+}
+
+/**
  * Pi RPC request state for one smoke child: strict JSONL framing, request IDs, per-request
  * timeouts and a single close path. Callers own process termination and route the child's
  * close/error events to close() under their own shutdown policy.
+ *
+ * @param {import("node:child_process").ChildProcessWithoutNullStreams} child
+ * @param {{ idPrefix: string }} options
+ * @returns {PiRpcChannel}
  */
 export function createPiRpcChannel(child, { idPrefix }) {
+	/** @type {PiRpcRecord[]} */
 	const events = [];
+	/** @type {Map<string, PendingPiRpcRequest>} */
 	const pending = new Map();
 	let requestId = 0;
 	let stdoutBuffer = "";
 	let stderr = "";
+	/** @type {Promise<Error> | undefined} */
 	let closeReason;
 
 	child.stdout.setEncoding("utf8");
 	child.stderr.setEncoding("utf8");
-	child.stderr.on("data", (chunk) => {
-		stderr += chunk;
+	child.stderr.on("data", (/** @type {string | Buffer} */ chunk) => {
+		stderr += chunkToUtf8(chunk);
 	});
 	// Pi frames records with LF only; U+2028/U+2029 stay inside JSON strings, so no readline.
-	child.stdout.on("data", (chunk) => {
-		stdoutBuffer += chunk;
-		let newlineIndex;
-		while ((newlineIndex = stdoutBuffer.indexOf("\n")) >= 0) {
+	child.stdout.on("data", (/** @type {string | Buffer} */ chunk) => {
+		stdoutBuffer += chunkToUtf8(chunk);
+		let newlineIndex = stdoutBuffer.indexOf("\n");
+		while (newlineIndex >= 0) {
 			const line = stdoutBuffer.slice(0, newlineIndex);
 			stdoutBuffer = stdoutBuffer.slice(newlineIndex + 1);
-			if (!line.trim()) {
+			newlineIndex = stdoutBuffer.indexOf("\n");
+			if (line.trim().length === 0) {
 				continue;
 			}
-			let message;
+			/** @type {unknown} */
+			let parsed;
 			try {
-				message = JSON.parse(line);
+				parsed = JSON.parse(line);
 			} catch {
 				continue;
 			}
-			const request = message.type === "response" ? pending.get(message.id) : undefined;
+			if (!isPiRpcRecord(parsed)) {
+				continue;
+			}
+			const request = isPiRpcResponse(parsed) ? pending.get(parsed.id) : undefined;
 			if (!request) {
-				events.push(message);
-			} else if (!closeReason) {
-				pending.delete(message.id);
+				events.push(parsed);
+			} else if (!closeReason && isPiRpcResponse(parsed)) {
+				pending.delete(parsed.id);
 				clearTimeout(request.timer);
-				request.resolve(message);
+				request.resolve(parsed);
 			}
 		}
 	});
 
 	// The first reason wins. Responses stop settling at once; pending and later requests reject
 	// with the reason once it resolves, so a caller can hold settlement behind its own shutdown.
+	/**
+	 * @param {Error | PromiseLike<Error>} reason
+	 * @returns {void}
+	 */
 	const close = (reason) => {
 		if (closeReason) {
 			return;
@@ -53,19 +129,33 @@ export function createPiRpcChannel(child, { idPrefix }) {
 		for (const request of pending.values()) {
 			clearTimeout(request.timer);
 		}
-		void closeReason.then((error) => {
+		const rejectPending = (/** @type {Error} */ error) => {
 			for (const request of pending.values()) {
 				request.reject(error);
 			}
 			pending.clear();
-		});
+		};
+		closeReason
+			.then((error) => {
+				rejectPending(error);
+				return true;
+			})
+			.catch((/** @type {unknown} */ error) => {
+				rejectPending(error instanceof Error ? error : new Error(String(error), { cause: error }));
+			});
 	};
 
-	const send = (type, extra = {}, timeoutMs = 120_000) => {
+	/**
+	 * @param {string} type
+	 * @param {Record<string, unknown>} [extra]
+	 * @param {number} [timeoutMs]
+	 * @returns {Promise<PiRpcResponse>}
+	 */
+	const send = async (type, extra = {}, timeoutMs = 120_000) => {
 		if (closeReason) {
-			return closeReason.then((error) => Promise.reject(error));
+			throw await closeReason;
 		}
-		return new Promise((resolve, reject) => {
+		return await new Promise((resolve, reject) => {
 			const id = `${idPrefix}_${++requestId}`;
 			const record = `${JSON.stringify({ id, type, ...extra })}\n`;
 			const timer = setTimeout(() => {

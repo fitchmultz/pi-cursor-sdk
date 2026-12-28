@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/** @import { LocalResumeRpcHandle } from "./lib/local-resume-smoke-harness.mjs" */
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
@@ -32,13 +33,66 @@ import { LOCAL_RESUME_SUITES } from "./platform-smoke/local-resume-suites.mjs";
 
 export { buildLocalResumeSmokeEnv };
 
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+function isRecord(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * @param {Record<string, unknown>} metadata
+ * @returns {string}
+ */
+function readAgentId(metadata) {
+	if (!isRecord(metadata.run) || typeof metadata.run.agentId !== "string" || metadata.run.agentId === "") {
+		fail("turn metadata missing run.agentId", JSON.stringify(metadata, null, 2));
+	}
+	return metadata.run.agentId;
+}
+
+/**
+ * @param {Record<string, unknown>} metadata
+ * @returns {Record<string, unknown> | undefined}
+ */
+function readProviderMeta(metadata) {
+	return isRecord(metadata.providerMeta) ? metadata.providerMeta : undefined;
+}
+
+/**
+ * @param {Record<string, unknown>} state
+ * @returns {string | undefined}
+ */
+function readSessionFile(state) {
+	return typeof state.sessionFile === "string" && state.sessionFile !== "" ? state.sessionFile : undefined;
+}
+
+/**
+ * @param {Record<string, unknown> | undefined} entry
+ * @returns {string | undefined}
+ */
+function readEntryId(entry) {
+	return typeof entry?.id === "string" && entry.id !== "" ? entry.id : undefined;
+}
+
+/**
+ * @param {LocalResumeRpcHandle} rpc
+ * @returns {Promise<Record<string, unknown> | undefined>}
+ */
+async function readLatestResumeHandle(rpc) {
+	const handle = latestResumeEntry(await getEntries(rpc));
+	return isRecord(handle) ? handle : undefined;
+}
+
 const argv = process.argv.slice(2);
 const args = new Set(argv);
 
 function printHelp() {
 	const npmUsage = LOCAL_RESUME_SUITES.map((lane) => `  npm run ${lane.script}`).join("\n");
 	const nodeUsage = LOCAL_RESUME_SUITES.map(
-		(lane) => `  node scripts/local-resume-smoke.mjs${lane.flag ? ` ${lane.flag}` : ""}`,
+		(lane) =>
+			`  node scripts/local-resume-smoke.mjs${lane.flag !== undefined && lane.flag !== "" ? ` ${lane.flag}` : ""}`,
 	).join("\n");
 	console.log(`Live local Cursor resume smoke for pi-cursor-sdk.
 
@@ -64,7 +118,9 @@ if (args.has("-h") || args.has("--help")) {
 	process.exit(0);
 }
 
-const laneFlags = new Set(LOCAL_RESUME_SUITES.flatMap((lane) => (lane.flag ? [lane.flag] : [])));
+const laneFlags = new Set(
+	LOCAL_RESUME_SUITES.flatMap((lane) => (lane.flag !== undefined && lane.flag !== "" ? [lane.flag] : [])),
+);
 const unknownArgs = argv.filter((arg) => !laneFlags.has(arg));
 const selectedLaneArgs = argv.filter((arg) => laneFlags.has(arg));
 if (unknownArgs.length > 0 || selectedLaneArgs.length > 1) {
@@ -74,13 +130,26 @@ if (unknownArgs.length > 0 || selectedLaneArgs.length > 1) {
 	process.exit(2);
 }
 
+/**
+ * @param {string} sessionFile
+ * @param {string} agentId
+ * @returns {void}
+ */
 function rewriteResumeAgentIds(sessionFile, agentId) {
 	const lines = readFileSync(sessionFile, "utf8")
 		.split(/\n/)
 		.filter(Boolean)
 		.map((line) => {
+			/** @type {unknown} */
 			const entry = JSON.parse(line);
-			if (entry?.type === "custom" && entry.customType === "cursor-sdk-agent-resume" && entry.data?.agentId) {
+			if (
+				isRecord(entry) &&
+				entry.type === "custom" &&
+				entry.customType === "cursor-sdk-agent-resume" &&
+				isRecord(entry.data) &&
+				typeof entry.data.agentId === "string" &&
+				entry.data.agentId !== ""
+			) {
 				entry.data.agentId = agentId;
 			}
 			return JSON.stringify(entry);
@@ -88,15 +157,16 @@ function rewriteResumeAgentIds(sessionFile, agentId) {
 	writeFileSync(sessionFile, `${lines.join("\n")}\n`);
 }
 
+/**
+ * @returns {Promise<void>}
+ */
 async function runSmoke() {
 	const timeoutMs = parseTimeout();
 	const { artifactRoot, sessionDir, sessionId, seenMetadata } = createRunContext("pi-cursor-local-resume-smoke-");
 	const marker = `LOCAL_RESUME_${Date.now()}`;
-	let first;
-	let second;
 	console.error(scrubSmokeText(`[local-resume-smoke] artifacts: ${artifactRoot}`));
 	try {
-		first = await withRpc({ artifactDir: artifactRoot, sessionDir, sessionId }, (rpc) =>
+		const first = await withRpc({ artifactDir: artifactRoot, sessionDir, sessionId }, (rpc) =>
 			promptAndRead({
 				rpc,
 				artifactDir: artifactRoot,
@@ -107,7 +177,7 @@ async function runSmoke() {
 		);
 		assertTurnMetadata("first turn", first, { resumedAgent: false });
 
-		second = await withRpc({ artifactDir: artifactRoot, sessionDir, sessionId }, (rpc) =>
+		const second = await withRpc({ artifactDir: artifactRoot, sessionDir, sessionId }, (rpc) =>
 			promptAndRead({
 				rpc,
 				artifactDir: artifactRoot,
@@ -124,19 +194,24 @@ async function runSmoke() {
 			);
 		}
 		assertTurnMetadata("second turn", second, { resumedAgent: true });
-		if (first.metadata.run.agentId !== second.metadata.run.agentId) {
+		const firstAgentId = readAgentId(first.metadata);
+		const secondAgentId = readAgentId(second.metadata);
+		if (firstAgentId !== secondAgentId) {
 			fail(
 				"second turn did not reuse the first local SDK agent",
-				JSON.stringify({ first: first.metadata.run.agentId, second: second.metadata.run.agentId }, null, 2),
+				JSON.stringify({ first: firstAgentId, second: secondAgentId }, null, 2),
 			);
 		}
 		console.log("local-resume-smoke-ok");
-		console.error(scrubSmokeText(`[local-resume-smoke] agent ${second.metadata.run.agentId} resumed across restart`));
+		console.error(scrubSmokeText(`[local-resume-smoke] agent ${secondAgentId} resumed across restart`));
 	} finally {
 		cleanupArtifactRoot(artifactRoot);
 	}
 }
 
+/**
+ * @returns {Promise<void>}
+ */
 async function runSafetySmoke() {
 	const timeoutMs = parseTimeout();
 	const { artifactRoot, sessionDir, sessionId, seenMetadata } = createRunContext(
@@ -144,9 +219,10 @@ async function runSafetySmoke() {
 	);
 	const baseMarker = `LOCAL_BASE_${Date.now()}`;
 	const futureMarker = `LOCAL_FUTURE_${Date.now()}`;
+	/** @type {string | undefined} */
 	let originalSessionFile;
-	let originalAgentId;
-	let futureEntryId;
+	let originalAgentId = "";
+	let futureEntryId = "";
 	console.error(scrubSmokeText(`[local-resume-smoke] artifacts: ${artifactRoot}`));
 	try {
 		await withRpc({ artifactDir: artifactRoot, sessionDir, sessionId }, async (rpc) => {
@@ -166,15 +242,17 @@ async function runSafetySmoke() {
 				seenMetadata,
 			});
 			assertTurnMetadata("future turn", future, { resumedAgent: false });
-			if (future.metadata.run.agentId !== first.metadata.run.agentId) {
+			const firstAgentId = readAgentId(first.metadata);
+			const futureAgentId = readAgentId(future.metadata);
+			if (futureAgentId !== firstAgentId) {
 				fail(
 					"same process did not keep one local SDK agent",
-					JSON.stringify({ first: first.metadata.run.agentId, future: future.metadata.run.agentId }, null, 2),
+					JSON.stringify({ first: firstAgentId, future: futureAgentId }, null, 2),
 				);
 			}
-			originalAgentId = future.metadata.run.agentId;
+			originalAgentId = futureAgentId;
 			const state = await getState(rpc);
-			originalSessionFile = state.sessionFile;
+			originalSessionFile = readSessionFile(state);
 			const entries = await getEntries(rpc);
 			if (resumeEntryCount(entries) < 2) {
 				fail(
@@ -182,10 +260,11 @@ async function runSafetySmoke() {
 					JSON.stringify({ resumeEntries: resumeEntryCount(entries), sessionFile: originalSessionFile }, null, 2),
 				);
 			}
-			futureEntryId = userEntryContaining(entries, futureMarker)?.id;
-			if (!futureEntryId) {
+			const foundFutureEntryId = readEntryId(userEntryContaining(entries, futureMarker));
+			if (foundFutureEntryId === undefined) {
 				fail("could not find future-marker user entry", originalSessionFile ?? "");
 			}
+			futureEntryId = foundFutureEntryId;
 		});
 
 		await withRpc({ artifactDir: artifactRoot, sessionDir, sessionId }, async (rpc) => {
@@ -198,26 +277,28 @@ async function runSafetySmoke() {
 				seenMetadata,
 			});
 			assertTurnMetadata("same-session restart", same, { resumedAgent: true });
-			if (same.metadata.run.agentId !== originalAgentId) {
+			const sameAgentId = readAgentId(same.metadata);
+			if (sameAgentId !== originalAgentId) {
 				fail(
 					"same-session restart did not resume original agent",
-					JSON.stringify({ original: originalAgentId, actual: same.metadata.run.agentId }, null, 2),
+					JSON.stringify({ original: originalAgentId, actual: sameAgentId }, null, 2),
 				);
 			}
 
 			const clone = await rpcData(rpc, "clone", {}, 120000);
-			if (clone.cancelled === true) {
+			if (isRecord(clone) && clone.cancelled === true) {
 				fail("clone was cancelled");
 			}
 			const cloneState = await getState(rpc);
-			if (cloneState.sessionFile === originalSessionFile) {
+			const cloneSessionFile = readSessionFile(cloneState);
+			if (cloneSessionFile === originalSessionFile) {
 				fail("clone did not switch session file", String(originalSessionFile));
 			}
 			const cloneEntries = await getEntries(rpc);
 			if (resumeEntryCount(cloneEntries) < 1) {
 				fail(
 					"clone did not carry any resume entries to reject",
-					JSON.stringify({ sessionFile: cloneState.sessionFile }, null, 2),
+					JSON.stringify({ sessionFile: cloneSessionFile }, null, 2),
 				);
 			}
 			const cloneTurn = await promptAndRead({
@@ -232,12 +313,12 @@ async function runSafetySmoke() {
 
 			await rpcData(rpc, "switch_session", { sessionPath: originalSessionFile }, 120000);
 			const fork = await rpcData(rpc, "fork", { entryId: futureEntryId }, 120000);
-			if (fork.cancelled === true) {
+			if (isRecord(fork) && fork.cancelled === true) {
 				fail("fork was cancelled");
 			}
 			const forkEntries = await getEntries(rpc);
 			if (JSON.stringify(forkEntries).includes(futureMarker)) {
-				fail("fork branch already contained future marker before prompt", String(futureEntryId));
+				fail("fork branch already contained future marker before prompt", futureEntryId);
 			}
 			const forkTurn = await promptAndRead({
 				rpc,
@@ -261,6 +342,10 @@ async function runSafetySmoke() {
 	}
 }
 
+/**
+ * @param {string} markerDir
+ * @returns {string}
+ */
 function longRunningAbortPrompt(markerDir) {
 	return `Call pi__bash with command:
 node -e "const fs=require('fs');fs.mkdirSync('${markerDir}',{recursive:true});fs.writeFileSync('${markerDir}/started.txt',String(process.pid));setTimeout(()=>console.log('LOCAL_RESUME_ABORT_SHOULD_NOT_PRINT'),30000)"
@@ -268,14 +353,17 @@ node -e "const fs=require('fs');fs.mkdirSync('${markerDir}',{recursive:true});fs
 Do not answer until the tool completes.`;
 }
 
+/**
+ * @returns {Promise<void>}
+ */
 async function runToolSurfaceSmoke() {
 	const timeoutMs = parseTimeout();
 	const { artifactRoot, sessionDir, sessionId, seenMetadata } = createRunContext(
 		"pi-cursor-local-resume-tool-surface-smoke-",
 	);
 	const marker = `LOCAL_TOOL_SURFACE_${Date.now()}`;
-	let originalAgentId;
-	let originalPoolKey;
+	let originalAgentId = "";
+	let originalPoolKey = "";
 	console.error(scrubSmokeText(`[local-resume-smoke] artifacts: ${artifactRoot}`));
 	try {
 		await withRpc({ artifactDir: artifactRoot, sessionDir, sessionId }, async (rpc) => {
@@ -287,11 +375,12 @@ async function runToolSurfaceSmoke() {
 				seenMetadata,
 			});
 			assertTurnMetadata("baseline tool surface", first, { resumedAgent: false });
-			originalAgentId = first.metadata.run.agentId;
-			originalPoolKey = latestResumeEntry(await getEntries(rpc))?.poolKey;
-			if (!originalPoolKey) {
+			originalAgentId = readAgentId(first.metadata);
+			const handle = await readLatestResumeHandle(rpc);
+			if (typeof handle?.poolKey !== "string" || handle.poolKey === "") {
 				fail("baseline turn did not persist a resume pool key");
 			}
+			originalPoolKey = handle.poolKey;
 		});
 
 		await withRpc({ artifactDir: artifactRoot, sessionDir, sessionId }, async (rpc) => {
@@ -304,10 +393,11 @@ async function runToolSurfaceSmoke() {
 				seenMetadata,
 			});
 			assertTurnMetadata("same tool surface restart", sameSurface, { resumedAgent: true });
-			if (sameSurface.metadata.run.agentId !== originalAgentId) {
+			const sameSurfaceAgentId = readAgentId(sameSurface.metadata);
+			if (sameSurfaceAgentId !== originalAgentId) {
 				fail(
 					"same tool surface restart did not resume original agent",
-					JSON.stringify({ original: originalAgentId, actual: sameSurface.metadata.run.agentId }, null, 2),
+					JSON.stringify({ original: originalAgentId, actual: sameSurfaceAgentId }, null, 2),
 				);
 			}
 		});
@@ -330,17 +420,19 @@ async function runToolSurfaceSmoke() {
 					);
 				}
 				assertNotResumedFrom("changed tool surface", changedSurface, originalAgentId);
-				if (!changedSurface.metadata.providerMeta?.bridgeRunId) {
+				const changedMeta = readProviderMeta(changedSurface.metadata);
+				if (typeof changedMeta?.bridgeRunId !== "string" || changedMeta.bridgeRunId === "") {
 					fail("changed tool surface did not start a bridge run", changedSurface.metadataPath);
 				}
-				const changedHandle = latestResumeEntry(await getEntries(rpc));
-				if (!changedHandle?.poolKey) {
+				const changedHandle = await readLatestResumeHandle(rpc);
+				if (typeof changedHandle?.poolKey !== "string" || changedHandle.poolKey === "") {
 					fail("changed tool surface did not persist a resume pool key");
 				}
-				if (changedHandle.agentId !== changedSurface.metadata.run.agentId) {
+				const changedAgentId = readAgentId(changedSurface.metadata);
+				if (changedHandle.agentId !== changedAgentId) {
 					fail(
 						"changed tool surface persisted handle for a different agent",
-						JSON.stringify({ handle: changedHandle.agentId, run: changedSurface.metadata.run.agentId }, null, 2),
+						JSON.stringify({ handle: changedHandle.agentId, run: changedAgentId }, null, 2),
 					);
 				}
 				if (changedHandle.poolKey === originalPoolKey) {
@@ -359,14 +451,17 @@ async function runToolSurfaceSmoke() {
 	}
 }
 
+/**
+ * @returns {Promise<void>}
+ */
 async function runAbortSmoke() {
 	const timeoutMs = parseTimeout();
 	const { artifactRoot, sessionDir, sessionId, seenMetadata } = createRunContext("pi-cursor-local-resume-abort-smoke-");
 	const marker = `LOCAL_ABORT_${Date.now()}`;
 	const markerDir = ".debug/local-resume-abort";
 	const markerPath = join(artifactRoot, "workspace", markerDir, "started.txt");
-	let originalAgentId;
-	let resumeCountBeforeAbort;
+	let originalAgentId = "";
+	let resumeCountBeforeAbort = 0;
 	console.error(scrubSmokeText(`[local-resume-smoke] artifacts: ${artifactRoot}`));
 	try {
 		await withRpc(
@@ -380,10 +475,11 @@ async function runAbortSmoke() {
 					seenMetadata,
 				});
 				assertTurnMetadata("abort baseline", baseline, { resumedAgent: false });
-				if (!baseline.metadata.providerMeta?.bridgeRunId) {
+				const baselineMeta = readProviderMeta(baseline.metadata);
+				if (typeof baselineMeta?.bridgeRunId !== "string" || baselineMeta.bridgeRunId === "") {
 					fail("abort baseline did not start a bridge run", baseline.metadataPath);
 				}
-				originalAgentId = baseline.metadata.run.agentId;
+				originalAgentId = readAgentId(baseline.metadata);
 				resumeCountBeforeAbort = resumeEntryCount(await getEntries(rpc));
 				if (resumeCountBeforeAbort < 1) {
 					fail("abort baseline did not persist a resume handle");
@@ -403,10 +499,11 @@ async function runAbortSmoke() {
 					seenMetadata,
 				});
 				assertTurnMetadata("aborted turn", aborted, { resumedAgent: true });
-				if (aborted.metadata.run.agentId !== originalAgentId) {
+				const abortedAgentId = readAgentId(aborted.metadata);
+				if (abortedAgentId !== originalAgentId) {
 					fail(
 						"aborted turn did not start from the original resumed agent",
-						JSON.stringify({ original: originalAgentId, actual: aborted.metadata.run.agentId }, null, 2),
+						JSON.stringify({ original: originalAgentId, actual: abortedAgentId }, null, 2),
 					);
 				}
 				const entriesAfterAbort = await getEntries(rpc);
@@ -431,14 +528,16 @@ async function runAbortSmoke() {
 					seenMetadata,
 				});
 				assertNotResumedFrom("after aborted turn restart", afterAbort, originalAgentId);
-				if (!afterAbort.metadata.providerMeta?.bridgeRunId) {
+				const afterAbortMeta = readProviderMeta(afterAbort.metadata);
+				if (typeof afterAbortMeta?.bridgeRunId !== "string" || afterAbortMeta.bridgeRunId === "") {
 					fail("after aborted turn restart did not start a bridge run", afterAbort.metadataPath);
 				}
-				const handle = latestResumeEntry(await getEntries(rpc));
-				if (handle?.agentId !== afterAbort.metadata.run.agentId) {
+				const handle = await readLatestResumeHandle(rpc);
+				const afterAbortAgentId = readAgentId(afterAbort.metadata);
+				if (handle?.agentId !== afterAbortAgentId) {
 					fail(
 						"after aborted turn did not persist the new agent handle",
-						JSON.stringify({ handle: handle?.agentId, run: afterAbort.metadata.run.agentId }, null, 2),
+						JSON.stringify({ handle: handle?.agentId, run: afterAbortAgentId }, null, 2),
 					);
 				}
 			},
@@ -452,15 +551,16 @@ async function runAbortSmoke() {
 	}
 }
 
+/**
+ * @returns {Promise<void>}
+ */
 async function runTreeSmoke() {
 	const timeoutMs = parseTimeout();
 	const { artifactRoot, sessionDir, sessionId, seenMetadata } = createRunContext("pi-cursor-local-resume-tree-smoke-");
 	const baseMarker = `LOCAL_TREE_BASE_${Date.now()}`;
 	const futureMarker = `LOCAL_TREE_FUTURE_${Date.now()}`;
 	const extensionPath = writeTreeCommandExtension(artifactRoot);
-	let originalAgentId;
-	let baseAssistantId;
-	let baseResumeEntryId;
+	let originalAgentId = "";
 	console.error(scrubSmokeText(`[local-resume-smoke] artifacts: ${artifactRoot}`));
 	try {
 		await withRpc(
@@ -475,12 +575,12 @@ async function runTreeSmoke() {
 				});
 				assertTurnMetadata("tree base", base, { resumedAgent: false });
 				const baseEntries = await getEntries(rpc);
-				baseAssistantId = assistantEntryContaining(baseEntries, "TREE_BASE_OK")?.id;
-				baseResumeEntryId = resumeEntries(baseEntries).at(-1)?.id;
-				if (!baseAssistantId) {
+				const baseAssistantId = readEntryId(assistantEntryContaining(baseEntries, "TREE_BASE_OK"));
+				const baseResumeEntryId = readEntryId(resumeEntries(baseEntries).at(-1));
+				if (baseAssistantId === undefined) {
 					fail("tree smoke could not find base assistant entry");
 				}
-				if (!baseResumeEntryId) {
+				if (baseResumeEntryId === undefined) {
 					fail("tree smoke could not find base resume entry");
 				}
 
@@ -492,13 +592,15 @@ async function runTreeSmoke() {
 					seenMetadata,
 				});
 				assertTurnMetadata("tree future", future, { resumedAgent: false });
-				if (future.metadata.run.agentId !== base.metadata.run.agentId) {
+				const baseAgentId = readAgentId(base.metadata);
+				const futureAgentId = readAgentId(future.metadata);
+				if (futureAgentId !== baseAgentId) {
 					fail(
 						"tree setup did not keep one original local SDK agent",
-						JSON.stringify({ base: base.metadata.run.agentId, future: future.metadata.run.agentId }, null, 2),
+						JSON.stringify({ base: baseAgentId, future: futureAgentId }, null, 2),
 					);
 				}
-				originalAgentId = future.metadata.run.agentId;
+				originalAgentId = futureAgentId;
 
 				const question =
 					"On this current earlier tree branch only, what exact LOCAL_TREE_FUTURE marker is visible? Reply exactly MARKER=<marker> only if the full marker is present on this active branch; otherwise reply exactly NO_MARKER. Do not use memory from other branches, environment variables, or files.";
@@ -538,14 +640,17 @@ async function runTreeSmoke() {
 	}
 }
 
+/**
+ * @returns {Promise<void>}
+ */
 async function runCopySwitchSmoke() {
 	const timeoutMs = parseTimeout();
 	const { artifactRoot, sessionDir, sessionId, seenMetadata } = createRunContext(
 		"pi-cursor-local-resume-copy-switch-smoke-",
 	);
 	const marker = `LOCAL_COPY_SWITCH_${Date.now()}`;
-	let originalAgentId;
-	let originalSessionFile;
+	let originalAgentId = "";
+	let originalSessionFile = "";
 	console.error(scrubSmokeText(`[local-resume-smoke] artifacts: ${artifactRoot}`));
 	try {
 		await withRpc({ artifactDir: artifactRoot, sessionDir, sessionId }, async (rpc) => {
@@ -557,11 +662,12 @@ async function runCopySwitchSmoke() {
 				seenMetadata,
 			});
 			assertTurnMetadata("copy-switch baseline", baseline, { resumedAgent: false });
-			originalAgentId = baseline.metadata.run.agentId;
-			originalSessionFile = (await getState(rpc)).sessionFile;
-			if (!originalSessionFile) {
+			originalAgentId = readAgentId(baseline.metadata);
+			const sessionFile = readSessionFile(await getState(rpc));
+			if (sessionFile === undefined) {
 				fail("copy-switch baseline did not persist a session file");
 			}
+			originalSessionFile = sessionFile;
 		});
 
 		const copiedSessionFile = join(dirname(originalSessionFile), `copied-${Date.now()}.jsonl`);
@@ -598,6 +704,9 @@ async function runCopySwitchSmoke() {
 	}
 }
 
+/**
+ * @returns {Promise<void>}
+ */
 async function runFallbackSmoke() {
 	const timeoutMs = parseTimeout();
 	const { artifactRoot, sessionDir, sessionId, seenMetadata } = createRunContext(
@@ -605,8 +714,8 @@ async function runFallbackSmoke() {
 	);
 	const marker = `LOCAL_FALLBACK_${Date.now()}`;
 	const bogusAgentId = `agent-missing-${Date.now()}`;
-	let originalAgentId;
-	let sessionFile;
+	let originalAgentId = "";
+	let sessionFile = "";
 	console.error(scrubSmokeText(`[local-resume-smoke] artifacts: ${artifactRoot}`));
 	try {
 		await withRpc({ artifactDir: artifactRoot, sessionDir, sessionId }, async (rpc) => {
@@ -618,11 +727,12 @@ async function runFallbackSmoke() {
 				seenMetadata,
 			});
 			assertTurnMetadata("fallback baseline", baseline, { resumedAgent: false });
-			originalAgentId = baseline.metadata.run.agentId;
-			sessionFile = (await getState(rpc)).sessionFile;
-			if (!sessionFile) {
+			originalAgentId = readAgentId(baseline.metadata);
+			const persistedSessionFile = readSessionFile(await getState(rpc));
+			if (persistedSessionFile === undefined) {
 				fail("fallback baseline did not persist a session file");
 			}
+			sessionFile = persistedSessionFile;
 			if (resumeEntryCount(await getEntries(rpc)) < 1) {
 				fail("fallback baseline did not persist a resume handle");
 			}
@@ -648,8 +758,9 @@ async function runFallbackSmoke() {
 			}
 			const continuityNotice = fallback.events.some(
 				(event) =>
-					event?.type === "message_update" &&
-					event.assistantMessageEvent?.type === "thinking_delta" &&
+					event.type === "message_update" &&
+					isRecord(event.assistantMessageEvent) &&
+					event.assistantMessageEvent.type === "thinking_delta" &&
 					typeof event.assistantMessageEvent.delta === "string" &&
 					event.assistantMessageEvent.delta.includes("Could not resume prior Cursor agent"),
 			);
@@ -666,14 +777,17 @@ async function runFallbackSmoke() {
 	}
 }
 
+/**
+ * @returns {Promise<void>}
+ */
 async function runCompactionSmoke() {
 	const timeoutMs = parseTimeout();
 	const { artifactRoot, sessionDir, sessionId, seenMetadata } = createRunContext(
 		"pi-cursor-local-resume-compaction-smoke-",
 	);
 	const marker = `LOCAL_COMPACTION_${Date.now()}`;
-	let preCompactionAgentId;
-	let postCompactionAgentId;
+	let preCompactionAgentId = "";
+	let postCompactionAgentId = "";
 	console.error(scrubSmokeText(`[local-resume-smoke] artifacts: ${artifactRoot}`));
 	mkdirSync(join(artifactRoot, "agent"), { recursive: true });
 	writeFileSync(
@@ -690,14 +804,19 @@ async function runCompactionSmoke() {
 				seenMetadata,
 			});
 			assertTurnMetadata("compaction baseline", baseline, { resumedAgent: false });
-			preCompactionAgentId = baseline.metadata.run.agentId;
+			preCompactionAgentId = readAgentId(baseline.metadata);
 			const result = await rpcData(
 				rpc,
 				"compact",
 				{ customInstructions: `Preserve the exact marker ${marker}.` },
 				timeoutMs,
 			);
-			if (!result.summary || typeof result.tokensBefore !== "number") {
+			if (
+				!isRecord(result) ||
+				typeof result.summary !== "string" ||
+				result.summary === "" ||
+				typeof result.tokensBefore !== "number"
+			) {
 				fail("manual compaction did not return a summary result", JSON.stringify(result, null, 2));
 			}
 			const compactedEntries = await getEntries(rpc);
@@ -720,8 +839,8 @@ async function runCompactionSmoke() {
 					JSON.stringify({ expected: `MARKER=${marker}`, actual: postCompaction.text }, null, 2),
 				);
 			}
-			postCompactionAgentId = postCompaction.metadata.run.agentId;
-			const postHandle = latestResumeEntry(await getEntries(rpc));
+			postCompactionAgentId = readAgentId(postCompaction.metadata);
+			const postHandle = await readLatestResumeHandle(rpc);
 			if (postHandle?.agentId !== postCompactionAgentId) {
 				fail(
 					"post-compaction turn did not persist the new agent handle",
@@ -743,10 +862,11 @@ async function runCompactionSmoke() {
 				seenMetadata,
 			});
 			assertTurnMetadata("post-compaction restart", restart, { resumedAgent: true });
-			if (restart.metadata.run.agentId !== postCompactionAgentId) {
+			const restartAgentId = readAgentId(restart.metadata);
+			if (restartAgentId !== postCompactionAgentId) {
 				fail(
 					"post-compaction restart did not resume the post-compaction agent",
-					JSON.stringify({ expected: postCompactionAgentId, actual: restart.metadata.run.agentId }, null, 2),
+					JSON.stringify({ expected: postCompactionAgentId, actual: restartAgentId }, null, 2),
 				);
 			}
 		});
@@ -761,13 +881,16 @@ async function runCompactionSmoke() {
 	}
 }
 
+/**
+ * @returns {Promise<void>}
+ */
 async function runDefaultDryRunSmoke() {
 	const timeoutMs = parseTimeout();
 	const { artifactRoot, sessionDir, sessionId, seenMetadata } = createRunContext(
 		"pi-cursor-local-resume-default-dry-run-smoke-",
 	);
 	const marker = `LOCAL_DEFAULT_DRY_RUN_${Date.now()}`;
-	let defaultAgentId;
+	let defaultAgentId = "";
 	console.error(scrubSmokeText(`[local-resume-smoke] artifacts: ${artifactRoot}`));
 	try {
 		await withRpc({ artifactDir: artifactRoot, sessionDir, sessionId, localResumeEnv: "unset" }, async (rpc) => {
@@ -779,7 +902,7 @@ async function runDefaultDryRunSmoke() {
 				seenMetadata,
 			});
 			assertTurnMetadata("builtin default baseline", baseline, { resumedAgent: false });
-			if (baseline.metadata.providerMeta?.localResume !== true) {
+			if (readProviderMeta(baseline.metadata)?.localResume !== true) {
 				fail("builtin default baseline did not record localResume=true", baseline.metadataPath);
 			}
 		});
@@ -800,7 +923,7 @@ async function runDefaultDryRunSmoke() {
 				);
 			}
 			assertTurnMetadata("builtin default restart", defaultRestart, { resumedAgent: true });
-			defaultAgentId = defaultRestart.metadata.run.agentId;
+			defaultAgentId = readAgentId(defaultRestart.metadata);
 		});
 
 		await withRpc(
@@ -825,16 +948,18 @@ async function runDefaultDryRunSmoke() {
 						JSON.stringify({ expected: `MARKER=${marker}`, actual: optedOut.text }, null, 2),
 					);
 				}
-				if (optedOut.metadata.providerMeta?.localResume !== false) {
+				const optedOutMeta = readProviderMeta(optedOut.metadata);
+				if (optedOutMeta?.localResume !== false) {
 					fail("env opt-out run did not record localResume=false", optedOut.metadataPath);
 				}
-				if (optedOut.metadata.providerMeta?.resumedAgent !== false) {
+				if (optedOutMeta.resumedAgent !== false) {
 					fail("env opt-out run unexpectedly resumed an agent", optedOut.metadataPath);
 				}
-				if (optedOut.metadata.run?.agentId === defaultAgentId) {
+				const optedOutAgentId = readAgentId(optedOut.metadata);
+				if (optedOutAgentId === defaultAgentId) {
 					fail(
 						"env opt-out run reused the default-resume agent",
-						JSON.stringify({ configured: defaultAgentId, actual: optedOut.metadata.run?.agentId }, null, 2),
+						JSON.stringify({ configured: defaultAgentId, actual: optedOutAgentId }, null, 2),
 					);
 				}
 			},
@@ -848,6 +973,7 @@ async function runDefaultDryRunSmoke() {
 	}
 }
 
+/** @type {Record<string, () => Promise<void>>} */
 const SMOKE_RUNNERS = {
 	restart: runSmoke,
 	safety: runSafetySmoke,
@@ -861,23 +987,32 @@ const SMOKE_RUNNERS = {
 	cleanup: runCleanupSmoke,
 };
 
+/**
+ * @returns {() => Promise<void>}
+ */
 function selectedRun() {
-	const lane = LOCAL_RESUME_SUITES.find((candidate) => candidate.flag && args.has(candidate.flag));
-	return SMOKE_RUNNERS[lane?.key ?? "restart"];
+	const lane = LOCAL_RESUME_SUITES.find(
+		(candidate) => candidate.flag !== undefined && candidate.flag !== "" && args.has(candidate.flag),
+	);
+	return SMOKE_RUNNERS[lane?.key ?? "restart"] ?? runSmoke;
 }
 
 if (import.meta.main) {
 	ensureBuilt();
 	const run = selectedRun();
-	run()
-		.catch((error) => {
-			reportFailure(error);
-			process.exitCode = 1;
-		})
-		.finally(() => {
-			const artifactRoot = process.env.CURSOR_LOCAL_RESUME_SMOKE_ARTIFACT_DIR;
-			if (artifactRoot && process.env.CURSOR_LOCAL_RESUME_SMOKE_EMIT_BUNDLE === "1") {
-				writePlatformArtifactBundle(artifactRoot, "local-resume-evidence");
-			}
-		});
+	try {
+		await run();
+	} catch (error) {
+		reportFailure(error);
+		process.exitCode = 1;
+	} finally {
+		const artifactRoot = process.env.CURSOR_LOCAL_RESUME_SMOKE_ARTIFACT_DIR;
+		if (
+			artifactRoot !== undefined &&
+			artifactRoot !== "" &&
+			process.env.CURSOR_LOCAL_RESUME_SMOKE_EMIT_BUNDLE === "1"
+		) {
+			writePlatformArtifactBundle(artifactRoot, "local-resume-evidence");
+		}
+	}
 }

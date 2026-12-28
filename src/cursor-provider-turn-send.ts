@@ -30,7 +30,7 @@ async function requestBoundedCloudRunCancellation(
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const timeout = new Promise<false>((resolve) => {
 		timer = setTimeout(() => resolve(false), CLOUD_LEDGER_CANCEL_TIMEOUT_MS);
-		timer.unref?.();
+		timer.unref();
 	});
 	try {
 		return await Promise.race([
@@ -57,23 +57,138 @@ function recordDebug(action: () => void): void {
 	}
 }
 
+function recordSendStartDebug(
+	sdkEventDebug: SendCursorProviderTurnParams["sdkEventDebug"],
+	meta: SendCursorProviderTurnParams["prepared"]["meta"],
+	payload: SendCursorProviderTurnParams["prepared"]["payload"],
+): void {
+	recordDebug(() =>
+		sdkEventDebug?.recordSendMeta({
+			mode: meta.sendPlan.mode,
+			reason: meta.sendPlan.reason,
+			resetAgent: meta.sendPlan.resetAgent,
+			bootstrap: meta.bootstrap,
+			promptText: meta.prompt.text,
+			imageCount: meta.prompt.images.length,
+			useNativeToolReplay: meta.useNativeToolReplay,
+			bridgeEnabled: meta.bridgeEnabled,
+			nativeReplayId: meta.nativeReplayId,
+			promptInputTokens: meta.promptInputTokens,
+			agentMode: meta.agentMode,
+		}),
+	);
+	recordDebug(() => sdkEventDebug?.recordSendPayload(payload));
+	recordDebug(() => sdkEventDebug?.recordProviderEvent("agent_send_start", payload));
+}
+
+function recordRunReturnedDebug(
+	sdkEventDebug: SendCursorProviderTurnParams["sdkEventDebug"],
+	run: CursorProviderTurnSendResult["send"]["run"],
+): void {
+	recordDebug(() =>
+		sdkEventDebug?.recordRunMeta({
+			runId: run.id,
+			requestId: run.requestId,
+			agentId: run.agentId,
+			status: run.status,
+		}),
+	);
+	recordDebug(() => sdkEventDebug?.attachRunStream(run));
+	recordDebug(() =>
+		sdkEventDebug?.recordProviderEvent("agent_send_returned", {
+			runId: run.id,
+			requestId: run.requestId,
+			agentId: run.agentId,
+			status: run.status,
+		}),
+	);
+}
+
+function createSendOptions(
+	params: SendCursorProviderTurnParams["params"],
+	prepared: SendCursorProviderTurnParams["prepared"],
+	sdkEventDebug: SendCursorProviderTurnParams["sdkEventDebug"],
+): SendOptions {
+	const { meta, runtime } = prepared;
+	const { turnCoordinator } = runtime;
+	const sendOptions: SendOptions = {
+		mode: meta.agentMode,
+		model: meta.modelSelection,
+		onDelta: (args) => {
+			if (args.update.type === "turn-ended") {
+				try {
+					prepared.usage.observeRawTurn(args.update.usage);
+				} catch (error) {
+					params.usageRecorder.notePersistenceFailure(error);
+				}
+			}
+			recordDebug(() => sdkEventDebug?.recordOnDelta(args.update));
+			turnCoordinator.handleDelta(args.update);
+		},
+		onStep: (args) => {
+			recordDebug(() => sdkEventDebug?.recordOnStep(args.step));
+			turnCoordinator.handleStep(args.step);
+		},
+	};
+	if (
+		prepared.runtimeTarget === "local" &&
+		prepared.execution === "conversation" &&
+		consumeCursorLocalForceOverride(prepared.localForce, params.scope.scopeKey)
+	) {
+		sendOptions.local = { force: true };
+	}
+	return sendOptions;
+}
+
+async function handlePostSendRun(
+	sendParams: SendCursorProviderTurnParams,
+	run: CursorProviderTurnSendResult["send"]["run"],
+): Promise<void> {
+	const { params, prepared, sdkEventDebug, resolvedApiKey } = sendParams;
+	const { runtime } = prepared;
+	if (prepared.runtimeTarget === "local") {
+		watchCursorLocalRunTerminalError(prepared.store, run);
+	}
+	// The one attachment, before any further await: abort, accounting and live-run release all reach this run.
+	runtime.sdkRun = run;
+	if (runtime.liveRun) {
+		cursorLiveRuns.attachSdkRun(runtime.liveRun, run);
+	}
+	try {
+		await prepared.usage.recordRun({ runId: run.id, requestId: run.requestId });
+	} catch (error) {
+		params.usageRecorder.notePersistenceFailure(error);
+	}
+	if (
+		prepared.runtimeTarget === "cloud" &&
+		!params.recordCloudLifecycle({ agentId: run.agentId, runId: run.id }, resolvedApiKey, prepared.teamId)
+	) {
+		const cancellationConfirmed = await requestBoundedCloudRunCancellation(run);
+		throw createCursorCloudLifecyclePersistenceError(run.agentId, "run", cancellationConfirmed, resolvedApiKey);
+	}
+	recordRunReturnedDebug(sdkEventDebug, run);
+}
+
 export async function sendCursorProviderTurn(
 	sendParams: SendCursorProviderTurnParams,
 ): Promise<CursorProviderTurnSendResult> {
-	const { params, prepared, sdkEventDebug, sdkProcessErrorGuard, throwIfAborted, resolvedApiKey } = sendParams;
+	const { params, prepared, sdkEventDebug, sdkProcessErrorGuard, throwIfAborted } = sendParams;
 	const signal = params.options?.signal;
 	const { agent, cwd, payload, meta, runtime } = prepared;
-	const { turnCoordinator, liveRun } = runtime;
+	const { liveRun } = runtime;
 
 	// The signal is the only cancellation authority. SDK sends take no signal, so until
 	// `agent.send()` returns a handle an abort can stop only bridge work.
 	const cancelSend = (): Promise<void> | undefined => {
 		sdkProcessErrorGuard.suppressAbortErrors();
 		liveRun?.bridgeRun?.cancel("Cursor SDK run aborted");
-		return runtime.sdkRun?.cancel().catch(() => {});
+		return runtime.sdkRun?.cancel().catch(() => undefined);
 	};
 	const onAbort = () => {
-		void cancelSend();
+		const pending = cancelSend();
+		if (pending !== undefined) {
+			pending.catch(() => undefined);
+		}
 	};
 	const abortRegistration = signal ? { release: () => signal.removeEventListener("abort", onAbort) } : undefined;
 	let completed = false;
@@ -90,50 +205,9 @@ export async function sendCursorProviderTurn(
 			}
 		}
 		throwIfAborted();
-		recordDebug(() =>
-			sdkEventDebug?.recordSendMeta({
-				mode: meta.sendPlan.mode,
-				reason: meta.sendPlan.reason,
-				resetAgent: meta.sendPlan.resetAgent,
-				bootstrap: meta.bootstrap,
-				promptText: meta.prompt.text,
-				imageCount: meta.prompt.images.length,
-				useNativeToolReplay: meta.useNativeToolReplay,
-				bridgeEnabled: meta.bridgeEnabled,
-				nativeReplayId: meta.nativeReplayId,
-				promptInputTokens: meta.promptInputTokens,
-				agentMode: meta.agentMode,
-			}),
-		);
-		recordDebug(() => sdkEventDebug?.recordSendPayload(payload));
-		recordDebug(() => sdkEventDebug?.recordProviderEvent("agent_send_start", payload));
-		const sendOptions: SendOptions = {
-			mode: meta.agentMode,
-			model: meta.modelSelection,
-			onDelta: (args) => {
-				if (args.update.type === "turn-ended") {
-					try {
-						prepared.usage.observeRawTurn(args.update.usage);
-					} catch (error) {
-						params.usageRecorder.notePersistenceFailure(error);
-					}
-				}
-				recordDebug(() => sdkEventDebug?.recordOnDelta(args.update));
-				turnCoordinator.handleDelta(args.update);
-			},
-			onStep: (args) => {
-				recordDebug(() => sdkEventDebug?.recordOnStep(args.step));
-				turnCoordinator.handleStep(args.step);
-			},
-		};
+		recordSendStartDebug(sdkEventDebug, meta, payload);
 		throwIfAborted();
-		if (
-			prepared.runtimeTarget === "local" &&
-			prepared.execution === "conversation" &&
-			consumeCursorLocalForceOverride(prepared.localForce, params.scope.scopeKey)
-		) {
-			sendOptions.local = { force: true };
-		}
+		const sendOptions = createSendOptions(params, prepared, sdkEventDebug);
 		runtime.dispatchAttempted = true;
 		const runPromise = agent.send(payload, sendOptions);
 		// Record at send initiation (promise created), including later reject/cancel paths.
@@ -141,46 +215,10 @@ export async function sendCursorProviderTurn(
 			recordCursorSessionAgentLineage(agent.agentId, params.scope.scopeKey);
 		}
 		const run = await runPromise;
-		if (prepared.runtimeTarget === "local") {
-			watchCursorLocalRunTerminalError(prepared.store, run);
-		}
-		// The one attachment, before any further await: abort, accounting and live-run release all reach this run.
-		runtime.sdkRun = run;
-		if (liveRun) {
-			cursorLiveRuns.attachSdkRun(liveRun, run);
-		}
-		try {
-			await prepared.usage.recordRun({ runId: run.id, requestId: run.requestId });
-		} catch (error) {
-			params.usageRecorder.notePersistenceFailure(error);
-		}
-		if (
-			prepared.runtimeTarget === "cloud" &&
-			!params.recordCloudLifecycle({ agentId: run.agentId, runId: run.id }, resolvedApiKey, prepared.teamId)
-		) {
-			const cancellationConfirmed = await requestBoundedCloudRunCancellation(run);
-			throw createCursorCloudLifecyclePersistenceError(run.agentId, "run", cancellationConfirmed, resolvedApiKey);
-		}
-		recordDebug(() =>
-			sdkEventDebug?.recordRunMeta({
-				runId: run.id,
-				requestId: run.requestId,
-				agentId: run.agentId,
-				status: run.status,
-			}),
-		);
-		recordDebug(() => sdkEventDebug?.attachRunStream(run));
-		recordDebug(() =>
-			sdkEventDebug?.recordProviderEvent("agent_send_returned", {
-				runId: run.id,
-				requestId: run.requestId,
-				agentId: run.agentId,
-				status: run.status,
-			}),
-		);
+		await handlePostSendRun(sendParams, run);
 		// An abort before the handle existed reached only bridge work. Recheck after the run is
 		// recorded so its cancellation follows the record and the caller awaits it.
-		if (signal?.aborted) {
+		if (signal?.aborted === true) {
 			await cancelSend();
 		}
 

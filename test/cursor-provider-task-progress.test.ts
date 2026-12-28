@@ -10,11 +10,13 @@ import {
 	isToolCallBlock,
 	registerNativeToolDisplayForTest,
 	createExtensionTestContext,
+	asMockCursorRun,
 	mockCreatedAgent,
 	type CursorDeltaHandler,
 	type RegisteredTool,
 	toolResultMessage,
 } from "./helpers/cursor-provider-harness.js";
+import type { Run, RunResult } from "@cursor/sdk";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 import { installCursorProviderVirtualTime } from "./helpers/cursor-provider-virtual-time.js";
 
@@ -30,45 +32,47 @@ describe("streamCursor Cursor task progress", () => {
 		await registerNativeToolDisplayForTest(registeredTools);
 
 		let resolveRun: (result: { id: string; status: "finished"; result: string }) => void = () => {};
-		const runWait = vi.fn(
+		const runWait = vi.fn<() => Promise<RunResult>>(
 			() =>
-				new Promise<{ id: string; status: "finished"; result: string }>((resolve) => {
+				new Promise<RunResult>((resolve) => {
 					resolveRun = resolve;
 				}),
 		);
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({
-				update: {
-					type: "tool-call-started",
-					toolCall: { name: "task", args: { description: "Explore AI/automation projects" } },
-					callId: "task-1",
-				},
-			});
-			await delayBeforeToolCompletion();
-			opts.onDelta({
-				update: {
-					type: "tool-call-completed",
-					toolCall: {
-						name: "task",
-						args: { description: "Explore AI/automation projects" },
-						result: {
-							status: "success",
-							value: { description: "Explore AI/automation projects", result: { success: { stdout: "done" } } },
-						},
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg, opts) => {
+				opts.onDelta({
+					update: {
+						type: "tool-call-started",
+						toolCall: { name: "task", args: { description: "Explore AI/automation projects" } },
+						callId: "task-1",
 					},
-					callId: "task-1",
-				},
+				});
+				await delayBeforeToolCompletion();
+				opts.onDelta({
+					update: {
+						type: "tool-call-completed",
+						toolCall: {
+							name: "task",
+							args: { description: "Explore AI/automation projects" },
+							result: {
+								status: "success",
+								value: { description: "Explore AI/automation projects", result: { success: { stdout: "done" } } },
+							},
+						},
+						callId: "task-1",
+					},
+				});
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "running",
+					wait: runWait,
+					cancel: vi.fn<() => Promise<void>>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-			return {
-				id: "run-1",
-				agentId: "agent-1",
-				status: "running",
-				wait: runWait,
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			};
-		});
 		mockCreatedAgent({ send: mockSend });
 
 		const firstEvents = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
@@ -86,20 +90,19 @@ describe("streamCursor Cursor task progress", () => {
 
 		resolveRun({ id: "run-1", status: "finished", result: "Final answer." });
 		const cursorTool = registeredTools.find((tool) => tool.name === "cursor");
-		const toolResult = await cursorTool!.execute(
-			toolCall!.id,
-			toolCall!.arguments,
+		if (!cursorTool || !toolCall) {
+			throw new Error("Expected registered cursor tool and toolCall block");
+		}
+		const toolResult = await cursorTool.execute(
+			toolCall.id,
+			toolCall.arguments,
 			undefined,
 			undefined,
 			createExtensionTestContext(),
 		);
 
 		const replayContext = makeContext();
-		replayContext.messages = [
-			...replayContext.messages,
-			firstDone.message,
-			toolResultMessage(toolCall!, toolResult, 2),
-		];
+		replayContext.messages = [...replayContext.messages, firstDone.message, toolResultMessage(toolCall, toolResult, 2)];
 		const finalEvents = await collectEvents(streamCursor(makeModel(), replayContext, { apiKey: "test-key" }));
 		expect(getDoneEvent(finalEvents).reason).toBe("stop");
 		expect(collectTextDeltas(finalEvents)).toBe("Final answer.");
@@ -108,37 +111,39 @@ describe("streamCursor Cursor task progress", () => {
 	it("can preserve SDK task wording through the experiment opt-out", async () => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "0";
 		process.env.PI_CURSOR_TASK_PRESENTATION = "task";
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({
-				update: {
-					type: "tool-call-started",
-					toolCall: { name: "task", args: { description: "Review API auth flow" } },
-					callId: "task-1",
-				},
-			});
-			await delayBeforeToolCompletion();
-			opts.onDelta({
-				update: {
-					type: "tool-call-completed",
-					toolCall: {
-						name: "task",
-						args: { description: "Review API auth flow" },
-						result: { status: "success", value: { description: "Review API auth flow" } },
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg, opts) => {
+				opts.onDelta({
+					update: {
+						type: "tool-call-started",
+						toolCall: { name: "task", args: { description: "Review API auth flow" } },
+						callId: "task-1",
 					},
-					callId: "task-1",
-				},
+				});
+				await delayBeforeToolCompletion();
+				opts.onDelta({
+					update: {
+						type: "tool-call-completed",
+						toolCall: {
+							name: "task",
+							args: { description: "Review API auth flow" },
+							result: { status: "success", value: { description: "Review API auth flow" } },
+						},
+						callId: "task-1",
+					},
+				});
+				opts.onDelta({ update: { type: "text-delta", text: "done" } });
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "finished",
+					wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished" }),
+					cancel: vi.fn<() => Promise<void>>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-			opts.onDelta({ update: { type: "text-delta", text: "done" } });
-			return {
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			};
-		});
 		mockCreatedAgent({ send: mockSend });
 
 		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
@@ -150,50 +155,52 @@ describe("streamCursor Cursor task progress", () => {
 
 	it("does not emit task progress for normal read or bash starts", async () => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "0";
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({
-				update: {
-					type: "tool-call-started",
-					toolCall: { name: "read", args: { path: "README.md" } },
-					callId: "read-1",
-				},
-			});
-			opts.onDelta({
-				update: {
-					type: "tool-call-started",
-					toolCall: { name: "bash", args: { command: "git status" } },
-					callId: "bash-1",
-				},
-			});
-			await delayBeforeToolCompletion();
-			opts.onDelta({
-				update: {
-					type: "tool-call-completed",
-					toolCall: { name: "read", result: { status: "success", value: { content: "readme" } } },
-					callId: "read-1",
-				},
-			});
-			opts.onDelta({
-				update: {
-					type: "tool-call-completed",
-					toolCall: {
-						name: "bash",
-						result: { status: "success", value: { stdout: "clean", stderr: "", exitCode: 0 } },
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg, opts) => {
+				opts.onDelta({
+					update: {
+						type: "tool-call-started",
+						toolCall: { name: "read", args: { path: "README.md" } },
+						callId: "read-1",
 					},
-					callId: "bash-1",
-				},
+				});
+				opts.onDelta({
+					update: {
+						type: "tool-call-started",
+						toolCall: { name: "bash", args: { command: "git status" } },
+						callId: "bash-1",
+					},
+				});
+				await delayBeforeToolCompletion();
+				opts.onDelta({
+					update: {
+						type: "tool-call-completed",
+						toolCall: { name: "read", result: { status: "success", value: { content: "readme" } } },
+						callId: "read-1",
+					},
+				});
+				opts.onDelta({
+					update: {
+						type: "tool-call-completed",
+						toolCall: {
+							name: "bash",
+							result: { status: "success", value: { stdout: "clean", stderr: "", exitCode: 0 } },
+						},
+						callId: "bash-1",
+					},
+				});
+				opts.onDelta({ update: { type: "text-delta", text: "done" } });
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "finished",
+					wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished" }),
+					cancel: vi.fn<() => Promise<void>>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-			opts.onDelta({ update: { type: "text-delta", text: "done" } });
-			return {
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			};
-		});
 		mockCreatedAgent({ send: mockSend });
 
 		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
@@ -210,53 +217,55 @@ describe("streamCursor Cursor task progress", () => {
 
 	it("deduplicates repeated partial and started updates for the same task call ID", async () => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "0";
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({
-				update: {
-					type: "partial-tool-call",
-					toolCall: { name: "task", args: { description: "Explore AI/automation projects" } },
-					callId: "task-1",
-					modelCallId: "model-1",
-				},
-			});
-			opts.onDelta({
-				update: {
-					type: "tool-call-started",
-					toolCall: { name: "task", args: { description: "Explore AI/automation projects" } },
-					callId: "task-1",
-				},
-			});
-			opts.onDelta({
-				update: {
-					type: "partial-tool-call",
-					toolCall: { name: "task", args: { description: "Explore AI/automation projects" } },
-					callId: "task-1",
-					modelCallId: "model-1",
-				},
-			});
-			await delayBeforeToolCompletion();
-			opts.onDelta({
-				update: {
-					type: "tool-call-completed",
-					toolCall: {
-						name: "task",
-						args: { description: "Explore AI/automation projects" },
-						result: { status: "success", value: { description: "Explore AI/automation projects" } },
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg, opts) => {
+				opts.onDelta({
+					update: {
+						type: "partial-tool-call",
+						toolCall: { name: "task", args: { description: "Explore AI/automation projects" } },
+						callId: "task-1",
+						modelCallId: "model-1",
 					},
-					callId: "task-1",
-				},
+				});
+				opts.onDelta({
+					update: {
+						type: "tool-call-started",
+						toolCall: { name: "task", args: { description: "Explore AI/automation projects" } },
+						callId: "task-1",
+					},
+				});
+				opts.onDelta({
+					update: {
+						type: "partial-tool-call",
+						toolCall: { name: "task", args: { description: "Explore AI/automation projects" } },
+						callId: "task-1",
+						modelCallId: "model-1",
+					},
+				});
+				await delayBeforeToolCompletion();
+				opts.onDelta({
+					update: {
+						type: "tool-call-completed",
+						toolCall: {
+							name: "task",
+							args: { description: "Explore AI/automation projects" },
+							result: { status: "success", value: { description: "Explore AI/automation projects" } },
+						},
+						callId: "task-1",
+					},
+				});
+				opts.onDelta({ update: { type: "text-delta", text: "done" } });
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "finished",
+					wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished" }),
+					cancel: vi.fn<() => Promise<void>>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-			opts.onDelta({ update: { type: "text-delta", text: "done" } });
-			return {
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			};
-		});
 		mockCreatedAgent({ send: mockSend });
 
 		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
@@ -270,37 +279,39 @@ describe("streamCursor Cursor task progress", () => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "0";
 		const secretKey = "cursor-task-secret-key-123";
 		const longDescription = `Bearer ${secretKey} ${"x".repeat(300)}`;
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({
-				update: {
-					type: "tool-call-started",
-					toolCall: { name: "task", args: { description: longDescription } },
-					callId: "task-1",
-				},
-			});
-			await delayBeforeToolCompletion();
-			opts.onDelta({
-				update: {
-					type: "tool-call-completed",
-					toolCall: {
-						name: "task",
-						args: { description: longDescription },
-						result: { status: "success", value: { description: longDescription } },
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg, opts) => {
+				opts.onDelta({
+					update: {
+						type: "tool-call-started",
+						toolCall: { name: "task", args: { description: longDescription } },
+						callId: "task-1",
 					},
-					callId: "task-1",
-				},
+				});
+				await delayBeforeToolCompletion();
+				opts.onDelta({
+					update: {
+						type: "tool-call-completed",
+						toolCall: {
+							name: "task",
+							args: { description: longDescription },
+							result: { status: "success", value: { description: longDescription } },
+						},
+						callId: "task-1",
+					},
+				});
+				opts.onDelta({ update: { type: "text-delta", text: "done" } });
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "finished",
+					wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished" }),
+					cancel: vi.fn<() => Promise<void>>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-			opts.onDelta({ update: { type: "text-delta", text: "done" } });
-			return {
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			};
-		});
 		mockCreatedAgent({ send: mockSend });
 
 		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: secretKey }));
@@ -316,40 +327,42 @@ describe("streamCursor Cursor task progress", () => {
 
 	it("does not emit Cursor subagent progress for MCP envelope starts", async () => {
 		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "0";
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({
-				update: {
-					type: "tool-call-started",
-					toolCall: {
-						name: "mcp",
-						args: { toolName: "external_search", description: "Should not surface as Cursor task progress" },
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg, opts) => {
+				opts.onDelta({
+					update: {
+						type: "tool-call-started",
+						toolCall: {
+							name: "mcp",
+							args: { toolName: "external_search", description: "Should not surface as Cursor task progress" },
+						},
+						callId: "mcp-1",
 					},
-					callId: "mcp-1",
-				},
-			});
-			await delayBeforeToolCompletion();
-			opts.onDelta({
-				update: {
-					type: "tool-call-completed",
-					toolCall: {
-						name: "mcp",
-						args: { toolName: "external_search", description: "Should not surface as Cursor task progress" },
-						result: { status: "success", value: { content: "ok" } },
+				});
+				await delayBeforeToolCompletion();
+				opts.onDelta({
+					update: {
+						type: "tool-call-completed",
+						toolCall: {
+							name: "mcp",
+							args: { toolName: "external_search", description: "Should not surface as Cursor task progress" },
+							result: { status: "success", value: { content: "ok" } },
+						},
+						callId: "mcp-1",
 					},
-					callId: "mcp-1",
-				},
+				});
+				opts.onDelta({ update: { type: "text-delta", text: "done" } });
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "finished",
+					wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished" }),
+					cancel: vi.fn<() => Promise<void>>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-			opts.onDelta({ update: { type: "text-delta", text: "done" } });
-			return {
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			};
-		});
 		mockCreatedAgent({ send: mockSend });
 
 		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));

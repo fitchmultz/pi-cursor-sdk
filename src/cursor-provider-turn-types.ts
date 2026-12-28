@@ -9,8 +9,7 @@ import type {
 import type { AgentModeOption, LocalAgentStore, ModelSelection, SDKAgent, SDKImage } from "@cursor/sdk";
 import type { CursorLiveRun } from "./cursor-live-run-coordinator.js";
 import type { CursorSessionAgentResumePublication } from "./cursor-session-agent-resume.js";
-import type { SessionCursorAgentLease } from "./cursor-session-agent.js";
-import type { planCursorSessionSend } from "./cursor-session-agent.js";
+import type { SessionCursorAgentLease, planCursorSessionSend } from "./cursor-session-agent.js";
 import type { CursorSdkEventDebugSink } from "./cursor-sdk-event-debug.js";
 import type { CursorSdkTurnCoordinator } from "./cursor-provider-turn-coordinator.js";
 import type { CursorPrompt } from "./context.js";
@@ -79,11 +78,11 @@ interface CursorProviderTurnRuntimeBase {
  * trackRunCompletion, abandon) and dispose the cloud agent instead.
  */
 export interface CursorProviderTurnLifecycle {
-	trackRunCompletion(completion: Promise<unknown>): void;
+	trackRunCompletion: (completion: Promise<unknown>) => void;
 	/** The returned resume handle is published by the turn that delivers the send's terminal output. */
-	commitSend(context: Context, bootstrapped: boolean): CursorSessionAgentResumePublication | undefined;
-	abandon(): Promise<void>;
-	dispose(): Promise<void>;
+	commitSend: (context: Context, bootstrapped: boolean) => CursorSessionAgentResumePublication | undefined;
+	abandon: () => Promise<void>;
+	dispose: () => Promise<void>;
 }
 
 export interface DirectCursorProviderTurnRuntime extends CursorProviderTurnRuntimeBase {
@@ -161,7 +160,7 @@ export interface CursorProviderTurnSend {
 
 /** The send's abort listener. Send releases it on failure; on success the caller owns the release. */
 export interface CursorProviderTurnAbortRegistration {
-	release(): void;
+	release: () => void;
 }
 
 export interface CursorProviderTurnSendResult {

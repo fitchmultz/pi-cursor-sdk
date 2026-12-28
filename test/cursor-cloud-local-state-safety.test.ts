@@ -10,10 +10,9 @@ import { useTrackedGitRepoFixture, runGit as git } from "./helpers/git-repo.js";
 
 describe("Cursor cloud local state safety", () => {
 	const fixture = useTrackedGitRepoFixture();
-	const { initTrackedRepo } = fixture;
 
 	it.skipIf(process.platform === "win32")("aborts Git and its running filter child", async () => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 		const server = createServer();
 		const controller = new AbortController();
 		let helper: Socket | undefined;
@@ -25,7 +24,7 @@ describe("Cursor cloud local state safety", () => {
 			server.listen(0, "127.0.0.1");
 			await once(server, "listening");
 			const address = server.address();
-			if (!address || typeof address === "string") {
+			if (address === null || typeof address === "string") {
 				throw new Error("Expected Git filter test port");
 			}
 			writeFileSync(join(fixture.root, ".gitattributes"), "*.txt filter=fixture\n");
@@ -44,7 +43,11 @@ describe("Cursor cloud local state safety", () => {
 				["hash-object", "--path=src/file.txt", "src/file.txt"],
 				controller.signal,
 			);
-			const [socket] = (await connected) as [Socket];
+			await connected;
+			const socket = helper;
+			if (socket === undefined) {
+				throw new Error("Expected filter connection");
+			}
 			const helperExited = once(socket, "close", { signal: AbortSignal.timeout(3_000) });
 			const reason = new Error("stop preflight");
 			controller.abort(reason);
@@ -59,7 +62,7 @@ describe("Cursor cloud local state safety", () => {
 	});
 
 	it("preserves current-upstream validation when no explicit target is configured", async () => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 
 		expect(await inspectCursorCloudLocalState(fixture.root)).toEqual({
 			insideGitRepo: true,
@@ -75,7 +78,7 @@ describe("Cursor cloud local state safety", () => {
 	});
 
 	it("fails closed without an explicit target when upstream fetch/push identity is ambiguous", async () => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 		git(fixture.root, ["remote", "set-url", "--push", "origin", "https://github.com/other/repo.git"]);
 
 		expect(await inspectCursorCloudLocalState(fixture.root)).toMatchObject({
@@ -86,7 +89,7 @@ describe("Cursor cloud local state safety", () => {
 	});
 
 	it("fails closed for a local-only upstream", async () => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 		git(fixture.root, ["config", "branch.main.remote", "."]);
 		git(fixture.root, ["config", "branch.main.merge", "refs/heads/main"]);
 
@@ -98,7 +101,7 @@ describe("Cursor cloud local state safety", () => {
 	});
 
 	it("fails closed when the requested remote-tracking ref is missing", async () => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 
 		expect(
 			await inspectCursorCloudLocalState(fixture.root, {
@@ -115,7 +118,7 @@ describe("Cursor cloud local state safety", () => {
 	])(
 		"fails closed when the requested branch has a %s fetch refspec",
 		async (_label, command) => {
-			initTrackedRepo(fixture.root);
+			fixture.initTrackedRepo(fixture.root);
 			git(fixture.root, command);
 
 			expect(
@@ -133,7 +136,7 @@ describe("Cursor cloud local state safety", () => {
 		["mismatched wildcard", "+refs/heads/main:refs/remotes/origin/*"],
 		["multiple wildcards", "+refs/heads/**:refs/remotes/origin/**"],
 	])("fails closed when a %s fetch refspec is configured", async (_label, refspec) => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 		git(fixture.root, ["config", "--add", "remote.origin.fetch", refspec]);
 
 		expect(
@@ -145,7 +148,7 @@ describe("Cursor cloud local state safety", () => {
 	});
 
 	it("fails closed when another remote can write the target tracking ref", async () => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 		git(fixture.root, ["remote", "add", "other", "https://github.com/other/repo.git"]);
 		git(fixture.root, ["config", "remote.other.fetch", "+refs/heads/*:refs/remotes/origin/*"]);
 
@@ -158,7 +161,7 @@ describe("Cursor cloud local state safety", () => {
 	}, 15_000);
 
 	it("fails closed when another source can write the target tracking ref", async () => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 		git(fixture.root, ["config", "--add", "remote.origin.fetch", "+refs/other/*:refs/remotes/origin/*"]);
 
 		expect(
@@ -170,7 +173,7 @@ describe("Cursor cloud local state safety", () => {
 	});
 
 	it("fails closed for symbolic remote-tracking refs", async () => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 		git(fixture.root, ["symbolic-ref", "refs/remotes/origin/main", "refs/heads/main"]);
 
 		expect(
@@ -182,7 +185,7 @@ describe("Cursor cloud local state safety", () => {
 	});
 
 	it("fails closed for local refs that do not prove remote observability", async () => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 		git(fixture.root, ["tag", "local-only"]);
 
 		expect(
@@ -194,7 +197,7 @@ describe("Cursor cloud local state safety", () => {
 	});
 
 	it("detects commits ahead of the requested remote-tracking ref", async () => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 		appendFileSync(join(fixture.root, "src", "file.txt"), "ahead");
 		git(fixture.root, ["add", "."]);
 		git(fixture.root, ["commit", "-m", "ahead"]);
@@ -208,7 +211,7 @@ describe("Cursor cloud local state safety", () => {
 	});
 
 	it("accepts a clean HEAD behind the requested remote-tracking ref", async () => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 		appendFileSync(join(fixture.root, "src", "file.txt"), "remote");
 		git(fixture.root, ["add", "."]);
 		git(fixture.root, ["commit", "-m", "remote"]);
@@ -227,7 +230,7 @@ describe("Cursor cloud local state safety", () => {
 		["assume-unchanged", ["update-index", "--assume-unchanged", "src/file.txt"]],
 		["skip-worktree", ["update-index", "--skip-worktree", "src/file.txt"]],
 	])("fails closed for tracked changes hidden by %s", async (_label, command) => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 		git(fixture.root, command);
 		appendFileSync(join(fixture.root, "src", "file.txt"), "hidden local change");
 
@@ -240,7 +243,7 @@ describe("Cursor cloud local state safety", () => {
 	});
 
 	it("finds hidden root-level index state when inspection starts in a subdirectory", async () => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 		writeFileSync(join(fixture.root, "top.txt"), "base");
 		git(fixture.root, ["add", "top.txt"]);
 		git(fixture.root, ["commit", "-m", "add top-level file"]);
@@ -262,7 +265,7 @@ describe("Cursor cloud local state safety", () => {
 	});
 
 	it("detects mode-only changes even when core.fileMode is disabled", async () => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 		git(fixture.root, ["config", "core.fileMode", "false"]);
 		chmodSync(join(fixture.root, "src", "file.txt"), 0o755);
 
@@ -275,7 +278,7 @@ describe("Cursor cloud local state safety", () => {
 	});
 
 	it("ignores an ambient alternate Git index", async () => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 		const alternateIndex = join(fixture.root, ".git", "alternate-index");
 		copyFileSync(join(fixture.root, ".git", "index"), alternateIndex);
 		git(fixture.root, ["rm", "--cached", "src/file.txt"]);
@@ -299,7 +302,7 @@ describe("Cursor cloud local state safety", () => {
 	});
 
 	it("ignores ambient Git global-config redirection", async () => {
-		initTrackedRepo(fixture.root, "https://github.com/other/repo.git");
+		fixture.initTrackedRepo(fixture.root, "https://github.com/other/repo.git");
 		const alternateConfig = join(fixture.root, ".git", "alternate-global-config");
 		writeFileSync(alternateConfig, '[url "https://github.com/example/"]\n\tinsteadOf = https://github.com/other/\n');
 		const previousGlobalConfig = process.env.GIT_CONFIG_GLOBAL;
@@ -322,7 +325,7 @@ describe("Cursor cloud local state safety", () => {
 	});
 
 	it("ignores ambient default global Git config", async () => {
-		initTrackedRepo(fixture.root, "https://github.com/other/repo.git");
+		fixture.initTrackedRepo(fixture.root, "https://github.com/other/repo.git");
 		const home = join(fixture.root, ".git", "fake-home");
 		mkdirSync(home);
 		writeFileSync(
@@ -352,7 +355,7 @@ describe("Cursor cloud local state safety", () => {
 		["space", " "],
 		["carriage return", "\r"],
 	])("preserves a trailing %s so ordinary URL rewrites can veto authorization", async (_label, suffix) => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 		const home = join(fixture.root, ".git", "whitespace-rewrite-home");
 		mkdirSync(home);
 		writeFileSync(
@@ -382,7 +385,7 @@ describe("Cursor cloud local state safety", () => {
 	});
 
 	it("lets ordinary global URL rewrites veto hermetic target authorization", async () => {
-		initTrackedRepo(fixture.root, "https://git.example/repo.git");
+		fixture.initTrackedRepo(fixture.root, "https://git.example/repo.git");
 		const home = join(fixture.root, ".git", "rewrite-home");
 		mkdirSync(home);
 		writeFileSync(
@@ -414,7 +417,7 @@ describe("Cursor cloud local state safety", () => {
 	});
 
 	it("fails closed when replacement refs can alter ancestry", async () => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 		appendFileSync(join(fixture.root, "src", "file.txt"), "ahead");
 		git(fixture.root, ["add", "."]);
 		git(fixture.root, ["commit", "-m", "ahead"]);
@@ -429,7 +432,7 @@ describe("Cursor cloud local state safety", () => {
 	});
 
 	it("fails closed when graft metadata can alter ancestry", async () => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 		mkdirSync(join(fixture.root, ".git", "info"), { recursive: true });
 		writeFileSync(join(fixture.root, ".git", "info", "grafts"), "");
 
@@ -442,7 +445,7 @@ describe("Cursor cloud local state safety", () => {
 	});
 
 	it("detects a dirty tree against an otherwise contained explicit target", async () => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 		appendFileSync(join(fixture.root, "src", "file.txt"), "dirty");
 
 		expect(
@@ -454,7 +457,7 @@ describe("Cursor cloud local state safety", () => {
 	});
 
 	it("detects untracked files even when Git config hides them by default", async () => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 		git(fixture.root, ["config", "status.showUntrackedFiles", "no"]);
 		writeFileSync(join(fixture.root, "untracked.txt"), "local only");
 
@@ -471,8 +474,8 @@ describe("Cursor cloud local state safety", () => {
 		const dependency = join(fixture.root, "dependency");
 		mkdirSync(main);
 		mkdirSync(dependency);
-		initTrackedRepo(main);
-		initTrackedRepo(dependency, "https://github.com/example/dependency.git");
+		fixture.initTrackedRepo(main);
+		fixture.initTrackedRepo(dependency, "https://github.com/example/dependency.git");
 		git(main, ["-c", "protocol.file.allow=always", "submodule", "add", dependency, "dependency"]);
 		git(main, ["commit", "-am", "add dependency"]);
 		git(main, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
@@ -491,7 +494,7 @@ describe("Cursor cloud local state safety", () => {
 		["remote listing", (args: string[]) => args.length === 1 && args[0] === "remote"],
 		["remote URL", (args: string[]) => args[0] === "remote" && args[1] === "get-url"],
 	] as const)("reports target_probe_failed when %s fails", async (_label, shouldFail) => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 		const state = await inspectCursorCloudLocalState(
 			fixture.root,
 			{
@@ -510,7 +513,7 @@ describe("Cursor cloud local state safety", () => {
 	});
 
 	it("uses --no-optional-locks for status inspection", async () => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 		let statusArgs: string[] | undefined;
 		await inspectCursorCloudLocalState(fixture.root, {}, async (cwd, args) => {
 			if (args.includes("status")) {
@@ -522,7 +525,7 @@ describe("Cursor cloud local state safety", () => {
 	});
 
 	it("reports unknown cleanliness without claiming the worktree is dirty", async () => {
-		initTrackedRepo(fixture.root);
+		fixture.initTrackedRepo(fixture.root);
 		const localState = await inspectCursorCloudLocalState(fixture.root, {}, async (cwd, args) =>
 			args.includes("status") ? undefined : runCursorCloudGit(cwd, args),
 		);

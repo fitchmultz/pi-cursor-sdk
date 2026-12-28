@@ -46,7 +46,7 @@ import type {
 	CursorReplayGenerateImageDetailFields,
 } from "./cursor-replay-tool-details.js";
 
-export const CURSOR_REPLAY_ACTIVITY_TOOL_NAME = "cursor" as const;
+export const CURSOR_REPLAY_ACTIVITY_TOOL_NAME = "cursor";
 
 const EMPTY_REPLAY_DETAIL_FIELDS = (): Record<string, never> => ({});
 const COLLAPSED_REPLAY_DETAIL_FIELDS = (): { collapseDetailsByDefault: true } => ({ collapseDetailsByDefault: true });
@@ -353,7 +353,7 @@ const WEB_KIND_BY_PATTERN = CURSOR_TOOL_PRESENTATION_SPECS.flatMap((spec) => {
 		return [];
 	}
 	const { webKind, webNamePatterns } = spec;
-	if (!webKind || !webNamePatterns) {
+	if (webKind.length === 0) {
 		return [];
 	}
 	return webNamePatterns.map((pattern) => ({ pattern, webKind }));
@@ -361,7 +361,7 @@ const WEB_KIND_BY_PATTERN = CURSOR_TOOL_PRESENTATION_SPECS.flatMap((spec) => {
 
 function getCursorToolPresentationSpec(name: string): CursorToolPresentationSpec | undefined {
 	const trimmed = name.trim();
-	if (!trimmed) {
+	if (trimmed.length === 0) {
 		return undefined;
 	}
 	return SPECS_BY_NORMALIZED_NAME.get(trimmed) ?? SPECS_BY_NORMALIZED_KEY.get(trimmed.toLowerCase());
@@ -369,11 +369,11 @@ function getCursorToolPresentationSpec(name: string): CursorToolPresentationSpec
 
 export function normalizeCursorToolName(name: string): string {
 	const normalized = name.replace(/\s+/g, " ").trim();
-	if (!normalized) {
+	if (normalized.length === 0) {
 		return "unknown";
 	}
 	const aliasTarget = ALIAS_TO_NORMALIZED_NAME.get(normalized.toLowerCase());
-	if (aliasTarget) {
+	if (aliasTarget !== undefined) {
 		return aliasTarget;
 	}
 	const spec = getCursorToolPresentationSpec(normalized);
@@ -384,7 +384,7 @@ export function normalizeCursorToolName(name: string): string {
 }
 
 export function classifyCursorWebToolKind(name: string | undefined): CursorWebToolKind | undefined {
-	if (!name) {
+	if (name === undefined || name.length === 0) {
 		return undefined;
 	}
 	const normalized = name.replace(/\s+/g, " ").trim().toLowerCase();
@@ -418,7 +418,7 @@ export function getCursorReplayActivityTitle(toolName: string): string | undefin
 }
 
 function buildCursorGenericActivityTitle(displayName: string): string {
-	if (!displayName || displayName === "unknown") {
+	if (displayName.length === 0 || displayName === "unknown") {
 		return "Cursor tool";
 	}
 	return `Cursor ${truncateCursorDisplayLine(displayName, 120)}`;
@@ -428,10 +428,11 @@ function buildCursorGenericActivityTitle(displayName: string): string {
 export function getCursorToolActivityTitle(toolName: string): string {
 	const normalized = normalizeCursorToolName(toolName);
 	const known = getCursorReplayActivityTitle(normalized);
-	if (known) {
+	if (known !== undefined && known.length > 0) {
 		return known;
 	}
-	const label = toolName.trim() || normalized;
+	const trimmedToolName = toolName.trim();
+	const label = trimmedToolName.length > 0 ? trimmedToolName : normalized;
 	return buildCursorGenericActivityTitle(label);
 }
 
@@ -458,7 +459,7 @@ export function getCursorToolGenerateImageReplaySpec(
 }
 
 export function shouldShowCursorReplayCollapsedExpandHint(normalizedKey: string | undefined): boolean {
-	if (!normalizedKey) {
+	if (normalizedKey === undefined || normalizedKey.length === 0) {
 		return false;
 	}
 	return getCursorToolPresentationSpecByNormalizedKey(normalizedKey)?.replayDisplay?.showCollapsedExpandHint === true;

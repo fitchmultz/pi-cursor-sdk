@@ -1,9 +1,12 @@
 # shellcheck shell=bash
 # Shared maintainer smoke shell helpers (timeout, logging, auth seeding).
 # Source from top-level smoke scripts: . "$(dirname "$0")/lib/cursor-smoke-shell.sh"
+set -euo pipefail
 
 : "${SMOKE_LOG_PREFIX:=smoke}"
 SMOKE_KILL_GRACE_SECS="${SMOKE_KILL_GRACE_SECS:-2}"
+smoke_child_pid=""
+smoke_watcher_pid=""
 SMOKE_CURSOR_SDK_EVENT_DEBUG_ENV_NAMES=()
 SMOKE_CURSOR_SDK_EVENT_DEBUG_ENV_UNSETS=()
 
@@ -62,12 +65,14 @@ smoke_build_sealed_node_path() {
 smoke_load_cursor_sdk_event_debug_env_names() {
 	local node_bin="$1"
 	local module_path="$2"
-	local name
+	local name names
 	SMOKE_CURSOR_SDK_EVENT_DEBUG_ENV_NAMES=()
+	names="$("$node_bin" --input-type=module -e 'import { pathToFileURL } from "node:url"; const mod = await import(pathToFileURL(process.argv[1]).href); for (const name of mod.CURSOR_SDK_EVENT_DEBUG_ENV_NAMES) console.log(name);' "$module_path")" ||
+		smoke_fail "failed to load Cursor SDK event-debug env names from $module_path"
 	while IFS= read -r name; do
 		[[ -n "$name" ]] || continue
 		SMOKE_CURSOR_SDK_EVENT_DEBUG_ENV_NAMES+=( "$name" )
-	done < <("$node_bin" --input-type=module -e 'import { pathToFileURL } from "node:url"; const mod = await import(pathToFileURL(process.argv[1]).href); for (const name of mod.CURSOR_SDK_EVENT_DEBUG_ENV_NAMES) console.log(name);' "$module_path")
+	done <<<"$names"
 	if [[ "${#SMOKE_CURSOR_SDK_EVENT_DEBUG_ENV_NAMES[@]}" -eq 0 ]]; then
 		smoke_fail "failed to load Cursor SDK event-debug env names from $module_path"
 	fi
@@ -81,23 +86,56 @@ smoke_build_cursor_sdk_event_debug_unsets() {
 	done
 }
 
+# EXIT owns the active command and fallback watcher, including any descendants.
+smoke_stop_children() {
+	local pid
+	trap '' INT TERM
+	[[ -n "$smoke_watcher_pid" || -n "$smoke_child_pid" ]] || return 0
+	for pid in "$smoke_watcher_pid" "$smoke_child_pid"; do
+		[[ -n "$pid" ]] || continue
+		kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+	done
+	sleep 0.2
+	for pid in "$smoke_watcher_pid" "$smoke_child_pid"; do
+		[[ -n "$pid" ]] || continue
+		kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+		wait "$pid" 2>/dev/null || true
+	done
+}
+
+# Under set -m the watcher leads its own process group, including its sleep.
+smoke_stop_watcher() {
+	kill -- "-$smoke_watcher_pid" 2>/dev/null || kill "$smoke_watcher_pid" 2>/dev/null || true
+	wait "$smoke_watcher_pid" 2>/dev/null || true
+	smoke_watcher_pid=""
+}
+
+# A leader (including GNU timeout) can exit before descendants flush diagnostics.
+smoke_drain_group() {
+	if kill -TERM -- "-$smoke_child_pid" 2>/dev/null; then
+		sleep "$SMOKE_KILL_GRACE_SECS" &
+		smoke_watcher_pid=$!
+		while kill -0 -- "-$smoke_child_pid" 2>/dev/null && kill -0 "$smoke_watcher_pid" 2>/dev/null; do
+			sleep 0.05
+		done
+		kill -KILL -- "-$smoke_child_pid" 2>/dev/null || true
+		smoke_stop_watcher
+	fi
+	smoke_child_pid=""
+}
+
 # Run a command with a wall-clock timeout: TERM, then KILL after SMOKE_KILL_GRACE_SECS if the
 # command is still running. Prefer GNU/BSD timeout; fall back to a process-group kill watcher.
 smoke_run_with_timeout() {
 	local timeout_secs="$1"
-	local smoke_child_pid="" smoke_watcher_pid=""
+	local timeout_bin code=0
 	shift
-	if command -v timeout >/dev/null 2>&1; then
-		timeout -k "$SMOKE_KILL_GRACE_SECS" "$timeout_secs" "$@" <&0 &
+	if timeout_bin="$(command -v timeout || command -v gtimeout)"; then
+		"$timeout_bin" -k "$SMOKE_KILL_GRACE_SECS" "$timeout_secs" "$@" <&0 &
 		smoke_child_pid=$!
-		wait "$smoke_child_pid"
-		return $?
-	fi
-	if command -v gtimeout >/dev/null 2>&1; then
-		gtimeout -k "$SMOKE_KILL_GRACE_SECS" "$timeout_secs" "$@" <&0 &
-		smoke_child_pid=$!
-		wait "$smoke_child_pid"
-		return $?
+		wait "$smoke_child_pid" || code=$?
+		smoke_drain_group
+		return "$code"
 	fi
 
 	local restore_monitor=0
@@ -109,7 +147,7 @@ smoke_run_with_timeout() {
 			;;
 	esac
 
-	"$@" &
+	"$@" <&0 &
 	smoke_child_pid=$!
 	(
 		sleep "$timeout_secs"
@@ -118,15 +156,9 @@ smoke_run_with_timeout() {
 		kill -KILL "-$smoke_child_pid" 2>/dev/null || kill -KILL "$smoke_child_pid" 2>/dev/null || true
 	) &
 	smoke_watcher_pid=$!
-	local code=0
-	if wait "$smoke_child_pid"; then
-		code=0
-	else
-		code=$?
-	fi
-	# Under set -m the watcher leads its own process group; kill the group so its sleep goes too.
-	kill -- "-$smoke_watcher_pid" 2>/dev/null || kill "$smoke_watcher_pid" 2>/dev/null || true
-	wait "$smoke_watcher_pid" 2>/dev/null || true
+	wait "$smoke_child_pid" || code=$?
+	smoke_stop_watcher
+	smoke_drain_group
 	if (( restore_monitor )); then
 		set +m
 	fi
@@ -139,19 +171,8 @@ smoke_run_with_timeout_or_fail() {
 	local timeout_secs="$2"
 	shift 2
 	smoke_log "$label (timeout ${timeout_secs}s)"
-	local restore_errexit=0
-	case $- in
-		*e*)
-			restore_errexit=1
-			set +e
-			;;
-	esac
 	local rc=0
-	smoke_run_with_timeout "$timeout_secs" "$@"
-	rc=$?
-	if (( restore_errexit )); then
-		set -e
-	fi
+	smoke_run_with_timeout "$timeout_secs" "$@" || rc=$?
 	if [[ "$rc" -eq 0 ]]; then
 		return 0
 	fi

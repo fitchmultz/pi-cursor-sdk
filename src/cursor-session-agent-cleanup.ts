@@ -85,7 +85,7 @@ type LocalResumeCleanupCommandContext = Pick<ExtensionCommandContext, "cwd"> & {
 	ui: Pick<ExtensionCommandContext["ui"], "notify">;
 };
 type LocalResumeCleanupSdkOperations = {
-	delete(agentId: string, options?: { cwd?: string; store?: LocalAgentStore; teamId?: number }): Promise<void>;
+	delete: (agentId: string, options?: { cwd?: string; store?: LocalAgentStore; teamId?: number }) => Promise<void>;
 };
 
 class InvalidCursorSessionStoreIdentityError extends Error {}
@@ -122,11 +122,55 @@ function getCurrentCleanupScope(ctx: LocalResumeCleanupCommandContext): CursorSe
 	const repoRoot = resolveCursorSessionRepoRoot(ctx.cwd);
 	return {
 		scopeKey: cursorSessionScopeKeyForManager(ctx.sessionManager),
-		...(sessionFile ? { sessionFile } : {}),
-		...(sessionId ? { sessionId } : {}),
+		...(sessionFile !== undefined && sessionFile.length > 0 ? { sessionFile } : {}),
+		...(sessionId.length > 0 ? { sessionId } : {}),
 		cwd: ctx.cwd,
-		...(repoRoot ? { repoRoot } : {}),
+		...(repoRoot !== undefined && repoRoot.length > 0 ? { repoRoot } : {}),
 	};
+}
+
+function parseStringArray(value: unknown): string[] | undefined {
+	if (!Array.isArray(value)) {
+		return undefined;
+	}
+	return value.filter((id): id is string => typeof id === "string");
+}
+
+function parseCleanupFailures(
+	phase: CursorSessionAgentCleanupEntryData["phase"],
+	value: unknown,
+): CursorSessionAgentCleanupFailure[] | undefined {
+	if (phase !== "result" || !Array.isArray(value)) {
+		return undefined;
+	}
+	return value.flatMap((item): CursorSessionAgentCleanupFailure[] => {
+		const failure = asRecord(item);
+		if (!isCursorLocalAgentId(failure?.agentId) || typeof failure.error !== "string") {
+			return [];
+		}
+		return [
+			{
+				agentId: failure.agentId,
+				error: failure.error,
+				...(failure.retryable === false ? { retryable: false } : {}),
+			},
+		];
+	});
+}
+
+function parseOptionalAgentIdList(value: unknown): string[] | undefined {
+	const ids = parseStringArray(value);
+	return ids !== undefined && ids.length > 0 ? uniqueSorted(ids.filter(isCursorLocalAgentId)) : undefined;
+}
+
+function isValidCleanupPhase(
+	action: "dry-run" | "delete",
+	phase: unknown,
+): phase is CursorSessionAgentCleanupEntryData["phase"] {
+	if (phase === undefined) {
+		return true;
+	}
+	return action === "delete" && (phase === "intent" || phase === "result");
 }
 
 function parseCleanupEntryData(value: unknown): CursorSessionAgentCleanupEntryData | undefined {
@@ -134,51 +178,23 @@ function parseCleanupEntryData(value: unknown): CursorSessionAgentCleanupEntryDa
 	if (!record || (record.action !== "dry-run" && record.action !== "delete") || record.runtime !== "local") {
 		return undefined;
 	}
-	if (typeof record.timestamp !== "string") {
+	if (typeof record.timestamp !== "string" || !isValidCleanupPhase(record.action, record.phase)) {
 		return undefined;
 	}
-	if (record.phase !== undefined && record.phase !== "intent" && record.phase !== "result") {
-		return undefined;
-	}
-	if (record.action === "dry-run" && record.phase !== undefined) {
-		return undefined;
-	}
-	const candidateAgentIds = Array.isArray(record.candidateAgentIds)
-		? record.candidateAgentIds.filter((id): id is string => typeof id === "string")
-		: [];
-	const protectedAgentIds = Array.isArray(record.protectedAgentIds)
-		? record.protectedAgentIds.filter((id): id is string => typeof id === "string")
-		: undefined;
-	const deletedAgentIds = Array.isArray(record.deletedAgentIds)
-		? record.deletedAgentIds.filter((id): id is string => typeof id === "string")
-		: undefined;
+	const candidateAgentIds = parseStringArray(record.candidateAgentIds) ?? [];
+	const protectedAgentIds = parseOptionalAgentIdList(record.protectedAgentIds);
+	const deletedAgentIds = parseOptionalAgentIdList(record.deletedAgentIds);
 	// Only a recorded result can change retry eligibility. Deletions are always final.
-	const failedAgentIds =
-		record.phase === "result" && Array.isArray(record.failedAgentIds)
-			? record.failedAgentIds.flatMap((item): CursorSessionAgentCleanupFailure[] => {
-					const failure = asRecord(item);
-					return isCursorLocalAgentId(failure?.agentId) && typeof failure.error === "string"
-						? [
-								{
-									agentId: failure.agentId,
-									error: failure.error,
-									...(failure.retryable === false ? { retryable: false } : {}),
-								},
-							]
-						: [];
-				})
-			: undefined;
+	const failedAgentIds = parseCleanupFailures(record.phase, record.failedAgentIds);
 	return {
 		action: record.action,
-		...(record.phase ? { phase: record.phase } : {}),
+		...(record.phase !== undefined ? { phase: record.phase } : {}),
 		runtime: "local",
 		timestamp: record.timestamp,
 		candidateAgentIds: uniqueSorted(candidateAgentIds.filter(isCursorLocalAgentId)),
-		...(protectedAgentIds?.length
-			? { protectedAgentIds: uniqueSorted(protectedAgentIds.filter(isCursorLocalAgentId)) }
-			: {}),
-		...(deletedAgentIds?.length ? { deletedAgentIds: uniqueSorted(deletedAgentIds.filter(isCursorLocalAgentId)) } : {}),
-		...(failedAgentIds?.length ? { failedAgentIds } : {}),
+		...(protectedAgentIds !== undefined ? { protectedAgentIds } : {}),
+		...(deletedAgentIds !== undefined ? { deletedAgentIds } : {}),
+		...(failedAgentIds !== undefined && failedAgentIds.length > 0 ? { failedAgentIds } : {}),
 	};
 }
 
@@ -224,9 +240,7 @@ function readLatestBranchAgentId(
 	branch: readonly SessionEntry[],
 	scope: CursorSessionAgentCleanupScope,
 ): string | undefined {
-	return readResumeEntries(branch)
-		.filter((entry) => matchesResumeScope(entry, scope))
-		.at(-1)?.agentId;
+	return readResumeEntries(branch).findLast((entry) => matchesResumeScope(entry, scope))?.agentId;
 }
 
 function readCursorSessionAgentCleanupPlanDetails(
@@ -237,7 +251,7 @@ function readCursorSessionAgentCleanupPlanDetails(
 	const recordedOutcomes = readRecordedCleanupAgentOutcomes(entries);
 	const latestBranchAgentId = readLatestBranchAgentId(branch, scope);
 	const protectedAgentIds = new Set(readResumableCursorSessionAgentIds(entries, scope));
-	if (latestBranchAgentId && isCursorLocalAgentId(latestBranchAgentId)) {
+	if (latestBranchAgentId !== undefined && latestBranchAgentId.length > 0) {
 		protectedAgentIds.add(latestBranchAgentId);
 	}
 	const outcomeOf = (agentId: string): CleanupAgentOutcome =>
@@ -248,7 +262,7 @@ function readCursorSessionAgentCleanupPlanDetails(
 			continue;
 		}
 		for (const candidate of resume.cleanupCandidates ?? []) {
-			if (!isCursorLocalAgentId(candidate.agentId) || outcomeOf(candidate.agentId) !== "eligible") {
+			if (outcomeOf(candidate.agentId) !== "eligible") {
 				continue;
 			}
 			const existing = candidates.get(candidate.agentId);
@@ -340,62 +354,19 @@ function appendDurableCleanupEntry(
 		anchor.id !== previousEntryId
 			? parseCleanupEntryData(anchor.data)
 			: undefined;
-	if (!sessionFile || !persisted || !cleanupEntriesMatch(persisted, data)) {
+	if (sessionFile === undefined || sessionFile.length === 0 || !persisted || !cleanupEntriesMatch(persisted, data)) {
 		return false;
 	}
 	return fsyncExistingRegularFile(sessionFile);
 }
 
-export async function runCursorSessionAgentCleanupCommand(
-	pi: LocalResumeCleanupApi,
-	args: string,
+async function deleteCleanupCandidates(
 	ctx: LocalResumeCleanupCommandContext,
-	storeRoot?: string,
-): Promise<void> {
-	const usage = "Usage: /cursor-local-resume-cleanup [--dry-run|--yes]";
-	const tokens = args.trim().split(/\s+/).filter(Boolean);
-	const dryRun = tokens.length === 0 || (tokens.length === 1 && tokens[0] === "--dry-run");
-	const deleteNow = tokens.length === 1 && tokens[0] === "--yes";
-	if (!dryRun && !deleteNow) {
-		ctx.ui.notify(`Invalid Cursor local resume cleanup arguments. ${usage}`, "error");
-		return;
-	}
-
-	const entries = ctx.sessionManager.getEntries();
-	const branch = ctx.sessionManager.getBranch();
-	const scope = getCurrentCleanupScope(ctx);
-	const plan = readCursorSessionAgentCleanupPlanDetails(entries, branch, scope);
-	const baseEntry = {
-		runtime: "local" as const,
-		timestamp: new Date().toISOString(),
-		candidateAgentIds: plan.candidateAgentIds,
-		...(plan.protectedAgentIds.length ? { protectedAgentIds: plan.protectedAgentIds } : {}),
-	};
-	if (dryRun) {
-		appendCleanupEntry(pi, { action: "dry-run", ...baseEntry });
-		ctx.ui.notify(formatCleanupPlan(plan), "info");
-		return;
-	}
-	if (plan.candidateAgentIds.length === 0) {
-		try {
-			appendCleanupEntry(pi, { action: "delete", phase: "result", ...baseEntry, deletedAgentIds: [] });
-			ctx.ui.notify("No recorded superseded local Cursor SDK agents to delete.", "info");
-		} catch {
-			ctx.ui.notify("No agents were deleted, but the no-op cleanup result could not be recorded.", "error");
-		}
-		return;
-	}
-
-	const team = tryResolveCursorTeam();
-	if (team.teamError) {
-		ctx.ui.notify(team.teamError, "error");
-		return;
-	}
-	if (!scope.sessionFile || !appendDurableCleanupEntry(pi, ctx, { action: "delete", phase: "intent", ...baseEntry })) {
-		ctx.ui.notify("Cleanup intent could not be durably recorded. No agents were deleted.", "error");
-		return;
-	}
-
+	scope: CursorSessionAgentCleanupScope,
+	plan: CursorSessionAgentCleanupPlan & { candidates: CursorSessionAgentCleanupCandidate[] },
+	storeRoot: string | undefined,
+	team: Exclude<ReturnType<typeof tryResolveCursorTeam>, { teamError: string }>,
+): Promise<{ deletedAgentIds: string[]; failedAgentIds: CursorSessionAgentCleanupFailure[] }> {
 	const deletedAgentIds: string[] = [];
 	const failedAgentIds: CursorSessionAgentCleanupFailure[] = [];
 	const openedStores = new Map<string, Awaited<ReturnType<typeof openCursorSessionStore>>>();
@@ -452,13 +423,90 @@ export async function runCursorSessionAgentCleanupCommand(
 	} finally {
 		await Promise.all([...openedStores.values()].map((store) => store.dispose().catch(() => undefined)));
 	}
+	return { deletedAgentIds, failedAgentIds };
+}
+
+function parseCleanupCommandMode(args: string): "dry-run" | "delete" | undefined {
+	const tokens = args.trim().split(/\s+/).filter(Boolean);
+	if (tokens.length === 0 || (tokens.length === 1 && tokens[0] === "--dry-run")) {
+		return "dry-run";
+	}
+	return tokens.length === 1 && tokens[0] === "--yes" ? "delete" : undefined;
+}
+
+function recordNoOpCleanupResult(
+	pi: LocalResumeCleanupApi,
+	ctx: LocalResumeCleanupCommandContext,
+	baseEntry: {
+		runtime: "local";
+		timestamp: string;
+		candidateAgentIds: string[];
+		protectedAgentIds?: string[];
+	},
+): void {
+	try {
+		appendCleanupEntry(pi, { action: "delete", phase: "result", ...baseEntry, deletedAgentIds: [] });
+		ctx.ui.notify("No recorded superseded local Cursor SDK agents to delete.", "info");
+	} catch {
+		ctx.ui.notify("No agents were deleted, but the no-op cleanup result could not be recorded.", "error");
+	}
+}
+
+export async function runCursorSessionAgentCleanupCommand(
+	pi: LocalResumeCleanupApi,
+	args: string,
+	ctx: LocalResumeCleanupCommandContext,
+	storeRoot?: string,
+): Promise<void> {
+	const usage = "Usage: /cursor-local-resume-cleanup [--dry-run|--yes]";
+	const mode = parseCleanupCommandMode(args);
+	if (mode === undefined) {
+		ctx.ui.notify(`Invalid Cursor local resume cleanup arguments. ${usage}`, "error");
+		return;
+	}
+
+	const entries = ctx.sessionManager.getEntries();
+	const branch = ctx.sessionManager.getBranch();
+	const scope = getCurrentCleanupScope(ctx);
+	const plan = readCursorSessionAgentCleanupPlanDetails(entries, branch, scope);
+	const baseEntry = {
+		runtime: "local" as const,
+		timestamp: new Date().toISOString(),
+		candidateAgentIds: plan.candidateAgentIds,
+		...(plan.protectedAgentIds.length > 0 ? { protectedAgentIds: plan.protectedAgentIds } : {}),
+	};
+	if (mode === "dry-run") {
+		appendCleanupEntry(pi, { action: "dry-run", ...baseEntry });
+		ctx.ui.notify(formatCleanupPlan(plan), "info");
+		return;
+	}
+	if (plan.candidateAgentIds.length === 0) {
+		recordNoOpCleanupResult(pi, ctx, baseEntry);
+		return;
+	}
+
+	const team = tryResolveCursorTeam();
+	if (team.teamError !== undefined && team.teamError.length > 0) {
+		ctx.ui.notify(team.teamError, "error");
+		return;
+	}
+	if (
+		scope.sessionFile === undefined ||
+		scope.sessionFile.length === 0 ||
+		!appendDurableCleanupEntry(pi, ctx, { action: "delete", phase: "intent", ...baseEntry })
+	) {
+		ctx.ui.notify("Cleanup intent could not be durably recorded. No agents were deleted.", "error");
+		return;
+	}
+
+	const { deletedAgentIds, failedAgentIds } = await deleteCleanupCandidates(ctx, scope, plan, storeRoot, team);
 	if (
 		!appendDurableCleanupEntry(pi, ctx, {
 			action: "delete",
 			phase: "result",
 			...baseEntry,
 			deletedAgentIds,
-			...(failedAgentIds.length ? { failedAgentIds } : {}),
+			...(failedAgentIds.length > 0 ? { failedAgentIds } : {}),
 		})
 	) {
 		for (const agentId of plan.candidateAgentIds) {
@@ -481,15 +529,17 @@ export async function runCursorSessionAgentCleanupCommand(
 }
 
 export const __testUtils = {
-	reset: () => {
+	reset: (): void => {
 		nondurableCleanupResultAgentIds.clear();
 		appendDurabilityForTests = undefined;
 		sdkOperationsForTests = undefined;
 	},
-	setAppendDurability: (appendDurability: ((data: CursorSessionAgentCleanupEntryData) => boolean) | undefined) => {
+	setAppendDurability: (
+		appendDurability: ((data: CursorSessionAgentCleanupEntryData) => boolean) | undefined,
+	): void => {
 		appendDurabilityForTests = appendDurability;
 	},
-	setSdkOperations: (operations: LocalResumeCleanupSdkOperations | undefined) => {
+	setSdkOperations: (operations: LocalResumeCleanupSdkOperations | undefined): void => {
 		sdkOperationsForTests = operations;
 	},
 	parseCleanupEntryData,

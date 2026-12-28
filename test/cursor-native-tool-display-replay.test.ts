@@ -1,3 +1,4 @@
+import { required } from "./helpers/required.js";
 import { describe, expect, it } from "vitest";
 import {
 	CURSOR_REPLAY_COLLAPSED_PREVIEW_LINES,
@@ -46,7 +47,7 @@ describe("cursor native replay rendering", () => {
 
 		expect(rendered).toBeDefined();
 		expect(rendered).not.toContain(hugeLine);
-		expect(rendered!.length).toBeLessThan(CURSOR_REPLAY_PREVIEW_MAX_LINE_CHARS * 2);
+		expect(required(rendered).length).toBeLessThan(CURSOR_REPLAY_PREVIEW_MAX_LINE_CHARS * 2);
 		expect(rendered).toContain("more chars");
 	});
 

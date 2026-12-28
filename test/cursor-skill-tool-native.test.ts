@@ -17,6 +17,7 @@ import {
 	getCurrentTools,
 	type AssistantMessage,
 	type Context,
+	type JsonObject,
 } from "@earendil-works/pi-ai";
 import {
 	CURSOR_ACTIVATE_SKILL_MCP_NAME,
@@ -96,23 +97,26 @@ async function createNativeSkillSession(
 		],
 		streamSimple(model, context) {
 			const stream = createAssistantMessageEventStream();
-			queueMicrotask(async () => {
-				const message = { ...makeAssistantMessage(), api: model.api, provider: model.provider, model: model.id };
-				try {
-					const content = await respond(context);
-					const reason = content.some((block) => block.type === "toolCall") ? "toolUse" : "stop";
-					const completed: AssistantMessage = { ...message, content, stopReason: reason };
-					stream.push({ type: "start", partial: completed });
-					stream.push({ type: "done", reason, message: completed });
-				} catch (error) {
-					stream.push({
-						type: "error",
-						reason: "error",
-						error: { ...message, stopReason: "error", errorMessage: String(error) },
-					});
-				} finally {
-					stream.end();
-				}
+			queueMicrotask(() => {
+				const run = async () => {
+					const message = { ...makeAssistantMessage(), api: model.api, provider: model.provider, model: model.id };
+					try {
+						const content = await respond(context);
+						const reason = content.some((block) => block.type === "toolCall") ? "toolUse" : "stop";
+						const completed: AssistantMessage = { ...message, content, stopReason: reason };
+						stream.push({ type: "start", partial: completed });
+						stream.push({ type: "done", reason, message: completed });
+					} catch (error) {
+						stream.push({
+							type: "error",
+							reason: "error",
+							error: { ...message, stopReason: "error", errorMessage: String(error) },
+						});
+					} finally {
+						stream.end();
+					}
+				};
+				run().catch(() => {});
 			});
 			return stream;
 		},
@@ -128,6 +132,35 @@ async function createNativeSkillSession(
 	});
 	await session.bindExtensions({ mode: "json" });
 	return { session, services };
+}
+
+function readSingleTextToolResult(result: Awaited<ReturnType<Client["callTool"]>> | undefined): string {
+	const content = Array.isArray(result?.content) ? result.content : [];
+	if (content.length !== 1) {
+		throw new Error(`Expected 1 tool content item, got ${content.length}`);
+	}
+	const item = content[0];
+	if (item === undefined || item.type !== "text" || !("text" in item) || typeof item.text !== "string") {
+		throw new Error("Expected single text content block");
+	}
+	expect(content).toEqual([{ type: "text", text: item.text }]);
+	return item.text;
+}
+
+// Pi prepares and validates the fields, including legacy keys with undefined values.
+function isPlainArgumentRecord(value: unknown): value is JsonObject {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) {
+		return false;
+	}
+	const prototype: unknown = Object.getPrototypeOf(value);
+	return prototype === Object.prototype || prototype === null;
+}
+
+function requireJsonObject(value: unknown): JsonObject {
+	if (!isPlainArgumentRecord(value)) {
+		throw new Error("Expected a plain object for tool arguments");
+	}
+	return value;
 }
 
 it("uses the bridged skill argument and lets Pi prepare legacy names before validation", async () => {
@@ -172,10 +205,10 @@ it("uses the bridged skill argument and lets Pi prepare legacy names before vali
 					}),
 				])
 			).map((request) => ({
-				type: "toolCall",
+				type: "toolCall" as const,
 				id: request.piToolCallId,
 				name: request.piToolName,
-				arguments: JSON.parse(JSON.stringify(request.args)),
+				arguments: requireJsonObject(structuredClone(request.args)),
 			}));
 		},
 		[
@@ -190,15 +223,14 @@ it("uses the bridged skill argument and lets Pi prepare legacy names before vali
 		if (lastMessage?.role === "assistant" && lastMessage.stopReason === "error") {
 			throw new Error(lastMessage.errorMessage);
 		}
-		const [activation, legacyActivation, invalid] = await results!;
-		expect(activation).toMatchObject({
-			content: [{ type: "text", text: expect.stringContaining("Follow the alias skill instructions.") }],
-		});
+		if (!results) {
+			throw new Error("Expected MCP call results");
+		}
+		const [activation, legacyActivation, invalid] = await results;
+		expect(readSingleTextToolResult(activation)).toContain("Follow the alias skill instructions.");
 		expect(legacyActivation).toEqual(activation);
-		expect(invalid).toMatchObject({
-			isError: true,
-			content: [{ type: "text", text: expect.stringMatching(/validation failed[\s\S]*skill/i) }],
-		});
+		expect(invalid).toMatchObject({ isError: true });
+		expect(readSingleTextToolResult(invalid)).toMatch(/validation failed[\s\S]*skill/i);
 		const schema = run?.snapshot.tools.find((tool) => tool.piToolName === CURSOR_ACTIVATE_SKILL_TOOL_NAME)?.inputSchema;
 		expect(schema).toMatchObject({
 			required: ["skill"],
@@ -207,7 +239,7 @@ it("uses the bridged skill argument and lets Pi prepare legacy names before vali
 		});
 		expect(Object.keys(schema?.properties ?? {})).toEqual(["skill"]);
 	} finally {
-		await Promise.resolve(session.dispose());
+		session.dispose();
 		await client.close();
 		await run?.dispose();
 		await rm(root, { recursive: true, force: true });
@@ -257,7 +289,7 @@ it("keeps native Pi prompts stable after lazy skill activation without losing th
 			),
 		).toMatchObject({ mode: "incremental", resetAgent: false });
 	} finally {
-		await Promise.resolve(session.dispose());
+		session.dispose();
 		await rm(root, { recursive: true, force: true });
 	}
 }, 15000);
@@ -275,8 +307,8 @@ it.each(["session_start", "activation", "model_select"] as const)(
 			createSkill(rootB, "proof", "Follow only session B's instructions."),
 			createSkill(rootB, "b-only", "Available only to session B."),
 		]);
-		const enteredA = Promise.withResolvers<void>();
-		const releaseA = Promise.withResolvers<void>();
+		const enteredA = Promise.withResolvers<undefined>();
+		const releaseA = Promise.withResolvers<undefined>();
 		function activationCalls(context: Context, ownName: string): AssistantMessage["content"] {
 			if (context.messages.at(-1)?.role !== "user") {
 				return [{ type: "text", text: "OK" }];
@@ -290,7 +322,7 @@ it.each(["session_start", "activation", "model_select"] as const)(
 		}
 		const { session: a } = await createNativeSkillSession(rootA, skillsA, async (context) => {
 			if (context.messages.at(-1)?.role === "user") {
-				enteredA.resolve();
+				enteredA.resolve(undefined);
 				await releaseA.promise;
 			}
 			return activationCalls(context, "a-only");
@@ -307,9 +339,10 @@ it.each(["session_start", "activation", "model_select"] as const)(
 					details: { filePath: skill.filePath, availableSkillNames: skills.map((item) => item.name).sort() },
 				});
 			}
-			expect(results[0]?.content).toEqual([
-				{ type: "text", text: expect.stringContaining(`Follow only session ${owner}'s instructions.`) },
-			]);
+			const firstResultContent = results[0]?.content;
+			const firstText = firstResultContent?.[0]?.type === "text" ? firstResultContent[0].text : "";
+			expect(firstResultContent).toEqual([{ type: "text", text: firstText }]);
+			expect(firstText).toContain(`Follow only session ${owner}'s instructions.`);
 			expect(results[2]).toMatchObject({
 				isError: true,
 				content: [
@@ -333,21 +366,27 @@ it.each(["session_start", "activation", "model_select"] as const)(
 				await b.prompt("Activate my skills and report unavailable names.");
 				expectOwnedActivation(b, skillsB, "B");
 			}
+			let activeAfterModelSelect: string[] | undefined;
 			if (siblingEvent === "model_select") {
-				await b.setModel(sibling.services.modelRuntime.getModel("cursor", "alternate")!);
-				expect(b.getActiveToolNames()).not.toContain("cursor_activate_skill");
+				const alternateModel = sibling.services.modelRuntime.getModel("cursor", "alternate");
+				if (!alternateModel) {
+					throw new Error("Expected cursor/alternate model");
+				}
+				await b.setModel(alternateModel);
+				activeAfterModelSelect = b.getActiveToolNames();
 			}
+			expect(activeAfterModelSelect?.includes("cursor_activate_skill") ?? false).toBe(false);
 			expect(a.getActiveToolNames()).toContain("cursor_activate_skill");
-			releaseA.resolve();
+			releaseA.resolve(undefined);
 			await pendingA;
 			expectOwnedActivation(a, skillsA, "A");
 			await b.prompt("Activate my own skills after A finishes.");
 			expectOwnedActivation(b, skillsB, "B");
 		} finally {
-			releaseA.resolve();
+			releaseA.resolve(undefined);
 			await pendingA;
-			await Promise.resolve(a.dispose());
-			await Promise.resolve(b?.dispose());
+			a.dispose();
+			b?.dispose();
 			await Promise.all([rm(rootA, { recursive: true, force: true }), rm(rootB, { recursive: true, force: true })]);
 		}
 	},
@@ -370,8 +409,7 @@ it("preserves later extensions' systemPromptOptions.sections alongside Cursor sk
 	};
 	const laterSectionExtension: ExtensionFactory = (pi) => {
 		pi.on("before_agent_start", (event) => {
-			const sections = (event.systemPromptOptions.sections ??= {});
-			sections.reply_style = "Format replies with status pills.";
+			event.systemPromptOptions.sections.reply_style = "Format replies with status pills.";
 		});
 	};
 	const { session } = await createNativeSkillSession(
@@ -398,7 +436,7 @@ it("preserves later extensions' systemPromptOptions.sections alongside Cursor sk
 		} else {
 			process.env[CURSOR_SETTING_SOURCES_ENV] = previousSettingSources;
 		}
-		await Promise.resolve(session.dispose());
+		session.dispose();
 		await rm(root, { recursive: true, force: true });
 	}
 }, 15000);

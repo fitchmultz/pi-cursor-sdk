@@ -1,3 +1,4 @@
+import { hasUsableText } from "./cursor-record-utils.js";
 import type { AgentModeOption, AgentOptions, ModelSelection } from "@cursor/sdk";
 import { cursorTeamOptions, isCursorCloudEnvironmentType, type CursorResolvedSdkConfig } from "./cursor-config.js";
 import {
@@ -54,13 +55,25 @@ export function buildCursorCloudAgentOptions(options: {
 	name?: string | undefined;
 	agents?: AgentOptions["agents"] | undefined;
 }): AgentOptions {
-	const { resolvedConfig } = options;
+	const cloud = cloudAgentConfig(options.resolvedConfig);
+	return {
+		apiKey: options.apiKey,
+		...cursorTeamOptions(options.teamId),
+		model: options.modelSelection,
+		mode: options.agentMode,
+		...(hasUsableText(options.name) ? { name: options.name } : {}),
+		...(options.agents && Object.keys(options.agents).length > 0 ? { agents: options.agents } : {}),
+		cloud,
+	};
+}
+
+function cloudAgentConfig(resolvedConfig: CursorResolvedSdkConfig) {
 	const environment = resolvedConfig.cloud.environment.value;
 	const environmentType = environment?.type;
 	const environmentName = environment?.name;
 	const configuredRepo = resolvedConfig.cloud.repo.value;
 	const repo = parseCursorCloudRepositoryUrl(configuredRepo);
-	if (configuredRepo && !repo) {
+	if (configuredRepo !== undefined && configuredRepo !== "" && repo === undefined) {
 		throw new Error(CLOUD_REPO_URL_MESSAGE);
 	}
 	const startingRef = normalizeCursorCloudStartingRef(resolvedConfig.cloud.branch.value);
@@ -72,11 +85,11 @@ export function buildCursorCloudAgentOptions(options: {
 			? {
 					env: {
 						type: environmentType,
-						...(environmentName ? { name: environmentName } : {}),
+						...(hasUsableText(environmentName) ? { name: environmentName } : {}),
 					},
 				}
 			: {}),
-		...(repo
+		...(repo !== undefined
 			? {
 					repos: [
 						{
@@ -96,15 +109,7 @@ export function buildCursorCloudAgentOptions(options: {
 			? { skipReviewerRequest: resolvedConfig.cloud.skipReviewerRequest.value }
 			: {}),
 	};
-	return {
-		apiKey: options.apiKey,
-		...cursorTeamOptions(options.teamId),
-		model: options.modelSelection,
-		mode: options.agentMode,
-		...(options.name ? { name: options.name } : {}),
-		...(options.agents && Object.keys(options.agents).length ? { agents: options.agents } : {}),
-		cloud,
-	};
+	return cloud;
 }
 
 export function preflightCursorCloudRuntime(options: {
@@ -121,7 +126,7 @@ export function preflightCursorCloudRuntime(options: {
 				"Cursor cloud runtime requires first-use acknowledgement; run /cursor-runtime cloud in an interactive session or pass --cursor-cloud-ack / PI_CURSOR_CLOUD_ACK=1.",
 		});
 	}
-	if (options.hasPriorContext && resolvedConfig.cloud.contextHandoff.value === "never") {
+	if (options.hasPriorContext === true && resolvedConfig.cloud.contextHandoff.value === "never") {
 		issues.push({
 			code: "context_handoff_required",
 			message:
@@ -162,13 +167,20 @@ export function preflightCursorCloudRuntime(options: {
 				"Cursor cloud env forwarding is not implemented; use Cursor-native environment setup such as .cursor/environment.json or dashboard-managed secrets.",
 		});
 	}
-	if (resolvedConfig.cloud.repo.value && !parseCursorCloudRepositoryUrl(resolvedConfig.cloud.repo.value)) {
+	checkCloudTarget(resolvedConfig, issues);
+	return { ok: issues.length === 0, issues };
+}
+
+function checkCloudTarget(resolvedConfig: CursorResolvedSdkConfig, issues: CursorCloudPreflightIssue[]): void {
+	const repo = resolvedConfig.cloud.repo.value;
+	const hasRepo = repo !== undefined && repo !== "";
+	if (hasRepo && parseCursorCloudRepositoryUrl(resolvedConfig.cloud.repo.value) === undefined) {
 		issues.push({
 			code: "cloud_repo_invalid",
 			message: CLOUD_REPO_URL_MESSAGE,
 		});
 	}
-	if (resolvedConfig.cloud.branch.value && !resolvedConfig.cloud.repo.value) {
+	if (hasUsableText(resolvedConfig.cloud.branch.value) && !hasRepo) {
 		issues.push({
 			code: "cloud_branch_repo_required",
 			message:
@@ -178,28 +190,34 @@ export function preflightCursorCloudRuntime(options: {
 	if (normalizeCursorCloudStartingRef(resolvedConfig.cloud.branch.value).kind === "unsupported") {
 		issues.push({ code: "cloud_branch_invalid", message: CLOUD_STARTING_REF_MESSAGE });
 	}
-	const environment = resolvedConfig.cloud.environment.value;
-	if (environment?.type && !isCursorCloudEnvironmentType(environment.type)) {
+	checkCloudEnvironment(resolvedConfig.cloud.environment.value, hasRepo, issues);
+}
+
+function checkCloudEnvironment(
+	environment: CursorResolvedSdkConfig["cloud"]["environment"]["value"],
+	hasRepo: boolean,
+	issues: CursorCloudPreflightIssue[],
+): void {
+	if (hasUsableText(environment?.type) && !isCursorCloudEnvironmentType(environment.type)) {
 		issues.push({
 			code: "cloud_environment_type_invalid",
 			message: `Invalid Cursor cloud environment type "${environment.type}"; expected cloud, pool, or machine.`,
 		});
 	}
-	if (environment?.name && !environment.type) {
+	if (hasUsableText(environment?.name) && !hasUsableText(environment.type)) {
 		issues.push({
 			code: "cloud_environment_type_required",
 			message:
 				"Cursor cloud environment name requires --cursor-cloud-env-type=cloud|pool|machine or PI_CURSOR_CLOUD_ENV_TYPE.",
 		});
 	}
-	if (environment?.type === "cloud" && environment.name && resolvedConfig.cloud.repo.value) {
+	if (environment?.type === "cloud" && hasUsableText(environment.name) && hasRepo) {
 		issues.push({
 			code: "cloud_environment_repo_conflict",
 			message:
 				"Cursor cloud named environments cannot be combined with --cursor-cloud-repo; omit the repo or use a pool/machine environment.",
 		});
 	}
-	return { ok: issues.length === 0, issues };
 }
 
 export function formatCursorCloudPreflightError(result: CursorCloudPreflightResult): string {

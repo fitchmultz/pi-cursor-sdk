@@ -1,6 +1,8 @@
+import { asRecord, getArray } from "./cursor-record-utils.js";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { hash } from "node:crypto";
 import { getCursorConversationMessages, isNonImageMediaType, resolveCursorPiContext } from "./cursor-pi-context.js";
-import type { Context, Message, ToolCall, UserMessage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Context, Message, ToolCall, UserMessage } from "@earendil-works/pi-ai";
 import { convertToLlm } from "@earendil-works/pi-coding-agent";
 import type { AgentModeOption, SDKImage } from "@cursor/sdk";
 import { CURSOR_PI_BRIDGE_PREFERENCE_TEXT } from "./cursor-bridge-contract.js";
@@ -12,7 +14,8 @@ export interface CursorPrompt {
 }
 
 /** Only history comparison sees these canonical hashes. Prompts use the actual transformed content. */
-export interface CursorHistoryContext extends Context {
+export interface CursorHistoryContext extends Omit<Context, "messages"> {
+	readonly messages: readonly AgentMessage[];
 	readonly canonicalCustomHashes?: Readonly<Record<number, string>> | undefined;
 }
 
@@ -85,6 +88,10 @@ export function getCursorToolTailGuardText(
 		includePiBridgeGuidance?: boolean | undefined;
 	} = {},
 ): string {
+	const bridgePreference =
+		options.nativeToolsEnabled === false
+			? "Use only exposed pi__* MCP names for Pi work; native task/subagents are disabled."
+			: CURSOR_PI_BRIDGE_PREFERENCE_TEXT;
 	return [
 		options.nativeToolsEnabled === false
 			? undefined
@@ -98,11 +105,7 @@ export function getCursorToolTailGuardText(
 		"Exact-output requests: output exactly the requested text; no preamble or checks unless asked.",
 		"Tools: call available Cursor SDK/MCP tools; never print tool cards as assistant text.",
 		"Do not comment on GitHub issues or PRs unless the user asked.",
-		options.includePiBridgeGuidance === false
-			? undefined
-			: options.nativeToolsEnabled === false
-				? "Use only exposed pi__* MCP names for Pi work; native task/subagents are disabled."
-				: CURSOR_PI_BRIDGE_PREFERENCE_TEXT,
+		options.includePiBridgeGuidance === false ? undefined : bridgePreference,
 	]
 		.filter((line): line is string => line !== undefined)
 		.join("\n");
@@ -133,7 +136,7 @@ function getCursorToolBoundaryText(
 		}),
 		"Images: only latest user images are sent; ask to reattach prior images.",
 	].filter((line): line is string => line !== undefined);
-	if (options.hasToolManifest) {
+	if (options.hasToolManifest === true) {
 		lines.push("See callable surfaces below.");
 	}
 	return lines.join("\n");
@@ -151,8 +154,8 @@ function getCursorBootstrapTailSections(
 	];
 }
 
-function normalizePiContextMessages(messages: Context["messages"]): Message[] {
-	return convertToLlm(getCursorConversationMessages({ messages }) as Parameters<typeof convertToLlm>[0]);
+function normalizePiContextMessages(messages: readonly AgentMessage[]): Message[] {
+	return convertToLlm(getCursorConversationMessages({ messages }));
 }
 
 function isTextBlock(block: { type: string }): block is { type: "text"; text: string } {
@@ -173,7 +176,9 @@ function extractLatestImages(messages: Message[], latestUserIndex = getLatestUse
 		return [];
 	}
 	return message.content.flatMap((block) =>
-		isImageBlock(block) && block.data && block.mimeType ? [{ data: block.data, mimeType: block.mimeType }] : [],
+		isImageBlock(block) && block.data !== "" && block.mimeType !== ""
+			? [{ data: block.data, mimeType: block.mimeType }]
+			: [],
 	);
 }
 
@@ -198,7 +203,7 @@ function formatContentBlocks(
 }
 
 function formatToolCall(toolCall: ToolCall): string {
-	const args = JSON.stringify(toolCall.arguments) ?? "";
+	const args = JSON.stringify(toolCall.arguments);
 	return `Historical tool request (${getCursorReplayPromptLabel(toolCall.name)}, call ${toolCall.id}): ${args}`;
 }
 
@@ -219,14 +224,35 @@ function sanitizeSystemPromptForCursor(systemPrompt: string): string {
 	return sanitized.trim();
 }
 
+type HistoricalAssistant = Omit<AssistantMessage, "content"> & { content?: string | null | undefined };
+
+function normalizeCursorAssistantContent(
+	content: AssistantMessage["content"] | HistoricalAssistant["content"],
+): AssistantMessage["content"] {
+	return Array.isArray(content) ? content : [{ type: "text", text: String(content) }];
+}
+
+function isCurrentMessage(message: AgentMessage | HistoricalAssistant): message is AgentMessage {
+	return message.role !== "assistant" || Array.isArray(message.content);
+}
+
+function normalizeHistoryMessage(message: AgentMessage | HistoricalAssistant): AgentMessage {
+	if (isCurrentMessage(message)) {
+		return message;
+	}
+	return { ...message, content: normalizeCursorAssistantContent(message.content) };
+}
+
 function formatMessage(msg: Message): string | undefined {
 	switch (msg.role) {
+		case "system":
+			return undefined;
 		case "user": {
 			const text = formatContentBlocks(msg.content);
-			return text ? `User: ${text}` : undefined;
+			return text !== "" ? `User: ${text}` : undefined;
 		}
 		case "assistant": {
-			const blocks = Array.isArray(msg.content) ? msg.content : [{ type: "text" as const, text: String(msg.content) }];
+			const blocks = normalizeCursorAssistantContent(msg.content);
 			const textParts: string[] = [];
 			for (const block of blocks) {
 				if (isTextBlock(block)) {
@@ -251,7 +277,10 @@ function getLatestUserMessageIndex(messages: Message[]): number {
 	return messages.findLastIndex((message) => message.role === "user");
 }
 
-export function getCursorPendingInput(messages: Message[], nativeSourceRoles: readonly string[]) {
+export function getCursorPendingInput(
+	messages: Message[],
+	nativeSourceRoles: readonly string[],
+): { start: number; latestUserIndex: number } {
 	const start = messages.findLastIndex((message) => message.role === "assistant") + 1;
 	const latestUserIndex = nativeSourceRoles.findLastIndex((role, index) => index >= start && role === "user");
 	return { start, latestUserIndex };
@@ -264,7 +293,7 @@ function formatPromptMessage(
 ): string | undefined {
 	if (message.role === "user" && nativeSourceRoles && nativeSourceRoles[index] !== "user") {
 		const text = formatContentBlocks(message.content);
-		return text ? `Background context: ${text}` : undefined;
+		return text !== "" ? `Background context: ${text}` : undefined;
 	}
 	return formatMessage(message);
 }
@@ -349,7 +378,7 @@ export function estimateCursorPromptMessageTokens(
 	options: Pick<CursorPromptOptions, "charsPerToken"> = {},
 ): number {
 	const text = formatMessage(message);
-	return text ? estimateCursorTextTokens(text, options) : 0;
+	return text !== undefined ? estimateCursorTextTokens(text, options) : 0;
 }
 
 export function estimateCursorContextTokens(context: Context, options: CursorPromptOptions = {}): number {
@@ -365,76 +394,62 @@ function hashCursorContextValue(value: string): string {
 	return hash("sha256", value, "hex").slice(0, 16);
 }
 
+function fingerprintTimestamp({ timestamp }: { timestamp?: number }, index: number): number {
+	return timestamp ?? index;
+}
+
 export function serializeMessageForFingerprint(message: Message, index: number): string {
 	switch (message.role) {
 		case "user": {
 			const text = typeof message.content === "string" ? message.content : JSON.stringify(message.content);
-			return hashCursorContextValue(`user:${message.timestamp ?? index}:${text}`);
+			return hashCursorContextValue(`user:${fingerprintTimestamp(message, index)}:${text}`);
 		}
 		case "assistant":
-			return hashCursorContextValue(`assistant:${message.timestamp ?? index}:${JSON.stringify(message.content)}`);
+			return hashCursorContextValue(
+				`assistant:${fingerprintTimestamp(message, index)}:${JSON.stringify(message.content)}`,
+			);
 		case "toolResult":
 			return hashCursorContextValue(
-				`toolResult:${message.timestamp ?? index}:${message.toolCallId}:${message.toolName}:${JSON.stringify(message.content)}:${message.isError === true}`,
+				`toolResult:${fingerprintTimestamp(message, index)}:${message.toolCallId}:${message.toolName}:${JSON.stringify(message.content)}:${message.isError}`,
 			);
-		default:
+		case "system":
 			// System messages are hashed via systemHash before conversation-message fingerprinting.
 			throw new Error("Unsupported Pi message role in Cursor context fingerprint.");
 	}
 }
 
-function serializeRawPiMessageForFingerprint(message: Context["messages"][number], index: number): string {
-	const role = (message as { role?: string }).role;
-	switch (role) {
-		case "branchSummary": {
-			const entry = message as { summary?: string; fromId?: string; timestamp?: number };
-			return hashCursorContextValue(
-				`branchSummary:${entry.timestamp ?? index}:${entry.fromId ?? ""}:${entry.summary ?? ""}`,
-			);
-		}
-		case "compactionSummary": {
-			const entry = message as { summary?: string; tokensBefore?: number; timestamp?: number };
-			return hashCursorContextValue(
-				`compactionSummary:${entry.timestamp ?? index}:${entry.tokensBefore ?? ""}:${entry.summary ?? ""}`,
-			);
-		}
-		case "custom": {
-			const entry = message as { customType?: string; content?: unknown; timestamp?: number };
-			return hashCursorContextValue(
-				`custom:${entry.timestamp ?? index}:${entry.customType ?? ""}:${JSON.stringify(entry.content)}`,
-			);
-		}
-		case "bashExecution": {
-			const entry = message as {
-				command?: string;
-				output?: string;
-				exitCode?: number | null;
-				cancelled?: boolean;
-				excludeFromContext?: boolean;
-				timestamp?: number;
-			};
-			if (entry.excludeFromContext) {
-				return hashCursorContextValue(`bashExecution:excluded:${entry.timestamp ?? index}`);
+function serializeAgentMessageForFingerprint(message: AgentMessage, index: number): string {
+	const timestamp = fingerprintTimestamp(message, index);
+	switch (message.role) {
+		case "branchSummary":
+			return hashCursorContextValue(`branchSummary:${timestamp}:${message.fromId ?? ""}:${message.summary}`);
+		case "compactionSummary":
+			return hashCursorContextValue(`compactionSummary:${timestamp}:${message.tokensBefore}:${message.summary}`);
+		case "custom":
+			return hashCursorContextValue(`custom:${timestamp}:${message.customType}:${JSON.stringify(message.content)}`);
+		case "bashExecution":
+			if (message.excludeFromContext === true) {
+				return hashCursorContextValue(`bashExecution:excluded:${timestamp}`);
 			}
 			return hashCursorContextValue(
-				`bashExecution:${entry.timestamp ?? index}:${entry.command ?? ""}:${entry.output ?? ""}:${entry.exitCode ?? ""}:${entry.cancelled === true}`,
+				`bashExecution:${timestamp}:${message.command}:${message.output}:${message.exitCode ?? ""}:${message.cancelled}`,
 			);
-		}
-		default:
-			return serializeMessageForFingerprint(message as Message, index);
+		case "system":
+		case "assistant":
+		case "user":
+		case "toolResult":
+			return serializeMessageForFingerprint(message, index);
 	}
 }
 
 function parseCursorContextFingerprint(fingerprint: string): CursorContextFingerprintPayload | undefined {
 	try {
-		const parsed = JSON.parse(fingerprint) as CursorContextFingerprintPayload;
-		if (!parsed || typeof parsed.systemHash !== "string" || !Array.isArray(parsed.messageHashes)) {
+		const parsed = asRecord(JSON.parse(fingerprint));
+		const messageHashes = getArray(parsed, "messageHashes");
+		if (typeof parsed?.systemHash !== "string" || messageHashes?.every((entry) => typeof entry === "string") !== true) {
 			return undefined;
 		}
-		if (!parsed.messageHashes.every((entry) => typeof entry === "string")) {
-			return undefined;
-		}
-		return parsed;
+		return { systemHash: parsed.systemHash, messageHashes };
 	} catch {
 		return undefined;
 	}
@@ -445,7 +460,7 @@ export function computeCursorContextFingerprint(context: CursorHistoryContext): 
 	const payload: CursorContextFingerprintPayload = {
 		systemHash: hashCursorContextValue(JSON.stringify(resolveCursorPiContext(context))),
 		messageHashes: conversationMessages.map(
-			(message, index) => context.canonicalCustomHashes?.[index] ?? serializeRawPiMessageForFingerprint(message, index),
+			(message, index) => context.canonicalCustomHashes?.[index] ?? serializeAgentMessageForFingerprint(message, index),
 		),
 	};
 	return JSON.stringify(payload);
@@ -479,20 +494,14 @@ export function shouldBootstrapCursorContext(
 	if (current.messageHashes.length < previous.messageHashes.length) {
 		return true;
 	}
-	if (current.messageHashes.length > previous.messageHashes.length) {
-		for (let index = previous.messageHashes.length; index < conversationMessages.length; index += 1) {
-			const role = (conversationMessages[index] as { role?: string }).role;
-			if (role === "branchSummary" || role === "compactionSummary") {
-				return true;
-			}
-		}
+	const newMessages = conversationMessages.slice(previous.messageHashes.length);
+	if (newMessages.some((message) => message.role === "branchSummary" || message.role === "compactionSummary")) {
+		return true;
 	}
-	for (let index = 0; index < previous.messageHashes.length; index += 1) {
-		if (current.messageHashes[index] !== previous.messageHashes[index]) {
-			return true;
-		}
+	if (previous.messageHashes.some((hashValue, index) => hashValue !== current.messageHashes[index])) {
+		return true;
 	}
-	const appended = normalizePiContextMessages(conversationMessages.slice(previous.messageHashes.length));
+	const appended = normalizePiContextMessages(newMessages);
 	if (pendingBackground) {
 		// A deferred notice can precede further replay batches. Its dedicated follow-up
 		// carries those messages even though they are no longer the final user input.
@@ -520,20 +529,16 @@ export function buildCursorIncrementalPrompt(context: Context, options: CursorPr
 	const messages = normalizePiContextMessages(context.messages);
 	const pending = options.nativeSourceRoles && getCursorPendingInput(messages, options.nativeSourceRoles);
 	const latestUserMessageIndex = pending ? pending.latestUserIndex : getLatestUserMessageIndex(messages);
-	const latestUserMessage = latestUserMessageIndex >= 0 ? messages[latestUserMessageIndex] : undefined;
-	const latestUserText = latestUserMessage ? formatMessage(latestUserMessage) : undefined;
 	const sectionsBeforeMessages = [
 		"Continue the conversation using Cursor SDK capabilities only. Do not list, promise, or call pi-only tools from earlier context as if they were available.",
 	];
-	const latestUserMessageSections = pending
-		? messages.flatMap((message, index) => {
-				const text =
-					index >= pending.start ? formatPromptMessage(message, index, options.nativeSourceRoles) : undefined;
-				return text ? [{ index, text }] : [];
-			})
-		: latestUserText && latestUserMessageIndex >= 0
-			? [{ index: latestUserMessageIndex, text: latestUserText }]
-			: [];
+	const latestUserMessageSections = messages.flatMap((message, index) => {
+		if (pending ? index < pending.start : index !== latestUserMessageIndex) {
+			return [];
+		}
+		const text = formatPromptMessage(message, index, options.nativeSourceRoles);
+		return text !== undefined ? [{ index, text }] : [];
+	});
 	const images = extractLatestImages(messages, latestUserMessageIndex);
 	const imageTokenReserve = images.length * (options.imageTokenEstimate ?? 0);
 	const budgetOptions =
@@ -559,13 +564,29 @@ export function buildCursorSummaryPrompt(context: Context, options: { includeIma
 	const { systemPrompt } = resolveCursorPiContext(context);
 	const messages = normalizePiContextMessages(context.messages);
 	const sections = messages.map(formatMessage).filter((text): text is string => text !== undefined);
-	if (systemPrompt) {
+	if (systemPrompt !== "") {
 		sections.unshift(`System instructions from pi:\n${systemPrompt}`);
 	}
-	return { text: sections.join(SECTION_SEPARATOR), images: options.includeImages ? extractLatestImages(messages) : [] };
+	return {
+		text: sections.join(SECTION_SEPARATOR),
+		images: options.includeImages === true ? extractLatestImages(messages) : [],
+	};
 }
 
-export function buildCursorPrompt(context: Context, options: CursorPromptOptions = {}): CursorPrompt {
+export function buildCursorPrompt(context: CursorHistoryContext, options: CursorPromptOptions = {}): CursorPrompt {
+	return buildCursorPromptFromHistory(context, options);
+}
+
+/** Persisted assistant rows can predate Pi's block-array content contract. */
+export function buildCursorPromptFromHistory(
+	history: Omit<CursorHistoryContext, "messages"> & { messages: readonly (AgentMessage | HistoricalAssistant)[] },
+	options: CursorPromptOptions = {},
+): CursorPrompt {
+	const rawMessages = history.messages;
+	const context = {
+		...history,
+		messages: rawMessages.every(isCurrentMessage) ? rawMessages : rawMessages.map(normalizeHistoryMessage),
+	};
 	const sectionsBeforeMessages: string[] = [
 		getCursorToolBoundaryText({
 			agentMode: options.agentMode,
@@ -575,12 +596,12 @@ export function buildCursorPrompt(context: Context, options: CursorPromptOptions
 			includePiAskQuestionGuidance: options.includePiAskQuestionGuidance,
 		}),
 	];
-	if (options.toolManifest) {
+	if (options.toolManifest !== undefined && options.toolManifest !== "") {
 		sectionsBeforeMessages.push(options.toolManifest);
 	}
 
 	const { systemPrompt } = resolveCursorPiContext(context);
-	if (systemPrompt) {
+	if (systemPrompt !== "") {
 		sectionsBeforeMessages.push(`System instructions from pi:\n${sanitizeSystemPromptForCursor(systemPrompt)}`);
 	}
 
@@ -588,7 +609,7 @@ export function buildCursorPrompt(context: Context, options: CursorPromptOptions
 	const messageSections = messages
 		.map((msg, index) => {
 			const text = formatPromptMessage(msg, index, options.nativeSourceRoles);
-			return text ? { index, text } : undefined;
+			return text !== undefined ? { index, text } : undefined;
 		})
 		.filter((section): section is { index: number; text: string } => section !== undefined);
 	const pending = options.nativeSourceRoles && getCursorPendingInput(messages, options.nativeSourceRoles);

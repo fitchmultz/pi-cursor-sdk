@@ -51,7 +51,7 @@ function projectionDigest(messages: readonly unknown[]): string {
 		// Stable value equivalence survives Pi's cloning and property insertion order.
 		hash.update(
 			JSON.stringify(message, (_key, value: unknown) => {
-				if (!value || typeof value !== "object" || Array.isArray(value)) {
+				if (value === null || value === undefined || typeof value !== "object" || Array.isArray(value)) {
 					return value;
 				}
 				return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)));
@@ -62,12 +62,38 @@ function projectionDigest(messages: readonly unknown[]): string {
 	return hash.digest("hex");
 }
 
-export function captureCursorRequestProjection(
-	manager: ExtensionContext["sessionManager"],
-): CursorRequestProjectionSnapshot {
-	const branch = manager.getBranch();
-	const projection = manager.buildSessionProjection();
-	const order = new Map(branch.map((entry, index) => [entry.id, index]));
+function collectCustomAfterTools(
+	messages: Context["messages"],
+	nativeSourceRoles: readonly string[],
+): Readonly<Record<string, readonly string[]>> {
+	const customAfterTools: Record<string, readonly string[]> = {};
+	for (const [msgIndex, message] of messages.entries()) {
+		if (message.role !== "toolResult" || nativeSourceRoles[msgIndex + 1] !== "custom") {
+			continue;
+		}
+		const hashes: string[] = [];
+		for (let i = msgIndex + 1; nativeSourceRoles[i] === "custom"; i++) {
+			const custom = messages[i];
+			if (!custom) {
+				break;
+			}
+			hashes.push(serializeMessageForFingerprint(custom, i));
+		}
+		Object.defineProperty(customAfterTools, message.toolCallId, {
+			value: Object.freeze(hashes),
+			enumerable: true,
+			writable: false,
+			configurable: true,
+		});
+	}
+	return Object.freeze(customAfterTools);
+}
+
+function collectBranchMeasurements(
+	branch: ReturnType<ExtensionContext["sessionManager"]["getBranch"]>,
+	projection: ReturnType<ExtensionContext["sessionManager"]["buildSessionProjection"]>,
+): Measurement[] {
+	const order = new Map(branch.map((entry, entryIndex) => [entry.id, entryIndex]));
 	const boundary = branch.findLastIndex((entry) => entry.type === "compaction" || entry.type === "context_edit");
 	const measurements: Measurement[] = [];
 	// Raw branch chronology, not projected order or clocks, determines freshness.
@@ -88,6 +114,15 @@ export function captureCursorRequestProjection(
 			measurements.push(Object.freeze({ api: message.api, provider: message.provider, model: message.model, tokens }));
 		}
 	}
+	return measurements;
+}
+
+export function captureCursorRequestProjection(
+	manager: ExtensionContext["sessionManager"],
+): CursorRequestProjectionSnapshot {
+	const branch = manager.getBranch();
+	const projection = manager.buildSessionProjection();
+	const measurements = collectBranchMeasurements(branch, projection);
 	const converted = convertToLlm(projection.messages);
 	const messages = getCursorConversationMessages({ messages: converted });
 	const nativeSourceRoles = projection.messages.flatMap((message) =>
@@ -95,26 +130,12 @@ export function captureCursorRequestProjection(
 	);
 	const index = messages.findLastIndex((message) => message.role !== "user");
 	const boundaryMessage = messages[index];
-	const customAfterTools: Record<string, readonly string[]> = Object.create(null);
-	for (const [index, message] of messages.entries()) {
-		if (message.role !== "toolResult" || nativeSourceRoles[index + 1] !== "custom") {
-			continue;
-		}
-		const hashes: string[] = [];
-		for (let i = index + 1; nativeSourceRoles[i] === "custom"; i++) {
-			const custom = messages[i];
-			if (!custom) {
-				break;
-			}
-			hashes.push(serializeMessageForFingerprint(custom, i));
-		}
-		customAfterTools[message.toolCallId] = Object.freeze(hashes);
-	}
+	const customAfterTools = collectCustomAfterTools(messages, nativeSourceRoles);
 	return Object.freeze({
 		digest: projectionDigest(converted),
 		measurements: Object.freeze(measurements),
 		nativeSourceRoles: Object.freeze(nativeSourceRoles),
-		customAfterTools: Object.freeze(customAfterTools),
+		customAfterTools,
 		toolBoundary:
 			boundaryMessage?.role === "toolResult"
 				? Object.freeze({ index, toolCallId: boundaryMessage.toolCallId })
@@ -123,7 +144,10 @@ export function captureCursorRequestProjection(
 }
 
 /** Use persisted content for the history anchor, never a hook's temporary wrapper or suffix. */
-export function cursorHistoryContext(context: Context, request: CursorRequestProvenance): CursorHistoryContext {
+export function cursorHistoryContext(
+	context: Context,
+	request: CursorRequestProvenance,
+): CursorHistoryContext & Context {
 	if (!request.background && !request.canonicalCustomHashes) {
 		return context;
 	}
@@ -139,11 +163,13 @@ export function cursorHistoryContext(context: Context, request: CursorRequestPro
 	};
 }
 
-function resolveBackgroundInput(snapshot: CursorRequestProjectionSnapshot, context: Context) {
-	const messages = getCursorConversationMessages(context);
+function collectCanonicalCustomHashes(
+	snapshot: CursorRequestProjectionSnapshot,
+	messages: ReturnType<typeof getCursorConversationMessages>,
+): Record<number, string> {
 	const hashes: Record<number, string> = {};
 	for (const [index, message] of messages.entries()) {
-		if (message.role !== "toolResult") {
+		if (message.role !== "toolResult" || !Object.hasOwn(snapshot.customAfterTools, message.toolCallId)) {
 			continue;
 		}
 		const custom = snapshot.customAfterTools[message.toolCallId];
@@ -158,7 +184,13 @@ function resolveBackgroundInput(snapshot: CursorRequestProjectionSnapshot, conte
 			hashes[position] = hash;
 		}
 	}
-	const origin = Object.keys(hashes).length ? { canonicalCustomHashes: Object.freeze(hashes) } : {};
+	return hashes;
+}
+
+function resolveBackgroundInput(snapshot: CursorRequestProjectionSnapshot, context: Context) {
+	const messages = getCursorConversationMessages(context);
+	const hashes = collectCanonicalCustomHashes(snapshot, messages);
+	const origin = Object.keys(hashes).length > 0 ? { canonicalCustomHashes: Object.freeze(hashes) } : {};
 	const boundary = snapshot.toolBoundary;
 	if (!boundary) {
 		return origin;

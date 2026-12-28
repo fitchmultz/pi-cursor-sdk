@@ -1,3 +1,4 @@
+/** @typedef {{description:string,cursorCalls:number,env?:Record<string,string>,commands?:Record<string,string>,promptTemplate?:string,finalMarker?:string|null,requiredCards?:string[],requiredJSONLTools?:{name:string}[],requiredJSONLResults?:Record<string,unknown>[],expectedJSONLResultToolOrder?:string[],visualEvidence?:Record<string,unknown>[],requiredBridgeDiagnostics?:boolean|"abort"}} Scenario */
 import { LOCAL_RESUME_SUITES } from "./local-resume-suites.mjs";
 
 /**
@@ -9,6 +10,7 @@ import { LOCAL_RESUME_SUITES } from "./local-resume-suites.mjs";
  * Platform rendering: posix (Apple Silicon macOS/Ubuntu).
  */
 
+/** @type {Record<string,Scenario>} */
 export const SCENARIOS = {
 	"platform-build": {
 		description: "Build, test, typecheck, pack, and install the extension without Cursor calls.",
@@ -198,10 +200,12 @@ Do not answer until the tool completes.`,
 	},
 };
 
+/** @param {string} name */
 export function getScenario(name) {
 	return SCENARIOS[name] ?? null;
 }
 
+/** @param {{promptTemplate:string,commands?:Record<string,string>}} scenario */
 export function renderPrompt(scenario) {
 	let prompt = scenario.promptTemplate;
 	if (scenario.commands) {

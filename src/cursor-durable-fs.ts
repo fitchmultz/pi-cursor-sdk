@@ -24,7 +24,7 @@ export function openExistingRegularFileNoFollow(path: string, flags: number): nu
 	}
 	let fd: number | undefined;
 	try {
-		fd = openSync(path, flags | constants.O_NOFOLLOW);
+		fd = openSync(path, constants.O_NOFOLLOW | flags);
 		const opened = fstatSync(fd);
 		const after = lstatSync(path);
 		if (!opened.isFile() || !after.isFile() || !sameFileIdentity(before, opened) || !sameFileIdentity(opened, after)) {
@@ -35,7 +35,9 @@ export function openExistingRegularFileNoFollow(path: string, flags: number): nu
 		if (fd !== undefined) {
 			try {
 				closeSync(fd);
-			} catch {}
+			} catch {
+				// Preserve the original open or identity error.
+			}
 		}
 		throw error;
 	}
@@ -43,7 +45,7 @@ export function openExistingRegularFileNoFollow(path: string, flags: number): nu
 
 /** Creates a private regular file without replacing or following an existing path. */
 export function createRegularFileExclusive(path: string, flags: number, mode: number): number {
-	const fd = openSync(path, flags | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, mode);
+	const fd = openSync(path, constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW | flags, mode);
 	try {
 		const opened = fstatSync(fd);
 		const after = lstatSync(path);
@@ -154,7 +156,7 @@ function readJournalText(fd: number, size: number, maxBytes: number): string {
 	let length = 0;
 	while (length < buffer.length) {
 		const count = readSync(fd, buffer, length, buffer.length - length, length);
-		if (!count) {
+		if (count === 0) {
 			break;
 		}
 		length += count;
@@ -232,7 +234,7 @@ export function readDurableFramePrefix(path: string, maxBytes = 16 * 1024 * 1024
 		}
 		const text = readJournalText(fd, Number(stat.size), maxBytes);
 		const frames = parseFrameText(text);
-		const incompleteTail = !!text && !text.endsWith("\n");
+		const incompleteTail = Boolean(text) && !text.endsWith("\n");
 		const after = fstatSync(fd, { bigint: true });
 		const identity = statIdentity(stat);
 		if (identitiesMatch(identity, after)) {

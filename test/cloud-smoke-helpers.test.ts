@@ -1,4 +1,5 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { required } from "./helpers/required.js";
+import { spawn, ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -101,13 +102,13 @@ describe("cloud smoke helper contracts", () => {
 		expect(() =>
 			deleteThrowawayRepository(
 				{ fullName: "owner/repo", ownershipToken: "not-a-uuid", description: "nope" },
-				{ runCommand: () => "", spawnSync: () => ({ status: 0, stdout: "", stderr: "" }) as never },
+				{ runCommand: () => "", spawnSync: () => ({ status: 0, stdout: "", stderr: "" }) },
 			),
 		).toThrow(/ownership token|pi-cursor-cloud-smoke/);
 		expect(() =>
 			deleteThrowawayRepository(
 				{ fullName: "owner/pre-existing-repo", ownershipToken, description: ownedDescription },
-				{ runCommand: () => "", spawnSync: () => ({ status: 0, stdout: "", stderr: "" }) as never },
+				{ runCommand: () => "", spawnSync: () => ({ status: 0, stdout: "", stderr: "" }) },
 			),
 		).toThrow(/pi-cursor-cloud-smoke/);
 
@@ -121,7 +122,7 @@ describe("cloud smoke helper contracts", () => {
 					}
 					return "";
 				},
-				spawnSync: () => ({ status: 1, stdout: "HTTP/2 404", stderr: "" }) as never,
+				spawnSync: () => ({ status: 1, stdout: "HTTP/2 404", stderr: "" }),
 			}),
 		).toEqual({ deleted: true, httpStatus: 404 });
 		expect(deletedCommands.some((line) => line.includes("repo delete"))).toBe(true);
@@ -130,7 +131,7 @@ describe("cloud smoke helper contracts", () => {
 			{ status: 1, stdout: "HTTP/2 503", stderr: "service unavailable" },
 			{ status: 1, stdout: "HTTP/2 404", stderr: "not found" },
 		];
-		const retrySleep = vi.fn();
+		const retrySleep = vi.fn<(ms: number) => void>();
 		expect(
 			deleteThrowawayRepository(ownedRepo, {
 				runCommand: (name, args) => {
@@ -139,7 +140,7 @@ describe("cloud smoke helper contracts", () => {
 					}
 					return "";
 				},
-				spawnSync: () => transientProbes.shift() as never,
+				spawnSync: () => required(transientProbes.shift()),
 				sleep: retrySleep,
 			}),
 		).toEqual({ deleted: true, httpStatus: 404 });
@@ -154,7 +155,7 @@ describe("cloud smoke helper contracts", () => {
 						details: "Could not resolve host: api.github.com",
 					});
 				},
-				spawnSync: () => ({ status: 1, stdout: "", stderr: "Could not resolve host: api.github.com" }) as never,
+				spawnSync: () => ({ status: 1, stdout: "", stderr: "Could not resolve host: api.github.com" }),
 				verificationAttempts: 2,
 				verificationDelayMs: 0,
 				sleep: () => undefined,
@@ -174,7 +175,7 @@ describe("cloud smoke helper contracts", () => {
 						name === "gh" && args[1] === "view"
 							? JSON.stringify({ isPrivate: true, description: ownedDescription })
 							: "",
-					spawnSync: () => probe as never,
+					spawnSync: () => probe,
 					verificationAttempts: 1,
 					sleep: () => undefined,
 				}),
@@ -205,12 +206,11 @@ describe("cloud smoke helper contracts", () => {
 						}
 						throw new Error(`unexpected command ${name} ${args.join(" ")}`);
 					},
-					spawnSync: () =>
-						({
-							status: 0,
-							stdout: `HTTP/2.0 200 OK\n\n${JSON.stringify({ private: true, description: "someone else's repo" })}`,
-							stderr: "",
-						}) as never,
+					spawnSync: () => ({
+						status: 0,
+						stdout: `HTTP/2.0 200 OK\n\n${JSON.stringify({ private: true, description: "someone else's repo" })}`,
+						stderr: "",
+					}),
 				},
 			),
 		).toThrow(/without ownership marker|refusing cleanup/);
@@ -227,7 +227,7 @@ describe("cloud smoke helper contracts", () => {
 				stderr: "",
 			},
 		];
-		const ambiguousSleep = vi.fn();
+		const ambiguousSleep = vi.fn<(ms: number) => void>();
 		expect(() =>
 			createThrowawayRepository(
 				"/tmp/artifacts",
@@ -248,7 +248,7 @@ describe("cloud smoke helper contracts", () => {
 						}
 						throw new Error(`unexpected command ${name} ${args.join(" ")}`);
 					},
-					spawnSync: () => ambiguousProbes.shift() as never,
+					spawnSync: () => required(ambiguousProbes.shift()),
 					sleep: ambiguousSleep,
 				},
 			),
@@ -258,6 +258,7 @@ describe("cloud smoke helper contracts", () => {
 
 		// Successful create exposes the cleanup handle only after the create command establishes ownership.
 		const ordered: string[] = [];
+		const handlesAtCreate: unknown[] = [];
 		exposed = undefined;
 		const successRepo = createThrowawayRepository(
 			"/tmp/artifacts",
@@ -278,7 +279,7 @@ describe("cloud smoke helper contracts", () => {
 						return "owner";
 					}
 					if (name === "gh" && args[1] === "create") {
-						expect(exposed).toBeUndefined();
+						handlesAtCreate.push(exposed);
 						return "";
 					}
 					if (name === "gh" && args[1] === "view") {
@@ -303,6 +304,7 @@ describe("cloud smoke helper contracts", () => {
 				},
 			},
 		);
+		expect(handlesAtCreate).toEqual([undefined]);
 		expect(successRepo).toMatchObject({ fullName: ownedFullName, ownershipToken });
 		expect(exposed).toEqual(successRepo);
 		expect(ordered.indexOf("owned")).toBeGreaterThan(ordered.findIndex((line) => line.includes("repo create")));
@@ -623,7 +625,7 @@ describe("cloud smoke helper contracts", () => {
 				},
 				harvestAgentIds: () => [],
 				cleanupAgent: async (id) => ({ agentId: id, archived: true, deleted: true, listExcluded: true }),
-				cleanupRepository: async () => ({ deleted: true }) as never,
+				cleanupRepository: async () => ({ deleted: true }),
 				onRepositoryCleanupError: (_error, repository) => {
 					residualRepositories.push(repository.fullName);
 				},
@@ -715,7 +717,7 @@ describe("cloud smoke helper contracts", () => {
 					}
 					return "";
 				},
-				spawnSync: () => ({ status: 1, stdout: "HTTP/2 404", stderr: "" }) as never,
+				spawnSync: () => ({ status: 1, stdout: "HTTP/2 404", stderr: "" }),
 			};
 			const outcome = await coordinateCloudSmokeReleaseGate({
 				run: (state) => {
@@ -738,7 +740,12 @@ describe("cloud smoke helper contracts", () => {
 				},
 			}).then(
 				() => "passed",
-				(error: Error) => error.message,
+				(error: unknown) => {
+					if (!(error instanceof Error)) {
+						throw error;
+					}
+					return error.message;
+				},
 			);
 			return { outcome, commands, residualRepositories, writes };
 		};
@@ -775,10 +782,10 @@ describe("cloud smoke helper contracts", () => {
 			let stderr = "";
 			child.stdout.setEncoding("utf8");
 			child.stderr.setEncoding("utf8");
-			child.stdout.on("data", (chunk) => {
+			child.stdout.on("data", (chunk: string) => {
 				stdout += chunk;
 			});
-			child.stderr.on("data", (chunk) => {
+			child.stderr.on("data", (chunk: string) => {
 				stderr += chunk;
 			});
 			try {
@@ -828,18 +835,15 @@ describe("cloud smoke helper contracts", () => {
 		const shutdown = createCloudSmokeShutdownController(async () => {});
 		await shutdown.track(child);
 		let shutdownRoutes = 0;
-		let resolveTerminalError!: (error: Error) => void;
-		const terminalError = new Promise<Error>((resolveError) => {
-			resolveTerminalError = resolveError;
-		});
-		const terminalState = createCloudSmokeTerminalFailureState(resolveTerminalError);
+		const terminalError = Promise.withResolvers<Error>();
+		const terminalState = createCloudSmokeTerminalFailureState(terminalError.resolve);
 		installCloudSmokeChildErrorHandlers(
 			child,
 			shutdown,
 			() => {
 				shutdownRoutes++;
 			},
-			terminalState.record,
+			terminalState.record.bind(terminalState),
 		);
 		try {
 			await new Promise<void>((resolveReady, rejectReady) => {
@@ -850,14 +854,10 @@ describe("cloud smoke helper contracts", () => {
 				});
 			});
 			child.stdin.write(Buffer.alloc(1024 * 1024));
-			const error = await new Promise<Error>((resolveError, rejectError) => {
-				const timer = setTimeout(() => rejectError(new Error("stdin EPIPE was not routed")), 5_000);
-				void terminalError.then((failure) => {
-					clearTimeout(timer);
-					resolveError(failure);
-				});
-			});
-			expect((error as NodeJS.ErrnoException).code).toBe("EPIPE");
+			const timeout = Promise.withResolvers<never>();
+			const timer = setTimeout(() => timeout.reject(new Error("stdin EPIPE was not routed")), 5000);
+			const error = await Promise.race([terminalError.promise, timeout.promise]).finally(() => clearTimeout(timer));
+			expect(error).toMatchObject({ code: "EPIPE" });
 			expect(child.exitCode).toBeNull();
 			expect(child.signalCode).toBeNull();
 			expect(shutdownRoutes).toBe(0);
@@ -910,10 +910,15 @@ process.stdin.on("end", () => process.stdout.write(held.join("")));
 		const outcome = (request: Promise<unknown>) =>
 			request.then(
 				() => "resolved",
-				(error: Error) => error.message,
+				(error: unknown) => {
+					if (!(error instanceof Error)) {
+						throw error;
+					}
+					return error.message;
+				},
 			);
 		const shutdown = createCloudSmokeShutdownController((child) => terminateChild(child, { graceMs: 2_000 }));
-		const { startRpc } = createCloudSmokePiRunner({
+		const runner = createCloudSmokePiRunner({
 			root,
 			model: "cursor/test",
 			shutdown,
@@ -921,7 +926,7 @@ process.stdin.on("end", () => process.stdout.write(held.join("")));
 			buildWorkspace: (artifactDir) => artifactDir,
 		});
 		try {
-			const stopped = await startRpc({ artifactDir: join(root, "stop"), sessionId: "stop" });
+			const stopped = await runner.startRpc({ artifactDir: join(root, "stop"), sessionId: "stop" });
 			expect(await stopped.send("get_state")).toMatchObject({ type: "response", success: true });
 			const stoppedHold = outcome(stopped.send("hold"));
 			await stopped.stop();
@@ -929,7 +934,7 @@ process.stdin.on("end", () => process.stdout.write(held.join("")));
 			expect(await outcome(stopped.send("get_state"))).toBe("cloud smoke RPC stopped");
 			expect(() => stopped.throwIfFailed()).toThrow("cloud smoke RPC stopped");
 
-			const exiting = await startRpc({ artifactDir: join(root, "exit"), sessionId: "exit" });
+			const exiting = await runner.startRpc({ artifactDir: join(root, "exit"), sessionId: "exit" });
 			const exitingRequests = Promise.all([outcome(exiting.send("hold")), outcome(exiting.send("exit"))]);
 			expect(await exitingRequests).toEqual([
 				expect.stringMatching(/^cloud smoke RPC exited/),
@@ -938,12 +943,17 @@ process.stdin.on("end", () => process.stdout.write(held.join("")));
 			expect(() => exiting.throwIfFailed()).toThrow("cloud smoke RPC exited");
 			await exiting.stop();
 
-			const interrupted = await startRpc({ artifactDir: join(root, "shutdown"), sessionId: "shutdown" });
+			const interrupted = await runner.startRpc({ artifactDir: join(root, "shutdown"), sessionId: "shutdown" });
 			const pid = Number((await interrupted.send("get_state")).data?.pid);
 			// Termination closes stdin, so the held response arrives during shutdown and must not resolve.
 			const interruptedHold = interrupted.send("hold").then(
 				() => "resolved",
-				(error: Error) => ({ message: error.message, childRunning: isRunning(pid) }),
+				(error: unknown) => {
+					if (!(error instanceof Error)) {
+						throw error;
+					}
+					return { message: error.message, childRunning: isRunning(pid) };
+				},
 			);
 			const request = shutdown.request("SIGTERM");
 			expect(await interruptedHold).toEqual({ message: "cloud smoke interrupted by SIGTERM", childRunning: false });
@@ -958,19 +968,14 @@ process.stdin.on("end", () => process.stdout.write(held.join("")));
 
 	it("waits for detached child termination before signal-triggered resource cleanup", async () => {
 		const processLike = new EventEmitter();
-		const child = new EventEmitter();
-		let releaseTermination!: () => void;
-		const terminate = vi.fn(
-			() =>
-				new Promise<void>((resolveTermination) => {
-					releaseTermination = () => {
-						child.emit("close");
-						resolveTermination();
-					};
-				}),
-		);
+		const child = new ChildProcess();
+		const termination = Promise.withResolvers<undefined>();
+		const terminate = vi.fn<() => Promise<void>>(async () => {
+			await termination.promise;
+			child.emit("close");
+		});
 		const shutdown = createCloudSmokeShutdownController(terminate);
-		await shutdown.track(child as unknown as ChildProcess);
+		await shutdown.track(child);
 		const observedSignals: string[] = [];
 		const removeSignalHandlers = installCloudSmokeSignalHandlers(shutdown, processLike, (signalName) =>
 			observedSignals.push(signalName),
@@ -983,15 +988,17 @@ process.stdin.on("end", () => process.stdout.write(held.join("")));
 			throwIfInterrupted: () => shutdown.throwIfRequested(),
 			run: async (state) => {
 				state.repository = ownedRepo;
-				await new Promise((_, reject) =>
+				await new Promise<void>((resolveAbort) => {
 					shutdown.signal.addEventListener(
 						"abort",
 						() => {
-							void shutdown.wait().then(() => reject(shutdown.reason), reject);
+							resolveAbort();
 						},
 						{ once: true },
-					),
-				);
+					);
+				});
+				await shutdown.wait();
+				throw required(shutdown.reason);
 			},
 			harvestAgentIds: () => [agentId],
 			cleanupAgent: async (id) => {
@@ -1011,7 +1018,7 @@ process.stdin.on("end", () => process.stdout.write(held.join("")));
 
 		expect(cleanedAgents).toEqual([]);
 		expect(cleanedRepos).toEqual([]);
-		releaseTermination();
+		termination.resolve(undefined);
 		await expect(run).rejects.toThrow(/interrupted by SIGTERM/);
 		expect(terminate).toHaveBeenCalledWith(child);
 		expect(observedSignals).toEqual(["SIGTERM"]);
@@ -1021,59 +1028,54 @@ process.stdin.on("end", () => process.stdout.write(held.join("")));
 		removeSignalHandlers();
 		expect(processLike.listenerCount("SIGTERM")).toBe(0);
 
-		const failedChild = new EventEmitter();
-		const deferredChild = new EventEmitter();
-		let releaseDeferred!: () => void;
+		const failedChild = new ChildProcess();
+		const deferredChild = new ChildProcess();
+		const deferred = Promise.withResolvers<undefined>();
 		const failedShutdown = createCloudSmokeShutdownController((trackedChild) => {
 			if (trackedChild === failedChild) {
 				throw new Error("terminate failed");
 			}
-			return new Promise<void>((resolveTermination) => {
-				releaseDeferred = resolveTermination;
-			});
+			return deferred.promise;
 		});
-		await failedShutdown.track(failedChild as unknown as ChildProcess);
-		await failedShutdown.track(deferredChild as unknown as ChildProcess);
+		await failedShutdown.track(failedChild);
+		await failedShutdown.track(deferredChild);
 		const failedRequest = failedShutdown.request("SIGINT");
 		let failedRequestSettled = false;
 		void failedRequest.catch(() => {
 			failedRequestSettled = true;
 		});
-		await new Promise((resolveImmediate) => setImmediate(resolveImmediate));
+		await new Promise<void>((resolveImmediate) => {
+			setImmediate(resolveImmediate);
+		});
 		expect(failedRequestSettled).toBe(false);
-		releaseDeferred();
+		deferred.resolve(undefined);
 		await expect(failedRequest).rejects.toThrow(/child termination failed/);
 
-		const activeChild = new EventEmitter();
-		const lateChild = new EventEmitter();
-		let releaseActive!: () => void;
-		let releaseLate!: () => void;
-		const lateShutdown = createCloudSmokeShutdownController(
-			(trackedChild) =>
-				new Promise<void>((resolveTermination) => {
-					if (trackedChild === activeChild) {
-						releaseActive = resolveTermination;
-					} else {
-						releaseLate = resolveTermination;
-					}
-				}),
+		const activeChild = new ChildProcess();
+		const lateChild = new ChildProcess();
+		const active = Promise.withResolvers<undefined>();
+		const late = Promise.withResolvers<undefined>();
+		const lateShutdown = createCloudSmokeShutdownController((trackedChild) =>
+			trackedChild === activeChild ? active.promise : late.promise,
 		);
-		await lateShutdown.track(activeChild as unknown as ChildProcess);
+		await lateShutdown.track(activeChild);
 		const originalRequest = lateShutdown.request("SIGTERM");
 		const originalWait = lateShutdown.wait();
-		const rejectedLateTrack = lateShutdown.track(lateChild as unknown as ChildProcess);
+		const rejectedLateTrack = lateShutdown.track(lateChild);
 		let combinedSettled = false;
-		const combinedShutdown = awaitCloudSmokeShutdown(lateShutdown, rejectedLateTrack);
-		void combinedShutdown.then(() => {
+
+		const combinedShutdown = awaitCloudSmokeShutdown(lateShutdown, rejectedLateTrack).finally(() => {
 			combinedSettled = true;
 		});
 		await Promise.resolve();
-		releaseActive();
+		active.resolve(undefined);
 		await expect(originalRequest).resolves.toMatchObject({ signal: "SIGTERM" });
 		await expect(originalWait).resolves.toBeUndefined();
-		await new Promise((resolveImmediate) => setImmediate(resolveImmediate));
+		await new Promise<void>((resolveImmediate) => {
+			setImmediate(resolveImmediate);
+		});
 		expect(combinedSettled).toBe(false);
-		releaseLate();
+		late.resolve(undefined);
 		await expect(rejectedLateTrack).rejects.toThrow(/interrupted by SIGTERM/);
 		await expect(combinedShutdown).resolves.toMatchObject({ message: "cloud smoke interrupted by SIGTERM" });
 	});
@@ -1084,7 +1086,12 @@ process.stdin.on("end", () => process.stdout.write(held.join("")));
 		await expect(awaitCloudSmokeShutdown(idleShutdown)).resolves.toMatchObject({
 			message: "cloud smoke shutdown failed",
 		});
-		await expect(awaitCloudSmokeShutdown(idleShutdown, Promise.reject("tracking failed"))).resolves.toMatchObject({
+		await expect(
+			awaitCloudSmokeShutdown(
+				idleShutdown,
+				Promise.try(() => AbortSignal.abort("tracking failed").throwIfAborted()),
+			),
+		).resolves.toMatchObject({
 			message: "cloud smoke shutdown failed",
 			cause: "tracking failed",
 		});
@@ -1115,48 +1122,44 @@ process.stdin.on("end", () => process.stdout.write(held.join("")));
 		);
 		expect(closeResults).toEqual(["closed", "shutdown"]);
 
-		const exitedChild = new EventEmitter();
+		const exitedChild = new ChildProcess();
 		const timeoutShutdown = createCloudSmokeShutdownController(async () => {});
-		const exitedTracking = timeoutShutdown.track(exitedChild as unknown as ChildProcess);
+		const exitedTracking = timeoutShutdown.track(exitedChild);
 		await exitedTracking;
 		exitedChild.emit("close");
-		let releaseTimeoutTermination!: () => void;
-		const timeoutTermination = new Promise<void>((resolveTermination) => {
-			releaseTimeoutTermination = resolveTermination;
-		});
+		const timeoutTermination = Promise.withResolvers<undefined>();
 		await timeoutShutdown.request("SIGINT");
-		const timeoutOutcome = awaitCloudSmokeShutdown(timeoutShutdown, timeoutTermination);
+
 		let timeoutOutcomeSettled = false;
-		void timeoutOutcome.then(() => {
+		const timeoutOutcome = awaitCloudSmokeShutdown(timeoutShutdown, timeoutTermination.promise).finally(() => {
 			timeoutOutcomeSettled = true;
 		});
-		await new Promise((resolveImmediate) => setImmediate(resolveImmediate));
+		await new Promise<void>((resolveImmediate) => {
+			setImmediate(resolveImmediate);
+		});
 		expect(timeoutOutcomeSettled).toBe(false);
-		releaseTimeoutTermination();
+		timeoutTermination.resolve(undefined);
 		await expect(timeoutOutcome).resolves.toMatchObject({ message: "cloud smoke interrupted by SIGINT" });
 
-		const exitedRpcChild = new EventEmitter();
+		const exitedRpcChild = new ChildProcess();
 		const rpcShutdown = createCloudSmokeShutdownController(async () => {});
-		const rpcTracking = rpcShutdown.track(exitedRpcChild as unknown as ChildProcess);
+		const rpcTracking = rpcShutdown.track(exitedRpcChild);
 		await rpcTracking;
 		exitedRpcChild.emit("close");
 		await rpcShutdown.request("SIGTERM");
-		let releaseRpcTermination!: () => void;
-		const terminateExitedRpc = vi.fn(
-			() =>
-				new Promise<void>((resolveTermination) => {
-					releaseRpcTermination = resolveTermination;
-				}),
-		);
-		const stoppedRpc = stopCloudSmokeTrackedChild(rpcShutdown, rpcTracking, terminateExitedRpc);
+		const rpcTermination = Promise.withResolvers<undefined>();
+		const terminateExitedRpc = vi.fn<() => Promise<void>>(() => rpcTermination.promise);
+
 		let stoppedRpcSettled = false;
-		void stoppedRpc.then(() => {
+		const stoppedRpc = stopCloudSmokeTrackedChild(rpcShutdown, rpcTracking, terminateExitedRpc).finally(() => {
 			stoppedRpcSettled = true;
 		});
-		await new Promise((resolveImmediate) => setImmediate(resolveImmediate));
+		await new Promise<void>((resolveImmediate) => {
+			setImmediate(resolveImmediate);
+		});
 		expect(terminateExitedRpc).toHaveBeenCalledOnce();
 		expect(stoppedRpcSettled).toBe(false);
-		releaseRpcTermination();
+		rpcTermination.resolve(undefined);
 		await expect(stoppedRpc).resolves.toMatchObject({ message: "cloud smoke interrupted by SIGTERM" });
 
 		const rejectedTerminalFailures: Error[] = [];
@@ -1167,43 +1170,41 @@ process.stdin.on("end", () => process.stdout.write(held.join("")));
 		expect(rejectedTerminalFailures).toEqual([firstTerminalFailure, firstTerminalFailure]);
 		expect(() => terminalState.throwIfFailed()).toThrow(firstTerminalFailure);
 
-		const child = new EventEmitter();
-		let releaseTermination!: () => void;
-		const shutdown = createCloudSmokeShutdownController(
-			() =>
-				new Promise<void>((resolveTermination) => {
-					releaseTermination = resolveTermination;
-				}),
-		);
-		const tracking = shutdown.track(child as unknown as ChildProcess);
+		const child = new ChildProcess();
+		const termination = Promise.withResolvers<undefined>();
+		const shutdown = createCloudSmokeShutdownController(() => termination.promise);
+		const tracking = shutdown.track(child);
 		await tracking;
 		let normalError: Error | undefined;
 		let shutdownSettled = false;
-		const childFailure = new Promise<Error>((resolveFailure) => {
-			child.once("error", (error) =>
-				routeCloudSmokeChildError(
-					shutdown,
-					() => {
-						void awaitCloudSmokeShutdown(shutdown, tracking).then(resolveFailure);
-					},
-					(failure) => {
-						normalError = failure;
-						resolveFailure(failure);
-					},
-					error,
-				),
-			);
-		});
-		void childFailure.then(() => {
-			shutdownSettled = true;
-		});
+		const route = Promise.withResolvers<Error | undefined>();
+		child.once("error", (error: Error) =>
+			routeCloudSmokeChildError(
+				shutdown,
+				() => {
+					route.resolve(undefined);
+				},
+				(failure) => {
+					normalError = failure;
+					route.resolve(failure);
+				},
+				error,
+			),
+		);
+		const childFailure = route.promise
+			.then((failure) => failure ?? awaitCloudSmokeShutdown(shutdown, tracking))
+			.finally(() => {
+				shutdownSettled = true;
+			});
 		const request = shutdown.request("SIGINT");
 		await Promise.resolve();
 		child.emit("error", new Error("kill failed before close"));
-		await new Promise((resolveImmediate) => setImmediate(resolveImmediate));
+		await new Promise<void>((resolveImmediate) => {
+			setImmediate(resolveImmediate);
+		});
 		expect(normalError).toBeUndefined();
 		expect(shutdownSettled).toBe(false);
-		releaseTermination();
+		termination.resolve(undefined);
 		await expect(request).resolves.toMatchObject({ signal: "SIGINT" });
 		await expect(childFailure).resolves.toMatchObject({ message: "cloud smoke interrupted by SIGINT" });
 	});

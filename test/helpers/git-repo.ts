@@ -33,7 +33,10 @@ export function initTrackedGitRepo(cwd: string, remoteUrl = "https://github.com/
 // The swap is describe-scoped and shared by every case: cases that need hostile Git
 // config must point HOME/XDG at their own temp dir, never write to the shared ones.
 // Each case still gets independent Git metadata copied from one tracked template.
-export function useTrackedGitRepoFixture() {
+export function useTrackedGitRepoFixture(): {
+	readonly root: string;
+	initTrackedRepo: (cwd: string, remoteUrl?: string) => void;
+} {
 	const defaultRemote = "https://github.com/example/repo.git";
 	let template: string;
 	let root: string;
@@ -78,7 +81,7 @@ export function useTrackedGitRepoFixture() {
 	});
 
 	return {
-		get root() {
+		get root(): string {
 			return root;
 		},
 		initTrackedRepo(cwd: string, remoteUrl = defaultRemote): void {

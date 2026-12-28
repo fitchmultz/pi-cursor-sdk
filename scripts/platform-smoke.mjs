@@ -1,8 +1,5 @@
 #!/usr/bin/env node
 
-import { createRequire } from "node:module";
-import { resolve, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
 
 import {
@@ -13,20 +10,10 @@ import {
 } from "./platform-smoke/artifacts.mjs";
 
 // ── helpers ────────────────────────────────────────────────────────────────
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-const repoRoot = resolve(__dirname, "..");
-
-const require = createRequire(import.meta.url);
-let config;
-try {
-	config = require(resolve(repoRoot, "platform-smoke.config.mjs"));
-	if (config.default) {
-		config = config.default;
-	}
-} catch (err) {
-	config = null;
-}
+/** @import {SmokeConfig} from "./platform-smoke/crabbox-runner.mjs" */
+/** @import {RunResult, TargetResult} from "./platform-smoke/artifacts.mjs" */
+/** @typedef {{target:string|null,suite:string|null,command:string|null}} CliArgs */
+const config = await import("../platform-smoke.config.mjs").then((module) => module.default).catch(() => null);
 
 function printHelp() {
 	const targetList = (config?.requiredTargets ?? ["macos", "ubuntu"]).join(",");
@@ -56,22 +43,50 @@ Environment:
   PLATFORM_SMOKE_CRABBOX         Path to Crabbox binary
   CURSOR_API_KEY                 Cursor auth key (required for live suites)
   PLATFORM_SMOKE_MAC_HOST         macOS SSH host (default: localhost)
-  PLATFORM_SMOKE_MAC_USER         macOS SSH user (default: \$USER)
+  PLATFORM_SMOKE_MAC_USER         macOS SSH user (default: $USER)
   PLATFORM_SMOKE_MAC_WORK_ROOT    macOS work root
   PLATFORM_SMOKE_UBUNTU_IMAGE     Ubuntu container image
 `);
 }
 
+/**
+ * @param {CliArgs} args
+ * @param {string[]} argv
+ * @param {number} i
+ * @param {"--suite"|"--target"} arg
+ */
+function readOption(args, argv, i, arg) {
+	const key = arg === "--suite" ? "suite" : "target";
+	if (args[key] !== null) {
+		throw new Error(`duplicate ${arg}`);
+	}
+	const value = argv[i + 1];
+	if (value === undefined || value.trim() === "" || value.startsWith("-") || value === "doctor" || value === "run") {
+		throw new Error(`${arg} requires a value`);
+	}
+	args[key] = value;
+}
+/** @param {CliArgs} args */
+function validateCommand(args) {
+	if (args.command === "doctor" && (args.target !== null || args.suite !== null)) {
+		throw new Error("doctor does not accept --target or --suite");
+	}
+	if (args.command === null && (args.target !== null || args.suite !== null)) {
+		throw new Error("--target and --suite require the run command");
+	}
+}
+/** @param {string[]} argv */
 function parseArgs(argv) {
+	/** @type {CliArgs} */
 	const args = { target: null, suite: null, command: null };
 	let i = 2;
 	while (i < argv.length) {
-		const arg = argv[i];
+		const arg = argv[i] ?? "";
 		if (arg === "--help" || arg === "-h") {
 			return { ...args, command: "help" };
 		}
 		if (arg === "doctor" || arg === "run") {
-			if (args.command) {
+			if (args.command !== null) {
 				throw new Error(`${args.command === arg ? "duplicate" : "conflicting"} command token: ${arg}`);
 			}
 			args.command = arg;
@@ -79,41 +94,32 @@ function parseArgs(argv) {
 			continue;
 		}
 		if (arg === "--target" || arg === "--suite") {
-			const key = arg.slice(2);
-			if (args[key] !== null) {
-				throw new Error(`duplicate ${arg}`);
-			}
-			const value = argv[i + 1];
-			if (!value?.trim() || value.startsWith("-") || value === "doctor" || value === "run") {
-				throw new Error(`${arg} requires a value`);
-			}
-			args[key] = value;
+			readOption(args, argv, i, arg);
 			i += 2;
 			continue;
 		}
 		throw new Error(`${arg.startsWith("-") ? "unknown option" : "unknown positional argument"}: ${arg}`);
 	}
-	if (args.command === "doctor" && (args.target !== null || args.suite !== null)) {
-		throw new Error("doctor does not accept --target or --suite");
-	}
-	if (!args.command && (args.target !== null || args.suite !== null)) {
-		throw new Error("--target and --suite require the run command");
-	}
+	validateCommand(args);
 	return args;
 }
 
+/**
+ * @param {string[]} targets
+ * @param {string[]} suites
+ */
 function validateSelections(targets, suites) {
-	if (targets.length === 0 || targets.some((target) => !target)) {
+	if (targets.length === 0 || targets.some((target) => target.length === 0)) {
 		throw new Error("--target requires nonempty target names");
 	}
 	if (new Set(targets).size !== targets.length) {
 		throw new Error("--target contains duplicate target names");
 	}
-	if (suites.length === 0 || suites.some((suite) => !suite)) {
+	if (suites.length === 0 || suites.some((suite) => suite.length === 0)) {
 		throw new Error("--suite requires a suite name");
 	}
-	const allowedTargets = new Set(config.requiredTargets ?? []);
-	const allowedSuites = new Set(config.requiredSuites ?? []);
+	const allowedTargets = new Set(config?.requiredTargets ?? []);
+	const allowedSuites = new Set(config?.requiredSuites ?? []);
 	const badTargets = targets.filter((target) => !allowedTargets.has(target));
 	const badSuites = suites.filter((suite) => !allowedSuites.has(suite));
 	if (badTargets.length > 0) {
@@ -124,21 +130,28 @@ function validateSelections(targets, suites) {
 	}
 }
 
+/** @param {TargetResult} result */
 function failedSuiteResults(result) {
-	if (!result) {
-		return [];
-	}
 	if (Array.isArray(result.results)) {
-		return result.results.filter((suiteResult) => suiteResult?.ok !== true);
+		return result.results.filter((suiteResult) => !suiteResult.ok);
 	}
-	return result.ok === true ? [] : [result];
+	return result.ok ? [] : [result];
 }
 
+/**
+ * @param {string} label
+ * @param {string|undefined} path
+ */
 function formatExistingPath(label, path) {
-	return path && existsSync(path) ? `  ${label}: ${path}` : undefined;
+	return path !== undefined && path.length > 0 && existsSync(path) ? `  ${label}: ${path}` : undefined;
 }
 
+/**
+ * @param {RunResult[]} results
+ * @param {string} artifactRoot
+ */
 function printFailureEvidence(results, artifactRoot) {
+	/** @type {Array<{targetName:string} & (NonNullable<ReturnType<typeof platformSmokeSuiteEvidence>> | {suite:string,error:string})>} */
 	const failed = [];
 	for (const { targetName, result } of results) {
 		let targetEvidenceCount = 0;
@@ -149,7 +162,7 @@ function printFailureEvidence(results, artifactRoot) {
 				failed.push({ targetName, ...evidence });
 			}
 		}
-		if (targetEvidenceCount === 0 && result?.ok !== true && result?.error) {
+		if (targetEvidenceCount === 0 && !result.ok && result.error !== undefined && result.error.length > 0) {
 			failed.push({ targetName, suite: "target", error: result.error });
 		}
 	}
@@ -158,11 +171,12 @@ function printFailureEvidence(results, artifactRoot) {
 	}
 	console.log("\nFailed suite artifacts:");
 	for (const item of failed) {
-		const paths = item.paths ?? {};
-		console.log(`- Suite: ${item.targetName}/${item.suite}`);
-		if (item.error) {
+		console.log(`- Suite: ${item.targetName}/${item.suite ?? "undefined"}`);
+		if ("error" in item) {
 			console.log(`  Target error: ${item.error}`);
+			continue;
 		}
+		const paths = item.paths;
 		const lines = [
 			formatExistingPath("Artifact dir", item.artifactDir),
 			formatExistingPath("Assertions", paths.assertions),
@@ -182,53 +196,65 @@ function printFailureEvidence(results, artifactRoot) {
 }
 
 // ── commands ───────────────────────────────────────────────────────────────
-async function runDoctor() {
+/** @param {SmokeConfig} selectedConfig */
+async function runDoctor(selectedConfig) {
 	try {
-		const { runDoctor } = await import("./platform-smoke/doctor.mjs");
-		await runDoctor(config);
+		const { runDoctor: check } = await import("./platform-smoke/doctor.mjs");
+		await check(selectedConfig);
 	} catch (err) {
-		if (err.code === "ERR_MODULE_NOT_FOUND") {
+		if (err instanceof Error && "code" in err && err.code === "ERR_MODULE_NOT_FOUND") {
 			console.error("doctor module not found. Is scripts/platform-smoke/doctor.mjs present?");
 		} else {
-			console.error("doctor failed:", err.message);
+			console.error("doctor failed:", err instanceof Error ? err.message : String(err));
 		}
 		process.exit(1);
 	}
 }
 
-async function runSuite(targetName, suiteName) {
+/**
+ * @param {SmokeConfig} selectedConfig
+ * @param {string} targetName
+ * @param {string} suiteName
+ */
+async function runSuite(selectedConfig, targetName, suiteName) {
 	try {
 		const { runTargetSuite } = await import("./platform-smoke/targets.mjs");
-		const result = await runTargetSuite(config, targetName, suiteName);
+		const result = await runTargetSuite(selectedConfig, targetName, suiteName);
 		return result;
 	} catch (err) {
-		const message = redactSecrets(err.message);
+		const message = redactSecrets(err instanceof Error ? err.message : String(err));
 		console.error(`suite ${suiteName} on ${targetName} exception:`, message);
 		return { ok: false, error: message };
 	}
 }
 
-async function runTarget(targetName, suites) {
+/**
+ * @param {SmokeConfig} selectedConfig
+ * @param {string} targetName
+ * @param {string[]} suites
+ */
+async function runTarget(selectedConfig, targetName, suites) {
 	try {
 		const { runTargetSuites } = await import("./platform-smoke/targets.mjs");
-		return await runTargetSuites(config, targetName, suites);
+		return await runTargetSuites(selectedConfig, targetName, suites);
 	} catch (err) {
-		const message = redactSecrets(err.message);
+		const message = redactSecrets(err instanceof Error ? err.message : String(err));
 		console.error(`target ${targetName} exception:`, message);
 		return { ok: false, error: message };
 	}
 }
 
 async function main() {
+	/** @type {CliArgs} */
 	let args;
 	try {
 		args = parseArgs(process.argv);
 	} catch (err) {
-		console.error(`usage error: ${err.message}`);
+		console.error(`usage error: ${err instanceof Error ? err.message : String(err)}`);
 		process.exit(2);
 	}
 
-	if (!args.command || args.command === "help") {
+	if (args.command === null || args.command === "help") {
 		printHelp();
 		process.exit(args.command === "help" ? 0 : 1);
 	}
@@ -239,74 +265,84 @@ async function main() {
 	}
 
 	if (args.command === "doctor") {
-		await runDoctor();
+		await runDoctor(config);
 		return;
 	}
 
 	if (args.command === "run") {
-		const targets = args.target ? args.target.split(",").map((s) => s.trim()) : config.requiredTargets;
-
-		const suites = args.suite ? [args.suite] : config.requiredSuites;
-
-		try {
-			validateSelections(targets, suites);
-		} catch (err) {
-			console.error(`usage error: ${err.message}`);
-			process.exit(2);
-		}
-
-		const pruneResult = prunePlatformSmokeArtifacts(config.artifactRoot, config.artifactRetention);
-		if (pruneResult.removed.length > 0) {
-			console.log(`Pruned ${pruneResult.removed.length} old platform smoke artifact run(s) from ${pruneResult.root}`);
-		}
-
-		const shutdown = new AbortController();
-		const interrupt = (signal) => {
-			if (shutdown.signal.aborted) {
-				return;
-			}
-			process.exitCode = signal === "SIGINT" ? 130 : 143;
-			shutdown.abort();
-		};
-		process.on("SIGINT", interrupt);
-		process.on("SIGTERM", interrupt);
-		config = { ...config, signal: shutdown.signal };
-		const startedAt = new Date().toISOString();
-		const results = [];
-		for (const targetName of targets) {
-			console.log(`\n=== Target: ${targetName} ===`);
-			const result = args.suite ? await runSuite(targetName, suites[0]) : await runTarget(targetName, suites);
-			// The target has finished its owned stop, including when the run was interrupted.
-			if (shutdown.signal.aborted) {
-				return;
-			}
-			results.push({ targetName, result });
-		}
-		const finishedAt = new Date().toISOString();
-		const latest = writeLatestPlatformSmokeIndex(config, results, {
-			startedAt,
-			finishedAt,
-			command: {
-				cwd: process.cwd(),
-				targets,
-				suites,
-			},
-		});
-		console.log(`\nArtifact index: ${latest.path}`);
-		const anyFailed = results.some(({ result }) => !result.ok);
-		if (anyFailed) {
-			printFailureEvidence(results, config.artifactRoot);
-			console.log("\nOne or more suites failed.");
-			process.exit(1);
-		}
+		await runSelected(args, config);
 		return;
 	}
-
 	console.error(`Unknown command: ${args.command}`);
 	process.exit(1);
 }
+/**
+ * @param {CliArgs} args
+ * @param {typeof import("../platform-smoke.config.mjs").default} baseConfig
+ */
+async function runSelected(args, baseConfig) {
+	const targets = args.target !== null ? args.target.split(",").map((s) => s.trim()) : baseConfig.requiredTargets;
 
-main().catch((err) => {
+	const suites = args.suite !== null ? [args.suite] : baseConfig.requiredSuites;
+
+	try {
+		validateSelections(targets, suites);
+	} catch (err) {
+		console.error(`usage error: ${err instanceof Error ? err.message : String(err)}`);
+		process.exit(2);
+	}
+
+	const pruneResult = prunePlatformSmokeArtifacts(baseConfig.artifactRoot, baseConfig.artifactRetention);
+	if (pruneResult.removed.length > 0) {
+		console.log(`Pruned ${pruneResult.removed.length} old platform smoke artifact run(s) from ${pruneResult.root}`);
+	}
+
+	const shutdown = new AbortController();
+	const interrupt = (/** @type {NodeJS.Signals} */ signal) => {
+		if (shutdown.signal.aborted) {
+			return;
+		}
+		process.exitCode = signal === "SIGINT" ? 130 : 143;
+		shutdown.abort();
+	};
+	process.on("SIGINT", interrupt);
+	process.on("SIGTERM", interrupt);
+	const runConfig = { ...baseConfig, signal: shutdown.signal };
+	const startedAt = new Date().toISOString();
+	/** @type {RunResult[]} */
+	const results = [];
+	for (const targetName of targets) {
+		console.log(`\n=== Target: ${targetName} ===`);
+		const result =
+			args.suite !== null
+				? await runSuite(runConfig, targetName, args.suite)
+				: await runTarget(runConfig, targetName, suites);
+		// The target has finished its owned stop, including when the run was interrupted.
+		if (shutdown.signal.aborted) {
+			return;
+		}
+		results.push({ targetName, result });
+	}
+	const finishedAt = new Date().toISOString();
+	const latest = writeLatestPlatformSmokeIndex(runConfig, results, {
+		startedAt,
+		finishedAt,
+		command: {
+			cwd: process.cwd(),
+			targets,
+			suites,
+		},
+	});
+	console.log(`\nArtifact index: ${latest.path}`);
+	const anyFailed = results.some(({ result }) => !result.ok);
+	if (anyFailed) {
+		printFailureEvidence(results, runConfig.artifactRoot);
+		console.log("\nOne or more suites failed.");
+		process.exit(1);
+	}
+}
+
+main().catch((/** @type {unknown} */ err) => {
 	console.error(err);
 	process.exit(1);
 });

@@ -34,20 +34,20 @@ export function renderCursorUsageView(view: CursorUsageView): string {
 		`Other-branch journal records: ${view.otherBranchRecords.length}; unclaimed records: ${view.unclaimedRecords.length}; inherited records with unknown claim ownership: ${view.inheritedUnclaimedRecords.length}; inherited journal gaps: ${view.lineageGaps.length}; incomplete trailing frames: ${view.incompleteJournals.length}. Export retains these facts without billing them to this branch.`,
 		...view.lineageGaps,
 		...view.agents.slice(0, 32).map((agent) => {
-			const missing =
-				agent.billingStatus === "ambiguous-shared-lineage"
-					? "ambiguous"
-					: agent.billingStatus === "unavailable"
-						? "unavailable"
-						: agent.billingStatus === "pending"
-							? "pending"
-							: "unknown";
-			const remainder =
-				agent.billingStatus === "ambiguous-shared-lineage"
-					? "ambiguous"
-					: agent.observationsByOrigin.some((observation) => observation.incompleteHistory)
-						? "unknown (incomplete run history)"
-						: (agent.aggregateOnly?.totalTokens ?? missing);
+			let missing = "unknown";
+			if (agent.billingStatus === "ambiguous-shared-lineage") {
+				missing = "ambiguous";
+			} else if (agent.billingStatus === "unavailable") {
+				missing = "unavailable";
+			} else if (agent.billingStatus === "pending") {
+				missing = "pending";
+			}
+			let remainder: number | string = agent.aggregateOnly?.totalTokens ?? missing;
+			if (agent.billingStatus === "ambiguous-shared-lineage") {
+				remainder = "ambiguous";
+			} else if (agent.observationsByOrigin.some((observation) => observation.incompleteHistory)) {
+				remainder = "unknown (incomplete run history)";
+			}
 			return [
 				`${agent.agentId}: ${agent.billingStatus}${agent.unknownHistory ? "; unknown historical baseline" : ""}`,
 				agent.sharedAcrossBranches
@@ -90,7 +90,7 @@ export function registerCursorUsageCommand(pi: Pick<ExtensionAPI, "appendEntry" 
 					show(HELP);
 					return;
 				}
-				if (argument && argument !== "refresh" && !argument.startsWith("export ")) {
+				if (argument.length > 0 && argument !== "refresh" && !argument.startsWith("export ")) {
 					show(HELP, true);
 					return;
 				}

@@ -45,7 +45,7 @@ export function buildDeleteReplaySummaryArgs({
 	options,
 }: CursorReplayActivityBuildContext): CursorReplayPathSummaryArgs {
 	const displayPath = typeof args.path === "string" ? formatDisplayPath(args.path, options.cwd) : undefined;
-	return displayPath ? { path: displayPath } : {};
+	return displayPath !== undefined && displayPath.length > 0 ? { path: displayPath } : {};
 }
 
 export function buildDeleteReplayDetailFields({ args, result, options }: CursorReplayActivityBuildContext): {
@@ -91,10 +91,27 @@ export function buildCreatePlanReplaySummaryArgs({
 	result,
 }: CursorReplayActivityBuildContext): CursorReplayPlanSummaryArgs {
 	const plan = getString(args, "plan") ?? getString(asRecord(result.value) ?? {}, "plan");
-	const planTitle = plan ? firstNonEmptyLine(plan) : undefined;
+	const planTitle = plan !== undefined && plan.length > 0 ? firstNonEmptyLine(plan) : undefined;
 	return {
 		...buildTodoReplaySummaryArgs(args, result),
-		...(planTitle ? { planTitle: truncateArg(planTitle) } : {}),
+		...(planTitle !== undefined && planTitle.length > 0 ? { planTitle: truncateArg(planTitle) } : {}),
+	};
+}
+
+function buildTaskReplayMetadataFields(
+	metadata: ReturnType<typeof readCursorTaskMetadata>,
+	displayAgentId: string | undefined,
+): Partial<CursorReplayTaskSummaryArgs> {
+	return {
+		...(metadata.subagentName !== undefined && metadata.subagentName.length > 0
+			? { subagentName: truncateArg(metadata.subagentName) }
+			: {}),
+		...(metadata.subagentKind !== undefined && metadata.subagentKind.length > 0
+			? { subagentKind: truncateArg(formatCursorTaskKind(metadata.subagentKind) ?? metadata.subagentKind) }
+			: {}),
+		...(metadata.model !== undefined && metadata.model.length > 0 ? { model: truncateArg(metadata.model) } : {}),
+		...(displayAgentId !== undefined && displayAgentId.length > 0 ? { agentId: truncateArg(displayAgentId) } : {}),
+		...(metadata.isBackground === true ? { isBackground: true } : {}),
 	};
 }
 
@@ -107,17 +124,12 @@ export function buildTaskReplaySummaryArgs({
 	const preview = firstNonEmptyLine(collectTaskText(result, options));
 	const metadata = readCursorTaskMetadata(args, result.value);
 	const displayAgentId = formatCursorTaskAgentId(metadata.agentId);
-	const includeMetadata = getCursorTaskPresentationMode() === "subagent-meta";
 	return {
 		description: truncateArg(description),
-		...(preview ? { preview: truncateArg(preview) } : {}),
-		...(includeMetadata && metadata.subagentName ? { subagentName: truncateArg(metadata.subagentName) } : {}),
-		...(includeMetadata && metadata.subagentKind
-			? { subagentKind: truncateArg(formatCursorTaskKind(metadata.subagentKind) ?? metadata.subagentKind) }
+		...(preview !== undefined && preview.length > 0 ? { preview: truncateArg(preview) } : {}),
+		...(getCursorTaskPresentationMode() === "subagent-meta"
+			? buildTaskReplayMetadataFields(metadata, displayAgentId)
 			: {}),
-		...(includeMetadata && metadata.model ? { model: truncateArg(metadata.model) } : {}),
-		...(includeMetadata && displayAgentId ? { agentId: truncateArg(displayAgentId) } : {}),
-		...(includeMetadata && metadata.isBackground === true ? { isBackground: true } : {}),
 	};
 }
 
@@ -130,7 +142,7 @@ export function buildGenerateImageReplaySummaryArgs({
 	const imageDisplayPath = getGenerateImageDisplayPath(args, result, options);
 	return {
 		prompt: truncateArg(prompt),
-		...(imageDisplayPath ? { path: imageDisplayPath } : {}),
+		...(imageDisplayPath !== undefined && imageDisplayPath.length > 0 ? { path: imageDisplayPath } : {}),
 	};
 }
 
@@ -142,7 +154,7 @@ export function buildMcpReplaySummaryArgs({
 	const preview = readMcpDisplayResult(result).preview;
 	return {
 		toolName: truncateArg(toolName),
-		...(preview ? { preview } : {}),
+		...(preview !== undefined && preview.length > 0 ? { preview } : {}),
 	};
 }
 
@@ -169,8 +181,8 @@ export function buildRecordScreenReplaySummaryArgs({
 	const path = getString(value, "path");
 	const recordingDurationMs = getNumber(value, "recordingDurationMs");
 	return {
-		...(mode ? { mode } : {}),
-		...(path ? { path: formatDisplayPath(path, options.cwd) } : {}),
+		...(mode !== undefined && mode.length > 0 ? { mode } : {}),
+		...(path !== undefined && path.length > 0 ? { path: formatDisplayPath(path, options.cwd) } : {}),
 		...(recordingDurationMs !== undefined ? { recordingDurationMs } : {}),
 	};
 }
@@ -179,14 +191,14 @@ export function buildWebSearchReplaySummaryArgs({
 	args,
 }: CursorReplayActivityBuildContext): CursorReplayWebSearchSummaryArgs {
 	const query = extractWebSearchQuery(args);
-	return query ? { query: truncateArg(query) } : {};
+	return query !== undefined && query.length > 0 ? { query: truncateArg(query) } : {};
 }
 
 export function buildWebFetchReplaySummaryArgs({
 	args,
 }: CursorReplayActivityBuildContext): CursorReplayWebFetchSummaryArgs {
 	const url = extractWebFetchTarget(args);
-	return url ? { url: truncateArg(url) } : {};
+	return url !== undefined && url.length > 0 ? { url: truncateArg(url) } : {};
 }
 
 export function buildGenerateImageReplayDetailFields(

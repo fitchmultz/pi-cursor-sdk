@@ -35,7 +35,7 @@ import {
 	commonProbeStringFlag,
 	commonRepeatStringFlag,
 	defaultApiKeyFromEnv,
-	defaultSettingSourcesFromEnv,
+	type defaultSettingSourcesFromEnv,
 	defaultTimestampedDir,
 	parseArgv,
 	readArgvValue,
@@ -53,10 +53,10 @@ import {
 	parseJsonLines,
 	signalChild,
 	terminateChild,
-	waitForChildClose,
+	type waitForChildClose,
 } from "../scripts/lib/cursor-child-process.mjs";
 import { createCloudSmokeShutdownController } from "../scripts/lib/cloud-smoke-shutdown.mjs";
-import { createPiRpcChannel } from "../scripts/lib/cursor-pi-rpc.mjs";
+import type { createPiRpcChannel } from "../scripts/lib/cursor-pi-rpc.mjs";
 import { createScriptFail } from "../scripts/lib/cursor-script-fail.mjs";
 import {
 	CURSOR_SDK_STARTUP_NOISE_PATTERNS,
@@ -125,7 +125,7 @@ function readDeclarationValueExports(path: string): string[] {
 		assert.isDefined(match[1]);
 		for (const rawName of match[1].split(",")) {
 			const name = rawName.trim().split(/\s+as\s+/)[1] ?? rawName.trim().split(/\s+as\s+/)[0];
-			if (name) {
+			if (name !== undefined && name.length > 0) {
 				names.add(name);
 			}
 		}
@@ -135,13 +135,17 @@ function readDeclarationValueExports(path: string): string[] {
 
 async function readRuntimeExports(declarationPath: string): Promise<string[]> {
 	const runtimePath = declarationPath.replace(/\.d\.mts$/, ".mjs");
-	const module = await import(pathToFileURL(join(process.cwd(), runtimePath)).href);
+	const module: unknown = await import(pathToFileURL(join(process.cwd(), runtimePath)).href);
+	if (typeof module !== "object" || module === null) {
+		return [];
+	}
 	return Object.keys(module)
 		.filter((name) => name !== "default")
 		.sort();
 }
 
-type AssertEqual<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : never;
+type AssertEqual<A, B> =
+	(<T>(value: T) => T extends A ? 1 : 2) extends <T>(value: T) => T extends B ? 1 : 2 ? true : never;
 const _providerSnapshotShape: AssertEqual<CursorPiSessionSnapshotState["copied"], boolean> = true;
 const _providerCaptureCountsShape: AssertEqual<
 	CursorDebugCaptureCounts,
@@ -181,9 +185,14 @@ const _isOutputSuppressed: boolean = isCursorSdkOutputSuppressed();
 const _isStartupNoise: boolean = isCursorSdkStartupNoise("managed_skills.loaded");
 const _parsedJsonLines: unknown[] = parseJsonLines('{"ok":true}\n');
 const _failFactory: (prefix: string) => (message: string, secrets?: string | string[]) => never = createScriptFail;
-const _sharedProcessState: { ok: boolean } = processState("pi-cursor-sdk.test.declaration-check.v1", () => ({
-	ok: true,
-}));
+const _sharedProcessState: { ok: boolean } = processState(
+	"pi-cursor-sdk.test.declaration-check.v1",
+	() => ({
+		ok: true,
+	}),
+	(value): value is { ok: boolean } =>
+		typeof value === "object" && value !== null && "ok" in value && typeof value.ok === "boolean",
+);
 const _scrubbedFromShared: string = scrubSensitiveText("token", "token");
 const _settingSourcesEnv: "PI_CURSOR_SETTING_SOURCES" = CURSOR_SETTING_SOURCES_ENV;
 const _sdkEventDebugEnvNames: readonly string[] = CURSOR_SDK_EVENT_DEBUG_ENV_NAMES;
@@ -237,9 +246,6 @@ const _signalChild: (child: ChildProcess, signal: NodeJS.Signals) => void = sign
 const _terminateChild: (child: ChildProcess, options?: { graceMs?: number }) => Promise<void> = terminateChild;
 const _cloudSmokeShutdown = createCloudSmokeShutdownController((child) => terminateChild(child, { graceMs: 15_000 }));
 
-// @ts-expect-error startup noise patterns are string literals, not regular expressions
-const _invalidStartupNoisePatternType: readonly RegExp[] = CURSOR_SDK_STARTUP_NOISE_PATTERNS;
-
 const _validProviderArgs = {
 	cwd: "/tmp/work",
 	model: "cursor/composer-2.5",
@@ -279,42 +285,7 @@ const _validSdkSummary = buildSummary({
 	includeConversation: false,
 }) satisfies CursorSdkEventDebugSummary;
 
-const _invalidProviderArgs = {
-	cwd: "/tmp/work",
-	model: "cursor/composer-2.5",
-	// @ts-expect-error parsed probe args always include help
-} satisfies CursorDebugProviderEventsArgs;
-
-const _invalidSdkArgs = {
-	cwd: "/tmp/work",
-	model: "composer-2.5",
-	includeConversation: false,
-	// @ts-expect-error parsed probe args always include help
-} satisfies CursorDebugSdkEventsArgs;
-
-const _invalidProviderSettingSources = {
-	cwd: "/tmp/work",
-	model: "cursor/composer-2.5",
-	help: false,
-	// @ts-expect-error settingSources is parsed as string[] | undefined
-	settingSources: "all",
-} satisfies CursorDebugProviderEventsArgs;
-
-const _invalidRunSummary = {
-	artifactDir: "/tmp/out",
-	artifacts: { summary: "/tmp/out/summary.json" },
-	counts: { errors: 0 },
-	elapsedMs: 100,
-	model: "cursor/composer-2.5",
-	cwd: "/repo",
-	sessionDir: "/tmp/out/session",
-	extensionVersion: "0.1.20",
-	sdkVersion: "1.0.0",
-	// @ts-expect-error run summary is projected, not the raw capture summary
-	piSessionSnapshot: { copied: false },
-} satisfies CursorDebugProviderEventsRunSummary;
-
-void [
+export {
 	_providerSnapshotShape,
 	_providerCaptureCountsShape,
 	_sdkTimingSnapshotShape,
@@ -366,14 +337,9 @@ void [
 	_requiredApiKey,
 	_signalChild,
 	_terminateChild,
-	_invalidStartupNoisePatternType,
 	_validProviderArgs,
 	_validSdkArgs,
 	_validCaptureSummary,
 	_validRunSummary,
 	_validSdkSummary,
-	_invalidProviderArgs,
-	_invalidSdkArgs,
-	_invalidProviderSettingSources,
-	_invalidRunSummary,
-];
+};

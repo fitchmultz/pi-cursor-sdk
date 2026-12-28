@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { Agent, createAgentPlatform, type LocalAgentStore } from "@cursor/sdk";
+import { Agent, createAgentPlatform } from "@cursor/sdk";
 import { SqliteLocalAgentStore } from "@cursor/sdk/sqlite";
+import { makeLocalAgentStore } from "./helpers/cursor-session-store.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	buildCursorSessionStateRoot,
@@ -61,7 +62,7 @@ describe("cursor session store identity", () => {
 			getDefaultStateRoot: () => join(home, "workspace"),
 			openSqliteStore: async ({ stateRoot }) => {
 				mkdirSync(stateRoot, { recursive: true });
-				return { dispose: async () => {} } as unknown as LocalAgentStore & { dispose(): Promise<void> };
+				return makeLocalAgentStore();
 			},
 		});
 		const selection = await openCursorSessionStoreForScope({
@@ -88,19 +89,28 @@ describe("cursor session store identity", () => {
 		"shares one installed SQLite close outcome with concurrent and later callers and removes the temporary root when disposal %s",
 		async (outcome) => {
 			const workspaceRoot = mkdtempSync(join(tmpdir(), "pi-cursor-store-dispose-"));
-			const close = SqliteLocalAgentStore.prototype.dispose;
+			const disposeDescriptor = Object.getOwnPropertyDescriptor(SqliteLocalAgentStore.prototype, "dispose");
+			const realDispose: unknown = disposeDescriptor?.value;
+			if (typeof realDispose !== "function") {
+				throw new Error("Expected SqliteLocalAgentStore.prototype.dispose");
+			}
 			const sdkDispose = vi.spyOn(SqliteLocalAgentStore.prototype, "dispose");
 			// A reported close failure must stay failed: repeating the installed dispose() finds nothing open and resolves.
 			if (outcome === "fails") {
 				sdkDispose.mockImplementationOnce(async function (this: SqliteLocalAgentStore) {
-					await close.call(this);
+					await Promise.resolve(Reflect.apply(realDispose, this, []));
 					throw new Error("dispose failed");
 				});
 			}
-			const settles = (disposal: Promise<void>) =>
-				outcome === "fails"
-					? expect(disposal).rejects.toThrow("dispose failed")
-					: expect(disposal).resolves.toBeUndefined();
+			const assertSettled = async (disposal: Promise<void>) => {
+				const [settled] = await Promise.allSettled([disposal]);
+				expect(settled.status).toBe(outcome === "fails" ? "rejected" : "fulfilled");
+				const message =
+					settled.status === "rejected" && settled.reason instanceof Error ? settled.reason.message : undefined;
+				expect(message).toBe(outcome === "fails" ? "dispose failed" : undefined);
+				const value = settled.status === "fulfilled" ? settled.value : undefined;
+				expect(value).toBeUndefined();
+			};
 			try {
 				const { sessionStore } = await openCursorSessionStoreForScope({
 					cwd: workspaceRoot,
@@ -110,10 +120,10 @@ describe("cursor session store identity", () => {
 				const removalRoot = dirname(dirname(sessionStore.identity.stateRoot));
 				expect(existsSync(join(sessionStore.identity.stateRoot, "index.db"))).toBe(true);
 				const [first, overlapping] = [sessionStore.dispose(), sessionStore.dispose()];
-				await settles(overlapping);
+				await assertSettled(overlapping);
 				expect(existsSync(removalRoot)).toBe(false);
-				await settles(first);
-				await settles(sessionStore.dispose());
+				await assertSettled(first);
+				await assertSettled(sessionStore.dispose());
 				expect(sdkDispose).toHaveBeenCalledOnce();
 			} finally {
 				sdkDispose.mockRestore();
@@ -202,25 +212,32 @@ describe("cursor session store identity", () => {
 				if (fail && failure === "open") {
 					throw new Error("open failed");
 				}
-				return {
-					dispose: async () => {
-						if (fail && failure === "dispose") {
-							throw new Error("dispose failed");
-						}
-					},
-				} as unknown as LocalAgentStore & { dispose(): Promise<void> };
+				const store = makeLocalAgentStore();
+				store.dispose = async () => {
+					if (fail && failure === "dispose") {
+						throw new Error("dispose failed");
+					}
+				};
+				return store;
 			},
 		});
 		const options = { cwd: home, scopeKey: "first", persistent: true };
 		const first = openCursorSessionStoreForScope(options);
+		let targetPromises: Array<Promise<unknown>>;
 		if (failure === "dispose") {
-			await expect((await first).sessionStore.dispose()).rejects.toThrow("dispose failed");
+			targetPromises = [first.then((selection) => selection.sessionStore.dispose())];
 		} else if (failure === "derive") {
-			const sibling = openCursorSessionStoreForScope({ ...options, scopeKey: "sibling" });
-			await Promise.all([first, sibling].map((selection) => expect(selection).rejects.toThrow("derive failed")));
+			targetPromises = [first, openCursorSessionStoreForScope({ ...options, scopeKey: "sibling" })];
 		} else {
-			await expect(first).rejects.toThrow(`${failure} failed`);
+			targetPromises = [first];
 		}
+		const outcomes = await Promise.allSettled(targetPromises);
+		expect(outcomes.every((result) => result.status === "rejected")).toBe(true);
+		expect(
+			outcomes.map((result) =>
+				result.status === "rejected" && result.reason instanceof Error ? result.reason.message : "",
+			),
+		).toEqual(targetPromises.map(() => `${failure} failed`));
 		fail = false;
 		const next = await openCursorSessionStoreForScope({ ...options, scopeKey: "next" });
 		await next.sessionStore.dispose();
@@ -229,11 +246,10 @@ describe("cursor session store identity", () => {
 
 	it("rejects missing or mismatched workspace ownership instead of adopting it and releases the failed open", async () => {
 		const root = join(home, "owned");
-		const getter = vi.fn(() => root);
+		const getter = vi.fn<() => string>(() => root);
 		storeTestUtils.setSdkOperations({
 			getDefaultStateRoot: getter,
-			openSqliteStore: async () =>
-				({ dispose: async () => {} }) as unknown as LocalAgentStore & { dispose(): Promise<void> },
+			openSqliteStore: async () => makeLocalAgentStore(),
 		});
 		const options = { cwd: home, scopeKey: "first", persistent: true };
 		await expect(openCursorSessionStore(home, { version: 1, stateRoot: root }, root)).rejects.toThrow(

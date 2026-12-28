@@ -52,7 +52,7 @@ export interface ResolveCursorRunOutcomeParams {
 function hasCursorAssistantText(resultText: unknown, textDeltas: readonly string[], fallbackText?: string): boolean {
 	return (
 		hasUsableText(typeof resultText === "string" ? resultText : undefined) ||
-		hasUsableText(textDeltas.join("")) ||
+		textDeltas.join("").trim().length > 0 ||
 		hasUsableText(fallbackText)
 	);
 }

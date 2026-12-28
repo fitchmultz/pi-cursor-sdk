@@ -6,11 +6,13 @@ import { openRegularFileNoFollow } from "./artifact-fs-safety.mjs";
 const MAX_CHUNK_BYTES = 32 * 1024;
 const args = process.argv.slice(2);
 
+/** @param {string} name */
 function value(name) {
 	const index = args.indexOf(name);
 	return index >= 0 ? args[index + 1] : undefined;
 }
 
+/** @param {string} message */
 function fail(message) {
 	console.error(`artifact bundle chunk error: ${message}`);
 	process.exitCode = 2;
@@ -28,7 +30,8 @@ const offset = Number(value("--offset"));
 const length = Number(value("--length"));
 if (
 	args.length !== 6 ||
-	!pathValue ||
+	pathValue === undefined ||
+	pathValue.length === 0 ||
 	!Number.isSafeInteger(offset) ||
 	offset < 0 ||
 	!Number.isSafeInteger(length) ||
@@ -39,7 +42,9 @@ if (
 } else if (pathValue !== PLATFORM_ARTIFACT_BUNDLE_PATH) {
 	fail(`path must be exactly ${PLATFORM_ARTIFACT_BUNDLE_PATH}`);
 } else {
+	/** @type {number|undefined} */
 	let descriptor;
+	/** @type {string|undefined} */
 	let output;
 	try {
 		descriptor = openRegularFileNoFollow(PLATFORM_ARTIFACT_BUNDLE_PATH);
@@ -67,7 +72,7 @@ if (
 			}
 		}
 	}
-	if (output) {
+	if (output !== undefined) {
 		console.log(output);
 	}
 }

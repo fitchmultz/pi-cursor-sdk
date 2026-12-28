@@ -1,5 +1,5 @@
-import type { MockedFunction } from "vitest";
-import type { JsonValue } from "@earendil-works/pi-ai";
+import type { MockInstance } from "vitest";
+import type { JsonValue, Provider } from "@earendil-works/pi-ai";
 import type {
 	AgentStartEvent,
 	AgentEndEvent,
@@ -128,7 +128,7 @@ export type HarnessEventResultMap = {
 	session_before_tree: HarnessSessionBeforeTreeCombinedResult;
 };
 
-export type MockFn<T extends (...args: never[]) => unknown> = MockedFunction<T>;
+export type MockFn<T extends (...args: never[]) => unknown> = MockInstance<T> & T;
 
 export interface PiHarnessOptions {
 	/** Tool catalog available before extension registration. */
@@ -143,7 +143,7 @@ export interface PiHarnessOptions {
 
 export type HarnessEventInvokeResult<E extends HarnessEventName> = E extends keyof HarnessEventResultMap
 	? HarnessEventResultMap[E] | undefined
-	: void;
+	: undefined;
 
 export interface EventHarness {
 	getSessionName: MockFn<ExtensionAPI["getSessionName"]>;
@@ -207,7 +207,7 @@ export interface PiHarness extends EventHarness {
 	registerProvider: ExtensionAPI["registerProvider"];
 	registerFlag: MockFn<ExtensionAPI["registerFlag"]>;
 	registerCommand: MockFn<ExtensionAPI["registerCommand"]>;
-	registerTool: MockFn<ExtensionAPI["registerTool"]> & ExtensionAPI["registerTool"];
+	registerTool: MockFn<ExtensionAPI["registerTool"]>;
 	getAllTools: MockFn<ExtensionAPI["getAllTools"]>;
 	getActiveTools: MockFn<ExtensionAPI["getActiveTools"]>;
 	setActiveTools: MockFn<ExtensionAPI["setActiveTools"]>;
@@ -217,7 +217,7 @@ export interface PiHarness extends EventHarness {
 	events: ExtensionAPI["events"];
 	_eventsEmitted: Array<{ channel: string; data: unknown }>;
 	runCommand: (name: string, args?: string, ctxOverrides?: ExtensionCommandContextOverrides) => Promise<void>;
-	_registered: Array<{ name: string; config: ProviderConfig; provider?: import("@earendil-works/pi-ai").Provider }>;
+	_registered: Array<{ name: string; config: ProviderConfig; provider?: Provider }>;
 	_commands: Map<string, RegisteredCommandOptions>;
 	_tools: RegisteredTool[];
 	_activeToolNames: () => string[];

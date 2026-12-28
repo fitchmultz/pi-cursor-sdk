@@ -1,4 +1,5 @@
 import { assert, describe, it, expect, vi, beforeEach } from "vitest";
+import type { Run, RunResult, SDKAgent } from "@cursor/sdk";
 import { Type } from "typebox";
 import {
 	resetCursorProviderTestState,
@@ -110,22 +111,24 @@ describe("streamCursor bridge MCP", () => {
 			["Cursor SDK run interrupted"],
 		],
 	] as const)("surfaces live-run wait errors with %s", async (_label, result, expected) => {
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({ update: { type: "text-delta", text: "partial" } });
-			return asMockCursorRun({
-				id: result.id,
-				agentId: "agent-1",
-				status: "error",
-				wait: vi.fn().mockResolvedValue(result),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg, opts) => {
+				opts.onDelta({ update: { type: "text-delta", text: "partial" } });
+				return asMockCursorRun({
+					id: result.id,
+					agentId: "agent-1",
+					status: "error",
+					wait: vi.fn<Run["wait"]>().mockResolvedValue(result),
+					cancel: vi.fn<Run["cancel"]>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-		});
 		mockCreatedAgent({
 			agentId: "agent-1",
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
 
 		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
@@ -145,19 +148,21 @@ describe("streamCursor bridge MCP", () => {
 			tools: [createBuiltinToolInfo("read", Type.Object({ path: Type.String() }), "Read files")],
 		});
 
-		const mockSend = vi.fn().mockResolvedValue({
-			id: "run-1",
-			agentId: "agent-1",
-			status: "finished",
-			wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "Hello" }),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		});
+		const mockSend = vi.fn<SDKAgent["send"]>().mockResolvedValue(
+			asMockCursorRun({
+				id: "run-1",
+				agentId: "agent-1",
+				status: "finished",
+				wait: vi.fn<Run["wait"]>().mockResolvedValue({ id: "run-1", status: "finished", result: "Hello" }),
+				cancel: vi.fn<Run["cancel"]>(),
+				supports: () => true,
+				unsupportedReason: () => undefined,
+			}),
+		);
 		mockCreatedAgent({
 			agentId: "agent-1",
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
 
 		await collectEvents(streamCursor(makeModel("composer-2"), makeContext(), { apiKey: "test-key" }));
@@ -168,7 +173,8 @@ describe("streamCursor bridge MCP", () => {
 			const callPromise = client.callTool({ name: "pi__read", arguments: { path: "README.md" } });
 			const error = await callPromise.catch((callError: unknown) => callError);
 			expect(error).toBeInstanceOf(Error);
-			expect((error as Error).message).toMatch(/no active live run|MCP error/i);
+			assert(error instanceof Error);
+			expect(error.message).toMatch(/no active live run|MCP error/i);
 		} finally {
 			await client.close().catch(() => undefined);
 			await transport.close().catch(() => undefined);
@@ -177,7 +183,7 @@ describe("streamCursor bridge MCP", () => {
 
 	it("redacts common secret-bearing fields in Cursor SDK error messages", async () => {
 		const mockSend = vi
-			.fn()
+			.fn<SDKAgent["send"]>()
 			.mockRejectedValue(
 				new Error(
 					'request failed {"apiKey":"super-secret-key-12345","token":"token-value","session_id":"session-value"} cookie: foo=bar; baz=qux',
@@ -185,7 +191,7 @@ describe("streamCursor bridge MCP", () => {
 			);
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
 
 		const stream = streamCursor(makeModel(), makeContext(), { apiKey: "super-secret-key-12345" });
@@ -209,19 +215,21 @@ describe("streamCursor bridge MCP", () => {
 			active: ["sem_reindex"],
 			tools: [createTestToolInfo("sem_reindex", Type.Object({ target: Type.String() }), "Reindex semantic cache")],
 		});
-		const mockSend = vi.fn().mockResolvedValue({
-			id: "run-1",
-			agentId: "agent-1",
-			status: "finished",
-			wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "ok" }),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		});
+		const mockSend = vi.fn<SDKAgent["send"]>().mockResolvedValue(
+			asMockCursorRun({
+				id: "run-1",
+				agentId: "agent-1",
+				status: "finished",
+				wait: vi.fn<Run["wait"]>().mockResolvedValue({ id: "run-1", status: "finished", result: "ok" }),
+				cancel: vi.fn<Run["cancel"]>(),
+				supports: () => true,
+				unsupportedReason: () => undefined,
+			}),
+		);
 		mockCreatedAgent({
 			agentId: "agent-1",
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
 
 		await collectEvents(streamCursor(makeModel("composer-2"), makeContext(), { apiKey: "test-key" }));
@@ -230,8 +238,8 @@ describe("streamCursor bridge MCP", () => {
 		expect(createOptions.local).toMatchObject({
 			cwd: process.cwd(),
 			settingSources: ["all"],
-			store: expect.any(Object),
 		});
+		expect(createOptions.local?.store).toBeInstanceOf(Object);
 		expect(createOptions.mcpServers?.pi_tools?.type).toBe("http");
 		const url = new URL(getPiToolsMcpUrlFromAgentCreateOptions(createOptions));
 		expect(url.hostname).toBe("127.0.0.1");
@@ -246,19 +254,21 @@ describe("streamCursor bridge MCP", () => {
 				createBuiltinToolInfo("bash", Type.Object({ command: Type.String() }), "Run commands"),
 			],
 		});
-		const mockSend = vi.fn().mockResolvedValue({
-			id: "run-1",
-			agentId: "agent-1",
-			status: "finished",
-			wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "ok" }),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		});
+		const mockSend = vi.fn<SDKAgent["send"]>().mockResolvedValue(
+			asMockCursorRun({
+				id: "run-1",
+				agentId: "agent-1",
+				status: "finished",
+				wait: vi.fn<Run["wait"]>().mockResolvedValue({ id: "run-1", status: "finished", result: "ok" }),
+				cancel: vi.fn<Run["cancel"]>(),
+				supports: () => true,
+				unsupportedReason: () => undefined,
+			}),
+		);
 		mockCreatedAgent({
 			agentId: "agent-1",
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
 
 		await collectEvents(streamCursor(makeModel("composer-2"), makeContext(), { apiKey: "test-key" }));
@@ -278,7 +288,7 @@ describe("streamCursor bridge MCP", () => {
 		mockCreatedAgent({
 			agentId: "agent-2",
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
 
 		await collectEvents(streamCursor(makeModel("composer-2"), makeContext(), { apiKey: "test-key" }));
@@ -291,19 +301,21 @@ describe("streamCursor bridge MCP", () => {
 			active: ["read"],
 			tools: [createTestToolInfo("read")],
 		});
-		const mockSend = vi.fn().mockResolvedValue({
-			id: "run-1",
-			agentId: "agent-1",
-			status: "finished",
-			wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished" }),
-			cancel: vi.fn(),
-			supports: () => true,
-			unsupportedReason: () => undefined,
-		});
+		const mockSend = vi.fn<SDKAgent["send"]>().mockResolvedValue(
+			asMockCursorRun({
+				id: "run-1",
+				agentId: "agent-1",
+				status: "finished",
+				wait: vi.fn<Run["wait"]>().mockResolvedValue({ id: "run-1", status: "finished" }),
+				cancel: vi.fn<Run["cancel"]>(),
+				supports: () => true,
+				unsupportedReason: () => undefined,
+			}),
+		);
 		mockCreatedAgent({
 			agentId: "agent-1",
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
 
 		await collectEvents(streamCursor(makeModel("composer-2"), makeContext(), { apiKey: "test-key" }));
@@ -323,7 +335,7 @@ describe("streamCursor bridge MCP", () => {
 		mockCreatedAgent({
 			agentId: "agent-2",
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
 
 		await collectEvents(streamCursor(makeModel("composer-2"), makeContext(), { apiKey: "test-key" }));
@@ -352,15 +364,15 @@ describe("streamCursor bridge MCP", () => {
 			let onDelta: CursorDeltaHandler | undefined;
 			let onStep: CursorStepHandler | undefined;
 			let resolveRun: (result: { id: string; status: "finished"; result: string }) => void = () => {};
-			const runWait = vi.fn(
+			const runWait = vi.fn<() => Promise<RunResult>>(
 				() =>
-					new Promise<{ id: string; status: "finished"; result: string }>((resolve) => {
+					new Promise<RunResult>((resolve) => {
 						resolveRun = resolve;
 					}),
 			);
 			const mockSend = vi
-				.fn()
-				.mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler; onStep: CursorStepHandler }) => {
+				.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler; onStep: CursorStepHandler }) => Promise<Run>>()
+				.mockImplementation(async (_msg, opts) => {
 					onDelta = opts.onDelta;
 					onStep = opts.onStep;
 					return asMockCursorRun({
@@ -368,7 +380,7 @@ describe("streamCursor bridge MCP", () => {
 						agentId: "agent-1",
 						status: "running",
 						wait: runWait,
-						cancel: vi.fn(),
+						cancel: vi.fn<Run["cancel"]>(),
 						supports: () => true,
 						unsupportedReason: () => undefined,
 					});
@@ -376,7 +388,7 @@ describe("streamCursor bridge MCP", () => {
 			mockCreatedAgent({
 				agentId: "agent-1",
 				send: mockSend,
-				[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+				[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 			});
 
 			const firstEventsPromise = collectEvents(streamCursor(model, makeContext(), { apiKey: "test-key" }));
@@ -418,7 +430,7 @@ describe("streamCursor bridge MCP", () => {
 							name: "mcp",
 							result: { status: "success", value: { content: "duplicate bridge onStep replay should be suppressed" } },
 						},
-					} as unknown as Parameters<NonNullable<import("@cursor/sdk").SendOptions["onStep"]>>[0]["step"],
+					},
 				});
 				onDelta?.({
 					update: {
@@ -492,7 +504,7 @@ describe("streamCursor bridge MCP", () => {
 				process.env.PI_CURSOR_SANDBOX = "off";
 				// Keyless replay remains valid; a new send still requires credentials.
 				const replayEventsPromise = collectEvents(
-					streamCursor(model, replayContext, teamId ? {} : { apiKey: "test-key" }),
+					streamCursor(model, replayContext, teamId !== undefined ? {} : { apiKey: "test-key" }),
 				);
 				await expect(readCallPromise).resolves.toMatchObject({ content: [{ type: "text", text: "file contents" }] });
 				await expect(bashCallPromise).resolves.toMatchObject({ content: [{ type: "text", text: "/repo" }] });
@@ -503,7 +515,7 @@ describe("streamCursor bridge MCP", () => {
 
 				expect(mockedCreate).toHaveBeenCalledTimes(1);
 				expect(mockedCreate).toHaveBeenCalledWith(expect.objectContaining({ mode: "plan" }));
-				expect(createOptions.teamId).toBe(teamId ? 41 : undefined);
+				expect(createOptions.teamId).toBe(teamId !== undefined ? 41 : undefined);
 				expect(mockSend).toHaveBeenCalledTimes(1);
 				expect(mockSend.mock.calls[0]?.[1]).toMatchObject({ mode: "plan" });
 				expect(runWait).toHaveBeenCalledTimes(1);
@@ -535,32 +547,34 @@ describe("streamCursor bridge MCP", () => {
 			active: ["read"],
 			tools: [createTestToolInfo("read", Type.Object({ path: Type.String() }), "Read files")],
 		});
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({
-				update: {
-					type: "tool-call-completed",
-					callId: "external-mcp",
-					toolCall: {
-						name: "mcp",
-						args: { toolName: "external_search" },
-						result: { status: "success", value: { content: "external result" } },
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg, opts) => {
+				opts.onDelta({
+					update: {
+						type: "tool-call-completed",
+						callId: "external-mcp",
+						toolCall: {
+							name: "mcp",
+							args: { toolName: "external_search" },
+							result: { status: "success", value: { content: "external result" } },
+						},
 					},
-				},
+				});
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "finished",
+					wait: vi.fn<Run["wait"]>().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
+					cancel: vi.fn<Run["cancel"]>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-			return asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			});
-		});
 		mockCreatedAgent({
 			agentId: "agent-1",
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
 
 		const events = await collectEvents(streamCursor(makeModel("composer-2"), makeContext(), { apiKey: "test-key" }));
@@ -576,20 +590,21 @@ describe("streamCursor bridge MCP", () => {
 		cursorProviderTestUtils.setCursorNativeReplayIdleDisposeMs(300_000);
 		const pi = createPiHarness();
 		registerCursorQuestionTool(pi);
-		const question = pi._tools.find((tool) => tool.name === "cursor_ask_question")!;
+		const question = pi._tools.find((tool) => tool.name === "cursor_ask_question");
+		assert.isDefined(question);
 		registerBridgeForProviderTest({
 			active: [question.name],
 			tools: [createTestToolInfo(question.name, question.parameters, question.description)],
 		});
 		let finishRun = (_result: { id: string; status: "finished"; result: string }) => {};
-		const cancel = vi.fn();
-		const wait = vi.fn(
+		const cancel = vi.fn<Run["cancel"]>();
+		const wait = vi.fn<() => Promise<RunResult>>(
 			() =>
-				new Promise<{ id: string; status: "finished"; result: string }>((resolve) => {
+				new Promise<RunResult>((resolve) => {
 					finishRun = resolve;
 				}),
 		);
-		const send = vi.fn().mockResolvedValue(
+		const send = vi.fn<SDKAgent["send"]>().mockResolvedValue(
 			asMockCursorRun({
 				id: "run-question",
 				agentId: "agent-question",
@@ -600,7 +615,11 @@ describe("streamCursor bridge MCP", () => {
 				unsupportedReason: () => undefined,
 			}),
 		);
-		mockCreatedAgent({ agentId: "agent-question", send, [Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined) });
+		mockCreatedAgent({
+			agentId: "agent-question",
+			send,
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
+		});
 		const first = collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 		await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
 		const { client, transport } = await connectMcpClient(
@@ -630,24 +649,31 @@ describe("streamCursor bridge MCP", () => {
 				},
 				{ timeout: 600_000 },
 			);
-			void mcp.catch(() => {}); // Baseline causal probes can reject before the assertion fails.
+			// Baseline causal probes can reject before the assertion fails.
+			const mcpOutcome = mcp.then(
+				(value) => ({ ok: true as const, value }),
+				(error: unknown) => ({ ok: false as const, error }),
+			);
 			let firstEvents: Awaited<typeof first> | undefined;
-			void first.then((events) => {
+			const firstSettled = first.then((events) => {
 				firstEvents = events;
+				return events;
 			});
 			await vi.waitFor(() => expect(firstEvents).toBeDefined());
-			const firstDone = getDoneEvent(firstEvents!);
-			const call = firstDone.message.content.find(isToolCallBlock)!;
+			const firstDone = getDoneEvent(await firstSettled);
+			const call = firstDone.message.content.find(isToolCallBlock);
+			assert.isDefined(call);
 			let answer = (_value: string) => {};
 			const ctx = createExtensionTestContext({ hasUI: true });
-			ctx.ui.select = vi.fn(
+			const select = vi.fn<typeof ctx.ui.select>(
 				() =>
 					new Promise<string>((resolve) => {
 						answer = resolve;
 					}),
 			);
+			ctx.ui.select = select;
 			const result = question.execute(call.id, call.arguments, undefined, undefined, ctx);
-			expect(ctx.ui.select).toHaveBeenCalledOnce();
+			expect(select).toHaveBeenCalledOnce();
 			await vi.advanceTimersByTimeAsync(300_001);
 			expect(cursorProviderTestUtils.pendingCursorNativeRunCount()).toBe(1);
 			expect(cancel).not.toHaveBeenCalled();
@@ -664,7 +690,10 @@ describe("streamCursor bridge MCP", () => {
 				timestamp: 2,
 			});
 			const resumed = collectEvents(streamCursor(makeModel(), context, { apiKey: "test-key" }));
-			await expect(mcp).resolves.toMatchObject({ content: [{ type: "text", text: "User answered: Yes" }] });
+			expect(await mcpOutcome).toMatchObject({
+				ok: true,
+				value: { content: [{ type: "text", text: "User answered: Yes" }] },
+			});
 			finishRun({ id: "run-question", status: "finished", result: "Answer accepted" });
 			expect(getDoneEvent(await resumed).reason).toBe("stop");
 			expect(send).toHaveBeenCalledOnce();
@@ -694,17 +723,19 @@ describe("streamCursor bridge MCP", () => {
 				active: ["read"],
 				tools: [createTestToolInfo("read", Type.Object({ path: Type.String() }), "Read files")],
 			});
-			const mockDispose = vi.fn().mockResolvedValue(undefined);
-			const runWait = vi.fn(() => new Promise<{ id: string; status: "finished"; result: string }>(() => {}));
-			const mockSend = vi.fn().mockResolvedValue({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "running",
-				wait: runWait,
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			});
+			const mockDispose = vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined);
+			const runWait = vi.fn<() => Promise<RunResult>>(() => new Promise<RunResult>(() => {}));
+			const mockSend = vi.fn<SDKAgent["send"]>().mockResolvedValue(
+				asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "running",
+					wait: runWait,
+					cancel: vi.fn<Run["cancel"]>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				}),
+			);
 			mockCreatedAgent({
 				agentId: "agent-1",
 				send: mockSend,
@@ -739,7 +770,8 @@ describe("streamCursor bridge MCP", () => {
 				const error = await callErrorPromise;
 				await vi.waitFor(() => expect(cursorProviderTestUtils.pendingCursorNativeRunCount()).toBe(0));
 				expect(error).toBeInstanceOf(Error);
-				expect((error as Error).message).toMatch(
+				assert(error instanceof Error);
+				expect(error.message).toMatch(
 					cleanup === "bridge deadline" ? /timed out|MCP error/i : /disposed|cancelled|released|MCP error/i,
 				);
 				await vi.waitFor(() => expect(mockDispose).toHaveBeenCalledTimes(1));
@@ -763,28 +795,30 @@ describe("streamCursor bridge MCP", () => {
 			tools: [createBuiltinToolInfo("read", Type.Object({ path: Type.String() }), "Read files")],
 		});
 
-		const mockSend = vi.fn().mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-			opts.onDelta({
-				update: {
-					type: "tool-call-started",
-					toolCall: { name: "mcp", args: { toolName: "demo" } },
-					callId: "c-incomplete",
-				},
+		const mockSend = vi
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
+			.mockImplementation(async (_msg, opts) => {
+				opts.onDelta({
+					update: {
+						type: "tool-call-started",
+						toolCall: { name: "mcp", args: { toolName: "demo" } },
+						callId: "c-incomplete",
+					},
+				});
+				return asMockCursorRun({
+					id: "run-1",
+					agentId: "agent-1",
+					status: "finished",
+					wait: vi.fn<Run["wait"]>().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
+					cancel: vi.fn<Run["cancel"]>(),
+					supports: () => true,
+					unsupportedReason: () => undefined,
+				});
 			});
-			return asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
-				cancel: vi.fn(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			});
-		});
 		mockCreatedAgent({
 			agentId: "agent-1",
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn().mockResolvedValue(undefined),
+			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
 
 		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));

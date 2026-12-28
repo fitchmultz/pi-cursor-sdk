@@ -559,9 +559,9 @@ export async function discoverModels(options: DiscoverModelsOptions = {}): Promi
 		const models = await Cursor.models.list({ apiKey, ...cursorTeamOptions(options.teamId) });
 		options.signal?.throwIfAborted();
 		if (models.length > 0) {
-			return publishModelItems(models, options, { source: "live", keyFingerprint });
+			return await publishModelItems(models, options, { source: "live", keyFingerprint });
 		}
-		return useFallbackModels(options, {
+		return await useFallbackModels(options, {
 			reason: "empty-model-list",
 			message: `Cursor model discovery returned no models. Using fallback Cursor models; verify ${AUTH_SETUP_HINT}. ${CATALOG_REFRESH_HINT}`,
 		});

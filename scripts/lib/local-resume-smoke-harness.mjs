@@ -101,7 +101,7 @@ export function buildLocalResumeSmokeEnv(
 	} else if (resumeMode === "off") {
 		env.PI_CURSOR_LOCAL_RESUME = "0";
 	} else if (resumeMode !== "unset") {
-		fail(`unknown localResumeEnv mode: ${String(localResumeEnv)}`);
+		fail(`unknown localResumeEnv mode: ${localResumeEnv}`);
 	}
 	return {
 		...env,

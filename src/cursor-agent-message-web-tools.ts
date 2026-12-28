@@ -161,7 +161,7 @@ function normalizeWebToolArgs(
 	return args;
 }
 
-function normalizeWebToolResult(result: unknown): unknown | undefined {
+function normalizeWebToolResult(result: unknown): unknown {
 	if (result === undefined) {
 		return undefined;
 	}

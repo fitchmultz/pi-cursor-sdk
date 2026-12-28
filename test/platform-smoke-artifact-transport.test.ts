@@ -30,7 +30,7 @@ function encodeBinaryText(value: string, encoding: "utf16le" | "utf16be" | "utf3
 		}
 		return result;
 	}
-	const codePoints = [...value].map((character) => character.codePointAt(0)!);
+	const codePoints = Array.from(value, (character) => character.codePointAt(0)!);
 	const result = Buffer.alloc(codePoints.length * 4);
 	for (let index = 0; index < codePoints.length; index++) {
 		if (encoding === "utf32le") {

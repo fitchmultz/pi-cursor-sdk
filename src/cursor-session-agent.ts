@@ -343,7 +343,7 @@ async function disposeSessionAgentInstance(
 	}
 	await instance.sessionStore.dispose().catch(() => undefined);
 	// Timeout/rejection is not proof of closure; only successful SDK disposal releases ownership.
-	void disposal?.then(instance.releaseAgentClaim, () => {});
+	void disposal?.then(instance.releaseAgentClaim, () => undefined);
 }
 
 async function disposePoolEntryForScope(scopeKey: string, options?: { terminal?: boolean }): Promise<void> {
@@ -427,7 +427,7 @@ function buildBusyPoolEntry(
 	instance: SessionCursorAgentInstance,
 	completionSettled: Promise<void>,
 ): SessionCursorAgentBusyEntry {
-	let releaseBusyWait = (): void => {};
+	let releaseBusyWait = (): void => undefined;
 	const releaseSignal = new Promise<"released">((resolve) => {
 		releaseBusyWait = () => resolve("released");
 	});

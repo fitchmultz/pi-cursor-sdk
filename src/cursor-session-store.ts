@@ -365,15 +365,19 @@ async function openOwnedCursorSessionStore(
 		store: observeCursorLocalRunTerminalErrors(openedStore),
 		// Overlapping SDK disposals close SQLite twice (ERR_INVALID_STATE), and a repeat
 		// would report an earlier failed close as success or rerun temporary removal.
-		dispose: () =>
-			(disposal ??= (async () => {
-				try {
-					await openedStore.dispose();
-				} finally {
-					lease?.release();
-					await removeTemporaryStore();
-				}
-			})()),
+		dispose: () => {
+			if (!disposal) {
+				disposal = (async () => {
+					try {
+						await openedStore.dispose();
+					} finally {
+						lease?.release();
+						await removeTemporaryStore();
+					}
+				})();
+			}
+			return disposal;
+		},
 	};
 }
 

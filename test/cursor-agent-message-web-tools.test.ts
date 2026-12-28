@@ -50,7 +50,7 @@ describe("countCursorAgentMessages", () => {
 	});
 
 	it.each([0, 1])("reads %i messages from the default local store without pagination", async (messageCount) => {
-		const messages = Array<AgentMessage>(messageCount).fill(fakeAgentMessage);
+		const messages = Array.from({ length: messageCount }, () => fakeAgentMessage);
 		const list = vi.spyOn(Agent.messages, "list").mockResolvedValue(messages);
 
 		await expect(countCursorAgentMessages("agent-1", "/repo")).resolves.toBe(messageCount);

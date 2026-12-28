@@ -24,7 +24,11 @@ export function openExistingRegularFileNoFollow(path: string, flags: number): nu
 	}
 	let fd: number | undefined;
 	try {
-		fd = openSync(path, flags | constants.O_NOFOLLOW);
+		fd = openSync(
+			path,
+			// oxlint-disable-next-line oxc/bad-bitwise-operator -- POSIX open(2) flags are combined with bitwise OR.
+			flags | constants.O_NOFOLLOW,
+		);
 		const opened = fstatSync(fd);
 		const after = lstatSync(path);
 		if (!opened.isFile() || !after.isFile() || !sameFileIdentity(before, opened) || !sameFileIdentity(opened, after)) {
@@ -43,7 +47,12 @@ export function openExistingRegularFileNoFollow(path: string, flags: number): nu
 
 /** Creates a private regular file without replacing or following an existing path. */
 export function createRegularFileExclusive(path: string, flags: number, mode: number): number {
-	const fd = openSync(path, flags | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, mode);
+	const fd = openSync(
+		path,
+		// oxlint-disable-next-line oxc/bad-bitwise-operator -- POSIX open(2) flags are combined with bitwise OR.
+		flags | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+		mode,
+	);
 	try {
 		const opened = fstatSync(fd);
 		const after = lstatSync(path);
@@ -232,7 +241,7 @@ export function readDurableFramePrefix(path: string, maxBytes = 16 * 1024 * 1024
 		}
 		const text = readJournalText(fd, Number(stat.size), maxBytes);
 		const frames = parseFrameText(text);
-		const incompleteTail = !!text && !text.endsWith("\n");
+		const incompleteTail = Boolean(text) && !text.endsWith("\n");
 		const after = fstatSync(fd, { bigint: true });
 		const identity = statIdentity(stat);
 		if (identitiesMatch(identity, after)) {

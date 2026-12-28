@@ -57,9 +57,10 @@ jobs:
           path: ${{ runner.temp }}/npm-candidate
       - name: Install the reviewed npm and native consumer managers
         run: |
+          set -euo pipefail
           PM="$(node -p 'require("./package.json").packageManager ?? require("./automation/package.json").packageManager')"
           npm exec --yes --package="$PM" -- npm install --global "$PM"
-          npm install --global --no-audit --no-fund --allow-scripts=bun,pnpm pnpm@latest bun@latest
+          npm install --global --no-audit --no-fund --allow-scripts=bun,pnpm pnpm@12.31.0 bun@1.5.0
           npm --version
           pnpm --version
           bun --version
@@ -69,6 +70,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           OFFICIAL_VERSION: ${{ inputs.official-version }}
         run: |
+          set -euo pipefail
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import { appendFileSync, readFileSync } from 'node:fs';
@@ -93,12 +95,14 @@ jobs:
           SOURCE_REF: ${{ inputs.source-ref }}
           RELEASE_SOURCE: ${{ inputs.release-source }}
         run: |
+          set -euo pipefail
           node scripts/release-review.mjs release-prepare \
             --source "$SOURCE_REF" --release-source "$RELEASE_SOURCE" \
             --artifact "$RUNNER_TEMP/npm-candidate" --catalog-receipt "$RUNNER_TEMP/cursor-qualification/catalog.json" \
             --evidence "$RUNNER_TEMP/cursor-qualification/scope"
       - name: Qualify affected Zod consumers against the retained candidate
         run: |
+          set -euo pipefail
           node scripts/qualify-zod-installers.mjs \
             --scope "$RUNNER_TEMP/cursor-qualification/scope/scope.json" \
             --receipt "$RUNNER_TEMP/cursor-qualification/installers/receipt.json" --pi "$OFFICIAL_PI"

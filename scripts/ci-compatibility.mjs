@@ -20,6 +20,34 @@ import { hash } from "node:crypto";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+function snapshotWorkingTreeFiles(source, gitExtension, files) {
+	const manifest = [];
+	for (const file of new Set(files)) {
+		// Exclude local state even when accidentally tracked or symlinked.
+		if (
+			file
+				.split("/")
+				.some(
+					(part) =>
+						["node_modules", ".git", ".pi", ".debug", ".artifacts", "dist", "coverage"].includes(part) ||
+						part.startsWith(".env"),
+				)
+		) {
+			continue;
+		}
+		const from = join(source, file);
+		if (!existsSync(from)) {
+			continue;
+		} // tracked deletion
+		assert.ok(lstatSync(from).isFile(), `Snapshot requires regular files: ${file}`);
+		const to = join(gitExtension, file);
+		mkdirSync(dirname(to), { recursive: true });
+		copyFileSync(from, to);
+		manifest.push({ path: file, sha256: hash("sha256", readFileSync(to), "hex") });
+	}
+	return manifest;
+}
+
 const args = process.argv.slice(2);
 if (args.includes("--help") || args.includes("-h")) {
 	const packageJson = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
@@ -329,30 +357,7 @@ try {
 					.split("\0")
 					.filter(Boolean);
 			const files = await sourceFiles();
-			const manifest = [];
-			for (const file of new Set(files)) {
-				// Exclude local state even when accidentally tracked or symlinked.
-				if (
-					file
-						.split("/")
-						.some(
-							(part) =>
-								["node_modules", ".git", ".pi", ".debug", ".artifacts", "dist", "coverage"].includes(part) ||
-								part.startsWith(".env"),
-						)
-				) {
-					continue;
-				}
-				const from = join(source, file);
-				if (!existsSync(from)) {
-					continue;
-				} // tracked deletion
-				assert.ok(lstatSync(from).isFile(), `Snapshot requires regular files: ${file}`);
-				const to = join(gitExtension, file);
-				mkdirSync(dirname(to), { recursive: true });
-				copyFileSync(from, to);
-				manifest.push({ path: file, sha256: hash("sha256", readFileSync(to), "hex") });
-			}
+			const manifest = snapshotWorkingTreeFiles(source, gitExtension, files);
 			assert.deepEqual(
 				await sourceFiles(),
 				files,

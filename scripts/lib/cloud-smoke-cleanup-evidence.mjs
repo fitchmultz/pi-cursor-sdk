@@ -124,8 +124,14 @@ function projectBranches(report) {
 	}
 	return report.branches.map((branch, index) => {
 		requireObject(branch, `report.branches[${index}]`);
-		const branchName = branch.branch == null ? null : requireString(branch.branch, `report.branches[${index}].branch`);
-		const prUrl = branch.prUrl == null ? null : requireString(branch.prUrl, `report.branches[${index}].prUrl`);
+		const branchName =
+			branch.branch === null || branch.branch === undefined
+				? null
+				: requireString(branch.branch, `report.branches[${index}].branch`);
+		const prUrl =
+			branch.prUrl === null || branch.prUrl === undefined
+				? null
+				: requireString(branch.prUrl, `report.branches[${index}].prUrl`);
 		if (branchName && branchName.length > 240) {
 			fail(`cloud smoke evidence report.branches[${index}].branch is too long`);
 		}

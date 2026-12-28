@@ -32,7 +32,7 @@ export function bundleExtractedCheck(id, bundle) {
 
 export function finalizeSuiteArtifacts(suiteDir, checks, summaryData, expectedFiles) {
 	const malformed = scanArtifacts(suiteDir).filter(({ violation }) => isStructuredArtifactViolation(violation));
-	checks = [
+	const allChecks = [
 		...checks,
 		{
 			id: "structured-artifacts-parseable",
@@ -40,7 +40,7 @@ export function finalizeSuiteArtifacts(suiteDir, checks, summaryData, expectedFi
 			error: malformed.map(({ file, violation }) => `${file}: ${violation}`).join("; "),
 		},
 	];
-	const assertions = runAssertions(suiteDir, checks);
+	const assertions = runAssertions(suiteDir, allChecks);
 	writeSummary(suiteDir, { ...summaryData, ok: assertions.ok });
 	const expected = assertions.ok ? expectedFiles : [...expectedFiles, "failures.md"];
 	const manifest = writeManifest(suiteDir, expected);
@@ -49,7 +49,7 @@ export function finalizeSuiteArtifacts(suiteDir, checks, summaryData, expectedFi
 	}
 
 	const finalAssertions = runAssertions(suiteDir, [
-		...checks,
+		...allChecks,
 		{
 			id: "artifact-manifest-complete",
 			fn: () => false,

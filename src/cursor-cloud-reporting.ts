@@ -217,7 +217,7 @@ export async function collectCursorCloudRunReport(options: {
 	waitResult: RunResult;
 	apiKey: string | undefined;
 	teamId?: number | undefined;
-	agentUsage?: unknown | undefined;
+	agentUsage?: unknown;
 }): Promise<CursorCloudRunReport> {
 	const listArtifacts = options.agent.listArtifacts;
 	const sdkUsage =

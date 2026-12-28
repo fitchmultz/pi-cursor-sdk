@@ -720,7 +720,9 @@ describe("streamCursor prompt and model config", () => {
 				],
 			},
 		});
-		expect((mockSend.mock.calls[0]?.[0] as { text: string }).text).toContain("Cursor SDK mode is plan for this run");
+		expect((mockSend.mock.calls[0]?.[0] as { text: string } | undefined)?.text).toContain(
+			"Cursor SDK mode is plan for this run",
+		);
 	});
 
 	it("passes the effective Cursor SDK mode on every send while reusing the agent", async () => {

@@ -869,15 +869,15 @@ function selectedRun() {
 if (import.meta.main) {
 	ensureBuilt();
 	const run = selectedRun();
-	run()
-		.catch((error) => {
-			reportFailure(error);
-			process.exitCode = 1;
-		})
-		.finally(() => {
-			const artifactRoot = process.env.CURSOR_LOCAL_RESUME_SMOKE_ARTIFACT_DIR;
-			if (artifactRoot && process.env.CURSOR_LOCAL_RESUME_SMOKE_EMIT_BUNDLE === "1") {
-				writePlatformArtifactBundle(artifactRoot, "local-resume-evidence");
-			}
-		});
+	try {
+		await run();
+	} catch (error) {
+		reportFailure(error);
+		process.exitCode = 1;
+	} finally {
+		const artifactRoot = process.env.CURSOR_LOCAL_RESUME_SMOKE_ARTIFACT_DIR;
+		if (artifactRoot && process.env.CURSOR_LOCAL_RESUME_SMOKE_EMIT_BUNDLE === "1") {
+			writePlatformArtifactBundle(artifactRoot, "local-resume-evidence");
+		}
+	}
 }

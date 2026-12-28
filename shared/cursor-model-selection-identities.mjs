@@ -63,6 +63,42 @@ function encodePiModelId(modelId, optimizeFor, context, fastOverride) {
 	return contextQualified;
 }
 
+function appendContextIdentities({
+	identities,
+	usedPiModelIds,
+	model,
+	selectionModelId,
+	optimizeFor,
+	context,
+	fastOverrides,
+	defaultFast,
+}) {
+	for (const fastOverride of fastOverrides) {
+		const piModelId = encodePiModelId(selectionModelId, optimizeFor, context, fastOverride);
+		if (usedPiModelIds.has(piModelId)) {
+			continue;
+		}
+		usedPiModelIds.add(piModelId);
+		const defaultEquivalent =
+			(fastOverride === true && defaultFast === "true") || (fastOverride === false && defaultFast === "false");
+		identities.push({
+			model,
+			selectionModelId,
+			...(optimizeFor ? { optimizeFor } : {}),
+			...(context ? { context } : {}),
+			...(fastOverride !== undefined ? { fastOverride } : {}),
+			piModelId,
+			contextWindowKey: defaultEquivalent ? encodePiModelId(selectionModelId, optimizeFor, context) : piModelId,
+			baseContextWindowKey: encodePiModelId(
+				model.id,
+				optimizeFor,
+				context,
+				defaultEquivalent ? undefined : fastOverride,
+			),
+		});
+	}
+}
+
 export function getCursorModelSelectionIdentities(models) {
 	const sortedModels = [...models].sort((a, b) => a.id.localeCompare(b.id));
 	const reservedIds = new Set(models.map((model) => model.id));
@@ -79,30 +115,16 @@ export function getCursorModelSelectionIdentities(models) {
 
 		for (const { selectionModelId, optimizeFor } of getSelections(model, reservedIds, ambiguousAliases)) {
 			for (const context of contexts) {
-				for (const fastOverride of fastOverrides) {
-					const piModelId = encodePiModelId(selectionModelId, optimizeFor, context, fastOverride);
-					if (usedPiModelIds.has(piModelId)) {
-						continue;
-					}
-					usedPiModelIds.add(piModelId);
-					const defaultEquivalent =
-						(fastOverride === true && defaultFast === "true") || (fastOverride === false && defaultFast === "false");
-					identities.push({
-						model,
-						selectionModelId,
-						...(optimizeFor ? { optimizeFor } : {}),
-						...(context ? { context } : {}),
-						...(fastOverride !== undefined ? { fastOverride } : {}),
-						piModelId,
-						contextWindowKey: defaultEquivalent ? encodePiModelId(selectionModelId, optimizeFor, context) : piModelId,
-						baseContextWindowKey: encodePiModelId(
-							model.id,
-							optimizeFor,
-							context,
-							defaultEquivalent ? undefined : fastOverride,
-						),
-					});
-				}
+				appendContextIdentities({
+					identities,
+					usedPiModelIds,
+					model,
+					selectionModelId,
+					optimizeFor,
+					context,
+					fastOverrides,
+					defaultFast,
+				});
 			}
 		}
 	}

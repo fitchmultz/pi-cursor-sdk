@@ -121,7 +121,8 @@ function isCursorSdkDefaultMcpTimeout(delay: SetTimeoutDelay): boolean {
 
 function isCursorSdkMcpResetTimeoutStack(stack: string | undefined): boolean {
 	return (
-		!!stack &&
+		stack !== undefined &&
+		stack !== "" &&
 		/^\s*at (?:[\w$]+\.)?_resetTimeout\s*\(.*(?:node_modules[/\\]@cursor[/\\]sdk|@cursor\/sdk\/dist)/m.test(stack)
 	);
 }
@@ -131,7 +132,7 @@ function createCursorMcpTimeoutOverride(
 	delays: CursorMcpTimeoutDelays,
 ): InstalledCursorMcpTimeoutOverride {
 	// Progress reuses the callback but passes the SDK's original idle delay.
-	const toolTimeouts = new WeakMap<Function, number>();
+	const toolTimeouts = new WeakMap<(...args: never[]) => unknown, number>();
 	const installation: InstalledCursorMcpTimeoutOverride = {
 		delegate,
 		delays,

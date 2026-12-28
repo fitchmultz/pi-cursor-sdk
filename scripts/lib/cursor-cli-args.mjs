@@ -31,12 +31,11 @@ export function parseArgv(argv, { defaults, flags, fail }) {
 		for (const [key, spec] of Object.entries(flags)) {
 			for (const flagName of spec.names) {
 				if (arg === flagName) {
-					if (spec.takesValue === false) {
-						assignParsedArg(args, key, spec, true, flagName);
-					} else {
-						const raw = readArgvValue(argv, ++index, flagName, fail, { allowDashValue: spec.allowDashValue === true });
-						assignParsedArg(args, key, spec, raw, flagName);
-					}
+					const value =
+						spec.takesValue === false
+							? true
+							: readArgvValue(argv, ++index, flagName, fail, { allowDashValue: spec.allowDashValue === true });
+					assignParsedArg(args, key, spec, value, flagName);
 					matched = true;
 					break;
 				}

@@ -199,7 +199,7 @@
 		"no-param-reassign": [
 			"error",
 			{
-				"props": true
+				"props": false
 			}
 		],
 		"typescript/prefer-readonly": "error",
@@ -218,7 +218,7 @@
 		"import/no-cycle": [
 			"error",
 			{
-				"ignoreTypes": false
+				"ignoreTypes": true
 			}
 		],
 		"import/no-self-import": "error",
@@ -232,26 +232,26 @@
 		"complexity": [
 			"error",
 			{
-				"max": 10,
+				"max": 15,
 				"variant": "modified"
 			}
 		],
 		"max-depth": [
 			"error",
 			{
-				"max": 3
+				"max": 4
 			}
 		],
 		"max-params": [
 			"error",
 			{
-				"max": 5
+				"max": 7
 			}
 		],
 		"max-lines": [
 			"error",
 			{
-				"max": 800,
+				"max": 1000,
 				"skipBlankLines": true,
 				"skipComments": true
 			}
@@ -303,7 +303,8 @@
 		"no-underscore-dangle": "off",
 		"unicorn/consistent-function-scoping": "off",
 		"unicorn/no-array-sort": "off",
-		"unicorn/no-array-reverse": "off"
+		"unicorn/no-array-reverse": "off",
+		"unicorn/require-post-message-target-origin": "off"
 	},
 	"overrides": [
 		{
@@ -329,23 +330,24 @@
 				"complexity": [
 					"error",
 					{
-						"max": 15,
+						"max": 20,
 						"variant": "modified"
 					}
 				],
 				"max-depth": [
 					"error",
 					{
-						"max": 4
+						"max": 5
 					}
 				],
 				"max-params": [
 					"error",
 					{
-						"max": 6
+						"max": 8
 					}
 				],
-				"max-lines": "off"
+				"max-lines": "off",
+				"no-empty-function": "off"
 			}
 		},
 		{
@@ -380,27 +382,28 @@
 				"complexity": [
 					"error",
 					{
-						"max": 15,
+						"max": 20,
 						"variant": "modified"
 					}
 				],
 				"max-depth": [
 					"error",
 					{
-						"max": 4
+						"max": 5
 					}
 				],
 				"max-params": [
 					"error",
 					{
-						"max": 6
+						"max": 8
 					}
 				],
-				"max-lines": "off"
+				"max-lines": "off",
+				"no-empty-function": "off"
 			}
 		},
 		{
-			"files": ["test/**/*.test.ts"],
+			"files": ["**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}", "**/*.spec.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"],
 			"plugins": ["vitest"],
 			"rules": {
 				"vitest/no-focused-tests": "error",
@@ -429,22 +432,10 @@
 			}
 		},
 		{
-			"files": ["scripts/platform-smoke/artifact-secrets.mjs"],
-			"rules": {
-				"array-callback-return": "off"
-			}
-		},
-		{
 			"files": [
 				"scripts/cloud-runtime-smoke.mjs",
-				"scripts/debug-provider-events.mjs",
-				"scripts/lib/cloud-smoke-artifacts.mjs",
 				"scripts/lib/cloud-smoke-cleanup-evidence.mjs",
 				"scripts/lib/cloud-smoke-github.mjs",
-				"scripts/lib/cursor-child-process.mjs",
-				"scripts/lib/cursor-cli-args.mjs",
-				"scripts/lib/cursor-smoke-env.mjs",
-				"scripts/lib/local-resume-smoke-harness.mjs",
 				"scripts/local-resume-cleanup-smoke.mjs",
 				"scripts/platform-smoke.mjs",
 				"scripts/platform-smoke/artifact-fs-safety.mjs",
@@ -453,114 +444,51 @@
 				"scripts/platform-smoke/crabbox-runner.mjs",
 				"scripts/platform-smoke/doctor.mjs",
 				"scripts/platform-smoke/live-suite-runner.mjs",
-				"scripts/platform-smoke/render-ansi.mjs",
 				"scripts/platform-smoke/target-runtime.mjs",
 				"scripts/platform-smoke/targets.mjs",
 				"scripts/platform-smoke/visual-evidence.mjs",
-				"scripts/qualify-zod-installers.mjs",
-				"scripts/shell-path-smoke.mjs",
 				"scripts/steering-rpc-smoke.mjs",
 				"scripts/validate-smoke-jsonl.mjs",
 				"scripts/visual-tui-smoke-self-test.mjs",
 				"scripts/visual-tui-smoke.mjs",
-				"shared/cursor-model-selection-identities.mjs",
 				"shared/cursor-sdk-output-filter.mjs",
 				"src/context.ts",
-				"src/cursor-agent-message-web-tools.ts",
-				"src/cursor-agents-context.ts",
 				"src/cursor-cloud-lifecycle.ts",
 				"src/cursor-cloud-local-state.ts",
 				"src/cursor-cloud-options.ts",
-				"src/cursor-cloud-reporting.ts",
 				"src/cursor-compact-tool-summary.ts",
 				"src/cursor-config.ts",
-				"src/cursor-custom-store-path.ts",
 				"src/cursor-incomplete-tool-visibility.ts",
 				"src/cursor-live-run-accounting.ts",
-				"src/cursor-live-run-coordinator.ts",
 				"src/cursor-live-run-steering.ts",
-				"src/cursor-native-replay-trace.ts",
 				"src/cursor-native-tool-display-replay.ts",
-				"src/cursor-pi-tool-bridge-mcp.ts",
-				"src/cursor-pi-tool-bridge-server.ts",
 				"src/cursor-provider-binding.ts",
 				"src/cursor-provider-errors.ts",
 				"src/cursor-provider-live-run-drain.ts",
 				"src/cursor-provider-run-finalizer.ts",
 				"src/cursor-provider-turn-coordinator.ts",
 				"src/cursor-provider-turn-finalize.ts",
-				"src/cursor-provider-turn-lifecycle-emitter.ts",
 				"src/cursor-provider-turn-prepare.ts",
 				"src/cursor-provider-turn-runner.ts",
 				"src/cursor-provider-turn-sdk-normalizer.ts",
 				"src/cursor-provider-turn-send.ts",
-				"src/cursor-provider-turn-shell-output.ts",
-				"src/cursor-question-tool.ts",
-				"src/cursor-replay-activity-builders.ts",
-				"src/cursor-replay-summary-args.ts",
-				"src/cursor-replay-tool-details.ts",
 				"src/cursor-request-provenance.ts",
-				"src/cursor-run-final-text.ts",
 				"src/cursor-runtime-state.ts",
 				"src/cursor-sdk-billed-usage.ts",
 				"src/cursor-session-agent-cleanup.ts",
 				"src/cursor-session-agent-lineage.ts",
 				"src/cursor-session-agent-resume.ts",
 				"src/cursor-session-agent.ts",
-				"src/cursor-session-store.ts",
-				"src/cursor-skill-tool.ts",
 				"src/cursor-state.ts",
 				"src/cursor-tool-lifecycle.ts",
-				"src/cursor-tool-result-display-readers.ts",
-				"src/cursor-tool-visibility.ts",
 				"src/cursor-transcript-tool-formatters.ts",
-				"src/cursor-transcript-utils.ts",
-				"src/cursor-usage-accounting.ts",
-				"src/cursor-usage-command.ts",
 				"src/cursor-usage-ledger.ts",
-				"src/index.ts",
 				"src/model-discovery.ts",
-				"src/model-list-cache.ts",
-				"test/cloud-smoke-helpers.test.ts",
-				"test/cursor-cloud-local-state.test.ts",
-				"test/cursor-sdk-event-debug.test.ts",
 				"test/cursor-sdk-lazy-import.test.ts",
-				"test/helpers/native-cursor-harness.mjs",
-				"test/index-native-tools.test.ts",
-				"test/native-cursor-flow.test.mjs",
-				"test/package-metadata.test.ts"
+				"test/helpers/native-cursor-harness.mjs"
 			],
 			"rules": {
 				"complexity": "off"
-			}
-		},
-		{
-			"files": ["scripts/lib/cloud-smoke-cleanup-evidence.mjs"],
-			"rules": {
-				"eqeqeq": "off"
-			}
-		},
-		{
-			"files": [
-				"src/cursor-incomplete-tool-visibility.ts",
-				"src/cursor-live-run-coordinator.ts",
-				"src/cursor-pi-tool-bridge-diagnostics.ts",
-				"src/cursor-pi-tool-bridge-mcp.ts",
-				"src/cursor-pi-tool-bridge-run.ts",
-				"src/cursor-pi-tool-bridge-server.ts",
-				"src/cursor-pi-tool-bridge-snapshot.ts",
-				"src/cursor-pi-tool-bridge-types.ts",
-				"src/cursor-pi-tool-bridge.ts",
-				"src/cursor-provider-run-outcome.ts",
-				"src/cursor-provider-turn-prepare.ts",
-				"src/cursor-provider-turn-summary.ts",
-				"src/cursor-sdk-event-debug.ts",
-				"src/cursor-session-agent-resume.ts",
-				"src/cursor-session-agent.ts",
-				"src/cursor-session-send-policy.ts"
-			],
-			"rules": {
-				"import/no-cycle": "off"
 			}
 		},
 		{
@@ -612,72 +540,21 @@
 			}
 		},
 		{
-			"files": [
-				"scripts/ci-compatibility.mjs",
-				"scripts/cloud-runtime-smoke.mjs",
-				"scripts/lib/cloud-smoke-artifacts.mjs",
-				"scripts/lib/cursor-cli-args.mjs",
-				"scripts/lib/local-resume-smoke-harness.mjs",
-				"scripts/platform-smoke/artifact-anchored-extract.mjs",
-				"scripts/platform-smoke/artifact-bundle-chunk.mjs",
-				"scripts/platform-smoke/artifact-fs-safety.mjs",
-				"scripts/platform-smoke/artifact-secrets.mjs",
-				"scripts/platform-smoke/artifacts.mjs",
-				"scripts/platform-smoke/doctor.mjs",
-				"scripts/platform-smoke/live-suite-runner.mjs",
-				"scripts/steering-rpc-smoke.mjs",
-				"shared/cursor-model-selection-identities.mjs",
-				"src/cursor-custom-store-path.ts",
-				"src/cursor-live-run-steering.ts",
-				"src/cursor-provider-live-run-drain.ts",
-				"src/cursor-provider-turn-coordinator.ts",
-				"src/cursor-session-agent.ts",
-				"src/cursor-transcript-tool-formatters.ts",
-				"src/cursor-usage-ledger.ts",
-				"test/package-metadata.test.ts"
-			],
+			"files": ["scripts/lib/cursor-cli-args.mjs"],
 			"rules": {
 				"max-depth": "off"
 			}
 		},
 		{
-			"files": [
-				"scripts/cloud-runtime-smoke.mjs",
-				"scripts/local-resume-smoke.mjs",
-				"scripts/platform-smoke/live-suite-runner.mjs",
-				"scripts/platform-smoke/targets.mjs",
-				"src/cursor-cloud-lifecycle.ts",
-				"src/cursor-config.ts",
-				"src/cursor-fallback-models.generated.ts",
-				"src/cursor-transcript-tool-formatters.ts",
-				"src/cursor-usage-ledger.ts"
-			],
+			"files": ["src/cursor-fallback-models.generated.ts", "src/cursor-usage-ledger.ts"],
 			"rules": {
 				"max-lines": "off"
 			}
 		},
 		{
-			"files": [
-				"scripts/platform-smoke/local-resume-runner.mjs",
-				"scripts/platform-smoke/target-runtime.mjs",
-				"scripts/platform-smoke/targets.mjs",
-				"src/cursor-agents-context.ts",
-				"src/cursor-native-tool-display-replay.ts",
-				"src/cursor-provider-live-run-drain.ts",
-				"src/cursor-provider-turn-finalize.ts",
-				"src/cursor-replay-tool-details.ts",
-				"src/cursor-session-scope.ts",
-				"test/cursor-custom-subagents.test.ts",
-				"test/cursor-web-tool-activity.test.ts"
-			],
+			"files": ["src/cursor-provider-live-run-drain.ts"],
 			"rules": {
 				"max-params": "off"
-			}
-		},
-		{
-			"files": ["scripts/platform-smoke/pty-capture.mjs"],
-			"rules": {
-				"no-else-return": "off"
 			}
 		},
 		{
@@ -687,7 +564,6 @@
 				"scripts/platform-smoke/artifact-anchored-extract.mjs",
 				"scripts/platform-smoke/artifact-fs-safety.mjs",
 				"scripts/platform-smoke/artifacts.mjs",
-				"scripts/platform-smoke/crabbox-runner.mjs",
 				"scripts/platform-smoke/live-suite-runner.mjs",
 				"scripts/platform-smoke/local-resume-runner.mjs",
 				"scripts/platform-smoke/targets.mjs",
@@ -699,73 +575,6 @@
 			],
 			"rules": {
 				"no-empty": "off"
-			}
-		},
-		{
-			"files": [
-				"scripts/debug-sdk-events.mjs",
-				"scripts/lib/cloud-smoke-shutdown.mjs",
-				"src/cursor-local-run-terminal-error.ts",
-				"src/cursor-provider-binding.ts",
-				"src/cursor-provider-run-finalizer.ts",
-				"src/cursor-provider-turn-prepare.ts",
-				"src/cursor-provider-turn-send.ts",
-				"src/cursor-provider-turn-summary.ts",
-				"src/cursor-session-agent.ts",
-				"test/cloud-smoke-helpers.test.ts",
-				"test/cursor-cloud-local-state-safety.test.ts",
-				"test/cursor-cloud-reporting.test.ts",
-				"test/cursor-custom-store-path.test.ts",
-				"test/cursor-live-run-coordinator.test.ts",
-				"test/cursor-local-run-terminal-error.test.ts",
-				"test/cursor-mcp-timeout-override.test.ts",
-				"test/cursor-native-auth-catalog.test.ts",
-				"test/cursor-pi-tool-bridge-call-timeout.test.ts",
-				"test/cursor-provider-binding.test.ts",
-				"test/cursor-provider-bridge-mcp.test.ts",
-				"test/cursor-provider-bridge-session.test.ts",
-				"test/cursor-provider-debug-artifacts.test.ts",
-				"test/cursor-provider-incomplete-tools-live-run.test.ts",
-				"test/cursor-provider-overflow.test.ts",
-				"test/cursor-provider-replay-idle-dispose.test.ts",
-				"test/cursor-provider-replay-post-tool.test.ts",
-				"test/cursor-provider-replay-shell.test.ts",
-				"test/cursor-provider-replay-text.test.ts",
-				"test/cursor-provider-replay-tool-display.test.ts",
-				"test/cursor-provider-run-finalizer.test.ts",
-				"test/cursor-provider-stream-auth.test.ts",
-				"test/cursor-provider-task-progress.test.ts",
-				"test/cursor-provider-tool-lifecycle.test.ts",
-				"test/cursor-provider-turn-finalize.test.ts",
-				"test/cursor-sdk-billed-usage.test.ts",
-				"test/cursor-sdk-process-error-guard.test.ts",
-				"test/cursor-session-agent-dead-transport.test.ts",
-				"test/cursor-session-agent-store-root.test.ts",
-				"test/cursor-session-agent.test.ts",
-				"test/cursor-session-store.test.ts",
-				"test/fixtures/build-fs-fault-preload.mjs",
-				"test/fixtures/cloud-smoke-signal-finalization.mjs",
-				"test/fixtures/native-cursor-sdk.mjs",
-				"test/helpers/context-fixtures.ts",
-				"test/helpers/cursor-native-parser.ts",
-				"test/helpers/cursor-session-store.ts",
-				"test/helpers/render-fixtures.ts",
-				"test/native-cursor-flow.test.mjs",
-				"test/native-provider.test.mjs"
-			],
-			"rules": {
-				"no-empty-function": "off"
-			}
-		},
-		{
-			"files": [
-				"src/cursor-durable-fs.ts",
-				"src/cursor-mcp-timeout-override.ts",
-				"test/cursor-provider-replay-live-run-usage.test.ts",
-				"test/cursor-sdk-transport-contract.test.ts"
-			],
-			"rules": {
-				"no-implicit-coercion": "off"
 			}
 		},
 		{
@@ -834,41 +643,6 @@
 		},
 		{
 			"files": [
-				"scripts/cloud-runtime-smoke.mjs",
-				"scripts/debug-provider-events.mjs",
-				"scripts/lib/cursor-cli-args.mjs",
-				"scripts/lib/cursor-smoke-env.mjs",
-				"scripts/platform-smoke/target-runtime.mjs",
-				"scripts/platform-smoke/wrapped-line-match.mjs",
-				"scripts/visual-tui-smoke.mjs",
-				"src/cursor-live-run-coordinator.ts",
-				"src/cursor-pi-tool-bridge-run.ts",
-				"src/cursor-provider-binding.ts",
-				"src/cursor-provider-live-run-drain.ts",
-				"src/cursor-provider-run-finalizer.ts",
-				"src/cursor-provider-turn-coordinator.ts",
-				"src/cursor-provider-turn-finalize.ts",
-				"src/cursor-sdk-event-debug.ts",
-				"src/cursor-session-agent-resume.ts",
-				"src/cursor-session-agent.ts",
-				"src/cursor-session-store.ts",
-				"src/cursor-shell-env.ts",
-				"src/cursor-skill-tool.ts",
-				"src/cursor-usage-accounting.ts",
-				"test/cloud-smoke-helpers.test.ts",
-				"test/cursor-native-tool-ownership.test.ts",
-				"test/cursor-provider-binding.test.ts",
-				"test/cursor-skill-tool-native.test.ts",
-				"test/helpers/cursor-sdk-installed-modules.ts",
-				"test/native-cursor-preferences.test.mjs",
-				"test/platform-smoke-artifact-transport.test.ts"
-			],
-			"rules": {
-				"no-param-reassign": "off"
-			}
-		},
-		{
-			"files": [
 				"scripts/ci-compatibility-phases.mjs",
 				"scripts/cloud-runtime-smoke.mjs",
 				"scripts/lib/cloud-smoke-shutdown.mjs",
@@ -904,17 +678,6 @@
 			],
 			"rules": {
 				"no-promise-executor-return": "off"
-			}
-		},
-		{
-			"files": [
-				"shared/cursor-process-state.mjs",
-				"src/cursor-provider-turn-summary.ts",
-				"src/cursor-session-store.ts",
-				"test/helpers/cursor-sdk-installed-modules.ts"
-			],
-			"rules": {
-				"no-return-assign": "off"
 			}
 		},
 		{
@@ -968,12 +731,6 @@
 			}
 		},
 		{
-			"files": ["test/cursor-provider-replay-live-run.test.ts", "test/cursor-provider-stream-config.test.ts"],
-			"rules": {
-				"no-unsafe-optional-chaining": "off"
-			}
-		},
-		{
 			"files": ["scripts/platform-smoke/doctor.mjs"],
 			"rules": {
 				"no-unused-expressions": "off"
@@ -992,12 +749,6 @@
 			}
 		},
 		{
-			"files": ["test/cursor-sdk-process-abort-error-guard.test.ts"],
-			"rules": {
-				"no-useless-concat": "off"
-			}
-		},
-		{
 			"files": [
 				"scripts/platform-smoke.mjs",
 				"scripts/platform-smoke/artifact-secrets.mjs",
@@ -1009,12 +760,6 @@
 			],
 			"rules": {
 				"no-useless-escape": "off"
-			}
-		},
-		{
-			"files": ["src/cursor-durable-fs.ts"],
-			"rules": {
-				"oxc/bad-bitwise-operator": "off"
 			}
 		},
 		{
@@ -1030,20 +775,9 @@
 			}
 		},
 		{
-			"files": [
-				"scripts/platform-smoke/artifact-secrets.mjs",
-				"src/cursor-session-agent.ts",
-				"test/cursor-native-auth-catalog.test.ts",
-				"test/native-cursor-prompt.test.mjs"
-			],
+			"files": ["src/cursor-session-agent.ts", "test/cursor-native-auth-catalog.test.ts"],
 			"rules": {
 				"prefer-const": "off"
-			}
-		},
-		{
-			"files": ["test/helpers/pi-registration-harness.ts"],
-			"rules": {
-				"prefer-object-has-own": "off"
 			}
 		},
 		{
@@ -1073,12 +807,6 @@
 			}
 		},
 		{
-			"files": ["scripts/local-resume-smoke.mjs", "src/cursor-session-turn-queue.ts"],
-			"rules": {
-				"promise/catch-or-return": "off"
-			}
-		},
-		{
 			"files": ["test/cloud-smoke-helpers.test.ts"],
 			"rules": {
 				"promise/no-promise-in-callback": "off"
@@ -1093,17 +821,6 @@
 			],
 			"rules": {
 				"typescript/await-thenable": "off"
-			}
-		},
-		{
-			"files": [
-				"test/cursor-replay-tool-details.compile.test.ts",
-				"test/helpers/pi-harness-event-types.test.ts",
-				"test/maintainer-scripts-declarations.test.ts"
-			],
-			"rules": {
-				"typescript/ban-ts-comment": "off",
-				"typescript/no-meaningless-void-operator": "off"
 			}
 		},
 		{
@@ -1301,12 +1018,6 @@
 			}
 		},
 		{
-			"files": ["src/cursor-sdk-process-error-guard.ts"],
-			"rules": {
-				"typescript/no-empty-object-type": "off"
-			}
-		},
-		{
 			"files": [
 				"test/cursor-mcp-timeout-override.test.ts",
 				"test/cursor-pi-tool-bridge.test.ts",
@@ -1324,19 +1035,12 @@
 			}
 		},
 		{
-			"files": ["test/cursor-sdk-background-load-contract.test.ts"],
-			"rules": {
-				"typescript/no-extraneous-class": "off"
-			}
-		},
-		{
 			"files": [
 				"scripts/lib/cloud-smoke-pi-runner.mjs",
 				"scripts/lib/cursor-pi-rpc.mjs",
 				"scripts/shell-path-smoke.mjs",
 				"src/cursor-pi-tool-bridge.ts",
 				"src/cursor-provider-turn-send.ts",
-				"src/cursor-session-agent.ts",
 				"src/cursor-session-turn-queue.ts",
 				"test/ci-compatibility.test.mjs",
 				"test/cloud-smoke-helpers.test.ts",
@@ -1358,12 +1062,6 @@
 			],
 			"rules": {
 				"typescript/no-floating-promises": "off"
-			}
-		},
-		{
-			"files": ["src/cursor-incomplete-tool-visibility.ts", "src/cursor-provider-live-run-drain.ts"],
-			"rules": {
-				"typescript/no-import-type-side-effects": "off"
 			}
 		},
 		{
@@ -1390,18 +1088,11 @@
 		{
 			"files": [
 				"src/cursor-pi-tool-bridge-server.ts",
-				"src/cursor-provider-lazy.ts",
 				"test/cursor-skill-tool-native.test.ts",
 				"test/fixtures/native-cursor-sdk.mjs"
 			],
 			"rules": {
 				"typescript/no-misused-promises": "off"
-			}
-		},
-		{
-			"files": ["test/platform-smoke-artifact-transport.test.ts"],
-			"rules": {
-				"typescript/no-misused-spread": "off"
 			}
 		},
 		{
@@ -1486,23 +1177,6 @@
 			],
 			"rules": {
 				"typescript/no-non-null-assertion": "off"
-			}
-		},
-		{
-			"files": [
-				"src/cursor-agent-message-web-tools.ts",
-				"src/cursor-cloud-reporting.ts",
-				"src/cursor-config.ts",
-				"src/cursor-provider-turn-tool-ledger.ts"
-			],
-			"rules": {
-				"typescript/no-redundant-type-constituents": "off"
-			}
-		},
-		{
-			"files": ["src/context.ts", "src/cursor-native-tool-display-state.ts", "src/cursor-provider-binding.ts"],
-			"rules": {
-				"typescript/no-unnecessary-boolean-literal-compare": "off"
 			}
 		},
 		{
@@ -1601,7 +1275,6 @@
 			"files": [
 				"src/context.ts",
 				"src/cursor-native-tool-display-tools.ts",
-				"src/cursor-question-tool.ts",
 				"src/cursor-replay-tool-details.ts",
 				"src/cursor-sdk-billed-usage.ts",
 				"src/cursor-tool-presentation-registry.ts",
@@ -1654,16 +1327,9 @@
 			}
 		},
 		{
-			"files": ["scripts/lib/local-resume-smoke-harness.mjs", "test/cursor-local-run-terminal-error.test.ts"],
-			"rules": {
-				"typescript/no-unnecessary-type-conversion": "off"
-			}
-		},
-		{
 			"files": [
 				"scripts/lib/cursor-cli-args.d.mts",
 				"test/cursor-local-run-terminal-error.test.ts",
-				"test/cursor-replay-tool-details.compile.test.ts",
 				"test/helpers/cursor-sdk-installed-modules.ts",
 				"test/helpers/project-trust-contract-fixture.ts",
 				"test/maintainer-scripts-declarations.test.ts"
@@ -2034,12 +1700,6 @@
 			}
 		},
 		{
-			"files": ["src/cursor-mcp-timeout-override.ts"],
-			"rules": {
-				"typescript/no-unsafe-function-type": "off"
-			}
-		},
-		{
 			"files": [
 				"scripts/ci-compatibility-phases.mjs",
 				"scripts/ci-compatibility.mjs",
@@ -2373,13 +2033,6 @@
 			}
 		},
 		{
-			"files": ["test/helpers/pi-harness-event-types.test.ts"],
-			"rules": {
-				"typescript/no-useless-empty-export": "off",
-				"unicorn/require-module-specifiers": "off"
-			}
-		},
-		{
 			"files": [
 				"scripts/ci-compatibility.mjs",
 				"scripts/cloud-runtime-smoke.mjs",
@@ -2534,12 +2187,6 @@
 			],
 			"rules": {
 				"typescript/restrict-template-expressions": "off"
-			}
-		},
-		{
-			"files": ["src/model-discovery.ts"],
-			"rules": {
-				"typescript/return-await": "off"
 			}
 		},
 		{
@@ -2839,18 +2486,6 @@
 			],
 			"rules": {
 				"typescript/use-unknown-in-catch-callback-variable": "off"
-			}
-		},
-		{
-			"files": ["test/cursor-agent-message-web-tools.test.ts"],
-			"rules": {
-				"unicorn/no-array-fill-with-reference-type": "off"
-			}
-		},
-		{
-			"files": ["src/cursor-provider-turn-shell-output.ts"],
-			"rules": {
-				"unicorn/no-useless-fallback-in-spread": "off"
 			}
 		},
 		{

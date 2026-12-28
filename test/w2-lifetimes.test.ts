@@ -9,7 +9,10 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { compileArtifactExtractor } from "../scripts/platform-smoke/artifact-anchored-extract.mjs";
+import {
+	compileArtifactExtractor,
+	selectArtifactCompiler,
+} from "../scripts/platform-smoke/artifact-anchored-extract.mjs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -301,13 +304,12 @@ describe.skipIf(process.platform === "win32")("owned command lifetimes", () => {
 		(fault) => {
 			const dir = workspace();
 			const binary = join(dir, "extract");
-			const built = compileArtifactExtractor([
-				"-fsanitize=address,undefined",
-				"-fno-sanitize-recover=all",
-				"test/fixtures/artifact-verification.c",
-				"-o",
-				binary,
-			]);
+			const sanitizerArgs = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"];
+			const selected = selectArtifactCompiler();
+			if (selected?.isClang === true) {
+				sanitizerArgs.push("-fsanitize=function");
+			}
+			const built = compileArtifactExtractor([...sanitizerArgs, "test/fixtures/artifact-verification.c", "-o", binary]);
 			expect(built?.status, built?.stderr).toBe(0);
 			const path = Buffer.from("parent/file");
 			const header = Buffer.alloc(20);

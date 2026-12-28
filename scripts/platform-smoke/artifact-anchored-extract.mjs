@@ -34,21 +34,60 @@ const HELPER_EXIT_OUTCOMES = new Map([
 /** Compiled once per process: `unattempted`, then `ready` with its path or `unavailable`. */
 let helper = { kind: "unattempted" };
 
+const C23_COMPILER_FLAGS = [
+	"-std=c23",
+	"-Wall",
+	"-Wextra",
+	"-Werror",
+	"-Wpedantic",
+	"-Wswitch-enum",
+	"-Wformat=2",
+	"-Wconversion",
+	"-Wsign-conversion",
+	"-Wshadow",
+];
+const C23_COMPILER_CANDIDATES = ["cc", "clang", "gcc-15", "gcc-14"];
+const C23_FLOOR_PROBE_SOURCE = [
+	"#if defined(__apple_build_version__)",
+	'static_assert(__clang_major__ >= 21, "Apple Clang 21+ required");',
+	"#elif defined(__clang__)",
+	'static_assert(__clang_major__ >= 19, "Clang 19+ required");',
+	"#elif defined(__GNUC__)",
+	'static_assert(__GNUC__ >= 14, "GCC 14+ required");',
+	"#endif",
+	"void *p = nullptr;",
+	"",
+].join("\n");
+
+/** @returns {{ compiler: string, isClang: boolean } | undefined} */
+export function selectArtifactCompiler() {
+	const options = { encoding: "utf8", timeout: 30_000, maxBuffer: 1024 * 1024 };
+	for (const compiler of C23_COMPILER_CANDIDATES) {
+		const probe = spawnSync(compiler, [...C23_COMPILER_FLAGS, "-x", "c", "-fsyntax-only", "-"], {
+			...options,
+			input: C23_FLOOR_PROBE_SOURCE,
+		});
+		if (probe.status === 0) {
+			const clangProbe = spawnSync(compiler, ["-std=c23", "-Werror", "-x", "c", "-fsyntax-only", "-"], {
+				...options,
+				input: "#if !defined(__clang__)\n#error not clang\n#endif\nvoid *p = nullptr;\n",
+			});
+			return { compiler, isClang: clangProbe.status === 0 };
+		}
+	}
+	return;
+}
+
 /** @param {readonly string[]} args */
 export function compileArtifactExtractor(args) {
 	const options = { encoding: "utf8", timeout: 30_000, maxBuffer: 1024 * 1024 };
-	const flags = ["-std=c23", "-Wall", "-Wextra", "-Werror", "-Wpedantic"];
-	const candidates = ["cc", "clang", "gcc-15", "gcc-14"];
-	for (const compiler of candidates) {
-		const probe = spawnSync(compiler, [...flags, "-x", "c", "-fsyntax-only", "-"], {
-			...options,
-			input: "void *p = nullptr;\n",
-		});
-		if (probe.status === 0) {
-			return spawnSync(compiler, [...flags, ...args], options);
-		}
+	const selected = selectArtifactCompiler();
+	if (selected) {
+		return spawnSync(selected.compiler, [...C23_COMPILER_FLAGS, ...args], options);
 	}
-	console.error(`Artifact extraction requires an ISO C23 compiler on PATH (tried ${candidates.join(", ")}).`);
+	console.error(
+		`Artifact extraction requires an ISO C23 compiler on PATH (tried ${C23_COMPILER_CANDIDATES.join(", ")}).`,
+	);
 }
 
 function compileHelper() {
@@ -98,7 +137,7 @@ function compileHelper() {
 		const output = join(directory, "extract");
 		const compiled = compileArtifactExtractor([
 			"-O2",
-			`-DMAX_INPUT=${MAX_INFLATED_BUNDLE_JSON_BYTES}`,
+			`-DARTIFACT_MAX_INPUT=${MAX_INFLATED_BUNDLE_JSON_BYTES}`,
 			`-DMAX_FILES=${MAX_BUNDLE_FILE_COUNT}`,
 			`-DMAX_FILE_BYTES=${MAX_BUNDLE_FILE_BYTES}`,
 			`-DMAX_TOTAL_BYTES=${MAX_BUNDLE_AGGREGATE_BYTES}`,

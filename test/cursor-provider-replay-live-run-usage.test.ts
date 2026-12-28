@@ -734,7 +734,7 @@ describe("streamCursor native replay live run: usage accounting", () => {
 			cacheWrite: 0,
 			totalTokens: 108_026,
 		});
-		const expectedTotalCost = ((2_466 + 2_499) * 1 + (263 + 748) * 2 + (102_953 + 104_779) * 0.1) / 1_000_000;
+		const expectedTotalCost = (2_466 + 2_499 + (263 + 748) * 2 + (102_953 + 104_779) * 0.1) / 1_000_000;
 		expect(firstDone.message.usage.cost.total + replayDone.message.usage.cost.total).toBeCloseTo(expectedTotalCost, 12);
 	});
 

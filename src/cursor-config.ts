@@ -53,7 +53,7 @@ export type CursorCloudContextHandoff = "never" | "fresh" | "bootstrap";
 export type CursorCloudEnvironmentType = "cloud" | "pool" | "machine";
 
 export interface CursorCloudEnvironmentConfig {
-	type?: CursorCloudEnvironmentType | string;
+	type?: CursorCloudEnvironmentType | (string & {});
 	name?: string;
 }
 

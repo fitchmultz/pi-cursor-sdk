@@ -1,6 +1,6 @@
 # pi-cursor-sdk
 
-Follow the [agent baseline](https://fitchhub.com/standards/agent-baseline.md) and [Oxlint and Oxfmt standard](https://fitchhub.com/standards/oxlint-oxfmt.md).
+Follow the [agent baseline](https://fitchhub.com/standards/agent-baseline.md), [Oxlint and Oxfmt standard](https://fitchhub.com/standards/oxlint-oxfmt.md), and [ISO C23 standard](https://fitchhub.com/standards/c23.md). See [code quality adoption record](docs/code-quality.md) for current conformance status, waivers, and verification matrix.
 
 ## Overview
 

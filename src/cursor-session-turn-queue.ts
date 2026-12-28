@@ -20,7 +20,8 @@ async function waitForPreviousTurn(previous: Promise<void>, signal?: AbortSignal
 			.then(() => {
 				signal.removeEventListener("abort", onAbort);
 				resolve();
-			});
+			})
+			.catch(reject);
 	});
 }
 

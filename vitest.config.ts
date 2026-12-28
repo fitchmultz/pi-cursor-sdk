@@ -41,7 +41,7 @@ export default defineConfig({
 				test: {
 					name: "runtime",
 					include: ["test/**/*.test.ts"],
-					exclude: [...trust, ...platform, ...nativeRuntime, ...independent, "test/**/*.compile.test.ts"],
+					exclude: [...trust, ...platform, ...nativeRuntime, ...independent],
 				},
 			},
 		],

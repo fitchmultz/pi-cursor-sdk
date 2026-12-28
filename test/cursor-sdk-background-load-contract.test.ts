@@ -97,7 +97,8 @@ describe("installed SDK background rules/skills lifecycle contract", () => {
 					},
 				},
 				[home]: { homedir: () => "/unused" },
-				[nested]: class {},
+				// oxlint-disable-next-line typescript/no-extraneous-class -- SDK loader expects a constructible placeholder class.
+				[nested]: class EmptyNestedModule {},
 			}) as new (...args: unknown[]) => { _rules: Promise<unknown>; dispose(): void };
 			let resolveLoad!: (rules: unknown[]) => void;
 			const loaded = new Promise<unknown[]>((resolve) => {

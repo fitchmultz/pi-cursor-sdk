@@ -353,9 +353,7 @@ function collectSearchResults(value: unknown): string[] {
 				const lineNumber = getNumber(matchRecord, "lineNumber");
 				const line = getString(matchRecord, "line") ?? "";
 				if (lineNumber === undefined && !line.trim()) {
-					if (file) {
-						lines.push(file);
-					}
+					lines.push(...(file ? [file] : []));
 					continue;
 				}
 				const location = `${file}${lineNumber !== undefined ? `:${lineNumber}` : ""}`;

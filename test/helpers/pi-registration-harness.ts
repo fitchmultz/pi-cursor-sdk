@@ -57,7 +57,7 @@ export function createPiHarness(options: PiHarnessOptions = {}): PiHarness {
 	let activeToolNames = [...(options.activeTools ?? DEFAULT_ACTIVE_TOOL_NAMES)];
 
 	const resolveFlagValue = (name: string): boolean | string | undefined => {
-		if (Object.prototype.hasOwnProperty.call(options.flagValues ?? {}, name)) {
+		if (Object.hasOwn(options.flagValues ?? {}, name)) {
 			return options.flagValues?.[name];
 		}
 		return options.defaultFlagValue ?? false;

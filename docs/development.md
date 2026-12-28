@@ -10,11 +10,9 @@ Start with [README](../README.md) for installation and [docs/reference.md](./ref
 
 ## TypeScript and Oxc migration (PIF-454)
 
-Run `npm run format:check`, `npm run lint` and `npm run typecheck`. The static CI phase owns formatting and lint. Oxlint uses the installed `oxlint-tsgolint` backend with type-aware rules and fatal warnings. The `automation/` checkout belongs to the shared CI workflow. Oxfmt leaves captured evidence and fixtures, npm's lockfile, and the two catalog generator outputs to their producers.
+Run `npm run format:check`, `npm run lint` and `npm run typecheck`. The static CI phase owns formatting and lint. Oxlint uses the installed `tsrs` (`tsrs-lint`) backend with type-aware rules and fatal warnings. The `automation/` checkout belongs to the shared CI workflow. Oxfmt leaves captured evidence and fixtures, npm's lockfile, and the two catalog generator outputs to their producers.
 
-This is a migration, not full [v6 compliance](https://fitchhub.com/standards/oxlint-oxfmt.md). The initial unrestricted pass found 19,025 diagnostics. After strict TypeScript fixes, formatting and braces, 16,443 remained in 378 existing files, concentrated in untyped JavaScript boundaries, test mocks and strict boolean checks. The overrides after the Vitest profile in `.oxlintrc.json` list existing file and rule pairs. They also miss new violations of those rules in those files. New files inherit the applicable full profile. Remove the affected paths from an override when migrating an owner, validate its real consumers, and delete empty overrides. Prioritize typed JavaScript boundaries and Promise ownership before stylistic cleanups.
-
-The declaration-only check enables `skipLibCheck: false`. Cursor SDK 1.5.6's `UnimplementedRun.result` conflicts with its `Run` interface under exact optional types (TS2420). Retest without the declaration project's exception on an SDK upgrade. Source, test and build projects enforce exact optional types throughout.
+See [docs/code-quality.md](./code-quality.md) for the current standards adoption record (pinned versions, C23 toolchain matrix, retired vs remaining `.oxlintrc.json` legacy overrides, `tsconfig.declarations.json` waiver, and `tsconfig.js.json` status). The declaration-only check enables `skipLibCheck: false`; Cursor SDK 1.5.6's `UnimplementedRun.result` conflicts with its `Run` interface under exact optional types (TS2420). Retest without that exception on an SDK upgrade. Source, test and build projects enforce exact optional types throughout.
 
 ## Dependency cooldown
 

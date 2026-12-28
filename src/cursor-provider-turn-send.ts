@@ -70,7 +70,7 @@ export async function sendCursorProviderTurn(
 	const cancelSend = (): Promise<void> | undefined => {
 		sdkProcessErrorGuard.suppressAbortErrors();
 		liveRun?.bridgeRun?.cancel("Cursor SDK run aborted");
-		return runtime.sdkRun?.cancel().catch(() => {});
+		return runtime.sdkRun?.cancel().catch(() => undefined);
 	};
 	const onAbort = () => {
 		void cancelSend();

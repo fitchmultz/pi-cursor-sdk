@@ -3,5 +3,9 @@
 	"compilerOptions": {
 		"rootDir": ".."
 	},
-	"include": ["cursor-replay-tool-details.compile.test.ts"]
+	"include": [
+		"cursor-replay-tool-details.test-d.ts",
+		"maintainer-scripts-declarations.test-d.ts",
+		"helpers/pi-harness-event-types.test-d.ts"
+	]
 }

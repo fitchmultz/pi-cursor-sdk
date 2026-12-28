@@ -34,7 +34,7 @@ async function startFailingRunBackend(): Promise<Server> {
 		request.resume();
 		request.on("end", () => {
 			const path = request.url ?? "";
-			const contentType = String(request.headers["content-type"] ?? "");
+			const contentType = request.headers["content-type"] ?? "";
 			if (path === "/auth/exchange_user_api_key") {
 				response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ accessToken: token }));
 			} else if (path.startsWith("/v1/models")) {

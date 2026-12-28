@@ -112,9 +112,9 @@ export function resolveCursorProviderTurnConfig(
 
 function buildCloudCursorProviderTurnLifecycle(agent: SDKAgent): CursorProviderTurnLifecycle {
 	return {
-		trackRunCompletion: () => {},
+		trackRunCompletion: () => undefined,
 		commitSend: () => undefined,
-		abandon: async () => {},
+		abandon: async () => undefined,
 		dispose: async () => {
 			await agent[Symbol.asyncDispose]?.();
 		},
@@ -129,7 +129,7 @@ function buildLocalCursorProviderTurnLifecycle(
 		trackRunCompletion: (completion) => lease.trackRunCompletion(completion),
 		commitSend: (context, bootstrapped) => lease.commitSend(context, bootstrapped),
 		abandon: () => abandonSessionCursorAgent(scopeKey),
-		dispose: async () => {},
+		dispose: async () => undefined,
 	};
 }
 
@@ -280,7 +280,7 @@ async function prepareCursorCloudProviderTurn(
 		};
 	} finally {
 		if (!completed) {
-			await cloudAgentForCleanup?.[Symbol.asyncDispose]?.().catch(() => {});
+			await cloudAgentForCleanup?.[Symbol.asyncDispose]?.().catch(() => undefined);
 			restoreCursorSdkOutputFilter?.();
 		}
 	}
@@ -519,9 +519,9 @@ async function prepareCursorLocalProviderTurn(
 			if (liveRun?.resources.kind === "open") {
 				await cursorLiveRuns
 					.release(liveRun)
-					.catch(() => abandonSessionCursorAgent(sessionAgentScopeKey).catch(() => {}));
+					.catch(() => abandonSessionCursorAgent(sessionAgentScopeKey).catch(() => undefined));
 			} else {
-				await abandonSessionCursorAgent(sessionAgentScopeKey).catch(() => {});
+				await abandonSessionCursorAgent(sessionAgentScopeKey).catch(() => undefined);
 			}
 			restoreCursorSdkOutputFilter?.();
 		}

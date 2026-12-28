@@ -45,7 +45,7 @@ function authAssignmentSecretRanges(text) {
 	AUTH_ASSIGNMENT_PATTERN.lastIndex = 0;
 	let match;
 	while ((match = AUTH_ASSIGNMENT_PATTERN.exec(text))) {
-		let start = AUTH_ASSIGNMENT_PATTERN.lastIndex;
+		const start = AUTH_ASSIGNMENT_PATTERN.lastIndex;
 		const quote = text[start];
 		if (quote === '"' || quote === "'" || quote === "`") {
 			let end = start + 1;
@@ -124,7 +124,11 @@ export function scanArtifactSecrets(path, content) {
 		return scanForSecrets(content);
 	}
 	const violations = new Set();
-	const scan = (value) => scanForSecrets(value).forEach((violation) => violations.add(violation));
+	const scan = (value) => {
+		for (const violation of scanForSecrets(value)) {
+			violations.add(violation);
+		}
+	};
 	for (const document of documents) {
 		// Native JSON validation above owns grammar. Scan the original tokens, not
 		// the parsed object: duplicate members (including entire subtrees) survive

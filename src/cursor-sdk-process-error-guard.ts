@@ -9,7 +9,9 @@ interface CursorSdkProcessErrorGuardToken {
 	suppressAbortErrors: boolean;
 }
 
-interface CursorSdkSessionProcessErrorGuardToken {}
+interface CursorSdkSessionProcessErrorGuardToken {
+	readonly kind: "session";
+}
 
 export interface CursorSdkProcessErrorGuard {
 	suppressAbortErrors(): void;
@@ -213,7 +215,7 @@ export function installCursorSdkProcessErrorGuard(): CursorSdkProcessErrorGuard 
 }
 
 export function installCursorSdkSessionProcessErrorGuard(): CursorSdkSessionProcessErrorGuard {
-	const token: CursorSdkSessionProcessErrorGuardToken = {};
+	const token: CursorSdkSessionProcessErrorGuardToken = { kind: "session" };
 	activeSessions.add(token);
 	installProcessHooks();
 	let disposed = false;

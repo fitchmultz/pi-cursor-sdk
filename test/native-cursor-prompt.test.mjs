@@ -96,7 +96,7 @@ test(
 			assert.ok(boundaries[0].customTypes.every((value) => value === null));
 			const originalAgent = state.sends.at(-1).agentId;
 			await owner.session.prompt("LATEST_NATIVE_REQUEST", { images: [latestImage] });
-			let send = state.sends.at(-1);
+			const send = state.sends.at(-1);
 			assert.equal(send.agentId, originalAgent, "hidden notices must not force a new ordinary session agent");
 			assert.match(send.message.text, /User: LATEST_NATIVE_REQUEST/);
 			assert.match(send.message.text, /Background context: HIDDEN_NATIVE_NOTICE/);

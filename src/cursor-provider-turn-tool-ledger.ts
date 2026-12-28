@@ -28,7 +28,7 @@ export class CursorToolCompletionLedger {
 	private readonly completedStartedToolFingerprints = new Set<string>();
 	private readonly completedFallbackToolFingerprints = new Set<string>();
 
-	getStartedToolCall(callId: string): unknown | undefined {
+	getStartedToolCall(callId: string): unknown {
 		return this.startedToolCalls.get(callId);
 	}
 

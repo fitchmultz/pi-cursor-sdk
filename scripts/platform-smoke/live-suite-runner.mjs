@@ -323,23 +323,25 @@ async function waitForSessionJsonl(sessionDir, finalMarker, startedAt, events) {
 	let files = [];
 	while (Date.now() - waitStartedAt < SESSION_JSONL_WAIT_MS) {
 		files = findJsonlFiles(sessionDir);
-		if (files.length > 0) {
-			if (!finalMarker) {
-				break;
-			}
-			for (const file of files) {
-				try {
-					if (jsonlHasAssistantFinalTextMarker(readFileSync(file, "utf8"), finalMarker)) {
-						events.push({
-							type: "session_jsonl_seen",
-							elapsedMs: Date.now() - startedAt,
-							files: files.length,
-							finalMarker: true,
-						});
-						return files;
-					}
-				} catch {}
-			}
+		if (files.length === 0) {
+			await delay(500);
+			continue;
+		}
+		if (!finalMarker) {
+			break;
+		}
+		for (const file of files) {
+			try {
+				if (jsonlHasAssistantFinalTextMarker(readFileSync(file, "utf8"), finalMarker)) {
+					events.push({
+						type: "session_jsonl_seen",
+						elapsedMs: Date.now() - startedAt,
+						files: files.length,
+						finalMarker: true,
+					});
+					return files;
+				}
+			} catch {}
 		}
 		await delay(500);
 	}

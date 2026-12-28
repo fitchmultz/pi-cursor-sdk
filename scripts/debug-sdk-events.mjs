@@ -320,7 +320,7 @@ async function captureEvents(args) {
 		const message = error instanceof Error ? error.message : String(error);
 		fail(message, [args.apiKey]);
 	} finally {
-		await eventSink.close().catch(() => {});
+		await eventSink.close().catch(() => undefined);
 		try {
 			agent?.close();
 		} finally {

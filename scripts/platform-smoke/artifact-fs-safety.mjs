@@ -227,6 +227,13 @@ export function walkArtifactTree(root, handlers) {
 	function report(handler, path) {
 		handler(path, undefined, rootDirectory.path);
 	}
+	function closeDirectorySafely(directory, handler, path) {
+		try {
+			closeDirectory(directory);
+		} catch {
+			report(handler, path);
+		}
+	}
 	function walk(directory, ancestors) {
 		const guards = [...ancestors, directory];
 		let entries;
@@ -270,11 +277,7 @@ export function walkArtifactTree(root, handlers) {
 					report(handlers.directoryRead, path);
 				} finally {
 					if (child) {
-						try {
-							closeDirectory(child);
-						} catch {
-							report(handlers.directoryRead, path);
-						}
+						closeDirectorySafely(child, handlers.directoryRead, path);
 					}
 				}
 				if (!reverifyDirectories(guards)) {

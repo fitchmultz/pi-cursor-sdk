@@ -375,7 +375,7 @@ export function serializeMessageForFingerprint(message: Message, index: number):
 			return hashCursorContextValue(`assistant:${message.timestamp ?? index}:${JSON.stringify(message.content)}`);
 		case "toolResult":
 			return hashCursorContextValue(
-				`toolResult:${message.timestamp ?? index}:${message.toolCallId}:${message.toolName}:${JSON.stringify(message.content)}:${message.isError === true}`,
+				`toolResult:${message.timestamp ?? index}:${message.toolCallId}:${message.toolName}:${JSON.stringify(message.content)}:${message.isError}`,
 			);
 		default:
 			// System messages are hashed via systemHash before conversation-message fingerprinting.

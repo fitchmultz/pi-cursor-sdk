@@ -68,7 +68,8 @@ export function isCursorNativeToolDisplayRequested(mode?: string): boolean {
 	if (mode) {
 		return mode === "tui" || mode === "json" || mode === "rpc";
 	}
-	return process.stdout.isTTY === true;
+	// oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- @types/node types stdout.isTTY as literal true, though it is undefined when stdout is piped.
+	return Boolean(process.stdout.isTTY);
 }
 
 export function isCursorNativeToolRegistrationRequested(mode?: string): boolean {

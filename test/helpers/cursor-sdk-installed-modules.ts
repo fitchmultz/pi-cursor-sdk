@@ -92,7 +92,10 @@ export function installedCursorEntryPathBinding(entrySource: string): string {
 }
 
 export async function installedCursorModules() {
-	return (await (installedFactories ??= discoverInstalledCursorModules()))();
+	if (!installedFactories) {
+		installedFactories = discoverInstalledCursorModules();
+	}
+	return (await installedFactories)();
 }
 
 async function discoverInstalledCursorModules() {
@@ -153,28 +156,30 @@ async function discoverInstalledCursorModules() {
 		const cache: Record<string, any> = {};
 		const load = Object.assign(
 			(name: string): any => {
-				if (name.startsWith("/")) {
-					const matches = Object.keys(table!).filter((key) => key.endsWith(name));
+				let resolvedName = name;
+				if (resolvedName.startsWith("/")) {
+					const matches = Object.keys(table!).filter((key) => key.endsWith(resolvedName));
 					if (matches.length !== 1) {
-						throw new Error(`Installed SDK module suffix is ambiguous or absent: ${name}`);
+						throw new Error(`Installed SDK module suffix is ambiguous or absent: ${resolvedName}`);
 					}
-					name = matches[0]!;
+					resolvedName = matches[0]!;
 				}
-				if (!name.startsWith(".")) {
-					const external = name.replace(/\?.*$/, "");
+				if (!resolvedName.startsWith(".")) {
+					const external = resolvedName.replace(/\?.*$/, "");
 					return externals[external] ?? require(external);
 				}
-				if (cache[name]) {
-					return cache[name];
+				if (cache[resolvedName]) {
+					return cache[resolvedName];
 				}
-				const factory = table![name];
+				const factory = table![resolvedName];
 				if (!factory) {
-					throw new Error(`Installed SDK module missing: ${name}`);
+					throw new Error(`Installed SDK module missing: ${resolvedName}`);
 				}
 				const module = { exports: {} };
-				cache[name] = module.exports;
+				cache[resolvedName] = module.exports;
 				factory(module, module.exports, load);
-				return (cache[name] = module.exports);
+				cache[resolvedName] = module.exports;
+				return module.exports;
 			},
 			{
 				r: (target: object) => Object.defineProperty(target, "__esModule", { value: true }),

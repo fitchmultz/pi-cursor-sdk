@@ -5,7 +5,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/lib/cursor-smoke-shell.sh
 . "$ROOT/scripts/lib/cursor-smoke-shell.sh"
 
-SMOKE_DIR="${SMOKE_DIR:-/tmp/pi-cursor-sdk-live-smoke-$(date +%Y%m%dT%H%M%S)}"
+SMOKE_DIR="${SMOKE_DIR:-}"
+SMOKE_DIR_CREATED=0
 SHELL_BIN="${SHELL:-/bin/bash}"
 
 PI_BIN=""
@@ -22,15 +23,42 @@ NONE_ENV=()
 DEFAULT_ENV=()
 
 TMUX_SESSIONS=()
+SELF_TEST_TEMP_DIR=""
 
 cleanup() {
-	local session
-	[[ -n "${TMUX_BIN:-}" ]] || return 0
-	for session in "${TMUX_SESSIONS[@]:-}"; do
-		"$TMUX_BIN" kill-session -t "$session" 2>/dev/null || true
+	local session pid
+	for pid in "${smoke_watcher_pid:-}" "${smoke_child_pid:-}"; do
+		[[ -n "$pid" ]] || continue
+		kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
 	done
+	for pid in "${smoke_watcher_pid:-}" "${smoke_child_pid:-}"; do
+		[[ -n "$pid" ]] || continue
+		kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+		wait "$pid" 2>/dev/null || true
+	done
+	if [[ -n "${TMUX_BIN:-}" ]]; then
+		for session in "${TMUX_SESSIONS[@]:-}"; do
+			[[ -n "$session" ]] || continue
+			"$TMUX_BIN" kill-session -t "$session" 2>/dev/null || true
+		done
+	fi
+	if [[ -n "${SELF_TEST_TEMP_DIR:-}" ]]; then
+		rm -rf -- "$SELF_TEST_TEMP_DIR"
+	fi
+	if (( SMOKE_DIR_CREATED )) && [[ -n "${SMOKE_DIR:-}" ]]; then
+		rm -rf -- "$SMOKE_DIR"
+	fi
+}
+
+interrupt_smoke() {
+	local status="$1"
+	trap '' INT TERM
+	cleanup
+	exit "$status"
 }
 trap cleanup EXIT
+trap 'interrupt_smoke 130' INT
+trap 'interrupt_smoke 143' TERM
 
 print_help() {
 	printf '%s\n' 'Partial live smoke runner for pi-cursor-sdk (see docs/development.md).
@@ -44,7 +72,7 @@ Usage:
   SMOKE_DIR=/tmp/pi-cursor-smoke ./scripts/tmux-live-smoke.sh
 
 Environment:
-  SMOKE_DIR                     Artifact directory. Defaults to /tmp/pi-cursor-sdk-live-smoke-<timestamp>.
+  SMOKE_DIR                     Artifact directory. Defaults to a temporary directory created with mktemp -d.
   CURSOR_API_KEY                Optional fallback auth. Stored pi auth in ~/.pi/agent/auth.json is also supported.
 
 Prerequisites:
@@ -224,6 +252,8 @@ run_tmux() {
 	command="$(quote_command "$@")"
 	rm -f "$marker" "$stdout" "$stderr"
 
+	# Embedded shell script expands $code inside tmux.
+	# shellcheck disable=SC2016
 	printf -v script 'export PATH=%q
 cd %q || exit 97
 %s> %q 2> %q
@@ -281,8 +311,8 @@ capture_and_require_default_model() {
 run_self_test() {
 	local temp_dir bin_dir fake_pi fake_node fake_node_marker fake_list_pi env_capture hostile_path captured_path node_dir name
 	RG_BIN="$(command -v rg || true)"
-	temp_dir="$(mktemp -d /tmp/pi-cursor-sdk-live-smoke-self-test.XXXXXX)"
-	trap 'rm -rf "$temp_dir"' RETURN
+	temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/pi-cursor-sdk-live-smoke-self-test.XXXXXX")"
+	SELF_TEST_TEMP_DIR="$temp_dir"
 	bin_dir="$temp_dir/bin"
 	mkdir -p "$bin_dir"
 	fake_pi="$bin_dir/pi"
@@ -421,8 +451,7 @@ EOF_FAKE_TMUX
 		printf '%s\n' "$poll_pane" >"$temp_dir/tui-$poll_case.pane"
 		if (
 			export FAKE_TMUX_SCREEN="$poll_screen" FAKE_TMUX_PANE="$temp_dir/tui-$poll_case.pane" FAKE_TMUX_REMAIN_ON_EXIT="$temp_dir/tui-$poll_case.remain-on-exit"
-			TMUX_BIN="$fake_tmux" SMOKE_DIR="$temp_dir"
-			run_tui_math_footer_poll "tui-$poll_case" 2 "$temp_dir/tui-$poll_case" "$fake_pi"
+			TMUX_BIN="$fake_tmux" SMOKE_DIR="$temp_dir" run_tui_math_footer_poll "tui-$poll_case" 2 "$temp_dir/tui-$poll_case" "$fake_pi"
 		) >"$temp_dir/tui-$poll_case.result" 2>&1; then
 			poll_result=0
 		else
@@ -479,6 +508,10 @@ if [[ -z "${CURSOR_API_KEY:-}" ]]; then
 	log "CURSOR_API_KEY is unset; relying on stored pi auth or other supported Cursor auth"
 fi
 
+if [[ -z "$SMOKE_DIR" ]]; then
+	SMOKE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pi-cursor-sdk-live-smoke.XXXXXX")"
+	SMOKE_DIR_CREATED=1
+fi
 mkdir -p "$SMOKE_DIR"
 printf '%s\n' "$SMOKE_DIR" >"$SMOKE_DIR/smoke-dir.txt"
 

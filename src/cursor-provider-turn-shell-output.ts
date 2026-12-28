@@ -95,7 +95,7 @@ export function mergeShellOutputDeltasIntoCursorToolCall(
 		result: {
 			...resultRecord,
 			value: {
-				...(valueRecord ?? {}),
+				...valueRecord,
 				stdout,
 				stderr,
 			},

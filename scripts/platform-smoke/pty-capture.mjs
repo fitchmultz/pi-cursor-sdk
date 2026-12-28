@@ -74,39 +74,38 @@ export async function capturePTY(dir, command, opts = {}) {
 		writeFileSync(txtPath, stripVTControlCharacters(ansiBuffer));
 
 		return { code: code ?? (signal ? 1 : 0), signal, ansiPath, txtPath, eventsPath };
-	} else {
-		// Fallback: plain child_process
-		const child = spawn(command[0], command.slice(1), {
-			stdio: ["pipe", "pipe", "pipe"],
-			cwd: opts.cwd ?? process.cwd(),
-			env: { ...process.env, ...opts.env, COLUMNS: String(COLS), LINES: String(ROWS) },
-		});
-
-		child.stdout.on("data", (d) => {
-			appendOutput(d.toString());
-			appendEvent({ type: "output", time: Date.now() - startTime, bytes: d.length });
-		});
-		child.stderr.on("data", (d) => {
-			appendOutput(d.toString());
-			appendEvent({ type: "stderr", time: Date.now() - startTime, bytes: d.length });
-		});
-
-		const { code, signal } = await new Promise((resolvePromise) => {
-			child.on("close", (c, s) => {
-				appendEvent({ type: "exit", time: Date.now() - startTime, code: c, signal: s });
-				resolvePromise({ code: c, signal: s });
-			});
-			child.on("error", (err) => {
-				appendEvent({ type: "error", time: Date.now() - startTime, error: err.message });
-				resolvePromise({ code: 1, signal: null });
-			});
-		});
-
-		writeFileSync(ansiPath, ansiBuffer);
-		writeFileSync(txtPath, stripVTControlCharacters(ansiBuffer));
-
-		return { code: code ?? (signal ? 1 : 0), signal, ansiPath, txtPath, eventsPath };
 	}
+	// Fallback: plain child_process
+	const child = spawn(command[0], command.slice(1), {
+		stdio: ["pipe", "pipe", "pipe"],
+		cwd: opts.cwd ?? process.cwd(),
+		env: { ...process.env, ...opts.env, COLUMNS: String(COLS), LINES: String(ROWS) },
+	});
+
+	child.stdout.on("data", (d) => {
+		appendOutput(d.toString());
+		appendEvent({ type: "output", time: Date.now() - startTime, bytes: d.length });
+	});
+	child.stderr.on("data", (d) => {
+		appendOutput(d.toString());
+		appendEvent({ type: "stderr", time: Date.now() - startTime, bytes: d.length });
+	});
+
+	const { code, signal } = await new Promise((resolvePromise) => {
+		child.on("close", (c, s) => {
+			appendEvent({ type: "exit", time: Date.now() - startTime, code: c, signal: s });
+			resolvePromise({ code: c, signal: s });
+		});
+		child.on("error", (err) => {
+			appendEvent({ type: "error", time: Date.now() - startTime, error: err.message });
+			resolvePromise({ code: 1, signal: null });
+		});
+	});
+
+	writeFileSync(ansiPath, ansiBuffer);
+	writeFileSync(txtPath, stripVTControlCharacters(ansiBuffer));
+
+	return { code: code ?? (signal ? 1 : 0), signal, ansiPath, txtPath, eventsPath };
 }
 
 /** Self-test: can we create a simple PTY? */

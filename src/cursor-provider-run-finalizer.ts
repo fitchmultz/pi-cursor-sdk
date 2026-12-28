@@ -170,18 +170,18 @@ export class CursorRunFinalizer {
 				if (phase.kind === "sent") {
 					this.safeCleanup(() => phase.abortRegistration?.release());
 				}
-				await phase.prepared.lifecycle.dispose().catch(() => {});
+				await phase.prepared.lifecycle.dispose().catch(() => undefined);
 				break;
-			case "liveCompletionOwnsCleanup":
-				void phase.completion
-					.finally(async () => {
-						this.safeCleanup(() => phase.prepared.restoreCursorSdkOutputFilter());
-						this.safeCleanup(() => phase.abortRegistration?.release());
-						await this.finalizeSdkEventDebugBestEffort();
-						this.safeCleanup(() => this.params.sdkProcessErrorGuard.dispose());
-					})
-					.catch(() => {});
+			case "liveCompletionOwnsCleanup": {
+				const finishCleanup = async (): Promise<void> => {
+					this.safeCleanup(() => phase.prepared.restoreCursorSdkOutputFilter());
+					this.safeCleanup(() => phase.abortRegistration?.release());
+					await this.finalizeSdkEventDebugBestEffort();
+					this.safeCleanup(() => this.params.sdkProcessErrorGuard.dispose());
+				};
+				void phase.completion.then(finishCleanup, finishCleanup).catch(() => undefined);
 				return;
+			}
 			default: {
 				const _exhaustive: never = phase;
 				return _exhaustive;
@@ -199,7 +199,7 @@ export class CursorRunFinalizer {
 		const { stream, partial, model, context } = this.params.runnerParams;
 		// Native summaries return at terminal emission, so release their temporary resources first.
 		if (prepared.execution === "summary") {
-			await prepared.lifecycle.dispose().catch(() => {});
+			await prepared.lifecycle.dispose().catch(() => undefined);
 		}
 		const { turnCoordinator } = prepared.runtime;
 		switch (outcome.kind) {

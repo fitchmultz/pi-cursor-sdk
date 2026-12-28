@@ -11,7 +11,7 @@ import {
 	resolveIncompleteReplayActivitySourceToolName,
 } from "./cursor-replay-tool-details.js";
 import { asRecord } from "./cursor-record-utils.js";
-import { type CursorPiToolDisplay } from "./cursor-transcript-utils.js";
+import type { CursorPiToolDisplay } from "./cursor-transcript-utils.js";
 import { classifyCursorToolVisibility } from "./cursor-tool-visibility.js";
 
 export type IncompleteCursorToolDiscardReason = DiscardedIncompleteStartedToolCallReason;

@@ -13,7 +13,8 @@ function installedEmptyMessage(modules: Awaited<ReturnType<typeof installedCurso
 	const [Empty] = Object.values(modules("/@bufbuild/protobuf/dist/esm/google/protobuf/empty_pb.js"));
 	const kinds = Object.values(modules("/@bufbuild/protobuf/dist/esm/service-type.js"));
 	const MethodKind = kinds.find(
-		(value): value is { Unary: number } => !!value && typeof value === "object" && "Unary" in value,
+		(value): value is { Unary: number } =>
+			value !== null && value !== undefined && typeof value === "object" && "Unary" in value,
 	);
 	expect(MethodKind).toBeDefined();
 	return { Empty: Empty as new () => object, MethodKind: MethodKind! };

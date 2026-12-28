@@ -64,6 +64,7 @@ jobs:
           persist-credentials: false
       - id: source
         run: |
+          set -euo pipefail
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -72,6 +73,42 @@ jobs:
           name: ${{ inputs.fork-artifact }}
           path: ${{ runner.temp }}/fork-package
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check shell scripts, workflows, and ISO C23 sources
+        run: |
+          set -euo pipefail
+          if ! command -v shellcheck >/dev/null 2>&1 || ! command -v clang >/dev/null 2>&1 || ! command -v clang-format >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends shellcheck clang clang-format
+          fi
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf -- "$tmp_dir"' EXIT
+          case "$(uname -m)" in
+            x86_64)
+              actionlint_arch="linux_amd64"
+              actionlint_sha256="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+              ;;
+            aarch64|arm64)
+              actionlint_arch="linux_arm64"
+              actionlint_sha256="325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6"
+              ;;
+            *)
+              echo "Unsupported runner architecture for actionlint: $(uname -m)" >&2
+              exit 1
+              ;;
+          esac
+          archive="$tmp_dir/actionlint_1.7.12_${actionlint_arch}.tar.gz"
+          curl -fsSL -o "$archive" "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_${actionlint_arch}.tar.gz"
+          echo "${actionlint_sha256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" -C "$tmp_dir" actionlint
+          shellcheck scripts/isolated-cursor-smoke.sh scripts/tmux-live-smoke.sh scripts/lib/cursor-smoke-shell.sh
+          "$tmp_dir/actionlint" -shellcheck "$(command -v shellcheck)" -ignore 'unexpected key "queue" for "concurrency" section' .github/workflows/*.yml
+          clang-format --dry-run --Werror scripts/platform-smoke/artifact-openat-extract.c scripts/platform-smoke/compat_c23.h test/fixtures/artifact-moved-parent.c test/fixtures/artifact-verification.c
+          c23_flags=(-std=c23 -Wall -Wextra -Werror -Wpedantic -Wswitch-enum -Wformat=2 -Wconversion -Wsign-conversion -Wshadow -O2 -DNDEBUG)
+          for src in scripts/platform-smoke/artifact-openat-extract.c test/fixtures/artifact-moved-parent.c test/fixtures/artifact-verification.c; do
+            clang "${c23_flags[@]}" "$src" -o "$tmp_dir/c23-bin"
+            clang "${c23_flags[@]}" -DCOMPAT_C23_FORCE_FALLBACK "$src" -o "$tmp_dir/c23-bin-fallback"
+            clang "${c23_flags[@]}" --analyze -Xanalyzer -analyzer-output=text -Xanalyzer -analyzer-werror "$src" -o /dev/null
+          done
       - name: Qualify both frozen latest host graphs and installed forms
         env:
           # The shared host helpers read official installer assets through the GitHub API.
@@ -138,6 +175,7 @@ jobs:
           TMP: ${{ runner.temp }}/native-host
           TEMP: ${{ runner.temp }}/native-host
         run: |
+          set -euo pipefail
           node -e "require('node:fs').mkdirSync(process.env.TMPDIR, { recursive: true })"
           node --test test/native-cursor-ownership.test.mjs test/native-cursor-preferences.test.mjs
       - run: node -e "require('node-pty')"
@@ -179,6 +217,7 @@ jobs:
           AUTOMATION_REF: ${{ needs.resolve.outputs.automation-ref }}
           LANES: '[{"os":"ubuntu-26.04","host":"official","node":"24.22.3"},{"os":"ubuntu-26.04","host":"fork","node":"24.22.3"},{"os":"macos-latest","host":"official","node":"24.22.3"}]'
         run: |
+          set -euo pipefail
           jq -n '{
             testedSha: env.TESTED_SHA, testedTree: env.TESTED_TREE,
             prHead: env.PR_HEAD, prBase: env.PR_BASE,

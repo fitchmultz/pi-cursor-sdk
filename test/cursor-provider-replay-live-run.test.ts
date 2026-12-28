@@ -335,7 +335,9 @@ describe("streamCursor native replay live run: lifecycle and steering", () => {
 		expect(cancelRun).not.toHaveBeenCalled();
 		expect(mockedCreate).toHaveBeenCalledTimes(2);
 		expect(mockSend).toHaveBeenCalledTimes(2);
-		expect((mockSend.mock.calls[1]?.[0] as { text?: string }).text).toContain("User: try the other branch");
+		expect((mockSend.mock.calls[1]?.[0] as { text?: string } | undefined)?.text).toContain(
+			"User: try the other branch",
+		);
 		expect(collectTextDeltas(nextEvents)).toBe("Fresh answer.");
 		expect(getDoneEvent(nextEvents).reason).toBe("stop");
 		expect(cursorProviderTestUtils.pendingCursorNativeRunCount()).toBe(0);

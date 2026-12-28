@@ -145,7 +145,7 @@ export function installCloudSmokeSignalHandlers(shutdown, processLike = process,
 			try {
 				onSignal?.(signalName);
 			} finally {
-				void shutdown.request(signalName).catch(() => {});
+				void shutdown.request(signalName).catch(() => undefined);
 			}
 		};
 		handlers.set(signalName, handler);

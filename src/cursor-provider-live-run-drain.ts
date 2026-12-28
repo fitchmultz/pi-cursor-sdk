@@ -1,11 +1,11 @@
-import {
-	type Api,
-	type AssistantMessage,
-	type AssistantMessageEventStream,
-	type Context,
-	type Model,
-	type StopReason,
-	type ToolResultMessage,
+import type {
+	Api,
+	AssistantMessage,
+	AssistantMessageEventStream,
+	Context,
+	Model,
+	StopReason,
+	ToolResultMessage,
 } from "@earendil-works/pi-ai";
 import { scheduler } from "node:timers/promises";
 import {
@@ -24,7 +24,7 @@ import {
 	recordCursorNativeToolDisplay,
 	type CursorNativeToolDisplayItem,
 } from "./cursor-native-tool-display-state.js";
-import { type CursorPiBridgeToolRequest } from "./cursor-pi-tool-bridge.js";
+import type { CursorPiBridgeToolRequest } from "./cursor-pi-tool-bridge.js";
 import { resetSessionCursorAgent } from "./cursor-session-agent.js";
 import { applyCursorUsage } from "./cursor-usage-accounting.js";
 import { CURSOR_TEXT_MESSAGE_SEPARATOR, CursorPartialContentEmitter } from "./cursor-partial-content-emitter.js";

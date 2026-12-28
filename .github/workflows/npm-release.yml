@@ -114,6 +114,7 @@ jobs:
           OFFICIAL_VERSION: ${{ needs.plan.outputs.official-version }}
           FORK_REF: ${{ needs.plan.outputs.fork-ref }}
         run: |
+          set -euo pipefail
           node automation/scripts/npm-release.mjs qualify \
             --artifact "$RUNNER_TEMP/npm-candidate" --fork "$RUNNER_TEMP/fork-package" \
             --source-ref "$SOURCE_REF" --release-source "$RELEASE_SOURCE" \

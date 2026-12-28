@@ -67,7 +67,9 @@ class ProviderBinding implements SharedProviderBinding {
 	get active(): boolean {
 		return this.#state === "active";
 	}
-	set active(_active: false) {}
+	set active(_active: false) {
+		// Closed provider bindings remain permanently inactive.
+	}
 	get closed(): boolean {
 		return this.#state === "closed";
 	}
@@ -408,16 +410,21 @@ export function registerCursorProviderBinding(pi: BindingExtension) {
 	const ownCatalog = catalogChannelFor(stream);
 	let onCatalog: CatalogListener | undefined;
 	const receiveCatalog: CatalogWireListener = (issue, metadata, provenance) => {
+		let effectiveProvenance = provenance;
 		// Before team selection, an unkeyed live response covered only the default team.
-		if (provenance?.source === "live" && !provenance.keyFingerprint) {
+		if (effectiveProvenance?.source === "live" && !effectiveProvenance.keyFingerprint) {
 			const team = tryResolveCursorTeam();
 			if (team.teamId !== undefined || team.teamError) {
-				provenance = undefined;
+				effectiveProvenance = undefined;
 			}
 		}
-		onCatalog?.(provenance ?? { source: "unknown", issue });
-		if (metadata && provenance && (provenance.source === "bundled" || provenance.keyFingerprint)) {
-			replaceCursorModelMetadata(metadata, provenance);
+		onCatalog?.(effectiveProvenance ?? { source: "unknown", issue });
+		if (
+			metadata &&
+			effectiveProvenance &&
+			(effectiveProvenance.source === "bundled" || effectiveProvenance.keyFingerprint)
+		) {
+			replaceCursorModelMetadata(metadata, effectiveProvenance);
 		}
 	};
 	let registeredProvider: Provider<"cursor-sdk"> | undefined;
@@ -582,7 +589,7 @@ export function registerCursorProviderBinding(pi: BindingExtension) {
 				if (
 					!team.teamError &&
 					!registry &&
-					context.allowNetwork === false &&
+					!context.allowNetwork &&
 					!apiKey &&
 					ownCatalog.published &&
 					previous?.keyFingerprint &&

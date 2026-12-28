@@ -12,14 +12,13 @@ function makeCursorSdkStalledRepeatedlyRetriableError(): Error {
 	const error = new Error("Connection stalled repeatedly");
 	error.name = "RetriableError";
 	error.stack =
-		"RetriableError: Connection stalled repeatedly\n" + "    at /repo/node_modules/@cursor/sdk/dist/esm/110.js:1:1";
+		"RetriableError: Connection stalled repeatedly\n    at /repo/node_modules/@cursor/sdk/dist/esm/110.js:1:1";
 	return error;
 }
 
 function makeCursorSdkRawAbortDomException(): DOMException {
 	const error = new DOMException("This operation was aborted", "AbortError");
-	error.stack =
-		"AbortError: This operation was aborted\n" + "    at /repo/node_modules/@cursor/sdk/dist/esm/110.js:1:1";
+	error.stack = "AbortError: This operation was aborted\n    at /repo/node_modules/@cursor/sdk/dist/esm/110.js:1:1";
 	return error;
 }
 

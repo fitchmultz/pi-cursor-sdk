@@ -17,7 +17,7 @@ function onRunRowWrite(watched: Map<string, Run>, row: LocalAgentRunDocument): v
 		return;
 	}
 	terminalErrors.set(run, { message: row.error?.trim() || "Cursor SDK run failed." });
-	run.cancel().catch(() => {});
+	run.cancel().catch(() => undefined);
 }
 
 /** Wraps a local store so watched runs are cancelled while still running when the SDK records a terminal error. */

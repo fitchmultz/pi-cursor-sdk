@@ -29,6 +29,16 @@ function requireDefined(value, label) {
 	return value;
 }
 
+/**
+ * @param {import("./helpers/native-cursor-harness.mjs").NativeAgentSession} session
+ * @param {string} label
+ */
+function assertLastTurnStopped(session, label) {
+	const lastMessage = requireDefined(session.messages.at(-1), `${label} assistant message`);
+	assert.equal(lastMessage.role, "assistant", `${label} last message must be assistant`);
+	assert.equal(lastMessage.stopReason, "stop", `${label}: ${lastMessage.errorMessage ?? lastMessage.stopReason}`);
+}
+
 const sessionEntry = z.object({
 	type: z.string(),
 	customType: z.string().optional(),
@@ -73,8 +83,22 @@ registeredTests.push(
 				const config = requireDefined(owner.session.modelRuntime.getProvider("cursor"), "cursor provider");
 				/** @type {Array<{ providerRoles: string[], nativeRoles: string[], customTypes: unknown[] }>} */
 				const boundaries = [];
+				const registrationRefresh = Promise.withResolvers();
 				owner.session.extensionRunner.getModelRegistry().registerProvider({
 					...config,
+					...(config.refreshModels
+						? {
+								refreshModels: async (context) => {
+									try {
+										await config.refreshModels?.(context);
+									} finally {
+										if (!context.allowNetwork) {
+											registrationRefresh.resolve(undefined);
+										}
+									}
+								},
+							}
+						: {}),
 					streamSimple: (model, context, options) => {
 						boundaries.push({
 							providerRoles: context.messages.map((m) => m.role),
@@ -84,6 +108,9 @@ registeredTests.push(
 						return config.streamSimple(model, context, options);
 					},
 				});
+				if (config.refreshModels) {
+					await registrationRefresh.promise;
+				}
 				const initialModel = requireDefined(owner.session.model, "session model");
 				await owner.session.setModel({ ...initialModel, contextWindow: 4096, maxTokens: 1024 });
 				/** @type {import("@earendil-works/pi-ai").ImageContent} */
@@ -99,6 +126,7 @@ registeredTests.push(
 				};
 				const start = state.sends.length;
 				await owner.session.prompt(`OLD_NATIVE_REQUEST ${"old history ".repeat(3000)}`, { images: [image] });
+				assertLastTurnStopped(owner.session, "first native prompt");
 				if (process.env.PI_CURSOR_TEST_EVIDENCE_DIR !== undefined && process.env.PI_CURSOR_TEST_EVIDENCE_DIR !== "") {
 					const user = owner.manager.buildSessionProjection().messages.findLast((m) => m.role === "user");
 					assert.ok(user !== undefined && typeof user.content !== "string");
@@ -132,6 +160,7 @@ registeredTests.push(
 				assert.ok(firstBoundary.customTypes.every((value) => value === null));
 				const originalAgent = firstSend.agentId;
 				await owner.session.prompt("LATEST_NATIVE_REQUEST", { images: [latestImage] });
+				assertLastTurnStopped(owner.session, "latest native prompt");
 				const send = requireDefined(state.sends.at(-1), "latest send");
 				assert.equal(send.agentId, originalAgent, "hidden notices must not force a new ordinary session agent");
 				assert.match(send.message.text, /User: LATEST_NATIVE_REQUEST/);
@@ -144,6 +173,7 @@ registeredTests.push(
 				assert.doesNotMatch(send.message.text, /OLD_NATIVE_REQUEST/);
 				assert.deepEqual(send.message.images, [{ data: latestImage.data, mimeType: latestImage.mimeType }]);
 				await owner.session.prompt("TEXT_ONLY_NATIVE_REQUEST");
+				assertLastTurnStopped(owner.session, "text-only native prompt");
 				const textOnlySend = requireDefined(state.sends.at(-1), "text-only send");
 				assert.equal(
 					textOnlySend.message.images,
@@ -155,6 +185,7 @@ registeredTests.push(
 				const reloadedModel = requireDefined(owner.session.model, "reloaded session model");
 				await owner.session.setModel({ ...reloadedModel, contextWindow: 4096, maxTokens: 1024 });
 				await owner.session.prompt("BUDGETED_NATIVE_REQUEST", { images: [latestImage] });
+				assertLastTurnStopped(owner.session, "budgeted native prompt");
 				const sends = state.sends.slice(start);
 				const bootstrap = requireDefined(sends.at(-2), "bootstrap send");
 				assert.match(bootstrap.message.text, /Cursor SDK tool boundary:/);
@@ -168,6 +199,7 @@ registeredTests.push(
 				assert.doesNotMatch(continuation.message.text, /BUDGETED_NATIVE_REQUEST|HIDDEN_NATIVE_NOTICE/);
 				assert.equal(continuation.message.images, undefined, "no native user was submitted for this continuation");
 				await owner.session.prompt("RESET_ONLY_NATIVE_REQUEST", { images: [latestImage] });
+				assertLastTurnStopped(owner.session, "reset continuation native prompt");
 				await retainNativeEvidence("native-input", owner.manager, owner.cwd);
 				if (process.env.PI_CURSOR_TEST_EVIDENCE_DIR !== undefined && process.env.PI_CURSOR_TEST_EVIDENCE_DIR !== "") {
 					writeRawTestEvidence(
@@ -194,9 +226,6 @@ registeredTests.push(
 					undefined,
 					"even a full bootstrap without new native input cannot resend an old image",
 				);
-				const lastMessage = requireDefined(owner.session.messages.at(-1), "last message");
-				assert.equal(lastMessage.role, "assistant");
-				assert.equal(lastMessage.stopReason, "stop", lastMessage.errorMessage);
 				const sessionFile = owner.manager.getSessionFile();
 				assert.ok(sessionFile !== undefined);
 				const persisted = (await readFile(sessionFile, "utf8"))
@@ -269,12 +298,11 @@ for (const [transform, messages] of Object.entries({
 				const owner = await create(`origin-${transform}`, { afterExtensions: [extension] });
 				const start = state.sends.length;
 				await owner.session.prompt("IDENTICAL_USER_AND_NOTICE");
+				assertLastTurnStopped(owner.session, `${transform} first prompt`);
 				const firstAgent = requireDefined(state.sends.at(-1), "first origin send").agentId;
 				await owner.session.prompt("IDENTICAL_USER_AND_NOTICE");
+				assertLastTurnStopped(owner.session, `${transform} second prompt`);
 				const send = requireDefined(state.sends.at(-1), "second origin send");
-				const lastOriginMessage = requireDefined(owner.session.messages.at(-1), "last origin message");
-				assert.equal(lastOriginMessage.role, "assistant");
-				assert.equal(lastOriginMessage.stopReason, "stop");
 				assert.match(send.message.text, /Do not comment on GitHub issues or PRs unless the user asked\./);
 				if (transform === "equivalent conversion") {
 					assert.equal(send.agentId, firstAgent, "public conversion does not change canonical native source identity");
@@ -359,14 +387,17 @@ registeredTests.push(
 				};
 				const start = state.sends.length;
 				await owner.session.prompt("OLD_CLOUD_REQUEST", { images: [image] });
+				assertLastTurnStopped(owner.session, "first cloud prompt");
 				assert.deepEqual(requireDefined(state.sends.at(-1), "first cloud send").message.images, [
 					{ data: image.data, mimeType: image.mimeType },
 				]);
 				await owner.session.prompt("TEXT_ONLY_CLOUD_REQUEST");
+				assertLastTurnStopped(owner.session, "text-only cloud prompt");
 				const textOnlyCloudSend = requireDefined(state.sends.at(-1), "text-only cloud send");
 				assert.equal(textOnlyCloudSend.message.images, undefined);
 				assert.doesNotMatch(textOnlyCloudSend.message.text, /OLD_CLOUD_REQUEST/);
 				await owner.session.prompt("CURRENT_CLOUD_REQUEST", { images: [latestImage] });
+				assertLastTurnStopped(owner.session, "current cloud prompt");
 				const current = requireDefined(state.sends.at(-2), "current cloud send");
 				assert.match(current.message.text, /User: CURRENT_CLOUD_REQUEST/);
 				assert.match(current.message.text, /Background context: CLOUD_BACKGROUND_NOTICE/);
@@ -379,9 +410,6 @@ registeredTests.push(
 					/CURRENT_CLOUD_REQUEST|TEXT_ONLY_CLOUD_REQUEST|OLD_CLOUD_REQUEST/,
 				);
 				assert.equal(continuation.message.images, undefined);
-				const lastMessage = requireDefined(owner.session.messages.at(-1), "last cloud message");
-				assert.equal(lastMessage.role, "assistant");
-				assert.equal(lastMessage.stopReason, "stop", lastMessage.errorMessage);
 				assert.ok(
 					state.sends.slice(start).every((send) =>
 						Boolean(

@@ -66,6 +66,7 @@ export default async function (pi: CursorExtensionApi): Promise<void> {
 		},
 	});
 	let catalog: CursorServedCatalog | undefined;
+	let catalogVersion = 0;
 	const registerCursorProvider = registerCursorProviderBinding(pi);
 	const setFallbackWarning = registerCursorFallbackIssueWarning(pi);
 	registerCursorSessionAgentLineage(pi);
@@ -97,6 +98,7 @@ export default async function (pi: CursorExtensionApi): Promise<void> {
 	pi.registerCommand("cursor-refresh-models", {
 		description: "Refresh the live Cursor model catalog without restarting pi",
 		handler: async (_args, ctx) => {
+			const versionBefore = catalogVersion;
 			const result = await ctx.modelRegistry.refresh({
 				providers: ["cursor"],
 				allowNetwork: true,
@@ -106,6 +108,7 @@ export default async function (pi: CursorExtensionApi): Promise<void> {
 			if (!ctx.hasUI) {
 				return;
 			}
+			const refreshedCatalog = catalogVersion > versionBefore ? catalog : undefined;
 			if (result.aborted) {
 				ctx.ui.notify("Cursor model catalog refresh was cancelled.", "warning");
 			} else if (result.errors.has("cursor")) {
@@ -117,8 +120,8 @@ export default async function (pi: CursorExtensionApi): Promise<void> {
 					"Cursor model catalog freshness is unknown. Update and reload pi-cursor-sdk in the host, then reload this session.",
 					"warning",
 				);
-			} else if (catalog?.source !== "live") {
-				// Another refresh can supersede this one and leave the matching cache published.
+			} else if (refreshedCatalog?.source !== "live") {
+				// Another refresh can supersede this one before it publishes or leave the matching cache published.
 				ctx.ui.notify(
 					"Cursor model catalog refresh did not confirm a live catalog. Run /cursor-refresh-models to retry.",
 					"warning",
@@ -134,6 +137,7 @@ export default async function (pi: CursorExtensionApi): Promise<void> {
 		models,
 		(provenance) => {
 			catalog = provenance;
+			catalogVersion += 1;
 			setFallbackWarning(provenance.issue);
 		},
 		initialMetadata,

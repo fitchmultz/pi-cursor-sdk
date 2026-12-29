@@ -17,6 +17,7 @@ import {
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 import { registerCursorRuntimeControls } from "../src/cursor-state.js";
 import { registerCursorSessionScope } from "../src/cursor-session-scope.js";
+import { cursorLiveRuns } from "../src/cursor-provider-live-run-drain.js";
 import { CursorSdkEventDebugSink, __testUtils as sdkEventDebugTestUtils } from "../src/cursor-sdk-event-debug.js";
 import type { Run, RunResult } from "@cursor/sdk";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
@@ -409,10 +410,17 @@ describe("streamCursor debug artifacts", () => {
 			expect(getDoneEvent(firstEvents).reason).toBe("toolUse");
 
 			firstOnDelta?.({ update: { type: "text-delta", text: "Late scoped text." } });
+			const waitingForProgress = Promise.withResolvers<undefined>();
+			const originalWaitForProgress = cursorLiveRuns.waitForProgress.bind(cursorLiveRuns);
+			const waitForProgressSpy = vi.spyOn(cursorLiveRuns, "waitForProgress").mockImplementation((...args) => {
+				waitingForProgress.resolve(undefined);
+				return originalWaitForProgress(...args);
+			});
 			const secondEventsPromise = collectEvents(
 				streamCursor(makeModel(), makeContext(), { apiKey: "test-key", signal: controller.signal }),
 			);
-			await Promise.resolve();
+			await waitingForProgress.promise;
+			waitForProgressSpy.mockRestore();
 			controller.abort();
 			const secondEvents = await secondEventsPromise;
 			expect(getErrorEvent(secondEvents).reason).toBe("aborted");

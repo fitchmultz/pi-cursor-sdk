@@ -35,7 +35,6 @@ describe("aborting a live Cursor turn", () => {
 	beforeEach(resetCursorProviderTestState);
 	afterEach(async () => {
 		vi.restoreAllMocks();
-		vi.useRealTimers();
 		await __testUtils.releaseAllPendingCursorLiveRunsForTests();
 		await __testUtils.resetSessionCursorAgents();
 	});
@@ -49,10 +48,6 @@ describe("aborting a live Cursor turn", () => {
 			finishSdk.resolve();
 		});
 		const removeListener = vi.spyOn(controller.signal, "removeEventListener");
-		vi.useFakeTimers({ toFake: ["Date"] });
-		vi.spyOn(scheduler, "wait").mockImplementation(async (ms) => {
-			vi.advanceTimersByTime(ms);
-		});
 		mockCreatedAgent({
 			send: vi.fn<(_message: unknown, options?: SendOptions) => Promise<Run>>(
 				async (_message: unknown, options: SendOptions = {}) => {

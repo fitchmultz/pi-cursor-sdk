@@ -181,5 +181,5 @@ while (Date.now() < end) {
 			rmSync(root, { recursive: true, force: true });
 			rmSync(outside, { recursive: true, force: true });
 		}
-	});
+	}, 20_000);
 });

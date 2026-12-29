@@ -18,17 +18,21 @@ describe("cursor tool presentation registry", () => {
 		}
 	});
 
-	it("excludes only the canonical neutral replay tool from bridge exposure", () => {
+	it("excludes stay_silent and only registered Cursor replay tools from bridge exposure", () => {
+		expect(isCursorReplayToolName("stay_silent")).toBe(false);
+		expect(isExcludedFromCursorBridgeExposure("stay_silent", false)).toBe(true);
+		expect(isExcludedFromCursorBridgeExposure("stay_silent", true)).toBe(true);
+
 		expect(isCursorReplayToolName(CURSOR_REPLAY_ACTIVITY_TOOL_NAME)).toBe(true);
-		expect(isExcludedFromCursorBridgeExposure(CURSOR_REPLAY_ACTIVITY_TOOL_NAME)).toBe(true);
+		expect(isExcludedFromCursorBridgeExposure(CURSOR_REPLAY_ACTIVITY_TOOL_NAME, false)).toBe(false);
+		expect(isExcludedFromCursorBridgeExposure(CURSOR_REPLAY_ACTIVITY_TOOL_NAME, true)).toBe(true);
 		for (const toolName of ["oldCursorEdit", "oldCursorWrite", "oldCursorMcp", "oldCursorSearch"]) {
 			expect(isCursorReplayToolName(toolName)).toBe(false);
-			expect(isExcludedFromCursorBridgeExposure(toolName)).toBe(false);
+			expect(isExcludedFromCursorBridgeExposure(toolName, true)).toBe(false);
 		}
-		expect(isExcludedFromCursorBridgeExposure("read")).toBe(false);
-		expect(isExcludedFromCursorBridgeExposure("bash")).toBe(false);
-		expect(isExcludedFromCursorBridgeExposure("edit")).toBe(false);
-		expect(isExcludedFromCursorBridgeExposure("write")).toBe(false);
+		for (const toolName of ["read", "bash", "edit", "write"]) {
+			expect(isExcludedFromCursorBridgeExposure(toolName, true)).toBe(false);
+		}
 	});
 
 	it("sanitizes and truncates fallback activity titles for unknown tools", () => {

@@ -261,6 +261,21 @@ describe("cursor pi tool bridge flags and snapshots", () => {
 		expect(pi.setActiveTools).not.toHaveBeenCalled();
 	});
 
+	it.each([false, true])("never exposes active stay_silent (expose builtins: %s)", (exposeOverlappingBuiltins) => {
+		const pi = createBridgePiHarness({
+			active: ["stay_silent"],
+			tools: [createToolInfo("stay_silent")],
+		});
+
+		const snapshot = buildCursorPiToolBridgeSnapshot(pi, { exposeOverlappingBuiltins });
+
+		expect(snapshot).toEqual({
+			tools: [],
+			mcpToolNameToPiToolName: new Map(),
+			piToolNameToMcpToolName: new Map(),
+		});
+	});
+
 	it("retains tool input schemas with explicit undefined optional keywords", () => {
 		const parameters = {
 			type: "object",

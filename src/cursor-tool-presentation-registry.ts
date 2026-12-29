@@ -401,8 +401,9 @@ export function isCursorReplayToolName(toolName: string): toolName is CursorRepl
 	return toolName === CURSOR_REPLAY_ACTIVITY_TOOL_NAME;
 }
 
-export function isExcludedFromCursorBridgeExposure(toolName: string): boolean {
-	return toolName === CURSOR_REPLAY_ACTIVITY_TOOL_NAME;
+export function isExcludedFromCursorBridgeExposure(toolName: string, isRegisteredNativeTool: boolean): boolean {
+	// Calling stay_silent can end the Pi turn before the Cursor run finishes draining.
+	return toolName === "stay_silent" || (isRegisteredNativeTool && isCursorReplayToolName(toolName));
 }
 
 export function getCursorReplayPromptLabel(toolName: string): string {

@@ -415,11 +415,13 @@ it.each([undefined, "42"])(
 			const metadata = [{ ...required(getCursorModelMetadata("current")), piModelId: "unkeyed" }];
 			const publication: { issue?: CursorModelFallbackIssue } = {};
 			let reportsLive = false;
+			const registrationRefresh = Promise.withResolvers<undefined>();
 			registry.registerProvider({
 				...provider,
 				streamSimple,
 				async refreshModels(context) {
 					if (!context.allowNetwork) {
+						registrationRefresh.resolve(undefined);
 						return;
 					}
 					await context.publish({
@@ -439,6 +441,7 @@ it.each([undefined, "42"])(
 					});
 				},
 			});
+			await registrationRefresh.promise;
 			await refresh();
 			expect(notify).toHaveBeenCalledExactlyOnceWith(
 				expect.stringMatching(/freshness.*unknown.*update.*reload/i),
@@ -469,6 +472,49 @@ it.each([undefined, "42"])(
 		}
 	},
 );
+
+it("does not report a prior live catalog as freshly refreshed when a later refresh finishes without publishing", async () => {
+	const { runtime, registry, pi, notify } = await fixture();
+	try {
+		await login(runtime, "synthetic-current");
+		notify.mockClear();
+		const ctx = { modelRegistry: registry, hasUI: true, ui: { notify } };
+		list.mockResolvedValueOnce([item("current")]);
+		await pi.runCommand("cursor-refresh-models", "", ctx);
+		expect(notify).toHaveBeenCalledExactlyOnceWith("Cursor model catalog refreshed with 1 model.", "info");
+		notify.mockClear();
+
+		const provider = required(registry.getRegisteredNativeProvider("cursor"));
+		const registrationRefresh = Promise.withResolvers<undefined>();
+		const enteredNetworkRefresh = Promise.withResolvers<undefined>();
+		registry.registerProvider({
+			...provider,
+			async refreshModels(context) {
+				if (!context.allowNetwork) {
+					registrationRefresh.resolve(undefined);
+					return;
+				}
+				// Simulate a refresh superseded by a concurrent cache-only pass before it can publish.
+				enteredNetworkRefresh.resolve(undefined);
+				await new Promise<void>((resolve) => {
+					context.signal.addEventListener("abort", () => resolve(), { once: true });
+				});
+			},
+		});
+		await registrationRefresh.promise;
+
+		const pending = pi.runCommand("cursor-refresh-models", "", ctx);
+		await enteredNetworkRefresh.promise;
+		await registry.refresh({ providers: ["cursor"], allowNetwork: false });
+		await pending;
+		expect(notify).toHaveBeenCalledExactlyOnceWith(
+			"Cursor model catalog refresh did not confirm a live catalog. Run /cursor-refresh-models to retry.",
+			"warning",
+		);
+	} finally {
+		await pi.runSessionShutdown();
+	}
+});
 
 it.each([
 	{

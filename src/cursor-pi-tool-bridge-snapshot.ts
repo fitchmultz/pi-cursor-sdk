@@ -74,7 +74,7 @@ export function buildCursorPiToolBridgeSnapshot(
 		if (!activeToolNames.has(tool.name)) {
 			continue;
 		}
-		if (isExcludedFromCursorBridgeExposure(tool.name) && isRegisteredCursorNativeToolName(tool.name, pi)) {
+		if (isExcludedFromCursorBridgeExposure(tool.name, isRegisteredCursorNativeToolName(tool.name, pi))) {
 			continue;
 		}
 		if (!exposeOverlappingBuiltins && isOverlappingCursorNativePiToolName(tool.name)) {

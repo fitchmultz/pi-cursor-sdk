@@ -140,10 +140,13 @@ function visualArgs(dir: string) {
 function automation(dir: string, setup: string) {
 	mkdirSync(join(dir, "scripts"));
 	writeFileSync(
-		join(dir, "scripts/common.mjs"),
+		join(dir, "scripts/workspace.mjs"),
 		`import { writeFileSync } from "node:fs";
-	export function isolatedEnvironment(root) { writeFileSync("root", root); ${setup} }
-	export function writeJson() { throw new Error("unexpected success"); }`,
+	export function isolatedEnvironment(root) { writeFileSync("root", root); ${setup} }`,
+	);
+	writeFileSync(
+		join(dir, "scripts/json-io.mjs"),
+		'export function writeJson() { throw new Error("unexpected success"); }',
 	);
 	writeFileSync(
 		join(dir, "scripts/hosts.mjs"),

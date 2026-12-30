@@ -10,7 +10,8 @@ const imageDigest = /^[^\s@]+@sha256:[0-9a-f]{64}$/u;
 // first-party-reusable-workflows-main in .fitchhub/standards-record.json
 const waivedWorkflow = /^fitchmultz\/\.github\/\.github\/workflows\/[^/@]+\.ya?ml@main$/u;
 const localWorkflow = /^\.\/\.github\/(?!.*(?:^|\/)\.\.(?:\/|$))[^\s]+$/u;
-const matrixReference = /^\$\{\{\s*matrix\.([A-Za-z_][A-Za-z0-9_-]*)\s*\}\}$/u;
+const exactMatrixReference = /^\$\{\{\s*matrix\.([A-Za-z_][A-Za-z0-9_-]*)\s*\}\}$/u;
+const inlineMatrixReference = /\$\{\{\s*matrix\.([A-Za-z_][A-Za-z0-9_-]*)\s*\}\}/gu;
 
 /** @type {readonly (readonly ["linux" | "macos" | "windows", RegExp])[]} */
 const runnerOsPatterns = [
@@ -77,31 +78,159 @@ function checkRunsOnLabelSet(labels, location) {
 }
 
 /**
- * @param {Record<string, unknown>} job
- * @param {string} key
- * @returns {unknown[]}
+ * @param {unknown} left
+ * @param {unknown} right
+ * @returns {boolean}
  */
-function collectMatrixValues(job, key) {
+function matrixValuesEqual(left, right) {
+	if (Object.is(left, right)) {
+		return true;
+	}
+	if (isUnknownArray(left) && isUnknownArray(right)) {
+		return left.length === right.length && left.every((item, index) => matrixValuesEqual(item, right[index]));
+	}
+	if (isRecord(left) && isRecord(right)) {
+		const leftKeys = Object.keys(left);
+		const rightKeys = Object.keys(right);
+		return (
+			leftKeys.length === rightKeys.length &&
+			leftKeys.every((key) => key in right && matrixValuesEqual(left[key], right[key]))
+		);
+	}
+	return false;
+}
+
+/**
+ * @param {Record<string, unknown>} row
+ * @param {Record<string, unknown>} matcher
+ * @param {readonly string[]} keys
+ * @returns {boolean}
+ */
+function rowMatchesKeys(row, matcher, keys) {
+	return keys.every((key) => key in row && matrixValuesEqual(row[key], matcher[key]));
+}
+
+/**
+ * @param {Record<string, unknown>} matrix
+ * @returns {{ axisKeys: string[]; rows: Record<string, unknown>[] }}
+ */
+function buildBaseMatrixRows(matrix) {
+	/** @type {string[]} */
+	const axisKeys = [];
+	/** @type {Record<string, unknown>[]} */
+	let rows = [];
+	for (const [key, value] of Object.entries(matrix)) {
+		if (key === "include" || key === "exclude" || !isUnknownArray(value)) {
+			continue;
+		}
+		axisKeys.push(key);
+		if (rows.length === 0) {
+			rows = value.map((item) => ({ [key]: item }));
+			continue;
+		}
+		/** @type {Record<string, unknown>[]} */
+		const next = [];
+		for (const row of rows) {
+			for (const item of value) {
+				next.push({ ...row, [key]: item });
+			}
+		}
+		rows = next;
+	}
+	return { axisKeys, rows };
+}
+
+/**
+ * @param {Record<string, unknown>[]} rows
+ * @param {unknown} exclude
+ * @returns {Record<string, unknown>[]}
+ */
+function applyMatrixExcludes(rows, exclude) {
+	if (!isUnknownArray(exclude) || rows.length === 0) {
+		return rows;
+	}
+	const excludeRecords = exclude.filter(isRecord);
+	return rows.filter((row) => !excludeRecords.some((entry) => rowMatchesKeys(row, entry, Object.keys(entry))));
+}
+
+/**
+ * @param {Record<string, unknown>[]} rows
+ * @param {ReadonlySet<string>} axisKeySet
+ * @param {Record<string, unknown>} entry
+ * @returns {void}
+ */
+function applyMatrixIncludeEntry(rows, axisKeySet, entry) {
+	const sharedAxes = Object.keys(entry).filter((key) => axisKeySet.has(key));
+	if (sharedAxes.length === 0 || rows.length === 0) {
+		rows.push({ ...entry });
+		return;
+	}
+	let matched = false;
+	for (let index = 0; index < rows.length; index += 1) {
+		const row = rows[index];
+		if (row !== undefined && rowMatchesKeys(row, entry, sharedAxes)) {
+			rows[index] = { ...row, ...entry };
+			matched = true;
+		}
+	}
+	if (!matched) {
+		rows.push({ ...entry });
+	}
+}
+
+/**
+ * @param {Record<string, unknown>} job
+ * @returns {Record<string, unknown>[]}
+ */
+function expandMatrixRows(job) {
 	const strategy = job["strategy"];
 	if (!isRecord(strategy) || !isRecord(strategy["matrix"])) {
 		return [];
 	}
 	const matrix = strategy["matrix"];
-	/** @type {unknown[]} */
-	const values = [];
-	const direct = matrix[key];
-	if (isUnknownArray(direct)) {
-		values.push(...direct);
-	}
+	const { axisKeys, rows: baseRows } = buildBaseMatrixRows(matrix);
+	const rows = applyMatrixExcludes(baseRows, matrix["exclude"]);
 	const include = matrix["include"];
 	if (isUnknownArray(include)) {
-		for (const item of include) {
-			if (isRecord(item) && key in item) {
-				values.push(item[key]);
+		const axisKeySet = new Set(axisKeys);
+		for (const entry of include) {
+			if (isRecord(entry)) {
+				applyMatrixIncludeEntry(rows, axisKeySet, entry);
 			}
 		}
 	}
-	return values;
+	return rows;
+}
+
+/**
+ * @param {string} template
+ * @param {Record<string, unknown>} row
+ * @returns {unknown[]}
+ */
+function resolveLabelTemplate(template, row) {
+	const exact = exactMatrixReference.exec(template.trim());
+	const exactKey = exact?.[1];
+	if (exactKey !== undefined) {
+		if (!(exactKey in row)) {
+			return [];
+		}
+		const value = row[exactKey];
+		return isUnknownArray(value) ? [...value] : [value];
+	}
+	if (!template.includes("${{")) {
+		return [template];
+	}
+	const interpolated = template.replace(inlineMatrixReference, (full, key) => {
+		if (typeof key !== "string" || !(key in row)) {
+			return full;
+		}
+		const value = row[key];
+		if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+			return String(value);
+		}
+		return full;
+	});
+	return [interpolated];
 }
 
 /**
@@ -113,35 +242,32 @@ function collectMatrixValues(job, key) {
 function checkRunsOn(runsOn, job, location) {
 	if (isUnknownArray(runsOn)) {
 		checkRunsOnLabelSet(runsOn, location);
-		const staticLabels = runsOn.filter(
-			/** @returns {entry is string} */
-			(entry) => typeof entry === "string" && !entry.includes("${{"),
-		);
-		for (const entry of runsOn) {
-			if (typeof entry !== "string") {
-				continue;
+		const hasMatrixExpression = runsOn.some((entry) => typeof entry === "string" && entry.includes("${{"));
+		if (!hasMatrixExpression) {
+			return;
+		}
+		const rows = expandMatrixRows(job);
+		for (const [index, row] of rows.entries()) {
+			/** @type {unknown[]} */
+			const resolved = [];
+			for (const entry of runsOn) {
+				if (typeof entry === "string") {
+					resolved.push(...resolveLabelTemplate(entry, row));
+				}
 			}
-			const match = matrixReference.exec(entry.trim());
-			const key = match?.[1];
-			if (key === undefined) {
-				continue;
-			}
-			for (const value of collectMatrixValues(job, key)) {
-				const expanded = isUnknownArray(value) ? [...staticLabels, ...value] : [...staticLabels, value];
-				checkRunsOnLabelSet(expanded, `${location} (matrix.${key})`);
-			}
+			checkRunsOnLabelSet(resolved, `${location} (matrix row ${String(index)})`);
 		}
 		return;
 	}
 	if (typeof runsOn === "string") {
-		const match = matrixReference.exec(runsOn.trim());
-		const key = match?.[1];
-		if (key === undefined) {
+		if (!runsOn.includes("${{")) {
 			return;
 		}
-		for (const value of collectMatrixValues(job, key)) {
-			if (isUnknownArray(value)) {
-				checkRunsOnLabelSet(value, `${location} (matrix.${key})`);
+		const rows = expandMatrixRows(job);
+		for (const [index, row] of rows.entries()) {
+			const resolved = resolveLabelTemplate(runsOn, row);
+			if (resolved.length > 1) {
+				checkRunsOnLabelSet(resolved, `${location} (matrix row ${String(index)})`);
 			}
 		}
 		return;

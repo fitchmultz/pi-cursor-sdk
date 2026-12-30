@@ -77,7 +77,7 @@ jobs:
           import assert from 'node:assert/strict';
           import { appendFileSync, readFileSync } from 'node:fs';
           import { join } from 'node:path';
-          import { isolatedEnvironment } from './automation/scripts/common.mjs';
+          import { isolatedEnvironment } from './automation/scripts/workspace.mjs';
           import { prepareHost } from './automation/scripts/hosts.mjs';
           const root = join(process.env.RUNNER_TEMP, 'official-host');
           const selected = JSON.parse(readFileSync(join(process.env.RUNNER_TEMP, 'npm-candidate', 'release.json'))).hosts.official;

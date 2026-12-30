@@ -33,8 +33,13 @@ import { pathToFileURL } from "node:url";
 /**
  * @typedef {{
  *   isolatedEnvironment: (root: string) => NodeJS.ProcessEnv;
+ * }} AutomationWorkspaceModule
+ */
+
+/**
+ * @typedef {{
  *   writeJson: (path: string, value: unknown) => void;
- * }} AutomationCommonModule
+ * }} AutomationJsonIoModule
  */
 
 /**
@@ -49,7 +54,7 @@ import { pathToFileURL } from "node:url";
  *     sourceDir: string,
  *     host: { version: string; packageDir: string; index?: string | undefined; cli?: string | undefined; provenance: Record<string, unknown> },
  *     env: NodeJS.ProcessEnv,
- *   ) => SelectedHost;
+ *   ) => Promise<SelectedHost>;
  * }} AutomationHostsModule
  */
 
@@ -167,18 +172,14 @@ function readPackedTarballFilename(cwd, jsonText) {
 
 /**
  * @param {string} filePath
- * @returns {Promise<AutomationCommonModule>}
+ * @returns {Promise<AutomationWorkspaceModule>}
  */
-async function loadAutomationCommon(filePath) {
+async function loadAutomationWorkspace(filePath) {
 	/** @type {unknown} */
 	const mod = await import(pathToFileURL(filePath).href);
-	assert.ok(isRecord(mod), `Invalid automation common module: ${filePath}`);
+	assert.ok(isRecord(mod), `Invalid automation workspace module: ${filePath}`);
 	const isolatedEnvironmentFn = mod["isolatedEnvironment"];
-	const writeJsonFn = mod["writeJson"];
-	assert.ok(
-		isCallable(isolatedEnvironmentFn) && isCallable(writeJsonFn),
-		`Invalid automation common module: ${filePath}`,
-	);
+	assert.ok(isCallable(isolatedEnvironmentFn), `Invalid automation workspace module: ${filePath}`);
 	return {
 		isolatedEnvironment: (rootDir) => {
 			const result = isolatedEnvironmentFn(rootDir);
@@ -192,6 +193,20 @@ async function loadAutomationCommon(filePath) {
 			}
 			return envRecord;
 		},
+	};
+}
+
+/**
+ * @param {string} filePath
+ * @returns {Promise<AutomationJsonIoModule>}
+ */
+async function loadAutomationJsonIo(filePath) {
+	/** @type {unknown} */
+	const mod = await import(pathToFileURL(filePath).href);
+	assert.ok(isRecord(mod), `Invalid automation json-io module: ${filePath}`);
+	const writeJsonFn = mod["writeJson"];
+	assert.ok(isCallable(writeJsonFn), `Invalid automation json-io module: ${filePath}`);
+	return {
 		writeJson: (targetPath, value) => {
 			writeJsonFn(targetPath, value);
 		},
@@ -218,8 +233,8 @@ async function loadAutomationHosts(filePath) {
 			assert.ok(isPreparedHost(result), "prepareHost returned an invalid host descriptor");
 			return result;
 		},
-		selectDevelopmentHost: (sourceDir, host, envArg) => {
-			const result = selectDevelopmentHostFn(sourceDir, host, envArg);
+		selectDevelopmentHost: async (sourceDir, host, envArg) => {
+			const result = await selectDevelopmentHostFn(sourceDir, host, envArg);
 			assert.ok(isSelectedHost(result), "selectDevelopmentHost returned an invalid host descriptor");
 			return result;
 		},
@@ -354,7 +369,7 @@ process.on("SIGTERM", interrupt);
  */
 async function prepareEnvironment() {
 	if (automation !== undefined) {
-		const { isolatedEnvironment } = await loadAutomationCommon(join(automation, "scripts/common.mjs"));
+		const { isolatedEnvironment } = await loadAutomationWorkspace(join(automation, "scripts/workspace.mjs"));
 		env = { ...isolatedEnvironment(root), PI_CURSOR_SETTING_SOURCES: "none" };
 	} else {
 		const home = join(root, "home");
@@ -558,7 +573,7 @@ try {
 	await prepareEnvironment();
 	if (automation !== undefined) {
 		const { prepareHost, selectDevelopmentHost } = await loadAutomationHosts(join(automation, "scripts/hosts.mjs"));
-		const { writeJson } = await loadAutomationCommon(join(automation, "scripts/common.mjs"));
+		const { writeJson } = await loadAutomationJsonIo(join(automation, "scripts/json-io.mjs"));
 		const automationRelative = relative(source, automation);
 		const sourcePaths = automationRelative.startsWith("..") ? [] : ["--", ".", `:(exclude)${automationRelative}`];
 		assert.equal(
@@ -567,7 +582,7 @@ try {
 			"Clean checkout required before compatibility qualification",
 		);
 		const official = await prepareHost(join(root, "official"), "official", officialVersion, env);
-		const selected = selectDevelopmentHost(source, official, env);
+		const selected = await selectDevelopmentHost(source, official, env);
 		const evidenceDir = process.env["PI_COMPAT_EVIDENCE_DIR"];
 		const evidence =
 			evidenceDir !== undefined && evidenceDir !== "" ? evidenceDir : join(source, ".artifacts", "ci-compatibility");
@@ -631,7 +646,7 @@ try {
 			if (forkRef !== "main") {
 				assert.equal(forkHost.provenance["ref"], forkRef, "Unexpected fork artifact");
 			}
-			const forkSelected = selectDevelopmentHost(source, forkHost, env);
+			const forkSelected = await selectDevelopmentHost(source, forkHost, env);
 			writeJson(join(evidence, "fork.json"), { provenance: forkHost.provenance, ...forkSelected });
 			Object.assign(env, {
 				PI_COMPAT_HOST: "fork",

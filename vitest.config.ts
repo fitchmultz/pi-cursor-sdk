@@ -9,7 +9,7 @@ const platform = [
 	"test/{maintainer-scripts-lib,platform-*,shell-path-smoke,smoke-shell-timeouts}.test.ts",
 ];
 const independent = [
-	"test/{build-script-publication,cloud-smoke-helpers,debug-sdk-events,maintainer-scripts-declarations}.test.ts",
+	"test/{audit-tooling,build-script-publication,cloud-smoke-helpers,debug-sdk-events,maintainer-scripts-declarations}.test.ts",
 	"test/{package-metadata,smoke-cli-*,typing-safety,validate-smoke-jsonl}.test.ts",
 	"test/cursor-{agent-message-web-tools,display-*,edit-diff,incomplete-tool-visibility,model-snapshot-context}.test.ts",
 	"test/cursor-{http1,sensitive-text*,session-send-policy,session-turn-queue,setting-sources,tool-transcript-*,web-tool-activity}.test.ts",

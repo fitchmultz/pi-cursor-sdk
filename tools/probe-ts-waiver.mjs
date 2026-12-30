@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 const REPO_ROOT = resolve(import.meta.dirname, "..");
 const TSC_PATH = join(REPO_ROOT, "node_modules", "typescript", "bin", "tsc");
 const DIAGNOSTIC_HEADER_RE = /^(.+?)\(\d+,\d+\): error (TS\d+):/u;
+const FILELESS_DIAGNOSTIC_RE = /^error TS\d+:/u;
 
 /**
  * @typedef {{
@@ -39,6 +40,9 @@ const PROBES = {
 function classifyDiagnostics(output, spec) {
 	let matchedCount = 0;
 	for (const line of output.split(/\r?\n/u)) {
+		if (FILELESS_DIAGNOSTIC_RE.test(line)) {
+			return 2;
+		}
 		const match = DIAGNOSTIC_HEADER_RE.exec(line);
 		if (match === null) {
 			continue;

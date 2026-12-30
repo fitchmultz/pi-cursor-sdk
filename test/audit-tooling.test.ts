@@ -92,6 +92,43 @@ jobs:
 		expect(group.stderr).toContain("conflicting runner OS labels in runs-on");
 	});
 
+	it("applies include entries with no shared axes to every original matrix combination", () => {
+		const result = runActionPins(`name: include-no-shared-axes
+on: push
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [linux]
+        include:
+          - pool: windows
+    runs-on: [self-hosted, "\${{ matrix.os }}", "\${{ matrix.pool }}"]
+    steps: []
+`);
+		expect(result.status).toBe(1);
+		expect(result.stderr).toContain("conflicting runner OS labels in runs-on");
+		expect(result.stderr).toContain("linux (linux)");
+		expect(result.stderr).toContain("windows (windows)");
+	});
+
+	it("keeps standalone include additions isolated from subsequent include merges", () => {
+		const result = runActionPins(`name: include-isolated-additions
+on: push
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [linux]
+        include:
+          - os: windows
+            pool: windows-2025
+          - pool: ubuntu-26.04
+    runs-on: [self-hosted, "\${{ matrix.os }}", "\${{ matrix.pool }}"]
+    steps: []
+`);
+		expect(result.status, result.stderr).toBe(0);
+	});
+
 	it("honors matrix.exclude when filtering conflicting Cartesian combinations", () => {
 		const result = runActionPins(`name: excluded-conflict
 on: push

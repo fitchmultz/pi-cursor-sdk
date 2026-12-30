@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { parse } from "yaml";
 
 const repoRoot = resolve(import.meta.dirname, "..");
@@ -78,36 +79,13 @@ function checkRunsOnLabelSet(labels, location) {
 }
 
 /**
- * @param {unknown} left
- * @param {unknown} right
- * @returns {boolean}
- */
-function matrixValuesEqual(left, right) {
-	if (Object.is(left, right)) {
-		return true;
-	}
-	if (isUnknownArray(left) && isUnknownArray(right)) {
-		return left.length === right.length && left.every((item, index) => matrixValuesEqual(item, right[index]));
-	}
-	if (isRecord(left) && isRecord(right)) {
-		const leftKeys = Object.keys(left);
-		const rightKeys = Object.keys(right);
-		return (
-			leftKeys.length === rightKeys.length &&
-			leftKeys.every((key) => key in right && matrixValuesEqual(left[key], right[key]))
-		);
-	}
-	return false;
-}
-
-/**
  * @param {Record<string, unknown>} row
  * @param {Record<string, unknown>} matcher
  * @param {readonly string[]} keys
  * @returns {boolean}
  */
 function rowMatchesKeys(row, matcher, keys) {
-	return keys.every((key) => key in row && matrixValuesEqual(row[key], matcher[key]));
+	return keys.every((key) => key in row && isDeepStrictEqual(row[key], matcher[key]));
 }
 
 /**
@@ -154,27 +132,28 @@ function applyMatrixExcludes(rows, exclude) {
 }
 
 /**
- * @param {Record<string, unknown>[]} rows
+ * @param {Record<string, unknown>[]} originals
+ * @param {Record<string, unknown>[]} additions
  * @param {ReadonlySet<string>} axisKeySet
  * @param {Record<string, unknown>} entry
  * @returns {void}
  */
-function applyMatrixIncludeEntry(rows, axisKeySet, entry) {
-	const sharedAxes = Object.keys(entry).filter((key) => axisKeySet.has(key));
-	if (sharedAxes.length === 0 || rows.length === 0) {
-		rows.push({ ...entry });
+function applyMatrixIncludeEntry(originals, additions, axisKeySet, entry) {
+	if (originals.length === 0) {
+		additions.push({ ...entry });
 		return;
 	}
+	const sharedAxes = Object.keys(entry).filter((key) => axisKeySet.has(key));
 	let matched = false;
-	for (let index = 0; index < rows.length; index += 1) {
-		const row = rows[index];
+	for (let index = 0; index < originals.length; index += 1) {
+		const row = originals[index];
 		if (row !== undefined && rowMatchesKeys(row, entry, sharedAxes)) {
-			rows[index] = { ...row, ...entry };
+			originals[index] = { ...row, ...entry };
 			matched = true;
 		}
 	}
 	if (!matched) {
-		rows.push({ ...entry });
+		additions.push({ ...entry });
 	}
 }
 
@@ -189,17 +168,19 @@ function expandMatrixRows(job) {
 	}
 	const matrix = strategy["matrix"];
 	const { axisKeys, rows: baseRows } = buildBaseMatrixRows(matrix);
-	const rows = applyMatrixExcludes(baseRows, matrix["exclude"]);
+	const originals = applyMatrixExcludes(baseRows, matrix["exclude"]);
+	/** @type {Record<string, unknown>[]} */
+	const additions = [];
 	const include = matrix["include"];
 	if (isUnknownArray(include)) {
 		const axisKeySet = new Set(axisKeys);
 		for (const entry of include) {
 			if (isRecord(entry)) {
-				applyMatrixIncludeEntry(rows, axisKeySet, entry);
+				applyMatrixIncludeEntry(originals, additions, axisKeySet, entry);
 			}
 		}
 	}
-	return rows;
+	return [...originals, ...additions];
 }
 
 /**

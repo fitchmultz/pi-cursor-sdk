@@ -30,6 +30,7 @@ jobs:
   candidate:
     name: Qualify the retained Cursor candidate
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     environment: release
     permissions:
       actions: read
@@ -59,8 +60,9 @@ jobs:
         run: |
           set -euo pipefail
           PM="$(node -p 'require("./package.json").packageManager ?? require("./automation/package.json").packageManager')"
-          npm exec --yes --package="$PM" -- npm install --global "$PM"
-          npm install --global --no-audit --no-fund --allow-scripts=bun,pnpm pnpm@12.31.0 bun@1.5.0
+          npm exec --yes --ignore-scripts --package="$PM" -- npm install --global --ignore-scripts --no-audit --no-fund "$PM"
+          # Audited native binary setup (waiver release-qualification-bun-pnpm-scripts): bun@1.5.0 fails without postinstall and pnpm@12.31.0 installs its native executable; npm 12 denies all other lifecycle scripts by default.
+          npm install --global --no-audit --no-fund --allow-scripts=bun@1.5.0,pnpm@12.31.0 pnpm@12.31.0 bun@1.5.0
           npm --version
           pnpm --version
           bun --version

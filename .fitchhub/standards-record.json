@@ -49,6 +49,16 @@
 			"expiresOn": "2027-06-30",
 			"reason": "First-party fitchmultz/.github reusable release/version workflows track @main fleet-wide per pi-ecosystem/AGENTS.md and release-coverage.mjs automationRef parity.",
 			"compensatingCheck": "npm run check:actions and test/package-metadata.test.ts enforce 40-char commit SHA pinning on every third-party GitHub Action and resolved automation-ref pinning on all automation checkouts."
+		},
+		{
+			"id": "release-qualification-bun-pnpm-scripts",
+			"rule": "agent-baseline/8:disable-install-scripts",
+			"scope": ".github/workflows/release-qualification.yml",
+			"approvedBy": "standards-audit-primitives-update",
+			"approvedAt": "2026-12-30",
+			"expiresOn": "2027-06-30",
+			"reason": "Pinned global release-qualification tools require native binary setup scripts: bun@1.5.0 exits nonzero without postinstall, and pnpm@12.31.0 installs its native executable in place of its shebang-less placeholder.",
+			"compensatingCheck": "npm 12 denies lifecycle scripts by default, the bootstrap npm install passes --ignore-scripts, and --allow-scripts is restricted to exact pinned bun@1.5.0,pnpm@12.31.0."
 		}
 	],
 	"sizeOverrides": []

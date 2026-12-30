@@ -27,7 +27,7 @@
 			"expiresOn": "2027-06-30",
 			"reason": "Upstream declarations fail to compile: @cursor/sdk stubs.d.ts reports TS2420 under exactOptionalPropertyTypes (still present in 1.7.0), and @modelcontextprotocol/client reports TS2344 errors from its dual-Zod types.",
 			"compensatingCheck": "npm run typecheck:declarations checks all owned .d.mts files with skipLibCheck: false",
-			"removalCommand": "test -f node_modules/typescript/bin/tsc || exit 2; out=$(node node_modules/typescript/bin/tsc -p tsconfig.check.json --skipLibCheck false 2>&1); rc=$?; if [ \"$rc\" -eq 0 ]; then exit 0; fi; if [ \"$rc\" -eq 2 ] && printf '%s' \"$out\" | grep -qE 'error TS(2420|2344):'; then exit 1; fi; exit 2"
+			"removalCommand": "node tools/probe-ts-waiver.mjs ts-skip-lib-check"
 		},
 		{
 			"id": "sdk-exact-optional-properties",
@@ -38,7 +38,7 @@
 			"expiresOn": "2027-06-30",
 			"reason": "@cursor/sdk stubs.d.ts declares UnimplementedRun.result: undefined against Run.result?: string (TS2420, reproduced on 1.5.6 and 1.7.0) when imported by shared/cursor-model-selection-identities.d.mts.",
 			"compensatingCheck": "npm run typecheck keeps skipLibCheck: false on shared/cursor-model-selection-identities.d.mts and exactOptionalPropertyTypes: true on all other owned .d.mts files and all implementation/test projects",
-			"removalCommand": "test -f node_modules/typescript/bin/tsc || exit 2; out=$(node node_modules/typescript/bin/tsc -p tsconfig.sdk-declarations.json --exactOptionalPropertyTypes 2>&1); rc=$?; if [ \"$rc\" -eq 0 ]; then exit 0; fi; if [ \"$rc\" -eq 2 ] && printf '%s' \"$out\" | grep -q 'error TS2420:'; then exit 1; fi; exit 2"
+			"removalCommand": "node tools/probe-ts-waiver.mjs sdk-exact-optional-properties"
 		},
 		{
 			"id": "first-party-reusable-workflows-main",

@@ -20,8 +20,8 @@ function getOneofCaseValue(value: unknown, caseName: string): unknown {
 	if (!record) {
 		return undefined;
 	}
-	if (record.case === caseName) {
-		return record.value;
+	if (record["case"] === caseName) {
+		return record["value"];
 	}
 	return record[caseName];
 }
@@ -89,24 +89,24 @@ export function collectCursorTranscriptWebToolCalls(
 
 function getAgentConversationSteps(message: unknown): unknown[] {
 	const record = asRecord(message);
-	const turn = getOneofCaseValue(record?.turn, "agentConversationTurn") ?? record?.agentConversationTurn;
+	const turn = getOneofCaseValue(record?.["turn"], "agentConversationTurn") ?? record?.["agentConversationTurn"];
 	return getArray(asRecord(turn), "steps") ?? [];
 }
 
 function getStepToolCall(step: unknown): unknown {
 	const stepRecord = asRecord(step);
-	const message = asRecord(stepRecord?.message);
-	return getOneofCaseValue(message, "toolCall") ?? stepRecord?.toolCall ?? message?.toolCall;
+	const message = asRecord(stepRecord?.["message"]);
+	return getOneofCaseValue(message, "toolCall") ?? stepRecord?.["toolCall"] ?? message?.["toolCall"];
 }
 
 function getStepWebToolPayload(step: unknown): CursorTranscriptWebToolPayload | undefined {
 	const toolCall = getStepToolCall(step);
 	const toolCallRecord = asRecord(toolCall);
-	const tool = toolCallRecord?.tool;
+	const tool = toolCallRecord?.["tool"];
 	const webSearchPayload =
 		getOneofCaseValue(tool, "webSearchToolCall") ??
 		getOneofCaseValue(toolCall, "webSearchToolCall") ??
-		toolCallRecord?.webSearchToolCall;
+		toolCallRecord?.["webSearchToolCall"];
 	if (asRecord(webSearchPayload)) {
 		return { kind: "webSearch", payload: webSearchPayload };
 	}
@@ -114,7 +114,7 @@ function getStepWebToolPayload(step: unknown): CursorTranscriptWebToolPayload | 
 	const webFetchPayload =
 		getOneofCaseValue(tool, "webFetchToolCall") ??
 		getOneofCaseValue(toolCall, "webFetchToolCall") ??
-		toolCallRecord?.webFetchToolCall;
+		toolCallRecord?.["webFetchToolCall"];
 	if (asRecord(webFetchPayload)) {
 		return { kind: "webFetch", payload: webFetchPayload };
 	}
@@ -128,9 +128,9 @@ function convertCursorTranscriptWebTool(
 	if (!payload) {
 		return undefined;
 	}
-	const rawArgs = asRecord(payload.args) ?? {};
+	const rawArgs = asRecord(payload["args"]) ?? {};
 	const args = normalizeWebToolArgs(webTool.kind, rawArgs);
-	const result = normalizeWebToolResult(payload.result);
+	const result = normalizeWebToolResult(payload["result"]);
 	if (result === undefined) {
 		return undefined;
 	}
@@ -148,14 +148,14 @@ function normalizeWebToolArgs(
 	const args = { ...rawArgs };
 	if (kind === "webSearch") {
 		const query = getString(args, "search_term") ?? getString(args, "query") ?? getString(args, "q");
-		if (query !== undefined && query !== "" && (typeof args.searchTerm !== "string" || args.searchTerm === "")) {
-			args.searchTerm = query;
+		if (query !== undefined && query !== "" && (typeof args["searchTerm"] !== "string" || args["searchTerm"] === "")) {
+			args["searchTerm"] = query;
 		}
 		return args;
 	}
 	const url = getString(args, "uri") ?? getString(args, "href");
-	if (url !== undefined && url !== "" && (typeof args.url !== "string" || args.url === "")) {
-		args.url = url;
+	if (url !== undefined && url !== "" && (typeof args["url"] !== "string" || args["url"] === "")) {
+		args["url"] = url;
 	}
 	return args;
 }
@@ -185,7 +185,7 @@ function normalizeWebToolResult(result: unknown): unknown {
 
 function getTranscriptResultCase(result: unknown, caseName: "success" | "error"): unknown {
 	const record = asRecord(result);
-	return getOneofCaseValue(record?.result, caseName) ?? record?.[caseName];
+	return getOneofCaseValue(record?.["result"], caseName) ?? record?.[caseName];
 }
 
 function transcriptWebSuccessText(success: unknown): string {

@@ -84,11 +84,11 @@ function isCallable(value) {
 function isPreparedHost(value) {
 	return (
 		isRecord(value) &&
-		typeof value.version === "string" &&
-		typeof value.packageDir === "string" &&
-		(value.index === undefined || typeof value.index === "string") &&
-		(value.cli === undefined || typeof value.cli === "string") &&
-		isRecord(value.provenance)
+		typeof value["version"] === "string" &&
+		typeof value["packageDir"] === "string" &&
+		(value["index"] === undefined || typeof value["index"] === "string") &&
+		(value["cli"] === undefined || typeof value["cli"] === "string") &&
+		isRecord(value["provenance"])
 	);
 }
 
@@ -99,10 +99,10 @@ function isPreparedHost(value) {
 function isSelectedHost(value) {
 	return (
 		isRecord(value) &&
-		typeof value.version === "string" &&
-		typeof value.packageDir === "string" &&
-		typeof value.index === "string" &&
-		typeof value.cli === "string"
+		typeof value["version"] === "string" &&
+		typeof value["packageDir"] === "string" &&
+		typeof value["index"] === "string" &&
+		typeof value["cli"] === "string"
 	);
 }
 
@@ -161,8 +161,8 @@ function readPackedTarballFilename(cwd, jsonText) {
 	const packed = Object.values(parsed);
 	assert.equal(packed.length, 1);
 	const entry = packed[0];
-	assert.ok(isRecord(entry) && typeof entry.filename === "string", "npm pack --json entry missing filename");
-	return join(cwd, entry.filename);
+	assert.ok(isRecord(entry) && typeof entry["filename"] === "string", "npm pack --json entry missing filename");
+	return join(cwd, entry["filename"]);
 }
 
 /**
@@ -173,8 +173,8 @@ async function loadAutomationCommon(filePath) {
 	/** @type {unknown} */
 	const mod = await import(pathToFileURL(filePath).href);
 	assert.ok(isRecord(mod), `Invalid automation common module: ${filePath}`);
-	const isolatedEnvironmentFn = mod.isolatedEnvironment;
-	const writeJsonFn = mod.writeJson;
+	const isolatedEnvironmentFn = mod["isolatedEnvironment"];
+	const writeJsonFn = mod["writeJson"];
 	assert.ok(
 		isCallable(isolatedEnvironmentFn) && isCallable(writeJsonFn),
 		`Invalid automation common module: ${filePath}`,
@@ -206,8 +206,8 @@ async function loadAutomationHosts(filePath) {
 	/** @type {unknown} */
 	const mod = await import(pathToFileURL(filePath).href);
 	assert.ok(isRecord(mod), `Invalid automation hosts module: ${filePath}`);
-	const prepareHostFn = mod.prepareHost;
-	const selectDevelopmentHostFn = mod.selectDevelopmentHost;
+	const prepareHostFn = mod["prepareHost"];
+	const selectDevelopmentHostFn = mod["selectDevelopmentHost"];
 	assert.ok(
 		isCallable(prepareHostFn) && isCallable(selectDevelopmentHostFn),
 		`Invalid automation hosts module: ${filePath}`,
@@ -234,11 +234,11 @@ function printHelpAndExit() {
 	const packageJson = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 	assert.ok(
 		isRecord(packageJson) &&
-			isRecord(packageJson.devDependencies) &&
-			typeof packageJson.devDependencies["@earendil-works/pi-coding-agent"] === "string",
+			isRecord(packageJson["devDependencies"]) &&
+			typeof packageJson["devDependencies"]["@earendil-works/pi-coding-agent"] === "string",
 		"package.json missing @earendil-works/pi-coding-agent devDependency",
 	);
-	const piFloor = packageJson.devDependencies["@earendil-works/pi-coding-agent"];
+	const piFloor = packageJson["devDependencies"]["@earendil-works/pi-coding-agent"];
 	console.log(`Usage: node scripts/ci-compatibility.mjs --automation PATH [--official-version VERSION] [--fork-ref SHA] [--select-only]
 CI resolves latest stable official Pi and maintained fork main once; supplied identities stay frozen.
 --select-only installs the selected official graph for subsequent native platform checks and keeps
@@ -365,7 +365,7 @@ async function prepareEnvironment() {
 		writeFileSync(userConfig, "");
 		writeFileSync(globalConfig, "");
 		env = {
-			PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}`,
+			PATH: `${dirname(process.execPath)}${delimiter}${process.env["PATH"] ?? ""}`,
 			HOME: home,
 			XDG_CONFIG_HOME: home,
 			TMPDIR: join(root, "tmp"),
@@ -376,7 +376,7 @@ async function prepareEnvironment() {
 			GIT_TERMINAL_PROMPT: "0",
 			CI: "true",
 			npm_config_registry: "https://registry.npmjs.org",
-			npm_config_cache: process.env.npm_config_cache ?? join(root, "npm-cache"),
+			npm_config_cache: process.env["npm_config_cache"] ?? join(root, "npm-cache"),
 			npm_config_audit: "false",
 			npm_config_fund: "false",
 			npm_config_userconfig: userConfig,
@@ -431,12 +431,12 @@ function hostCli(host) {
 	/** @type {unknown} */
 	const manifest = JSON.parse(readFileSync(join(host, "package.json"), "utf8"));
 	assert.ok(isRecord(manifest), `Invalid package.json in ${host}`);
-	assert.equal(manifest.name, "@earendil-works/pi-coding-agent");
-	assert.ok(isRecord(manifest.bin) && typeof manifest.bin.pi === "string");
-	assert.ok(typeof manifest.version === "string");
-	const cli = join(host, manifest.bin.pi);
+	assert.equal(manifest["name"], "@earendil-works/pi-coding-agent");
+	assert.ok(isRecord(manifest["bin"]) && typeof manifest["bin"]["pi"] === "string");
+	assert.ok(typeof manifest["version"] === "string");
+	const cli = join(host, manifest["bin"]["pi"]);
 	assert.ok(existsSync(cli), `Missing Pi CLI: ${cli}`);
-	return { cli, version: manifest.version };
+	return { cli, version: manifest["version"] };
 }
 
 /**
@@ -497,28 +497,30 @@ async function probe(label, host, extension) {
 			return parsed;
 		});
 	assert.deepEqual(
-		events.filter((event) => isRecord(event) && event.type === "extension_error"),
+		events.filter((event) => isRecord(event) && event["type"] === "extension_error"),
 		[],
 		`${label}: extension load failed`,
 	);
 	assert.ok(
-		!events.some((event) => isRecord(event) && event.type === "agent_start"),
+		!events.some((event) => isRecord(event) && event["type"] === "agent_start"),
 		`${label}: unexpected model turn`,
 	);
-	const modelsEvent = events.find((event) => isRecord(event) && event.id === "models");
-	const commandsEvent = events.find((event) => isRecord(event) && event.id === "commands");
-	assert.ok(isRecord(modelsEvent) && modelsEvent.success === true, `${label}: model query failed`);
-	assert.ok(isRecord(commandsEvent) && commandsEvent.success === true, `${label}: command query failed`);
+	const modelsEvent = events.find((event) => isRecord(event) && event["id"] === "models");
+	const commandsEvent = events.find((event) => isRecord(event) && event["id"] === "commands");
+	assert.ok(isRecord(modelsEvent) && modelsEvent["success"] === true, `${label}: model query failed`);
+	assert.ok(isRecord(commandsEvent) && commandsEvent["success"] === true, `${label}: command query failed`);
 	assert.ok(
-		isRecord(modelsEvent.data) &&
-			Array.isArray(modelsEvent.data.models) &&
-			modelsEvent.data.models.some((model) => isRecord(model) && model.provider === "cursor"),
+		isRecord(modelsEvent["data"]) &&
+			Array.isArray(modelsEvent["data"]["models"]) &&
+			modelsEvent["data"]["models"].some((model) => isRecord(model) && model["provider"] === "cursor"),
 		`${label}: Cursor models missing`,
 	);
 	assert.ok(
-		isRecord(commandsEvent.data) &&
-			Array.isArray(commandsEvent.data.commands) &&
-			commandsEvent.data.commands.some((command) => isRecord(command) && command.name === "cursor-refresh-models"),
+		isRecord(commandsEvent["data"]) &&
+			Array.isArray(commandsEvent["data"]["commands"]) &&
+			commandsEvent["data"]["commands"].some(
+				(command) => isRecord(command) && command["name"] === "cursor-refresh-models",
+			),
 		`${label}: Cursor extension command missing`,
 	);
 	console.log(`${label}: Pi ${version}, Cursor extension loaded without a model turn`);
@@ -566,7 +568,7 @@ try {
 		);
 		const official = await prepareHost(join(root, "official"), "official", officialVersion, env);
 		const selected = selectDevelopmentHost(source, official, env);
-		const evidenceDir = process.env.PI_COMPAT_EVIDENCE_DIR;
+		const evidenceDir = process.env["PI_COMPAT_EVIDENCE_DIR"];
 		const evidence =
 			evidenceDir !== undefined && evidenceDir !== "" ? evidenceDir : join(source, ".artifacts", "ci-compatibility");
 		mkdirSync(evidence, { recursive: true });
@@ -613,7 +615,7 @@ try {
 			await run("npm", ["install", "--omit=dev", "--no-audit", "--no-fund"], gitExtension);
 			await probe(`official-${official.version}`, official.packageDir, npmExtension);
 			await probe("official-git", official.packageDir, gitExtension);
-			const preparedFork = process.env.PI_COMPAT_FORK_PACKAGE;
+			const preparedFork = process.env["PI_COMPAT_FORK_PACKAGE"];
 			const forkPackages =
 				preparedFork !== undefined && preparedFork !== "" ? preparedFork : join(root, "fork-package");
 			if (preparedFork === undefined || preparedFork === "") {
@@ -627,7 +629,7 @@ try {
 			}
 			const forkHost = await prepareHost(join(root, "fork-host"), "fork", forkPackages, env);
 			if (forkRef !== "main") {
-				assert.equal(forkHost.provenance.ref, forkRef, "Unexpected fork artifact");
+				assert.equal(forkHost.provenance["ref"], forkRef, "Unexpected fork artifact");
 			}
 			const forkSelected = selectDevelopmentHost(source, forkHost, env);
 			writeJson(join(evidence, "fork.json"), { provenance: forkHost.provenance, ...forkSelected });

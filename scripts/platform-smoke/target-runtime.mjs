@@ -274,10 +274,10 @@ function parseChunk(stdout, offset, size, length) {
 	const chunkLine = stdout.split(/\r?\n/).find((line) => line.startsWith("PLATFORM_BUNDLE_CHUNK_JSON="));
 	try {
 		const chunk = parseJson(chunkLine?.slice("PLATFORM_BUNDLE_CHUNK_JSON=".length) ?? "");
-		if (!isRecord(chunk) || chunk.offset !== offset || chunk.total !== size || chunk.bytes !== length) {
+		if (!isRecord(chunk) || chunk["offset"] !== offset || chunk["total"] !== size || chunk["bytes"] !== length) {
 			return { error: `artifact chunk ${offset} failed validation` };
 		}
-		const content = decodeCanonicalBase64(chunk.contentBase64, length);
+		const content = decodeCanonicalBase64(chunk["contentBase64"], length);
 		if (!content) {
 			return { error: `artifact chunk ${offset} failed validation` };
 		}
@@ -295,14 +295,14 @@ const ARTIFACT_CHUNK_BYTES = 32 * 1024;
 function validMetadata(metadata) {
 	return !(
 		!isRecord(metadata) ||
-		metadata.encoding !== "gzip" ||
-		metadata.path !== PLATFORM_ARTIFACT_BUNDLE_PATH ||
-		typeof metadata.size !== "number" ||
-		!Number.isSafeInteger(metadata.size) ||
-		metadata.size < 1 ||
-		metadata.size > MAX_COMPRESSED_BUNDLE_BYTES ||
-		typeof metadata.sha256 !== "string" ||
-		!/^[0-9a-f]{64}$/i.test(metadata.sha256)
+		metadata["encoding"] !== "gzip" ||
+		metadata["path"] !== PLATFORM_ARTIFACT_BUNDLE_PATH ||
+		typeof metadata["size"] !== "number" ||
+		!Number.isSafeInteger(metadata["size"]) ||
+		metadata["size"] < 1 ||
+		metadata["size"] > MAX_COMPRESSED_BUNDLE_BYTES ||
+		typeof metadata["sha256"] !== "string" ||
+		!/^[0-9a-f]{64}$/i.test(metadata["sha256"])
 	);
 }
 /**

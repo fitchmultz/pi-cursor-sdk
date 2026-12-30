@@ -118,8 +118,8 @@ export function formatIncompleteCursorToolTrace(display: CursorPiToolDisplay): s
 	const argsRecord = display.args;
 	const title =
 		firstNonEmptyString(getString(detailRecord, "title")) ??
-		(typeof argsRecord.activityTitle === "string" && argsRecord.activityTitle.trim() !== ""
-			? `${argsRecord.activityTitle} did not complete`
+		(typeof argsRecord["activityTitle"] === "string" && argsRecord["activityTitle"].trim() !== ""
+			? `${argsRecord["activityTitle"]} did not complete`
 			: "Cursor tool did not complete");
 	const summary =
 		firstNonEmptyString(getString(detailRecord, "summary"), getString(argsRecord, "activitySummary")) ??

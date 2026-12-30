@@ -56,14 +56,14 @@ function requireUnaryTransport(value: unknown): {
 	unary: (...args: unknown[]) => Promise<{ message: unknown }>;
 } {
 	const record = requireRecord(value);
-	const rawUnary = record.unary;
+	const rawUnary = record["unary"];
 	if (typeof rawUnary !== "function") {
 		throw new Error("Expected transport.unary function");
 	}
 	return {
 		unary: async (...args: unknown[]) => {
 			const response = requireRecord(await Reflect.apply(rawUnary, record, args));
-			return { message: response.message };
+			return { message: response["message"] };
 		},
 	};
 }
@@ -161,7 +161,7 @@ describe("installed SDK vendored Node transport", () => {
 			const modules = await installedCursorModules();
 			const { Empty, MethodKind } = installedEmptyMessage(modules);
 			const createSafeConnectTransport = requireFunction(
-				modules("./src/agent/safe-connect-transport.ts").createSafeConnectTransport,
+				modules("./src/agent/safe-connect-transport.ts")["createSafeConnectTransport"],
 			);
 			const delays: number[] = [];
 			const timeout = globalThis.setTimeout;
@@ -206,7 +206,7 @@ describe("installed SDK vendored Node transport", () => {
 				assert(error instanceof Error);
 				const errorRecord = requireRecord(error);
 				expect(error.name).toBe("ConnectError");
-				expect(errorRecord.code).toBe(1);
+				expect(errorRecord["code"]).toBe(1);
 				expect(error.cause).toBe(controller.signal.reason);
 				expect(error.stack).toContain("@cursor/sdk/dist");
 				expect(classifyCursorConnectError(error)).toEqual({ kind: "abort", source: "cursor-sdk-stack" });
@@ -240,7 +240,7 @@ describe("installed SDK vendored Node transport", () => {
 		const modules = await installedCursorModules();
 		const { Empty, MethodKind } = installedEmptyMessage(modules);
 		const createSafeConnectTransport = requireFunction(
-			modules("./src/agent/safe-connect-transport.ts").createSafeConnectTransport,
+			modules("./src/agent/safe-connect-transport.ts")["createSafeConnectTransport"],
 		);
 		const rootContexts = Object.values(modules("../context/dist/core.js")).flatMap((value) => {
 			if (typeof value !== "function" || value.length !== 0) {

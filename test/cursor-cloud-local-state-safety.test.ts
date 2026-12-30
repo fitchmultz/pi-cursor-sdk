@@ -282,8 +282,8 @@ describe("Cursor cloud local state safety", () => {
 		const alternateIndex = join(fixture.root, ".git", "alternate-index");
 		copyFileSync(join(fixture.root, ".git", "index"), alternateIndex);
 		git(fixture.root, ["rm", "--cached", "src/file.txt"]);
-		const previousIndex = process.env.GIT_INDEX_FILE;
-		process.env.GIT_INDEX_FILE = alternateIndex;
+		const previousIndex = process.env["GIT_INDEX_FILE"];
+		process.env["GIT_INDEX_FILE"] = alternateIndex;
 
 		try {
 			expect(
@@ -294,9 +294,9 @@ describe("Cursor cloud local state safety", () => {
 			).toEqual({ insideGitRepo: true, dirty: true, comparison: "contains_head" });
 		} finally {
 			if (previousIndex === undefined) {
-				delete process.env.GIT_INDEX_FILE;
+				delete process.env["GIT_INDEX_FILE"];
 			} else {
-				process.env.GIT_INDEX_FILE = previousIndex;
+				process.env["GIT_INDEX_FILE"] = previousIndex;
 			}
 		}
 	});
@@ -305,8 +305,8 @@ describe("Cursor cloud local state safety", () => {
 		fixture.initTrackedRepo(fixture.root, "https://github.com/other/repo.git");
 		const alternateConfig = join(fixture.root, ".git", "alternate-global-config");
 		writeFileSync(alternateConfig, '[url "https://github.com/example/"]\n\tinsteadOf = https://github.com/other/\n');
-		const previousGlobalConfig = process.env.GIT_CONFIG_GLOBAL;
-		process.env.GIT_CONFIG_GLOBAL = alternateConfig;
+		const previousGlobalConfig = process.env["GIT_CONFIG_GLOBAL"];
+		process.env["GIT_CONFIG_GLOBAL"] = alternateConfig;
 
 		try {
 			expect(
@@ -317,9 +317,9 @@ describe("Cursor cloud local state safety", () => {
 			).toMatchObject({ insideGitRepo: true, dirty: false, comparison: "unknown" });
 		} finally {
 			if (previousGlobalConfig === undefined) {
-				delete process.env.GIT_CONFIG_GLOBAL;
+				delete process.env["GIT_CONFIG_GLOBAL"];
 			} else {
-				process.env.GIT_CONFIG_GLOBAL = previousGlobalConfig;
+				process.env["GIT_CONFIG_GLOBAL"] = previousGlobalConfig;
 			}
 		}
 	});
@@ -332,8 +332,8 @@ describe("Cursor cloud local state safety", () => {
 			join(home, ".gitconfig"),
 			'[url "https://github.com/example/"]\n\tinsteadOf = https://github.com/other/\n',
 		);
-		const previousHome = process.env.HOME;
-		process.env.HOME = home;
+		const previousHome = process.env["HOME"];
+		process.env["HOME"] = home;
 
 		try {
 			expect(
@@ -344,9 +344,9 @@ describe("Cursor cloud local state safety", () => {
 			).toMatchObject({ insideGitRepo: true, dirty: false, comparison: "unknown" });
 		} finally {
 			if (previousHome === undefined) {
-				delete process.env.HOME;
+				delete process.env["HOME"];
 			} else {
-				process.env.HOME = previousHome;
+				process.env["HOME"] = previousHome;
 			}
 		}
 	});
@@ -362,8 +362,8 @@ describe("Cursor cloud local state safety", () => {
 			join(home, ".gitconfig"),
 			`[url "https://github.com/example/repo.git${suffix}"]\n\tinsteadOf = https://github.com/example/repo.git\n`,
 		);
-		const previousHome = process.env.HOME;
-		process.env.HOME = home;
+		const previousHome = process.env["HOME"];
+		process.env["HOME"] = home;
 
 		try {
 			expect(
@@ -377,9 +377,9 @@ describe("Cursor cloud local state safety", () => {
 			});
 		} finally {
 			if (previousHome === undefined) {
-				delete process.env.HOME;
+				delete process.env["HOME"];
 			} else {
-				process.env.HOME = previousHome;
+				process.env["HOME"] = previousHome;
 			}
 		}
 	});
@@ -392,8 +392,8 @@ describe("Cursor cloud local state safety", () => {
 			join(home, ".gitconfig"),
 			'[url "ssh://git@git.example/other/"]\n\tinsteadOf = https://git.example/\n',
 		);
-		const previousHome = process.env.HOME;
-		process.env.HOME = home;
+		const previousHome = process.env["HOME"];
+		process.env["HOME"] = home;
 
 		try {
 			expect(
@@ -409,9 +409,9 @@ describe("Cursor cloud local state safety", () => {
 			});
 		} finally {
 			if (previousHome === undefined) {
-				delete process.env.HOME;
+				delete process.env["HOME"];
 			} else {
-				process.env.HOME = previousHome;
+				process.env["HOME"] = previousHome;
 			}
 		}
 	});

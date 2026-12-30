@@ -69,7 +69,7 @@ function renderReadReplayCall(
 	renderBase: () => ReturnType<RenderCall>,
 ): ReturnType<RenderCall> {
 	const rendered = renderBase();
-	if (asRecord(args)?.localReadPreview !== true || context.expanded) {
+	if (asRecord(args)?.["localReadPreview"] !== true || context.expanded) {
 		return rendered;
 	}
 	const baseText = rendered.render(120).join("\n").trimEnd();
@@ -153,7 +153,7 @@ type CursorNativeReplayDetails =
 
 function replayDetails(value: unknown): CursorNativeReplayDetails {
 	const record = asRecord(value);
-	if (record?.localReadPreview === true) {
+	if (record?.["localReadPreview"] === true) {
 		return { ...record, localReadPreview: true };
 	}
 	return parseCursorReplayToolDetails(value);

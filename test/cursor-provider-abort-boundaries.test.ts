@@ -40,7 +40,7 @@ describe("aborting a live Cursor turn", () => {
 	});
 
 	it.each([false, true])("keeps cancellation connected until the SDK run settles (finished=%s)", async (finished) => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		await registerNativeToolDisplayForTest([]);
 		const controller = new AbortController();
 		const finishSdk = gate();
@@ -102,7 +102,7 @@ describe("aborting a live Cursor turn", () => {
 	it.each(["text", "thinking"] as const)(
 		"closes initial %s output when abort immediately releases the run",
 		async (kind) => {
-			process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+			process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 			await registerNativeToolDisplayForTest([]);
 			const controller = new AbortController();
 			const finishSdk = gate();
@@ -165,7 +165,7 @@ describe("aborting a live Cursor turn", () => {
 		{ completed: false, next: "Next", expected: "WorkingNext" },
 		{ completed: true, next: "", expected: "Working" },
 	])("preserves same-partial output (completed=$completed, next='$next')", async ({ completed, next, expected }) => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		await registerNativeToolDisplayForTest([]);
 		const controller = new AbortController();
 		const settling = gate();

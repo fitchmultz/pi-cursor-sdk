@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelListItem } from "@cursor/sdk";
 import { SessionManager, type SessionEntry } from "@earendil-works/pi-coding-agent";
-import { CURSOR_HTTP1_ENV, getCursorSdkUserConfigPath } from "../src/cursor-config.js";
+import { getCursorSdkUserConfigPath } from "../src/cursor-config-file.js";
+import { CURSOR_HTTP1_ENV } from "../src/cursor-config.js";
 import { __testUtils, getEffectiveFastForModelId, registerCursorRuntimeControls } from "../src/cursor-state.js";
 import { __testUtils as modelDiscoveryTestUtils } from "../src/model-discovery.js";
 import {
@@ -74,12 +75,12 @@ function createFastHarness(options: { modelId?: string; branch?: SessionEntry[] 
 
 describe("Cursor fast preference persistence", () => {
 	let tmpAgentDir: string;
-	const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
+	const originalAgentDir = process.env["PI_CODING_AGENT_DIR"];
 	const originalHttp1Env = process.env[CURSOR_HTTP1_ENV];
 
 	beforeEach(() => {
 		tmpAgentDir = mkdtempSync(join(tmpdir(), "pi-cursor-fast-persistence-"));
-		process.env.PI_CODING_AGENT_DIR = tmpAgentDir;
+		process.env["PI_CODING_AGENT_DIR"] = tmpAgentDir;
 		delete process.env[CURSOR_HTTP1_ENV];
 		__testUtils.resetCursorModeStateForTests();
 		modelDiscoveryTestUtils.registerModelItems(modelItems);
@@ -87,9 +88,9 @@ describe("Cursor fast preference persistence", () => {
 
 	afterEach(() => {
 		if (originalAgentDir === undefined) {
-			delete process.env.PI_CODING_AGENT_DIR;
+			delete process.env["PI_CODING_AGENT_DIR"];
 		} else {
-			process.env.PI_CODING_AGENT_DIR = originalAgentDir;
+			process.env["PI_CODING_AGENT_DIR"] = originalAgentDir;
 		}
 		if (originalHttp1Env === undefined) {
 			delete process.env[CURSOR_HTTP1_ENV];
@@ -179,7 +180,7 @@ describe("Cursor fast preference persistence", () => {
 	it("does not update fast state when the global config cannot be saved", async () => {
 		const blockedAgentDir = join(tmpAgentDir, "not-a-directory");
 		writeFileSync(blockedAgentDir, "x");
-		process.env.PI_CODING_AGENT_DIR = blockedAgentDir;
+		process.env["PI_CODING_AGENT_DIR"] = blockedAgentDir;
 		const { pi, ctx, commandCtx, commands } = createFastHarness({ modelId: "composer-2" });
 		await pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, ctx);
 

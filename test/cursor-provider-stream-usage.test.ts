@@ -258,7 +258,7 @@ describe("streamCursor usage accounting", () => {
 			expect(start).toMatchObject({ data: { agentId: "agent-1" } });
 			expect(view.records.filter((record) => record.kind === "raw")).toEqual([]);
 			expect(view.agents[0]?.wholeAgent).toBeUndefined();
-			const evidence = process.env.PI_CURSOR_TEST_EVIDENCE_DIR;
+			const evidence = process.env["PI_CURSOR_TEST_EVIDENCE_DIR"];
 			if (evidence !== undefined && evidence.length > 0) {
 				const reopenedFile = reopened.getSessionFile();
 				if (reopenedFile === undefined) {

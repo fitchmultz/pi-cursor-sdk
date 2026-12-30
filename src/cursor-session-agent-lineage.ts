@@ -52,10 +52,10 @@ export function parseCursorSessionAgentLineageEntryData(
 ): CursorSessionAgentLineageEntryData | undefined {
 	const record = asRecord(value);
 	if (
-		record?.version !== LINEAGE_ENTRY_VERSION ||
-		record.runtime !== "local" ||
-		!isCursorLocalAgentId(record.agentId) ||
-		!isIsoTimestamp(record.timestamp)
+		record?.["version"] !== LINEAGE_ENTRY_VERSION ||
+		record["runtime"] !== "local" ||
+		!isCursorLocalAgentId(record["agentId"]) ||
+		!isIsoTimestamp(record["timestamp"])
 	) {
 		return undefined;
 	}
@@ -65,19 +65,19 @@ export function parseCursorSessionAgentLineageEntryData(
 	if (sessionId === undefined || scopeKey === undefined || cwd === undefined) {
 		return undefined;
 	}
-	const sessionFile = record.sessionFile === undefined ? undefined : readNonEmptyStringField(record, "sessionFile");
-	if (record.sessionFile !== undefined && sessionFile === undefined) {
+	const sessionFile = record["sessionFile"] === undefined ? undefined : readNonEmptyStringField(record, "sessionFile");
+	if (record["sessionFile"] !== undefined && sessionFile === undefined) {
 		return undefined;
 	}
 	return {
 		version: LINEAGE_ENTRY_VERSION,
 		runtime: "local",
-		agentId: record.agentId,
+		agentId: record["agentId"],
 		sessionId,
 		...(sessionFile !== undefined ? { sessionFile } : {}),
 		scopeKey,
 		cwd,
-		timestamp: record.timestamp,
+		timestamp: record["timestamp"],
 	};
 }
 

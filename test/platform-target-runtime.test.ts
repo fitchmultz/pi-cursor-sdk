@@ -265,7 +265,7 @@ describe("platform target runtime", () => {
 				"assertions.json",
 			);
 			expect(result).toEqual({ ok: false, suiteDir, assertions });
-			expect(assertions.checks).toContainEqual({
+			expect(assertions["checks"]).toContainEqual({
 				id: "execution",
 				ok: false,
 				error: "Crabbox warmup failed (exit 3): fake warmup refused\n",
@@ -341,10 +341,10 @@ describe("platform target runtime", () => {
 				error: cleanupError,
 			});
 			const errorRecord = requireRecord(error, "suppressed error");
-			const suppressedRecord = requireRecord(errorRecord.suppressed, "error.suppressed");
-			const innerErrorRecord = requireRecord(errorRecord.error, "error.error");
-			expect(errorRecord.message).toContain(requireString(suppressedRecord.message, "error.suppressed.message"));
-			expect(errorRecord.message).toContain(requireString(innerErrorRecord.message, "error.error.message"));
+			const suppressedRecord = requireRecord(errorRecord["suppressed"], "error.suppressed");
+			const innerErrorRecord = requireRecord(errorRecord["error"], "error.error");
+			expect(errorRecord["message"]).toContain(requireString(suppressedRecord["message"], "error.suppressed.message"));
+			expect(errorRecord["message"]).toContain(requireString(innerErrorRecord["message"], "error.error.message"));
 			expect(crabbox.calls()).toEqual(LEASE_CALLS);
 			const stopExitPath = join(crabbox.suiteDir(stopRecorder), "crabbox.stop.exit-code.txt");
 			expect(existsSync(stopExitPath) && readFileSync(stopExitPath, "utf8")).toBe(stopExitFile);
@@ -361,10 +361,10 @@ describe("platform target runtime", () => {
 
 			// The fake suite output fails each suite's own checks either way, so read the stop's check and manifest entries.
 			const readArtifact = (name: string) => requireRecord(parseJson(readFileSync(join(suiteDir, name), "utf8")), name);
-			expect(readArtifact("assertions.json").checks).toContainEqual(leaseStop);
+			expect(readArtifact("assertions.json")["checks"]).toContainEqual(leaseStop);
 			const manifest = readArtifact("artifact-manifest.json");
-			expect(manifest.expected).toEqual(expect.arrayContaining(STOP_ARTIFACTS));
-			expect(manifest.present).toEqual(expect.arrayContaining(STOP_ARTIFACTS));
+			expect(manifest["expected"]).toEqual(expect.arrayContaining(STOP_ARTIFACTS));
+			expect(manifest["present"]).toEqual(expect.arrayContaining(STOP_ARTIFACTS));
 			expect(readFileSync(join(suiteDir, "crabbox.stop.exit-code.txt"), "utf8")).toBe(
 				`code=${stopExit}\nsignal=none\n`,
 			);
@@ -386,7 +386,7 @@ describe("platform target runtime", () => {
 				"assertions.json",
 			);
 			expect(results.at(-1)).toEqual({ ok: leaseStop.ok, suiteDir, assertions });
-			expect(assertions.checks).toContainEqual(leaseStop);
+			expect(assertions["checks"]).toContainEqual(leaseStop);
 			expect(readFileSync(join(suiteDir, "crabbox.stop.exit-code.txt"), "utf8")).toBe(
 				`code=${stopExit}\nsignal=none\n`,
 			);

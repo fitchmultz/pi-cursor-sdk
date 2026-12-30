@@ -1,4 +1,4 @@
-if (process.env.TSC_STUB_FAIL === "1") {
+if (process.env["TSC_STUB_FAIL"] === "1") {
 	console.error("stub-tsc: induced failure");
 	process.exit(1);
 }

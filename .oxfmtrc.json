@@ -12,10 +12,5 @@
 	"sortPackageJson": true,
 	"sortTailwindcss": false,
 	"jsdoc": false,
-	"ignorePatterns": [
-		"dist/**",
-		"package-lock.json",
-		"src/cursor-fallback-models.generated.ts",
-		"src/bundled-context-windows.ts"
-	]
+	"ignorePatterns": ["dist/**", "package-lock.json", "src/cursor-fallback-models.generated.ts", "automation/**"]
 }

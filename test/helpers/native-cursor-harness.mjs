@@ -32,12 +32,12 @@ function isRecord(value) {
 function isPiCodingAgentModule(value) {
 	return (
 		isRecord(value) &&
-		typeof value.createAgentSession === "function" &&
-		typeof value.createAgentSessionRuntime === "function" &&
-		typeof value.DefaultResourceLoader === "function" &&
-		typeof value.ModelRuntime === "function" &&
-		typeof value.SessionManager === "function" &&
-		typeof value.SettingsManager === "function"
+		typeof value["createAgentSession"] === "function" &&
+		typeof value["createAgentSessionRuntime"] === "function" &&
+		typeof value["DefaultResourceLoader"] === "function" &&
+		typeof value["ModelRuntime"] === "function" &&
+		typeof value["SessionManager"] === "function" &&
+		typeof value["SettingsManager"] === "function"
 	);
 }
 
@@ -46,11 +46,11 @@ function isPiCodingAgentModule(value) {
  * @returns {value is PiAgentCoreModule}
  */
 function isPiAgentCoreModule(value) {
-	return isRecord(value) && typeof value.Agent === "function";
+	return isRecord(value) && typeof value["Agent"] === "function";
 }
 
 /** @type {unknown} */
-const rawHostModule = await import(process.env.PI_CURSOR_TEST_HOST ?? "@earendil-works/pi-coding-agent");
+const rawHostModule = await import(process.env["PI_CURSOR_TEST_HOST"] ?? "@earendil-works/pi-coding-agent");
 if (!isPiCodingAgentModule(rawHostModule)) {
 	throw new Error("Installed Pi host module exports changed");
 }
@@ -64,21 +64,23 @@ export const {
 } = rawHostModule;
 // Resolve the public Agent export relative to the actual selected host.
 const hostRequire = createRequire(
-	import.meta.resolve(process.env.PI_CURSOR_TEST_HOST ?? "@earendil-works/pi-coding-agent"),
+	import.meta.resolve(process.env["PI_CURSOR_TEST_HOST"] ?? "@earendil-works/pi-coding-agent"),
 );
 const corePackagePath = hostRequire.resolve("@earendil-works/pi-agent-core/package.json");
 /** @type {unknown} */
 const corePackage = JSON.parse(await readFile(corePackagePath, "utf8"));
 if (
 	!isRecord(corePackage) ||
-	!isRecord(corePackage.exports) ||
-	!isRecord(corePackage.exports["."]) ||
-	typeof corePackage.exports["."].import !== "string"
+	!isRecord(corePackage["exports"]) ||
+	!isRecord(corePackage["exports"]["."]) ||
+	typeof corePackage["exports"]["."]["import"] !== "string"
 ) {
 	throw new Error("Installed @earendil-works/pi-agent-core package.json exports changed");
 }
 /** @type {unknown} */
-const rawCoreModule = await import(pathToFileURL(join(dirname(corePackagePath), corePackage.exports["."].import)).href);
+const rawCoreModule = await import(
+	pathToFileURL(join(dirname(corePackagePath), corePackage["exports"]["."]["import"])).href
+);
 if (!isPiAgentCoreModule(rawCoreModule)) {
 	throw new Error("Installed @earendil-works/pi-agent-core exports changed");
 }
@@ -160,7 +162,7 @@ export async function seedOfflineCatalog(agentDir) {
  */
 export async function concurrentFixture(t, run) {
 	const root = await mkdtemp(join(tmpdir(), "cursor-native-owners-"));
-	const evidenceDirectory = process.env.PI_CURSOR_TEST_EVIDENCE_DIR;
+	const evidenceDirectory = process.env["PI_CURSOR_TEST_EVIDENCE_DIR"];
 	if (evidenceDirectory !== undefined && evidenceDirectory !== "") {
 		writeRawTestEvidence(
 			evidenceDirectory,
@@ -169,7 +171,7 @@ export async function concurrentFixture(t, run) {
 				{
 					root,
 					retained: true,
-					host: process.env.PI_CURSOR_TEST_HOST ?? "@earendil-works/pi-coding-agent",
+					host: process.env["PI_CURSOR_TEST_HOST"] ?? "@earendil-works/pi-coding-agent",
 				},
 				null,
 				2,
@@ -237,7 +239,7 @@ export async function concurrentFixture(t, run) {
 			compaction: { enabled: false, keepRecentTokens: 1, ...compaction },
 			retry: { enabled: false },
 		});
-		const agentDir = process.env.PI_CODING_AGENT_DIR;
+		const agentDir = process.env["PI_CODING_AGENT_DIR"];
 		if (agentDir === undefined || agentDir === "") {
 			throw new Error("PI_CODING_AGENT_DIR must be set");
 		}
@@ -333,7 +335,7 @@ export async function concurrentFixture(t, run) {
 		return { session, manager, cwd };
 	}
 	try {
-		const agentDir = process.env.PI_CODING_AGENT_DIR;
+		const agentDir = process.env["PI_CODING_AGENT_DIR"];
 		if (agentDir === undefined || agentDir === "") {
 			throw new Error("PI_CODING_AGENT_DIR must be set");
 		}
@@ -392,7 +394,7 @@ export function assertIsolatedSummarySend(cwd, beforeAgents) {
  * @param {string} cwd
  */
 export async function retainNativeEvidence(label, manager, cwd) {
-	const directory = process.env.PI_CURSOR_TEST_EVIDENCE_DIR;
+	const directory = process.env["PI_CURSOR_TEST_EVIDENCE_DIR"];
 	if (directory === undefined || directory === "") {
 		return;
 	}
@@ -410,7 +412,7 @@ export async function retainNativeEvidence(label, manager, cwd) {
 			{
 				sessionFile,
 				sessionId: manager.getSessionId(),
-				host: process.env.PI_CURSOR_TEST_HOST ?? "@earendil-works/pi-coding-agent",
+				host: process.env["PI_CURSOR_TEST_HOST"] ?? "@earendil-works/pi-coding-agent",
 				metadata,
 				sends: state.sends
 					.filter((send) =>

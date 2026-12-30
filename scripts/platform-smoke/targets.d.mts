@@ -3,9 +3,6 @@ import type { CommandResult, SmokeConfig } from "./crabbox-runner.mjs";
 import type { getScenario } from "./scenarios.mjs";
 import type { LeaseSession } from "./target-runtime.mjs";
 
-export { isSafePlatformBundlePath as isSafeBundlePath } from "./artifacts.mjs";
-export { finalizeSuiteArtifacts } from "./target-runtime.mjs";
-
 export type Scenario = NonNullable<ReturnType<typeof getScenario>>;
 
 export type TargetSuiteResult = {
@@ -38,5 +35,4 @@ export declare function runTargetSuites(
 	results: TargetSuiteResult[];
 }>;
 
-export declare function buildPlatformBuildCommand(packageName?: string, nodeValidationMajor?: number): string;
 export declare function hasAbortSuccessClaim(jsonlRaw: string): boolean;

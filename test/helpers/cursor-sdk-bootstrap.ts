@@ -198,11 +198,11 @@ export async function prepareInstalledBootstrapEmitters(): Promise<
 	// evaluates fresh exports/VM contexts, including the retained-console case.
 	return async (useColors: boolean): Promise<InstalledBootstrapEmitters> => {
 		const freshModules = await installedCursorModules();
-		const previous = { force: process.env.FORCE_COLOR, no: process.env.NO_COLOR, term: process.env.TERM };
-		delete process.env.NO_COLOR;
+		const previous = { force: process.env["FORCE_COLOR"], no: process.env["NO_COLOR"], term: process.env["TERM"] };
+		delete process.env["NO_COLOR"];
 		// The installed logger gives TERM=dumb precedence over FORCE_COLOR.
-		process.env.TERM = "xterm-256color";
-		process.env.FORCE_COLOR = useColors ? "1" : "0";
+		process.env["TERM"] = "xterm-256color";
+		process.env["FORCE_COLOR"] = useColors ? "1" : "0";
 		let core: Record<string, unknown>;
 		let logger: Record<string, unknown>;
 		try {
@@ -210,19 +210,19 @@ export async function prepareInstalledBootstrapEmitters(): Promise<
 			logger = freshModules("../context/dist/logger.js");
 		} finally {
 			if (previous.force === undefined) {
-				delete process.env.FORCE_COLOR;
+				delete process.env["FORCE_COLOR"];
 			} else {
-				process.env.FORCE_COLOR = previous.force;
+				process.env["FORCE_COLOR"] = previous.force;
 			}
 			if (previous.no === undefined) {
-				delete process.env.NO_COLOR;
+				delete process.env["NO_COLOR"];
 			} else {
-				process.env.NO_COLOR = previous.no;
+				process.env["NO_COLOR"] = previous.no;
 			}
 			if (previous.term === undefined) {
-				delete process.env.TERM;
+				delete process.env["TERM"];
 			} else {
-				process.env.TERM = previous.term;
+				process.env["TERM"] = previous.term;
 			}
 		}
 		const contextFactories = Object.values(core).filter(
@@ -255,7 +255,7 @@ export async function prepareInstalledBootstrapEmitters(): Promise<
 				},
 			}),
 		);
-		const pluginLoad = requireFunction(plugin.load);
+		const pluginLoad = requireFunction(plugin["load"]);
 		const emitInventory = requireFunction(
 			runInNewContext(inventorySource, {
 				[pathNamespaceName]: path,
@@ -271,8 +271,8 @@ export async function prepareInstalledBootstrapEmitters(): Promise<
 			return formatted;
 		};
 		const hookExports = requireRecord(runInNewContext(hookSource));
-		const convertHook = requireFunction(hookExports.convertHook);
-		const convertEvents = requireFunction(hookExports.convertEvents);
+		const convertHook = requireFunction(hookExports["convertHook"]);
+		const convertEvents = requireFunction(hookExports["convertEvents"]);
 		const hookNotices: string[] = [];
 		for (const [event, matchers] of [
 			["SessionStart", ["startup", "resume", "clear", "compact"]],
@@ -294,13 +294,13 @@ export async function prepareInstalledBootstrapEmitters(): Promise<
 		}
 		const createNamedContext = (name: string): unknown => {
 			const context = requireRecord(contextFactory());
-			return requireFunction(context.withName)(name);
+			return requireFunction(context["withName"])(name);
 		};
 		const cursorRulesLogger = requireRecord(loggerFactory("cursor-rules"));
-		const logInfo = requireFunction(cursorRulesLogger.info);
+		const logInfo = requireFunction(cursorRulesLogger["info"]);
 		return {
 			inventory: () => emitInventory(createNamedContext("syncBuiltinSkills"), "/unused", [], { skills: {} }),
-			plugins: (home: string) => pluginLoad({ userHomeDir: home, log: plugin.logger }),
+			plugins: (home: string) => pluginLoad({ userHomeDir: home, log: plugin["logger"] }),
 			readerCalls: () => readerCalls,
 			parserWarning,
 			completions: [...completions],

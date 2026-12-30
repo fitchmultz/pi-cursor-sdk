@@ -1,10 +1,11 @@
 import { hash } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { lstatSync, readFileSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ModelListItem } from "@cursor/sdk";
+import { replaceDurableFile } from "./cursor-durable-fs.js";
 import { parseEnvBoolean } from "./cursor-env-boolean.js";
-import { asRecord } from "./cursor-record-utils.js";
+import { asRecord, isErrnoException } from "./cursor-record-utils.js";
 
 const MODEL_LIST_CACHE_FILE = "cursor-sdk-model-list.json";
 const MODEL_LIST_CACHE_VERSION = 1;
@@ -59,7 +60,7 @@ function isModelParameterValue(
 	value: unknown,
 ): value is NonNullable<ModelListItem["variants"]>[number]["params"][number] {
 	const record = asRecord(value);
-	return record !== undefined && typeof record.id === "string" && typeof record.value === "string";
+	return record !== undefined && typeof record["id"] === "string" && typeof record["value"] === "string";
 }
 
 function isModelParameterDefinitionValue(
@@ -68,8 +69,8 @@ function isModelParameterDefinitionValue(
 	const record = asRecord(value);
 	return (
 		record !== undefined &&
-		typeof record.value === "string" &&
-		(record.displayName === undefined || typeof record.displayName === "string")
+		typeof record["value"] === "string" &&
+		(record["displayName"] === undefined || typeof record["displayName"] === "string")
 	);
 }
 
@@ -79,10 +80,10 @@ function isModelParameterDefinition(value: unknown): value is NonNullable<ModelL
 		return false;
 	}
 	return (
-		typeof record.id === "string" &&
-		(record.displayName === undefined || typeof record.displayName === "string") &&
-		Array.isArray(record.values) &&
-		record.values.every(isModelParameterDefinitionValue)
+		typeof record["id"] === "string" &&
+		(record["displayName"] === undefined || typeof record["displayName"] === "string") &&
+		Array.isArray(record["values"]) &&
+		record["values"].every(isModelParameterDefinitionValue)
 	);
 }
 
@@ -92,11 +93,11 @@ function isModelVariant(value: unknown): value is NonNullable<ModelListItem["var
 		return false;
 	}
 	return (
-		Array.isArray(record.params) &&
-		record.params.every(isModelParameterValue) &&
-		typeof record.displayName === "string" &&
-		(record.description === undefined || typeof record.description === "string") &&
-		(record.isDefault === undefined || typeof record.isDefault === "boolean")
+		Array.isArray(record["params"]) &&
+		record["params"].every(isModelParameterValue) &&
+		typeof record["displayName"] === "string" &&
+		(record["description"] === undefined || typeof record["description"] === "string") &&
+		(record["isDefault"] === undefined || typeof record["isDefault"] === "boolean")
 	);
 }
 
@@ -106,13 +107,14 @@ function isModelListItem(value: unknown): value is ModelListItem {
 		return false;
 	}
 	return (
-		typeof record.id === "string" &&
-		typeof record.displayName === "string" &&
-		(record.description === undefined || typeof record.description === "string") &&
-		(record.aliases === undefined || isStringArray(record.aliases)) &&
-		(record.parameters === undefined ||
-			(Array.isArray(record.parameters) && record.parameters.every(isModelParameterDefinition))) &&
-		(record.variants === undefined || (Array.isArray(record.variants) && record.variants.every(isModelVariant)))
+		typeof record["id"] === "string" &&
+		typeof record["displayName"] === "string" &&
+		(record["description"] === undefined || typeof record["description"] === "string") &&
+		(record["aliases"] === undefined || isStringArray(record["aliases"])) &&
+		(record["parameters"] === undefined ||
+			(Array.isArray(record["parameters"]) && record["parameters"].every(isModelParameterDefinition))) &&
+		(record["variants"] === undefined ||
+			(Array.isArray(record["variants"]) && record["variants"].every(isModelVariant)))
 	);
 }
 
@@ -131,32 +133,34 @@ function parseModelListCacheFile(value: unknown): ModelListCacheFile | undefined
 		return undefined;
 	}
 	if (
-		record.version !== MODEL_LIST_CACHE_VERSION ||
-		!isValidFetchedAt(record.fetchedAt) ||
-		typeof record.keyFingerprint !== "string" ||
-		!Array.isArray(record.models) ||
-		!record.models.every(isModelListItem)
+		record["version"] !== MODEL_LIST_CACHE_VERSION ||
+		!isValidFetchedAt(record["fetchedAt"]) ||
+		typeof record["keyFingerprint"] !== "string" ||
+		!Array.isArray(record["models"]) ||
+		!record["models"].every(isModelListItem)
 	) {
 		return undefined;
 	}
 	return {
-		version: record.version,
-		fetchedAt: record.fetchedAt,
-		keyFingerprint: record.keyFingerprint,
-		models: record.models,
+		version: record["version"],
+		fetchedAt: record["fetchedAt"],
+		keyFingerprint: record["keyFingerprint"],
+		models: record["models"],
 	};
 }
 
 function readCacheFile(): ModelListCacheFile | undefined {
 	const path = getCachePath();
-	if (!existsSync(path)) {
-		return undefined;
-	}
+	let value: unknown;
 	try {
-		return parseModelListCacheFile(JSON.parse(readFileSync(path, "utf-8")));
-	} catch {
-		return undefined;
+		value = JSON.parse(readFileSync(path, "utf-8"));
+	} catch (error) {
+		if (error instanceof SyntaxError || isErrnoException(error, "ENOENT") || isErrnoException(error, "ENOTDIR")) {
+			return undefined;
+		}
+		throw error;
 	}
+	return parseModelListCacheFile(value);
 }
 
 // Return cached models only when caching is enabled, the key matches, and the
@@ -198,16 +202,13 @@ export function saveModelListCache(keyFingerprint: string, models: ModelListItem
 		return false;
 	}
 	try {
-		const path = getCachePath();
-		mkdirSync(dirname(path), { recursive: true });
 		const data: ModelListCacheFile = {
 			version: MODEL_LIST_CACHE_VERSION,
 			fetchedAt: Date.now(),
 			keyFingerprint,
 			models,
 		};
-		writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
-		chmodSync(path, 0o600);
+		replaceDurableFile(getCachePath(), `${JSON.stringify(data, null, 2)}\n`, 0o600);
 		return true;
 	} catch {
 		return false;

@@ -446,8 +446,8 @@ describe("Cursor cloud local state identity", () => {
 			join(home, ".gitconfig"),
 			'[url "https://github.com/other/"]\n\tpushInsteadOf = https://github.com/example/\n',
 		);
-		const previousHome = process.env.HOME;
-		process.env.HOME = home;
+		const previousHome = process.env["HOME"];
+		process.env["HOME"] = home;
 
 		try {
 			expect(
@@ -458,9 +458,9 @@ describe("Cursor cloud local state identity", () => {
 			).toEqual({ insideGitRepo: true, dirty: false, comparison: "contains_head" });
 		} finally {
 			if (previousHome === undefined) {
-				delete process.env.HOME;
+				delete process.env["HOME"];
 			} else {
-				process.env.HOME = previousHome;
+				process.env["HOME"] = previousHome;
 			}
 		}
 	});
@@ -478,8 +478,8 @@ describe("Cursor cloud local state identity", () => {
 			join(home, ".gitconfig"),
 			'[url "https://github.com/other/"]\n\tinsteadOf = https://source.example/\n',
 		);
-		const previousHome = process.env.HOME;
-		process.env.HOME = home;
+		const previousHome = process.env["HOME"];
+		process.env["HOME"] = home;
 
 		try {
 			expect(
@@ -490,9 +490,9 @@ describe("Cursor cloud local state identity", () => {
 			).toEqual({ insideGitRepo: true, dirty: false, comparison: "contains_head" });
 		} finally {
 			if (previousHome === undefined) {
-				delete process.env.HOME;
+				delete process.env["HOME"];
 			} else {
-				process.env.HOME = previousHome;
+				process.env["HOME"] = previousHome;
 			}
 		}
 	});

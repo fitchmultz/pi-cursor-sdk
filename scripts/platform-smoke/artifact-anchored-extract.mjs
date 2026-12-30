@@ -32,6 +32,7 @@ const HELPER_EXIT_OUTCOMES = new Map([
 	[2, "rejected"],
 	[3, "rolled-back"],
 	[4, "rollback-incomplete"],
+	[5, "unknown"], // A cleanup failure after commit leaves the extracted files in place.
 ]);
 /** Compiled once per process: `unattempted`, then `ready` with its path or `unavailable`. */
 /** @type {{kind:"unattempted"|"unavailable"} | {kind:"ready",path:string}} */
@@ -45,11 +46,13 @@ const C23_COMPILER_FLAGS = [
 	"-Wpedantic",
 	"-Wswitch-enum",
 	"-Wformat=2",
+	"-Wmissing-prototypes",
+	"-Wundef",
 	"-Wconversion",
 	"-Wsign-conversion",
 	"-Wshadow",
 ];
-const C23_COMPILER_CANDIDATES = ["cc", "clang", "gcc-15", "gcc-14"];
+const C23_COMPILER_CANDIDATES = ["cc", "clang", "gcc-16", "gcc-15", "gcc-14", "gcc"];
 const C23_FLOOR_PROBE_SOURCE = [
 	"#if defined(__apple_build_version__)",
 	'static_assert(__clang_major__ >= 21, "Apple Clang 21+ required");',
@@ -62,7 +65,9 @@ const C23_FLOOR_PROBE_SOURCE = [
 	"",
 ].join("\n");
 
-/** @returns {{ compiler: string, isClang: boolean } | undefined} */
+/** @typedef {{compiler: string, isClang: boolean, supportsFunctionSanitizer: boolean}} SelectedArtifactCompiler */
+
+/** @returns {SelectedArtifactCompiler | undefined} */
 export function selectArtifactCompiler() {
 	/** @type {import("node:child_process").SpawnSyncOptionsWithStringEncoding} */
 	const options = { encoding: "utf8", timeout: 30_000, maxBuffer: 1024 * 1024 };
@@ -72,11 +77,22 @@ export function selectArtifactCompiler() {
 			input: C23_FLOOR_PROBE_SOURCE,
 		});
 		if (probe.status === 0) {
-			const clangProbe = spawnSync(compiler, ["-std=c23", "-Werror", "-x", "c", "-fsyntax-only", "-"], {
+			const clangProbe = spawnSync(compiler, ["-std=c23", "-Werror", "-x", "c", "-E", "-P", "-"], {
 				...options,
-				input: "#if !defined(__clang__)\n#error not clang\n#endif\nvoid *p = nullptr;\n",
+				// Use the compiler's target; Apple Clang on arm64 silently ignores -fsanitize=function.
+				input: [
+					"#if !defined(__clang__)",
+					"#error not clang",
+					"#elif defined(__apple_build_version__) && defined(__aarch64__)",
+					"no",
+					"#else",
+					"yes",
+					"#endif",
+					"",
+				].join("\n"),
 			});
-			return { compiler, isClang: clangProbe.status === 0 };
+			const isClang = clangProbe.status === 0;
+			return { compiler, isClang, supportsFunctionSanitizer: isClang && clangProbe.stdout.trim() === "yes" };
 		}
 	}
 	return;
@@ -84,7 +100,7 @@ export function selectArtifactCompiler() {
 
 /**
  * @param {readonly string[]} args
- * @param {{ compiler: string, isClang: boolean }} [selected]
+ * @param {SelectedArtifactCompiler} [selected]
  */
 export function compileArtifactExtractor(args, selected = selectArtifactCompiler()) {
 	/** @type {import("node:child_process").SpawnSyncOptionsWithStringEncoding} */
@@ -146,6 +162,7 @@ function compileHelper() {
 		const output = join(directory, "extract");
 		const compiled = compileArtifactExtractor([
 			"-O2",
+			"-DNDEBUG",
 			`-DARTIFACT_MAX_INPUT=${MAX_INFLATED_BUNDLE_JSON_BYTES}`,
 			`-DMAX_FILES=${MAX_BUNDLE_FILE_COUNT}`,
 			`-DMAX_FILE_BYTES=${MAX_BUNDLE_FILE_BYTES}`,
@@ -245,7 +262,7 @@ function writePosix(outputDir, files, expectedRoot) {
  * - `rejected`: refused before any destination entry was created.
  * - `rolled-back`: failed after creating entries and removed every entry it created.
  * - `rollback-incomplete`: failed, and an entry it created could not be confirmed removed.
- * - `unknown`: the native helper ended without reporting, so created entries may remain. */
+ * - `unknown`: the native helper could not confirm clean completion, so created entries may remain. */
 /**
  * @param {string} outputDir
  * @param {Files} files

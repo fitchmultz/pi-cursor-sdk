@@ -3,7 +3,7 @@ import type { Api, Context, Model, Provider, SimpleStreamOptions } from "@earend
 import { processState } from "../shared/cursor-process-state.mjs";
 import { isCursorRouterVariantId } from "../shared/cursor-model-selection-identities.mjs";
 import { cursorApiKeyAuth, normalizeCursorApiKey, resolveCursorCredentialApiKey } from "./cursor-api-key.js";
-import { tryResolveCursorTeam } from "./cursor-config.js";
+import { tryResolveCursorTeam } from "./cursor-config-file.js";
 import { parseEnvBoolean } from "./cursor-env-boolean.js";
 import {
 	discoverModels,
@@ -213,7 +213,7 @@ async function resolveBindingRefreshApiKey(
 	if (credential && credential.type !== "api_key") {
 		return undefined;
 	}
-	return resolveCursorCredentialApiKey(credential, async () => process.env.CURSOR_API_KEY);
+	return resolveCursorCredentialApiKey(credential, async () => process.env["CURSOR_API_KEY"]);
 }
 
 function resolveReusablePreviousCatalog(input: {
@@ -656,7 +656,7 @@ export function registerCursorProviderBinding(
 			auth: { apiKey: cursorApiKeyAuth() },
 			getModels: () => current.rows,
 			filterModels: (available) => {
-				const aliases = parseEnvBoolean(process.env.PI_CURSOR_MODEL_ALIASES, false);
+				const aliases = parseEnvBoolean(process.env["PI_CURSOR_MODEL_ALIASES"], false);
 				return available.filter(({ id }) => !current.isUnavailable(id) && (aliases || !aliasModelIds.has(id)));
 			},
 			stream: stream,

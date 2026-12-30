@@ -57,14 +57,14 @@ export function getToolArgs(toolCall: unknown): Record<string, unknown> {
 
 export function getToolResult(toolCall: unknown): unknown {
 	const record = asRecord(toolCall);
-	return record?.result;
+	return record?.["result"];
 }
 
 export function normalizeResult(result: unknown): NormalizedResult {
 	const record = asRecord(result);
 	const status = getString(record, "status");
 	if (status === "success" || status === "error") {
-		return { status, value: record?.value, error: record?.error };
+		return { status, value: record?.["value"], error: record?.["error"] };
 	}
 	return { status, value: result, error: undefined };
 }

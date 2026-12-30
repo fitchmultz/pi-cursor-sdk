@@ -4,20 +4,24 @@
  * writes/cleanup, and the exclusive spill-file writer used when a bundle is too big to inline.
  */
 
+import { randomUUID } from "node:crypto";
 import {
 	closeSync,
 	constants,
 	fstatSync,
+	fsyncSync,
 	lstatSync,
 	openSync,
 	readSync,
 	readdirSync,
 	realpathSync,
+	renameSync,
 	unlinkSync,
+	writeFileSync,
 	writeSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { MAX_BUNDLE_FILE_BYTES } from "./artifact-bundle-contract.mjs";
 import { writeExtractedFilesAnchored } from "./artifact-anchored-extract.mjs";
 
@@ -528,5 +532,62 @@ export function writeBundleSpillFile(path, content) {
 		throw failure instanceof Error
 			? failure
 			: new Error("Failed to write platform artifact bundle", { cause: failure });
+	}
+}
+
+/**
+ * Best-effort fsync of a directory descriptor after an atomic rename.
+ * Ignores EINVAL/EPERM/EBADF on filesystems or platforms where directory fsync is unsupported.
+ *
+ * @param {string} directoryPath
+ */
+function fsyncDirectoryBestEffort(directoryPath) {
+	/** @type {number | undefined} */
+	let dirFd;
+	try {
+		dirFd = openSync(directoryPath, constants.O_RDONLY);
+		fsyncSync(dirFd);
+	} catch (error) {
+		const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+		if (code !== "EINVAL" && code !== "EPERM" && code !== "EBADF" && code !== "EACCES") {
+			throw error;
+		}
+	} finally {
+		if (dirFd !== undefined) {
+			closeSync(dirFd);
+		}
+	}
+}
+
+/**
+ * Atomically write UTF-8 text to `outPath` via an exclusive sibling temp file, fsync, rename,
+ * and best-effort parent directory fsync, unlinking the temp file on failure.
+ *
+ * @param {string} outPath
+ * @param {string} content
+ */
+export function writeAtomicUtf8FileSync(outPath, content) {
+	const parentDir = dirname(outPath);
+	const tmpPath = resolve(parentDir, `.${basename(outPath)}.${process.pid}.${randomUUID()}.tmp`);
+	let renamed = false;
+	try {
+		const fd = openSync(tmpPath, "wx", 0o644);
+		try {
+			writeFileSync(fd, content, "utf8");
+			fsyncSync(fd);
+		} finally {
+			closeSync(fd);
+		}
+		renameSync(tmpPath, outPath);
+		renamed = true;
+		fsyncDirectoryBestEffort(parentDir);
+	} finally {
+		if (!renamed) {
+			try {
+				unlinkSync(tmpPath);
+			} catch {
+				// Preserve the original failure when cleanup also fails or temp was never created.
+			}
+		}
 	}
 }

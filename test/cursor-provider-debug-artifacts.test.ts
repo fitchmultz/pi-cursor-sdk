@@ -26,22 +26,22 @@ import { join } from "node:path";
 
 async function withProviderEventDebugEnv(prefix: string, run: (artifactDir: string) => Promise<void>): Promise<void> {
 	const artifactDir = mkdtempSync(join(tmpdir(), prefix));
-	const previousDebug = process.env.PI_CURSOR_SDK_EVENT_DEBUG;
-	const previousRunDir = process.env.PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR;
-	process.env.PI_CURSOR_SDK_EVENT_DEBUG = "1";
-	process.env.PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR = artifactDir;
+	const previousDebug = process.env["PI_CURSOR_SDK_EVENT_DEBUG"];
+	const previousRunDir = process.env["PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"];
+	process.env["PI_CURSOR_SDK_EVENT_DEBUG"] = "1";
+	process.env["PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"] = artifactDir;
 	try {
 		await run(artifactDir);
 	} finally {
 		if (previousDebug === undefined) {
-			delete process.env.PI_CURSOR_SDK_EVENT_DEBUG;
+			delete process.env["PI_CURSOR_SDK_EVENT_DEBUG"];
 		} else {
-			process.env.PI_CURSOR_SDK_EVENT_DEBUG = previousDebug;
+			process.env["PI_CURSOR_SDK_EVENT_DEBUG"] = previousDebug;
 		}
 		if (previousRunDir === undefined) {
-			delete process.env.PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR;
+			delete process.env["PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"];
 		} else {
-			process.env.PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR = previousRunDir;
+			process.env["PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"] = previousRunDir;
 		}
 		rmSync(artifactDir, { recursive: true, force: true });
 	}
@@ -75,14 +75,14 @@ function readJsonObject(filePath: string): Record<string, unknown> {
 
 function readManifestTurnDirs(eventsDir: string, sessionSlug: string): string[] {
 	const manifest = readJsonObject(join(eventsDir, "sessions", sessionSlug, sdkEventDebugTestUtils.SESSION_MANIFEST));
-	if (!Array.isArray(manifest.turns)) {
+	if (!Array.isArray(manifest["turns"])) {
 		throw new Error("Expected turns array in session manifest");
 	}
-	return manifest.turns.map((turn) => {
-		if (!isRecord(turn) || typeof turn.artifactDir !== "string") {
+	return manifest["turns"].map((turn) => {
+		if (!isRecord(turn) || typeof turn["artifactDir"] !== "string") {
 			throw new Error("Expected turn artifactDir string");
 		}
-		return turn.artifactDir;
+		return turn["artifactDir"];
 	});
 }
 
@@ -175,10 +175,10 @@ describe("streamCursor debug artifacts", () => {
 				.split("\n")
 				.map((line) => {
 					const parsed: unknown = JSON.parse(line);
-					if (!isRecord(parsed) || !isRecord(parsed.error) || typeof parsed.error.label !== "string") {
+					if (!isRecord(parsed) || !isRecord(parsed["error"]) || typeof parsed["error"]["label"] !== "string") {
 						throw new Error(`Expected error label record in ${line}`);
 					}
-					return parsed.error.label;
+					return parsed["error"]["label"];
 				});
 			expect(errorLabels).toContain("wait_result");
 			expect(statSync(waitResultPath).isDirectory()).toBe(true);
@@ -209,28 +209,28 @@ describe("streamCursor debug artifacts", () => {
 			await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
 
 			const metadata = readJsonObject(join(artifactDir, "metadata.json"));
-			expect(metadata.providerMeta).toMatchObject({ agentMode: "plan" });
-			expect(metadata.send).toMatchObject({ agentMode: "plan" });
+			expect(metadata["providerMeta"]).toMatchObject({ agentMode: "plan" });
+			expect(metadata["send"]).toMatchObject({ agentMode: "plan" });
 		});
 	});
 
 	it("records continuation drain artifacts on the next turn debug sink", async () => {
-		const previousNativeDisplay = process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY;
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		const previousNativeDisplay = process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"];
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
 		const baseDir = mkdtempSync(join(tmpdir(), "pi-cursor-provider-debug-continuation-"));
 		const sessionFile = join(baseDir, "session.jsonl");
 		const eventsDir = join(baseDir, "events");
-		const previousDebug = process.env.PI_CURSOR_SDK_EVENT_DEBUG;
-		const previousDebugDir = process.env.PI_CURSOR_SDK_EVENT_DEBUG_DIR;
+		const previousDebug = process.env["PI_CURSOR_SDK_EVENT_DEBUG"];
+		const previousDebugDir = process.env["PI_CURSOR_SDK_EVENT_DEBUG_DIR"];
 		const { __testUtils: scopeTestUtils } = await import("../src/cursor-session-scope.js");
 
 		sdkEventDebugTestUtils.resetSessionDebugState();
 		scopeTestUtils.set(baseDir, sessionFile);
-		process.env.PI_CURSOR_SDK_EVENT_DEBUG = "1";
-		process.env.PI_CURSOR_SDK_EVENT_DEBUG_DIR = eventsDir;
+		process.env["PI_CURSOR_SDK_EVENT_DEBUG"] = "1";
+		process.env["PI_CURSOR_SDK_EVENT_DEBUG_DIR"] = eventsDir;
 
 		let resolveRun: (result: { id: string; status: "finished"; result: string }) => void = () => {};
 		const runWait = vi.fn<() => Promise<RunResult>>(
@@ -298,10 +298,10 @@ describe("streamCursor debug artifacts", () => {
 					.filter(Boolean)
 					.map((line) => {
 						const parsed: unknown = JSON.parse(line);
-						if (!isRecord(parsed) || typeof parsed.phase !== "string") {
+						if (!isRecord(parsed) || typeof parsed["phase"] !== "string") {
 							throw new Error(`Expected drain event phase in ${line}`);
 						}
-						return parsed.phase;
+						return parsed["phase"];
 					});
 
 			expect(parseDrainPhases(turnDirs[0] ?? "")).toContain("turn_end");
@@ -312,41 +312,41 @@ describe("streamCursor debug artifacts", () => {
 			sdkEventDebugTestUtils.resetSessionDebugState();
 			scopeTestUtils.reset();
 			if (previousDebug === undefined) {
-				delete process.env.PI_CURSOR_SDK_EVENT_DEBUG;
+				delete process.env["PI_CURSOR_SDK_EVENT_DEBUG"];
 			} else {
-				process.env.PI_CURSOR_SDK_EVENT_DEBUG = previousDebug;
+				process.env["PI_CURSOR_SDK_EVENT_DEBUG"] = previousDebug;
 			}
 			if (previousDebugDir === undefined) {
-				delete process.env.PI_CURSOR_SDK_EVENT_DEBUG_DIR;
+				delete process.env["PI_CURSOR_SDK_EVENT_DEBUG_DIR"];
 			} else {
-				process.env.PI_CURSOR_SDK_EVENT_DEBUG_DIR = previousDebugDir;
+				process.env["PI_CURSOR_SDK_EVENT_DEBUG_DIR"] = previousDebugDir;
 			}
 			if (previousNativeDisplay === undefined) {
-				delete process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY;
+				delete process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"];
 			} else {
-				process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = previousNativeDisplay;
+				process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = previousNativeDisplay;
 			}
 			rmSync(baseDir, { recursive: true, force: true });
 		}
 	});
 
 	it("records turn_end and pre_send_end when aborting during live-run progress wait", async () => {
-		const previousNativeDisplay = process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY;
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		const previousNativeDisplay = process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"];
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
 		const baseDir = mkdtempSync(join(tmpdir(), "pi-cursor-provider-debug-abort-"));
 		const sessionFile = join(baseDir, "session.jsonl");
 		const eventsDir = join(baseDir, "events");
-		const previousDebug = process.env.PI_CURSOR_SDK_EVENT_DEBUG;
-		const previousDebugDir = process.env.PI_CURSOR_SDK_EVENT_DEBUG_DIR;
+		const previousDebug = process.env["PI_CURSOR_SDK_EVENT_DEBUG"];
+		const previousDebugDir = process.env["PI_CURSOR_SDK_EVENT_DEBUG_DIR"];
 		const { __testUtils: scopeTestUtils } = await import("../src/cursor-session-scope.js");
 
 		sdkEventDebugTestUtils.resetSessionDebugState();
 		scopeTestUtils.set(baseDir, sessionFile);
-		process.env.PI_CURSOR_SDK_EVENT_DEBUG = "1";
-		process.env.PI_CURSOR_SDK_EVENT_DEBUG_DIR = eventsDir;
+		process.env["PI_CURSOR_SDK_EVENT_DEBUG"] = "1";
+		process.env["PI_CURSOR_SDK_EVENT_DEBUG_DIR"] = eventsDir;
 
 		const controller = new AbortController();
 		let firstOnDelta: CursorDeltaHandler | undefined;
@@ -395,12 +395,12 @@ describe("streamCursor debug artifacts", () => {
 				.filter(Boolean)
 				.map((line) => {
 					const parsed: unknown = JSON.parse(line);
-					if (!isRecord(parsed) || typeof parsed.phase !== "string") {
+					if (!isRecord(parsed) || typeof parsed["phase"] !== "string") {
 						throw new Error(`Expected drain event record in ${line}`);
 					}
-					const entry: { phase: string; payload?: Record<string, unknown> } = { phase: parsed.phase };
-					if (isRecord(parsed.payload)) {
-						entry.payload = parsed.payload;
+					const entry: { phase: string; payload?: Record<string, unknown> } = { phase: parsed["phase"] };
+					if (isRecord(parsed["payload"])) {
+						entry.payload = parsed["payload"];
 					}
 					return entry;
 				});
@@ -445,19 +445,19 @@ describe("streamCursor debug artifacts", () => {
 			sdkEventDebugTestUtils.resetSessionDebugState();
 			scopeTestUtils.reset();
 			if (previousDebug === undefined) {
-				delete process.env.PI_CURSOR_SDK_EVENT_DEBUG;
+				delete process.env["PI_CURSOR_SDK_EVENT_DEBUG"];
 			} else {
-				process.env.PI_CURSOR_SDK_EVENT_DEBUG = previousDebug;
+				process.env["PI_CURSOR_SDK_EVENT_DEBUG"] = previousDebug;
 			}
 			if (previousDebugDir === undefined) {
-				delete process.env.PI_CURSOR_SDK_EVENT_DEBUG_DIR;
+				delete process.env["PI_CURSOR_SDK_EVENT_DEBUG_DIR"];
 			} else {
-				process.env.PI_CURSOR_SDK_EVENT_DEBUG_DIR = previousDebugDir;
+				process.env["PI_CURSOR_SDK_EVENT_DEBUG_DIR"] = previousDebugDir;
 			}
 			if (previousNativeDisplay === undefined) {
-				delete process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY;
+				delete process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"];
 			} else {
-				process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = previousNativeDisplay;
+				process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = previousNativeDisplay;
 			}
 			rmSync(baseDir, { recursive: true, force: true });
 		}
@@ -465,9 +465,9 @@ describe("streamCursor debug artifacts", () => {
 
 	it("keeps a returned cloud run owned when post-send debug writes throw", async () => {
 		await withProviderEventDebugEnv("pi-cursor-provider-debug-throw-", async () => {
-			process.env.PI_CURSOR_RUNTIME = "cloud";
-			process.env.PI_CURSOR_CLOUD_ACK = "1";
-			process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
+			process.env["PI_CURSOR_RUNTIME"] = "cloud";
+			process.env["PI_CURSOR_CLOUD_ACK"] = "1";
+			process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
 			const wait = vi.fn<() => Promise<RunResult>>().mockResolvedValue({
 				id: "run-cloud-debug",
 				status: "finished",
@@ -497,9 +497,9 @@ describe("streamCursor debug artifacts", () => {
 			} finally {
 				recordRunMetaSpy.mockRestore();
 				fetchSpy.mockRestore();
-				delete process.env.PI_CURSOR_RUNTIME;
-				delete process.env.PI_CURSOR_CLOUD_ACK;
-				delete process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE;
+				delete process.env["PI_CURSOR_RUNTIME"];
+				delete process.env["PI_CURSOR_CLOUD_ACK"];
+				delete process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"];
 			}
 		});
 	});

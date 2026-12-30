@@ -7,7 +7,7 @@ import { resolveCursorSdkPlatformPackageDirectory } from "./cursor-ripgrep-path.
  * Must run as a side effect of importing this module (before a static SDK import).
  */
 export function ensureCursorTreeSitterVendorDir(): void {
-	if (process.env.CURSOR_TREE_SITTER_VENDOR_DIR !== undefined) {
+	if (process.env["CURSOR_TREE_SITTER_VENDOR_DIR"] !== undefined) {
 		return;
 	}
 	const packageDirectory = resolveCursorSdkPlatformPackageDirectory();
@@ -16,7 +16,7 @@ export function ensureCursorTreeSitterVendorDir(): void {
 	}
 	const vendor = join(packageDirectory, "vendor");
 	if (existsSync(join(vendor, "tree-sitter", "index.js")) && existsSync(join(vendor, "tree-sitter-bash", "index.js"))) {
-		process.env.CURSOR_TREE_SITTER_VENDOR_DIR = vendor;
+		process.env["CURSOR_TREE_SITTER_VENDOR_DIR"] = vendor;
 	}
 }
 

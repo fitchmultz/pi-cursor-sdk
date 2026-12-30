@@ -21,9 +21,13 @@
 		"noImplicitOverride": true,
 		"noUncheckedIndexedAccess": true,
 		"exactOptionalPropertyTypes": true,
+		"noPropertyAccessFromIndexSignature": true,
+		"allowUnusedLabels": false,
+		"allowUnreachableCode": false,
 		"noUncheckedSideEffectImports": true,
 		"forceConsistentCasingInFileNames": true,
 		"erasableSyntaxOnly": true,
+		"isolatedDeclarations": false,
 		"verbatimModuleSyntax": true
 	},
 	"include": [
@@ -31,6 +35,7 @@
 		"shared/**/*.mjs",
 		"scripts/**/*.mjs",
 		"scripts/**/*.ts",
+		"tools/**/*.mjs",
 		"platform-smoke.config.mjs",
 		"vitest.config.ts"
 	],

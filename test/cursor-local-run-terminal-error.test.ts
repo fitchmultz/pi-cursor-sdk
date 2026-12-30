@@ -86,7 +86,7 @@ async function runInstalledSdk(mode: "baseline" | "observed", backendUrl: string
 		{
 			cwd: process.cwd(),
 			env: {
-				PATH: process.env.PATH,
+				PATH: process.env["PATH"],
 				HOME: home,
 				CURSOR_BACKEND_URL: backendUrl,
 			},

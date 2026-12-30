@@ -149,28 +149,28 @@ export function resolveCursorSessionRepoRoot(cwd: string): string | undefined {
 function parseSendState(value: unknown): SessionCursorAgentSendState | undefined {
 	const record = asRecord(value);
 	if (
-		typeof record?.bootstrapped !== "boolean" ||
-		typeof record.contextFingerprint !== "string" ||
-		typeof record.incrementalSendCount !== "number"
+		typeof record?.["bootstrapped"] !== "boolean" ||
+		typeof record["contextFingerprint"] !== "string" ||
+		typeof record["incrementalSendCount"] !== "number"
 	) {
 		return undefined;
 	}
-	if (!record.bootstrapped) {
+	if (!record["bootstrapped"]) {
 		return { bootstrapped: false };
 	}
 	return {
 		bootstrapped: true,
-		contextFingerprint: record.contextFingerprint,
-		incrementalSendCount: record.incrementalSendCount,
+		contextFingerprint: record["contextFingerprint"],
+		incrementalSendCount: record["incrementalSendCount"],
 	};
 }
 
 function parseStoreIdentity(value: unknown): CursorSessionStoreIdentity | undefined {
 	const record = asRecord(value);
-	if (record?.version !== 1 || typeof record.stateRoot !== "string" || record.stateRoot.length === 0) {
+	if (record?.["version"] !== 1 || typeof record["stateRoot"] !== "string" || record["stateRoot"].length === 0) {
 		return undefined;
 	}
-	return { version: 1, stateRoot: record.stateRoot };
+	return { version: 1, stateRoot: record["stateRoot"] };
 }
 
 function parseCleanupCandidates(value: unknown): CursorSessionAgentCleanupCandidate[] | undefined {
@@ -179,14 +179,15 @@ function parseCleanupCandidates(value: unknown): CursorSessionAgentCleanupCandid
 	}
 	const candidates = value.flatMap((item): CursorSessionAgentCleanupCandidate[] => {
 		const record = asRecord(item);
-		if (!isCursorLocalAgentId(record?.agentId)) {
+		if (!isCursorLocalAgentId(record?.["agentId"])) {
 			return [];
 		}
-		const storeIdentity = record.storeIdentity === undefined ? undefined : parseStoreIdentity(record.storeIdentity);
-		if (record.storeIdentity !== undefined && !storeIdentity) {
+		const storeIdentity =
+			record["storeIdentity"] === undefined ? undefined : parseStoreIdentity(record["storeIdentity"]);
+		if (record["storeIdentity"] !== undefined && !storeIdentity) {
 			return [];
 		}
-		return [{ agentId: record.agentId, ...(storeIdentity ? { storeIdentity } : {}) }];
+		return [{ agentId: record["agentId"], ...(storeIdentity ? { storeIdentity } : {}) }];
 	});
 	return candidates.length > 0 ? candidates : undefined;
 }
@@ -216,15 +217,15 @@ function hasRequiredResumeEntryFields(record: Record<string, unknown>): record i
 	createdAt: string;
 } {
 	return (
-		record.version === RESUME_ENTRY_VERSION &&
-		record.runtime === "local" &&
-		isCursorLocalAgentId(record.agentId) &&
-		typeof record.scopeKey === "string" &&
-		typeof record.cwd === "string" &&
-		typeof record.poolKey === "string" &&
-		typeof record.branchPathHash === "string" &&
-		typeof record.compactionGeneration === "number" &&
-		typeof record.createdAt === "string"
+		record["version"] === RESUME_ENTRY_VERSION &&
+		record["runtime"] === "local" &&
+		isCursorLocalAgentId(record["agentId"]) &&
+		typeof record["scopeKey"] === "string" &&
+		typeof record["cwd"] === "string" &&
+		typeof record["poolKey"] === "string" &&
+		typeof record["branchPathHash"] === "string" &&
+		typeof record["compactionGeneration"] === "number" &&
+		typeof record["createdAt"] === "string"
 	);
 }
 
@@ -233,15 +234,15 @@ export function parseCursorSessionAgentResumeEntryData(value: unknown): CursorSe
 	if (!record || !hasRequiredResumeEntryFields(record)) {
 		return undefined;
 	}
-	const sendState = parseSendState(record.sendState);
-	const storeIdentity = parseStoreIdentity(record.storeIdentity);
+	const sendState = parseSendState(record["sendState"]);
+	const storeIdentity = parseStoreIdentity(record["storeIdentity"]);
 	const sessionFile = readOptionalString(record, "sessionFile");
 	const sessionId = readOptionalString(record, "sessionId");
 	const repoRoot = readOptionalString(record, "repoRoot");
 	if (!sendState || !storeIdentity || !sessionFile.valid || !sessionId.valid || !repoRoot.valid) {
 		return undefined;
 	}
-	const cleanupCandidates = parseCleanupCandidates(record.cleanupCandidates);
+	const cleanupCandidates = parseCleanupCandidates(record["cleanupCandidates"]);
 	return {
 		version: record.version,
 		runtime: "local",

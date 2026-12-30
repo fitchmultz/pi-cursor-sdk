@@ -7,6 +7,13 @@ import {
 	runCursorCloudLifecycleCommand,
 } from "./cursor-cloud-lifecycle.js";
 import {
+	getCursorSdkProjectConfigPath,
+	getCursorSdkUserConfigPath,
+	loadCursorSdkConfig,
+	mergeCursorSdkConfigForUpdate,
+	updateCursorSdkConfig,
+} from "./cursor-config-file.js";
+import {
 	CURSOR_AUTO_REVIEW_ENV,
 	CURSOR_CLOUD_ACK_ENV,
 	CURSOR_CLOUD_ALLOW_LOCAL_STATE_ENV,
@@ -24,13 +31,8 @@ import {
 	CURSOR_LOCAL_RESUME_ENV,
 	CURSOR_RUNTIME_ENV,
 	CURSOR_SANDBOX_ENV,
-	getCursorSdkProjectConfigPath,
-	getCursorSdkUserConfigPath,
-	loadCursorSdkConfig,
-	mergeCursorSdkConfigForUpdate,
 	parseExplicitCursorCloudEnvNames,
 	resolveCursorSdkConfig,
-	updateCursorSdkConfig,
 	type CursorExplicitSdkConfig,
 	type CursorResolvedSdkConfig,
 	type CursorResolvedSetting,
@@ -133,8 +135,8 @@ function isCursorRuntimeEntryData(value: unknown): value is CursorRuntimeEntryDa
 		return false;
 	}
 	return (
-		(record.runtime === "local" || record.runtime === "cloud") &&
-		(record.cloudAcknowledged === undefined || typeof record.cloudAcknowledged === "boolean")
+		(record["runtime"] === "local" || record["runtime"] === "cloud") &&
+		(record["cloudAcknowledged"] === undefined || typeof record["cloudAcknowledged"] === "boolean")
 	);
 }
 

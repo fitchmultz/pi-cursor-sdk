@@ -199,9 +199,9 @@ function collectBridgeDiagnosticOutput() {
 
 describe("cursor pi tool bridge flags and snapshots", () => {
 	afterEach(async () => {
-		delete process.env.PI_CURSOR_PI_TOOL_BRIDGE;
-		delete process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS;
-		delete process.env.PI_CURSOR_PI_TOOL_BRIDGE_DEBUG;
+		delete process.env["PI_CURSOR_PI_TOOL_BRIDGE"];
+		delete process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"];
+		delete process.env["PI_CURSOR_PI_TOOL_BRIDGE_DEBUG"];
 		nativeToolDisplayTestUtils.reset();
 		await __testUtils.resetRegisteredBridgeForTests();
 	});
@@ -409,9 +409,9 @@ describe("cursor pi tool bridge flags and snapshots", () => {
 
 describe("cursor pi tool bridge loopback MCP lifecycle", () => {
 	afterEach(async () => {
-		delete process.env.PI_CURSOR_PI_TOOL_BRIDGE;
-		delete process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS;
-		delete process.env.PI_CURSOR_PI_TOOL_BRIDGE_DEBUG;
+		delete process.env["PI_CURSOR_PI_TOOL_BRIDGE"];
+		delete process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"];
+		delete process.env["PI_CURSOR_PI_TOOL_BRIDGE_DEBUG"];
 		nativeToolDisplayTestUtils.reset();
 		await __testUtils.resetRegisteredBridgeForTests();
 	});
@@ -478,7 +478,7 @@ describe("cursor pi tool bridge loopback MCP lifecycle", () => {
 
 	it("preserves eleven bridge calls and matching results through native Responses conversion", async () => {
 		const pi = createBridgePiHarness({ active: ["read"], tools: [createToolInfo("read")] });
-		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
+		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
 		const bridge = registerCursorPiToolBridge(pi);
 		const run = await bridge.createRun();
 		const { client, transport } = await connectClient(getCursorPiBridgeMcpUrl(run));
@@ -710,8 +710,8 @@ describe("cursor pi tool bridge loopback MCP lifecycle", () => {
 			piToolName: "read",
 			pendingCount: 1,
 		});
-		expect(record.cursorMcpCallId).toMatch(/^cursor-mcp-call-[0-9a-f]{8}$/);
-		expect(record.cursorMcpCallId).not.toBe(rawCursorMcpCallId);
+		expect(record["cursorMcpCallId"]).toMatch(/^cursor-mcp-call-[0-9a-f]{8}$/);
+		expect(record["cursorMcpCallId"]).not.toBe(rawCursorMcpCallId);
 		const serialized = JSON.stringify(record);
 		expect(serialized).not.toContain("secret-endpoint-token");
 		expect(serialized).not.toContain("secret-cursor-mcp-call-id");
@@ -744,10 +744,10 @@ describe("cursor pi tool bridge loopback MCP lifecycle", () => {
 			await run.dispose();
 
 			const records = diagnostics.records();
-			const skipped = records.find((record) => record.event === "run_skipped");
-			const created = records.find((record) => record.event === "run_created" && record.enabled === true);
-			const exposed = records.find((record) => record.event === "tools_exposed");
-			const disposed = records.filter((record) => record.event === "run_disposed");
+			const skipped = records.find((record) => record["event"] === "run_skipped");
+			const created = records.find((record) => record["event"] === "run_created" && record["enabled"] === true);
+			const exposed = records.find((record) => record["event"] === "tools_exposed");
+			const disposed = records.filter((record) => record["event"] === "run_disposed");
 
 			expect(skipped).toMatchObject({ enabled: false, exposedToolCount: 0, reason: "disabled" });
 			expect(created).toMatchObject({ enabled: true, exposedToolCount: 1, pendingCount: 0 });
@@ -828,10 +828,10 @@ describe("cursor pi tool bridge loopback MCP lifecycle", () => {
 			expect(rejectedError).toBeInstanceOf(Error);
 
 			const records = diagnostics.records();
-			const queued = records.filter((record) => record.event === "request_queued");
-			const resolved = records.find((record) => record.event === "request_resolved");
-			const cancelled = records.find((record) => record.event === "run_cancelled");
-			const rejected = records.find((record) => record.event === "request_rejected");
+			const queued = records.filter((record) => record["event"] === "request_queued");
+			const resolved = records.find((record) => record["event"] === "request_resolved");
+			const cancelled = records.find((record) => record["event"] === "run_cancelled");
+			const rejected = records.find((record) => record["event"] === "request_rejected");
 
 			expect(queued).toHaveLength(2);
 			expect(queued[0]).toMatchObject({
@@ -842,8 +842,8 @@ describe("cursor pi tool bridge loopback MCP lifecycle", () => {
 				pendingCount: 1,
 			});
 			assert.isDefined(queued[0]);
-			expect(queued[0].cursorMcpCallId).toMatch(/^cursor-mcp-call-[0-9a-f]{8}$/);
-			expect(queued[0].cursorMcpCallId).not.toBe(resolvedRequest.cursorMcpCallId);
+			expect(queued[0]["cursorMcpCallId"]).toMatch(/^cursor-mcp-call-[0-9a-f]{8}$/);
+			expect(queued[0]["cursorMcpCallId"]).not.toBe(resolvedRequest.cursorMcpCallId);
 			expect(resolved).toMatchObject({
 				bridgeCallId: resolvedRequest.bridgeCallId,
 				mcpToolName: "pi__read",
@@ -897,7 +897,7 @@ describe("cursor pi tool bridge loopback MCP lifecycle", () => {
 		const run = await registry.createRun();
 
 		expect(run.enabled).toBe(true);
-		expect(run.mcpServers?.pi_tools?.type).toBe("http");
+		expect(run.mcpServers?.["pi_tools"]?.type).toBe("http");
 		const { url, endpointPath, endpointToken } = getBridgeEndpointMaterial(run);
 		expect(url.hostname).toBe("127.0.0.1");
 		expect(endpointPath).toMatch(/^\/cursor-pi-tool-bridge\/[^/]+\/mcp$/);
@@ -994,7 +994,7 @@ describe("cursor pi tool bridge loopback MCP lifecycle", () => {
 		});
 		const sigintListenerCount = process.listenerCount("SIGINT");
 		const sigtermListenerCount = process.listenerCount("SIGTERM");
-		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
+		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
 		const bridge = registerCursorPiToolBridge(pi);
 		const run = await bridge.createRun();
 		const { client, transport } = await connectClient(getCursorPiBridgeMcpUrl(run));
@@ -1005,7 +1005,7 @@ describe("cursor pi tool bridge loopback MCP lifecycle", () => {
 			const agentAbort = vi.fn<() => void>();
 			const abortController = new AbortController();
 			const bashInput = request.args;
-			assert.isString(bashInput.command);
+			assert.isString(bashInput["command"]);
 
 			const hookResult = await pi.runToolCall(
 				{
@@ -1057,7 +1057,7 @@ describe("cursor pi tool bridge loopback MCP lifecycle", () => {
 			active: ["bash"],
 			tools: [createBuiltinToolInfo("bash", Type.Object({ command: Type.String() }), "Run shell commands")],
 		});
-		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
+		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
 		const bridge = registerCursorPiToolBridge(pi);
 		const run = await bridge.createRun();
 		const { client, transport } = await connectClient(getCursorPiBridgeMcpUrl(run));
@@ -1068,7 +1068,7 @@ describe("cursor pi tool bridge loopback MCP lifecycle", () => {
 			const agentAbort = vi.fn<() => void>();
 			const abortController = new AbortController();
 			const bashInput = request.args;
-			assert.isString(bashInput.command);
+			assert.isString(bashInput["command"]);
 
 			await pi.runToolCall(
 				{
@@ -1100,7 +1100,7 @@ describe("cursor pi tool bridge loopback MCP lifecycle", () => {
 	});
 
 	it("keeps the parent's registry and active tool call alive across child bind and shutdown (#217)", async () => {
-		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
+		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
 		const a = createBridgePiHarness({ active: ["bash"], tools: [createToolInfo("bash")] });
 		const bridgeA = registerCursorPiToolBridge(a);
 		const runA = await bridgeA.createRun();
@@ -1177,7 +1177,7 @@ describe("cursor pi tool bridge loopback MCP lifecycle", () => {
 			active: ["bash"],
 			tools: [createBuiltinToolInfo("bash", Type.Object({ command: Type.String() }), "Run shell commands")],
 		});
-		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
+		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
 		const bridge = registerCursorPiToolBridge(pi);
 		const run = await bridge.createRun();
 		const { client, transport } = await connectClient(getCursorPiBridgeMcpUrl(run));
@@ -1186,7 +1186,7 @@ describe("cursor pi tool bridge loopback MCP lifecycle", () => {
 			const observedCallError = callPromise.catch((error: unknown) => error);
 			const [request] = await waitForQueuedRequests(run);
 			const bashInput = request.args;
-			assert.isString(bashInput.command);
+			assert.isString(bashInput["command"]);
 
 			await pi.runToolCall(
 				{
@@ -1232,13 +1232,13 @@ describe("cursor pi tool bridge loopback MCP lifecycle", () => {
 			const error = await client
 				.callTool({ name: "pi__read", arguments: { path: "README.md" } })
 				.catch((callError: unknown) => callError);
-			const queued = diagnostics.records().find((record) => record.event === "request_queued");
-			const rejected = diagnostics.records().find((record) => record.event === "request_rejected");
+			const queued = diagnostics.records().find((record) => record["event"] === "request_queued");
+			const rejected = diagnostics.records().find((record) => record["event"] === "request_rejected");
 
 			expect(error).toBeInstanceOf(Error);
-			assert.isOk(typeof queued?.piToolCallId === "string");
-			expect(rejected).toMatchObject({ piToolCallId: queued.piToolCallId, pendingCount: 0, rejectionKind: "error" });
-			expect(run.hasPendingPiToolCallId(queued.piToolCallId)).toBe(false);
+			assert.isOk(typeof queued?.["piToolCallId"] === "string");
+			expect(rejected).toMatchObject({ piToolCallId: queued["piToolCallId"], pendingCount: 0, rejectionKind: "error" });
+			expect(run.hasPendingPiToolCallId(queued["piToolCallId"])).toBe(false);
 		} finally {
 			await client.close().catch(() => undefined);
 			await transport.close().catch(() => undefined);
@@ -1269,18 +1269,18 @@ describe("cursor pi tool bridge loopback MCP lifecycle", () => {
 				.callTool({ name: "pi__read", arguments: { path: "README.md" } })
 				.catch((callError: unknown) => callError);
 			await vi.waitFor(() =>
-				expect(diagnostics.records().some((record) => record.event === "request_queued")).toBe(true),
+				expect(diagnostics.records().some((record) => record["event"] === "request_queued")).toBe(true),
 			);
-			const queued = diagnostics.records().find((record) => record.event === "request_queued");
+			const queued = diagnostics.records().find((record) => record["event"] === "request_queued");
 
 			run.setOnToolRequest(handler);
 
 			const error = await callPromise;
-			const rejected = diagnostics.records().find((record) => record.event === "request_rejected");
+			const rejected = diagnostics.records().find((record) => record["event"] === "request_rejected");
 			expect(error).toBeInstanceOf(Error);
-			assert.isOk(typeof queued?.piToolCallId === "string");
-			expect(rejected).toMatchObject({ piToolCallId: queued.piToolCallId, pendingCount: 0, rejectionKind });
-			expect(run.hasPendingPiToolCallId(queued.piToolCallId)).toBe(false);
+			assert.isOk(typeof queued?.["piToolCallId"] === "string");
+			expect(rejected).toMatchObject({ piToolCallId: queued["piToolCallId"], pendingCount: 0, rejectionKind });
+			expect(run.hasPendingPiToolCallId(queued["piToolCallId"])).toBe(false);
 		} finally {
 			await client.close().catch(() => undefined);
 			await transport.close().catch(() => undefined);
@@ -1527,8 +1527,8 @@ describe("cursor pi tool bridge URL host and port", () => {
 			try {
 				first = await registry.createRun();
 				const originalPort = new URL(getCursorPiBridgeMcpUrl(first)).port;
-				env.PI_CURSOR_PI_TOOL_BRIDGE_HOST = initialHost === "localhost" ? "127.0.0.1" : "localhost";
-				env.PI_CURSOR_PI_TOOL_BRIDGE_PORT = String(target.port);
+				env["PI_CURSOR_PI_TOOL_BRIDGE_HOST"] = initialHost === "localhost" ? "127.0.0.1" : "localhost";
+				env["PI_CURSOR_PI_TOOL_BRIDGE_PORT"] = String(target.port);
 				const second = await registry.createRun();
 				expect(new URL(getCursorPiBridgeMcpUrl(second)).hostname).toBe(initialHost);
 				expect(new URL(getCursorPiBridgeMcpUrl(second)).port).toBe(originalPort);
@@ -1536,7 +1536,7 @@ describe("cursor pi tool bridge URL host and port", () => {
 				await first.dispose();
 				await closeServer(target.server);
 				const restarted = await registry.createRun();
-				expect(new URL(getCursorPiBridgeMcpUrl(restarted)).hostname).toBe(env.PI_CURSOR_PI_TOOL_BRIDGE_HOST);
+				expect(new URL(getCursorPiBridgeMcpUrl(restarted)).hostname).toBe(env["PI_CURSOR_PI_TOOL_BRIDGE_HOST"]);
 				expect(new URL(getCursorPiBridgeMcpUrl(restarted)).port).toBe(String(target.port));
 			} finally {
 				await registry.disposeAll();

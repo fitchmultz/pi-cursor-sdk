@@ -35,7 +35,7 @@ describe("streamCursor native replay post-tool text", () => {
 	installCursorProviderVirtualTime();
 
 	it("streams post-tool Cursor thinking and text while a native replay run is still active", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -141,7 +141,7 @@ describe("streamCursor native replay post-tool text", () => {
 	});
 
 	it("trims current-turn post-tool native replay final text when streamed text is only a word prefix", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -239,7 +239,7 @@ describe("streamCursor native replay post-tool text", () => {
 	});
 
 	it("queues post-tool thinking and text that arrive before the native tool-use turn closes", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -342,7 +342,7 @@ describe("streamCursor native replay post-tool text", () => {
 	});
 
 	it("does not duplicate text already emitted before a later native replay tool", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -488,7 +488,7 @@ describe("streamCursor native replay post-tool text", () => {
 	});
 
 	it("does not duplicate final result after an earlier post-tool text turn", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -627,7 +627,7 @@ describe("streamCursor native replay post-tool text", () => {
 	it("does not trim final text when pre-tool text is only a word prefix", async () => {
 		// The real loopback MCP client owns transport timers; only replay-only cases use the clock.
 		vi.useRealTimers();
-		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
+		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
 		registerBridgeForProviderTest({
 			active: ["read"],
 			tools: [createBuiltinToolInfo("read", Type.Object({ path: Type.String() }), "Read files")],

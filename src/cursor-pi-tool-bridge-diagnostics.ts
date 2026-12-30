@@ -189,8 +189,9 @@ export function serializeCursorPiToolBridgeDiagnostic(
 				pendingCount: event.pendingCount,
 				rejectionKind: event.rejectionKind,
 			};
+		default:
+			return assertNeverDiagnosticEvent(event);
 	}
-	return assertNeverDiagnosticEvent(event);
 }
 
 export function writeCursorPiToolBridgeDiagnostic(

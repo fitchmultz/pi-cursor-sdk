@@ -296,7 +296,7 @@ describe("formatCursorToolTranscript bounds and aliases", () => {
 			},
 			isError: false,
 		});
-		expect(display.args.activitySummary).toContain("query=");
+		expect(display.args["activitySummary"]).toContain("query=");
 		expect(display.result.content[0]?.text.length).toBeLessThan(1200);
 	});
 
@@ -332,7 +332,7 @@ describe("formatCursorToolTranscript bounds and aliases", () => {
 			},
 			isError: true,
 		});
-		expect(display.args.activitySummary).toBeUndefined();
+		expect(display.args["activitySummary"]).toBeUndefined();
 		expect(display.result.content[0]?.text.length).toBeLessThan(1200);
 		expect(display.result.content[0]?.text).not.toContain("x".repeat(500));
 		expect(getCursorDisplayDetailSummary(display)).toBeUndefined();

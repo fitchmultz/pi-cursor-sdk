@@ -110,7 +110,7 @@ it("real same-session login/rotation/logout updates cached metadata with zero ca
 		},
 	]);
 	const expired = required(asRecord(JSON.parse(readFileSync(join(root, "cursor-sdk-model-list.json"), "utf8"))));
-	expired.fetchedAt = 1;
+	expired["fetchedAt"] = 1;
 	writeFileSync(join(root, "cursor-sdk-model-list.json"), JSON.stringify(expired));
 	try {
 		await login(runtime, "synthetic-login");

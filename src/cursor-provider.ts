@@ -7,9 +7,9 @@ import {
 	type Model,
 	type SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
+import { hasTrailingUserMessagesAfterToolResults } from "./cursor-live-run-coordinator.js";
 import {
 	cursorLiveRuns,
-	hasTrailingUserMessagesAfterToolResults,
 	releaseAllPendingCursorLiveRunsForTests,
 	resetCursorNativeReplayIdleDisposeMs,
 	setCursorNativeReplayIdleDisposeMs,

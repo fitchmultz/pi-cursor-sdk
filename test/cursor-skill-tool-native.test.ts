@@ -409,7 +409,7 @@ it("preserves later extensions' systemPromptOptions.sections alongside Cursor sk
 	};
 	const laterSectionExtension: ExtensionFactory = (pi) => {
 		pi.on("before_agent_start", (event) => {
-			event.systemPromptOptions.sections.reply_style = "Format replies with status pills.";
+			event.systemPromptOptions.sections["reply_style"] = "Format replies with status pills.";
 		});
 	};
 	const { session } = await createNativeSkillSession(

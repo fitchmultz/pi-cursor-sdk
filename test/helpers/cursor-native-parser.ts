@@ -60,7 +60,7 @@ export function loadInstalledCursorParsers(sdkEntry: string, sdkModulePath = sdk
 		},
 	);
 	const vendor = requireRecord(webpackRequire(vendorName));
-	const loadVendoredTreeSitterModule = requireFunction(vendor.loadVendoredTreeSitterModule);
+	const loadVendoredTreeSitterModule = requireFunction(vendor["loadVendoredTreeSitterModule"]);
 	return ["tree-sitter", "tree-sitter-bash"].map((packageName) => {
 		const loaded = loadVendoredTreeSitterModule({ packageName, nativeRequire: require });
 		if (!isParserLoadResult(loaded)) {

@@ -79,8 +79,8 @@ function isRecord(value) {
  * @returns {string}
  */
 function errorDetails(error) {
-	if (isRecord(error) && typeof error.details === "string") {
-		return error.details;
+	if (isRecord(error) && typeof error["details"] === "string") {
+		return error["details"];
 	}
 	return "";
 }
@@ -128,7 +128,7 @@ function fail(message, details = "") {
  * @returns {string}
  */
 function githubCli(options = {}) {
-	const command = (options.githubCli ?? process.env.CURSOR_CLOUD_SMOKE_GH_CLI ?? "gh").trim();
+	const command = (options.githubCli ?? process.env["CURSOR_CLOUD_SMOKE_GH_CLI"] ?? "gh").trim();
 	if (!GITHUB_CLI_PATTERN.test(command)) {
 		fail("Cursor cloud smoke GitHub CLI must be one executable path without spaces");
 	}
@@ -155,25 +155,25 @@ export function assertOwnedThrowawayRepositoryHandle(repo) {
 	if (!isRecord(repo)) {
 		fail("throwaway repository handle must be an object");
 	}
-	const ownershipToken = typeof repo.ownershipToken === "string" ? repo.ownershipToken.toLowerCase() : "";
+	const ownershipToken = typeof repo["ownershipToken"] === "string" ? repo["ownershipToken"].toLowerCase() : "";
 	if (!CLOUD_SMOKE_OWNERSHIP_TOKEN_PATTERN.test(ownershipToken)) {
 		fail("throwaway repository handle missing exact ownership token");
 	}
-	const fullName = typeof repo.fullName === "string" ? repo.fullName.toLowerCase() : "";
+	const fullName = typeof repo["fullName"] === "string" ? repo["fullName"].toLowerCase() : "";
 	const match = OWNED_REPO_NAME_PATTERN.exec(fullName);
 	if (!match || match[1] !== ownershipToken) {
 		fail("throwaway repository handle fullName must match pi-cursor-cloud-smoke-<ownership-token>");
 	}
 	const expectedDescription = cloudSmokeRepositoryDescription(ownershipToken);
-	if (repo.description !== expectedDescription) {
+	if (repo["description"] !== expectedDescription) {
 		fail("throwaway repository handle description must include exact ownership marker");
 	}
 	return {
 		fullName,
 		ownershipToken,
 		description: expectedDescription,
-		repoUrl: typeof repo.repoUrl === "string" ? repo.repoUrl : `https://github.com/${fullName}.git`,
-		seedDir: typeof repo.seedDir === "string" ? repo.seedDir : undefined,
+		repoUrl: typeof repo["repoUrl"] === "string" ? repo["repoUrl"] : `https://github.com/${fullName}.git`,
+		seedDir: typeof repo["seedDir"] === "string" ? repo["seedDir"] : undefined,
 	};
 }
 
@@ -334,8 +334,8 @@ function parseOwnershipProbeJson(stdout, fullName) {
 	}
 	return {
 		exists: true,
-		isPrivate: parsed.private === true,
-		description: typeof parsed.description === "string" ? parsed.description : "",
+		isPrivate: parsed["private"] === true,
+		description: typeof parsed["description"] === "string" ? parsed["description"] : "",
 	};
 }
 
@@ -422,10 +422,10 @@ function verifyOwnedRepository(repo, options = {}) {
 			options,
 		),
 	);
-	if (!isRecord(view) || view.isPrivate !== true) {
+	if (!isRecord(view) || view["isPrivate"] !== true) {
 		fail("throwaway repository is not private");
 	}
-	if (view.description !== owned.description) {
+	if (view["description"] !== owned.description) {
 		fail("throwaway repository description does not match ownership marker");
 	}
 	return owned;
@@ -726,8 +726,8 @@ export function validatePrUrl(repo, prUrl, options = {}) {
 			label: "validate reported PR URL",
 		}),
 	);
-	if (!isRecord(result) || result.url !== prUrl || typeof result.state !== "string") {
+	if (!isRecord(result) || result["url"] !== prUrl || typeof result["state"] !== "string") {
 		fail("gh could not validate reported PR URL", prUrl);
 	}
-	return { ...result, url: result.url, state: result.state };
+	return { ...result, url: result["url"], state: result["state"] };
 }

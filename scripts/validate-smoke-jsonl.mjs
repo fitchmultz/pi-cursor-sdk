@@ -133,11 +133,11 @@ function isNonNegativeNumber(value) {
 function isBadUsage(usage) {
 	return (
 		!isRecord(usage) ||
-		!isNonNegativeNumber(usage.input) ||
-		!isNonNegativeNumber(usage.output) ||
-		!isNonNegativeNumber(usage.totalTokens) ||
-		!isNonNegativeNumber(usage.cacheRead) ||
-		!isNonNegativeNumber(usage.cacheWrite)
+		!isNonNegativeNumber(usage["input"]) ||
+		!isNonNegativeNumber(usage["output"]) ||
+		!isNonNegativeNumber(usage["totalTokens"]) ||
+		!isNonNegativeNumber(usage["cacheRead"]) ||
+		!isNonNegativeNumber(usage["cacheWrite"])
 	);
 }
 
@@ -173,13 +173,13 @@ function getMessageText(message) {
 	}
 	/** @type {string[]} */
 	const parts = [];
-	if (typeof message.errorMessage === "string") {
-		parts.push(message.errorMessage);
+	if (typeof message["errorMessage"] === "string") {
+		parts.push(message["errorMessage"]);
 	}
-	if (Array.isArray(message.content)) {
-		for (const block of message.content) {
-			if (isRecord(block) && block.type === "text" && typeof block.text === "string") {
-				parts.push(block.text);
+	if (Array.isArray(message["content"])) {
+		for (const block of message["content"]) {
+			if (isRecord(block) && block["type"] === "text" && typeof block["text"] === "string") {
+				parts.push(block["text"]);
 			}
 		}
 	}
@@ -196,10 +196,13 @@ function isReplayErrorMessage(message, needle) {
 	if (!text.includes(needle)) {
 		return false;
 	}
-	if (message.role === "toolResult" && message.isError === true) {
+	if (message["role"] === "toolResult" && message["isError"] === true) {
 		return true;
 	}
-	if (message.role === "assistant" && (message.stopReason === "error" || typeof message.errorMessage === "string")) {
+	if (
+		message["role"] === "assistant" &&
+		(message["stopReason"] === "error" || typeof message["errorMessage"] === "string")
+	) {
 		return true;
 	}
 	return false;
@@ -213,7 +216,7 @@ function scanReplayErrors(records) {
 	/** @type {ReplayErrorHit[]} */
 	const hits = [];
 	for (const [index, record] of records.entries()) {
-		const message = isRecord(record) && record.type === "message" ? record.message : undefined;
+		const message = isRecord(record) && record["type"] === "message" ? record["message"] : undefined;
 		if (!isRecord(message)) {
 			continue;
 		}
@@ -265,12 +268,12 @@ function inspectFile(smokeDir, file, replayErrors) {
 			if (!isRecord(record)) {
 				throw new TypeError(`Expected JSONL record to be an object, got ${record === null ? "null" : typeof record}`);
 			}
-			if (record.type === "message") {
-				messages.push(record.message);
+			if (record["type"] === "message") {
+				messages.push(record["message"]);
 			}
 		}
-		const assistants = messages.filter((message) => isRecord(message) && message.role === "assistant");
-		const usages = assistants.map((message) => (isRecord(message) ? message.usage : undefined));
+		const assistants = messages.filter((message) => isRecord(message) && message["role"] === "assistant");
+		const usages = assistants.map((message) => (isRecord(message) ? message["usage"] : undefined));
 		const usage = usages.filter((entry) => entry !== undefined && entry !== null);
 		const badUsage = usages.filter(isBadUsage);
 		const replayHits = replayErrors ? scanReplayErrors(records) : [];
@@ -316,7 +319,7 @@ function parseCliOptions(args) {
 	if (positional.length > 1) {
 		fail("too many arguments; pass only the smoke directory");
 	}
-	const smokeDir = positional[0] ?? process.env.SMOKE_DIR;
+	const smokeDir = positional[0] ?? process.env["SMOKE_DIR"];
 	if (smokeDir === undefined || smokeDir === "") {
 		fail("missing smoke directory; pass a path or set SMOKE_DIR");
 	}

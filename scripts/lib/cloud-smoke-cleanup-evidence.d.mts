@@ -1,6 +1,3 @@
-import type { lstatSync, readFileSync, readdirSync } from "node:fs";
-import type { CloudSmokeOwnedRepository, CloudSmokeSpawnSync } from "./cloud-smoke-github.mjs";
-
 export type CloudSmokeLaneName =
 	| "cancel"
 	| "explicit-https-repo-starting-ref-branch-pr-reporting"
@@ -90,9 +87,6 @@ export type CloudSmokeThrowawayRepositoryEvidence = {
 	httpStatus: 404;
 };
 
-/** The release gate validates independent HTTP proof before publishing the cleanup receipt. */
-type RepositoryCleanupReceipt = { deleted: boolean; httpStatus?: number };
-
 export type CloudSmokeEvidenceProvenance = {
 	extensionVersion: string;
 	cursorSdkVersion: string;
@@ -110,50 +104,9 @@ export type CloudSmokeMatrixEvidence = {
 	throwawayRepository: CloudSmokeThrowawayRepositoryEvidence;
 };
 
-export type CloudSmokeReleaseGateState = {
-	lanes: unknown[];
-	/** Assign from `createThrowawayRepository()`'s `onOwned`, which fires once create ownership is established, before seeding. */
-	repository?: CloudSmokeOwnedRepository;
-};
-
-export function isAgentNotFound(error: unknown): boolean;
-
-export function listCloudAgentIds(
-	Agent: {
-		list: (options: Record<string, unknown>) => Promise<{ items: Array<{ agentId: string }>; nextCursor?: string }>;
-	},
-	options?: { apiKey?: string },
-): Promise<Set<string>>;
-
-export function assertAgentListExcludes(
-	Agent: {
-		list: (options: Record<string, unknown>) => Promise<{ items: Array<{ agentId: string }>; nextCursor?: string }>;
-	},
-	agentId: string,
-	options?: { apiKey?: string },
-): Promise<void>;
-
-export function assertAgentDeleted(
-	Agent: {
-		get: (agentId: string, options: Record<string, unknown>) => Promise<unknown>;
-		list: (options: Record<string, unknown>) => Promise<{ items: Array<{ agentId: string }>; nextCursor?: string }>;
-	},
-	agentId: string,
-	options?: { apiKey?: string },
-): Promise<void>;
-
-export function cleanupCloudAgent(
-	Agent: {
-		get: (agentId: string, options: Record<string, unknown>) => Promise<{ archived?: boolean }>;
-		archive: (agentId: string, options: Record<string, unknown>) => Promise<unknown>;
-		delete: (agentId: string, options: Record<string, unknown>) => Promise<unknown>;
-		list: (options: Record<string, unknown>) => Promise<{ items: Array<{ agentId: string }>; nextCursor?: string }>;
-	},
-	agentId: string,
-	options?: { apiKey?: string },
-): Promise<CloudSmokeCleanupEvidence>;
-
 export function assertCloudSmokeEvidenceSafe(summary: unknown, apiKey?: string): string;
+
+export function projectThrowawayRepository(value: unknown): CloudSmokeThrowawayRepositoryEvidence;
 
 export function projectCloudSmokeMatrixEvidence(input?: {
 	model?: string;
@@ -166,44 +119,3 @@ export function projectCloudSmokeMatrixEvidence(input?: {
 }): CloudSmokeMatrixEvidence;
 
 export function validateCloudSmokeMatrixEvidence(input: unknown): CloudSmokeMatrixEvidence;
-
-export function listCloudSmokePackageSourcePaths(options?: {
-	root?: string;
-	readFileSync?: typeof readFileSync;
-	lstatSync?: typeof lstatSync;
-	readdirSync?: typeof readdirSync;
-}): string[];
-
-export function buildCloudSmokeEvidenceProvenance(options?: {
-	root?: string;
-	packageSourcePaths?: readonly string[];
-	gitRevision?: string;
-	readFileSync?: typeof readFileSync;
-	lstatSync?: typeof lstatSync;
-	readdirSync?: typeof readdirSync;
-	spawnSync?: CloudSmokeSpawnSync;
-	env?: NodeJS.ProcessEnv;
-	timeoutMs?: number;
-}): CloudSmokeEvidenceProvenance;
-
-export function coordinateCloudSmokeReleaseGate(callbacks: {
-	throwIfInterrupted?: () => void;
-	run: (state: CloudSmokeReleaseGateState) => void | Promise<void>;
-	harvestAgentIds: (state: CloudSmokeReleaseGateState) => Iterable<string> | Promise<Iterable<string>>;
-	cleanupAgent: (agentId: string) => CloudSmokeCleanupEvidence | Promise<CloudSmokeCleanupEvidence>;
-	cleanupRepository?: (
-		repository: CloudSmokeOwnedRepository,
-	) => RepositoryCleanupReceipt | Promise<RepositoryCleanupReceipt>;
-	writeEvidence: (input: {
-		lanes: unknown[];
-		cleanup: CloudSmokeCleanupEvidence[];
-		throwawayRepository?: CloudSmokeThrowawayRepositoryEvidence;
-	}) => void | Promise<void>;
-	onAgentCleanupError?: (error: unknown, agentId: string) => void;
-	/** Receives the exact residual repository when deletion fails or is not proven. */
-	onRepositoryCleanupError?: (error: unknown, repository: CloudSmokeOwnedRepository) => void;
-}): Promise<{
-	lanes: unknown[];
-	cleanup: CloudSmokeCleanupEvidence[];
-	throwawayRepository?: CloudSmokeThrowawayRepositoryEvidence;
-}>;

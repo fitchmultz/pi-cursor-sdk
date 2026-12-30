@@ -35,7 +35,7 @@ const configuration = processState<Http1Configuration>(
 );
 
 export function isCursorHttp1EntryData(value: unknown): value is CursorHttp1EntryData {
-	return typeof asRecord(value)?.enabled === "boolean";
+	return typeof asRecord(value)?.["enabled"] === "boolean";
 }
 
 export function getStoredCursorHttp1Enabled(scopeKey?: string): boolean | undefined {

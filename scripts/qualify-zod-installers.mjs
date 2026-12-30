@@ -135,8 +135,8 @@ function readScope(path) {
 		previousTarballSha256: requireString(raw, "previousTarballSha256", "scope"),
 		diffSha256: requireString(raw, "diffSha256", "scope"),
 		candidateManifestSha256: requireString(raw, "candidateManifestSha256", "scope"),
-		runId: raw.runId,
-		runAttempt: raw.runAttempt,
+		runId: raw["runId"],
+		runAttempt: raw["runAttempt"],
 	};
 }
 
@@ -153,8 +153,12 @@ function readCandidateReceipt(path) {
 		sha256: requireString(raw, "sha256", "receipt"),
 		source: requireString(raw, "source", "receipt"),
 	};
-	if (isRecord(raw.hosts) && isRecord(raw.hosts.official) && typeof raw.hosts.official.cliSha256 === "string") {
-		receipt.officialCliSha256 = raw.hosts.official.cliSha256;
+	if (
+		isRecord(raw["hosts"]) &&
+		isRecord(raw["hosts"]["official"]) &&
+		typeof raw["hosts"]["official"]["cliSha256"] === "string"
+	) {
+		receipt.officialCliSha256 = raw["hosts"]["official"]["cliSha256"];
 	}
 	return receipt;
 }
@@ -193,7 +197,7 @@ function environment(root) {
 	mkdirSync(home, { recursive: true });
 	mkdirSync(temp, { recursive: true });
 	return {
-		PATH: process.env.PATH,
+		PATH: process.env["PATH"],
 		HOME: home,
 		TMPDIR: temp,
 		PI_CODING_AGENT_DIR: join(root, "agent"),
@@ -222,9 +226,11 @@ function dependencyShape(manifest) {
 function runtimeLock(ref, env) {
 	/** @type {unknown} */
 	const lock = JSON.parse(captured("git", ["show", `${ref}:package-lock.json`], { cwd: process.cwd(), env }));
-	assert.ok(isRecord(lock) && isRecord(lock.packages), "npm lockfile has no package graph");
+	assert.ok(isRecord(lock) && isRecord(lock["packages"]), "npm lockfile has no package graph");
 	return Object.fromEntries(
-		Object.entries(lock.packages).filter(([path, entry]) => path !== "" && (!isRecord(entry) || entry.dev !== true)),
+		Object.entries(lock["packages"]).filter(
+			([path, entry]) => path !== "" && (!isRecord(entry) || entry["dev"] !== true),
+		),
 	);
 }
 
@@ -261,9 +267,9 @@ function inspectScope(scope, directory, env, evidence) {
 	const newPackage = join(newDir, "package");
 	const previous = readJsonObject(join(oldPackage, "package.json"));
 	const candidate = readJsonObject(join(newPackage, "package.json"));
-	assert.equal(previous.name, receipt.name);
-	assert.equal(candidate.name, receipt.name);
-	assert.equal(candidate.version, receipt.version);
+	assert.equal(previous["name"], receipt.name);
+	assert.equal(candidate["name"], receipt.name);
+	assert.equal(candidate["version"], receipt.version);
 	/** @type {string[]} */
 	const reasons = [];
 	if (JSON.stringify(dependencyShape(previous)) !== JSON.stringify(dependencyShape(candidate))) {

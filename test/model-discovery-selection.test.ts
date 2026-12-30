@@ -253,14 +253,14 @@ describe("buildCursorModelSelection", () => {
 				.filter(ts.isInterfaceDeclaration)
 				.map((node) => [node.name.text, node.members.map((member) => member.getText(ast))]),
 		);
-		expect(shapes.ModelParameterValue).toEqual(expect.arrayContaining(["id: string;", "value: string;"]));
-		expect(shapes.ModelSelection).toEqual(
+		expect(shapes["ModelParameterValue"]).toEqual(expect.arrayContaining(["id: string;", "value: string;"]));
+		expect(shapes["ModelSelection"]).toEqual(
 			expect.arrayContaining(["id: string;", "params?: ModelParameterValue[];", "maxMode?: boolean;"]),
 		);
-		expect(shapes.ModelVariant).toEqual(
+		expect(shapes["ModelVariant"]).toEqual(
 			expect.arrayContaining(["params: ModelParameterValue[];", "isDefault?: boolean;", "isMaxMode?: boolean;"]),
 		);
-		expect(shapes.ModelListItem).toEqual(
+		expect(shapes["ModelListItem"]).toEqual(
 			expect.arrayContaining([
 				"id: string;",
 				"aliases?: string[];",

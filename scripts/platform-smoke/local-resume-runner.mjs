@@ -171,7 +171,7 @@ export function summarizeLocalResumeEvidence(root, packedPackagePath) {
 		runtimeLaunchCount = runtimeLines.length;
 		const parsedPaths = runtimeLines.map((line) => {
 			const entry = parseJson(line);
-			return isRecord(entry) ? entry.extensionPath : undefined;
+			return isRecord(entry) ? entry["extensionPath"] : undefined;
 		});
 		runtimeRecordsValid = parsedPaths.every((path) => typeof path === "string");
 		runtimeExtensionPaths = parsedPaths.filter((path) => typeof path === "string");

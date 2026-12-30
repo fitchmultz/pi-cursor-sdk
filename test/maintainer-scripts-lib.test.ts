@@ -164,7 +164,7 @@ function isObjectRecord(value: unknown): value is Record<string, unknown> {
 // Real offline Pi RPC child with the built extension: no Cursor credentials and no model turns.
 async function startOfflineLocalResumeRpc(root: string): Promise<LocalResumeRpc> {
 	const loaded: unknown = await import(localResumeHarnessModule);
-	if (!isObjectRecord(loaded) || typeof loaded.startRpc !== "function") {
+	if (!isObjectRecord(loaded) || typeof loaded["startRpc"] !== "function") {
 		throw new Error("expected startRpc export from local resume harness");
 	}
 	const extensionPath = join(root, "rpc-lifecycle-extension.mjs");
@@ -178,8 +178,8 @@ export default function (pi) {
 `,
 	);
 	const baseEnv: NodeJS.ProcessEnv = { ...process.env, HOME: root, PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1" };
-	delete baseEnv.CURSOR_API_KEY;
-	const rawRpc: unknown = await Reflect.apply(loaded.startRpc, undefined, [
+	delete baseEnv["CURSOR_API_KEY"];
+	const rawRpc: unknown = await Reflect.apply(loaded["startRpc"], undefined, [
 		{
 			artifactDir: root,
 			sessionDir: join(root, "sessions"),
@@ -188,19 +188,19 @@ export default function (pi) {
 			baseEnv,
 		},
 	]);
-	if (!isObjectRecord(rawRpc) || typeof rawRpc.send !== "function" || typeof rawRpc.stop !== "function") {
+	if (!isObjectRecord(rawRpc) || typeof rawRpc["send"] !== "function" || typeof rawRpc["stop"] !== "function") {
 		throw new Error("expected RPC handle with send and stop methods");
 	}
-	const rawSend = rawRpc.send;
-	const rawStop = rawRpc.stop;
+	const rawSend = rawRpc["send"];
+	const rawStop = rawRpc["stop"];
 	return {
 		send: async (type, params, timeoutMs) => {
 			const response: unknown = await Reflect.apply(rawSend, rawRpc, [type, params, timeoutMs]);
-			if (!isObjectRecord(response) || typeof response.success !== "boolean") {
+			if (!isObjectRecord(response) || typeof response["success"] !== "boolean") {
 				throw new Error(`unexpected RPC response for ${type}`);
 			}
-			const data = isObjectRecord(response.data) ? response.data : undefined;
-			return { success: response.success, data };
+			const data = isObjectRecord(response["data"]) ? response["data"] : undefined;
+			return { success: response["success"], data };
 		},
 		stop: async () => {
 			await Reflect.apply(rawStop, rawRpc, []);
@@ -243,14 +243,14 @@ describe("maintainer scripts shared lib", () => {
 			bridge: false,
 			exposeBuiltinTools: false,
 		});
-		expect(env.PATH).toBe(`/opt/node/bin${delimiter}/tmp/fake:/usr/bin`);
-		expect(env.PI_CURSOR_SETTING_SOURCES).toBe("none");
-		expect(env.PI_CURSOR_NATIVE_TOOL_DISPLAY).toBe("1");
-		expect(env.PI_CURSOR_REGISTER_NATIVE_TOOLS).toBe("1");
-		expect(env.PI_CURSOR_PI_TOOL_BRIDGE).toBe("0");
-		expect(env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS).toBe("0");
-		expect(env.PI_CURSOR_SDK_EVENT_DEBUG).toBeUndefined();
-		expect(env.PI_CURSOR_SDK_EVENT_DEBUG_DIR).toBeUndefined();
+		expect(env["PATH"]).toBe(`/opt/node/bin${delimiter}/tmp/fake:/usr/bin`);
+		expect(env["PI_CURSOR_SETTING_SOURCES"]).toBe("none");
+		expect(env["PI_CURSOR_NATIVE_TOOL_DISPLAY"]).toBe("1");
+		expect(env["PI_CURSOR_REGISTER_NATIVE_TOOLS"]).toBe("1");
+		expect(env["PI_CURSOR_PI_TOOL_BRIDGE"]).toBe("0");
+		expect(env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"]).toBe("0");
+		expect(env["PI_CURSOR_SDK_EVENT_DEBUG"]).toBeUndefined();
+		expect(env["PI_CURSOR_SDK_EVENT_DEBUG_DIR"]).toBeUndefined();
 		expect(() => {
 			Reflect.apply(Array.prototype.push, sharedSdkEventDebugEnvNames, ["MUTATED"]);
 		}).toThrow(TypeError);
@@ -260,14 +260,14 @@ describe("maintainer scripts shared lib", () => {
 			nodePath: "/opt/node/bin/node",
 			settingSources: null,
 		});
-		expect(defaultSettingsEnv.PI_CURSOR_SETTING_SOURCES).toBeUndefined();
+		expect(defaultSettingsEnv["PI_CURSOR_SETTING_SOURCES"]).toBeUndefined();
 
 		const plan = buildCursorSmokeEnvPlan({
 			baseEnv: { PATH: "/bin", PI_CURSOR_NATIVE_TOOL_DISPLAY: "0", PI_CURSOR_PI_TOOL_BRIDGE: "1", TERM: "bad" },
 			nodePath: "/opt/node/bin/node",
 		});
 		expect(plan.envEntries).toEqual([]);
-		expect(plan.env.PI_CURSOR_NATIVE_TOOL_DISPLAY).toBe("0");
+		expect(plan.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"]).toBe("0");
 	});
 
 	it("serializes setting sources for child env forwarding", () => {
@@ -529,7 +529,7 @@ grandchild.stdout.once("data", () => {
 			try {
 				const sessionName = "rpc\u2028lifecycle\u2029name";
 				expect((await rpc.send("set_session_name", { name: sessionName }, 60_000)).success).toBe(true);
-				expect((await rpc.send("get_state", {}, 60_000)).data?.sessionName).toBe(sessionName);
+				expect((await rpc.send("get_state", {}, 60_000)).data?.["sessionName"]).toBe(sessionName);
 				const piPid = Number(readFileSync(join(root, "pi.pid"), "utf8"));
 				const outstanding = rpc.send("get_state", {}, 60_000);
 				const stops: Promise<boolean>[] = [rpc.stop(), rpc.stop()].map((stop: Promise<void>) =>

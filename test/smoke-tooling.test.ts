@@ -47,32 +47,29 @@ try {
 	it("isolates cloud smoke from user and project Cursor config", async () => {
 		const artifactRoot = mkdtempSync(join(tmpdir(), "cloud-smoke-env-test-"));
 		try {
-			process.env.PI_CURSOR_CLOUD_REPO = "ambient/repo";
-			process.env.PI_CURSOR_CLOUD_DIRECT_PUSH = "1";
-			process.env.PI_CURSOR_CLOUD_AUTO_CREATE_PR = "1";
-			process.env.PI_CURSOR_CLOUD_SKIP_REVIEWER_REQUEST = "1";
-			process.env.PI_CURSOR_CLOUD_ENV = "SECRET";
-			process.env.PI_CURSOR_CLOUD_ENV_TYPE = "pool";
-			process.env.PI_CURSOR_CLOUD_ENV_NAME = "ambient-pool";
-			process.env.CURSOR_CLOUD_SMOKE_ENV_TYPE = "machine";
-			process.env.CURSOR_CLOUD_SMOKE_ENV_NAME = "smoke-machine";
-			const {
-				assertCloudSmokeEvidenceSafe,
-				buildCloudSmokeEnv,
-				buildCloudSmokeWorkspace,
-				normalizeCloudSmokeGitHubRepo,
-			} = await import("../scripts/cloud-runtime-smoke.mjs");
+			process.env["PI_CURSOR_CLOUD_REPO"] = "ambient/repo";
+			process.env["PI_CURSOR_CLOUD_DIRECT_PUSH"] = "1";
+			process.env["PI_CURSOR_CLOUD_AUTO_CREATE_PR"] = "1";
+			process.env["PI_CURSOR_CLOUD_SKIP_REVIEWER_REQUEST"] = "1";
+			process.env["PI_CURSOR_CLOUD_ENV"] = "SECRET";
+			process.env["PI_CURSOR_CLOUD_ENV_TYPE"] = "pool";
+			process.env["PI_CURSOR_CLOUD_ENV_NAME"] = "ambient-pool";
+			process.env["CURSOR_CLOUD_SMOKE_ENV_TYPE"] = "machine";
+			process.env["CURSOR_CLOUD_SMOKE_ENV_NAME"] = "smoke-machine";
+			const { buildCloudSmokeEnv, buildCloudSmokeWorkspace } = await import("../scripts/cloud-runtime-smoke.mjs");
+			const { assertCloudSmokeEvidenceSafe } = await import("../scripts/lib/cloud-smoke-cleanup-evidence.mjs");
+			const { normalizeCloudSmokeGitHubRepo } = await import("../scripts/lib/cloud-smoke-github.mjs");
 			const env = buildCloudSmokeEnv(artifactRoot);
 			const workspace = buildCloudSmokeWorkspace(artifactRoot);
-			const agentDir = env.PI_CODING_AGENT_DIR;
+			const agentDir = env["PI_CODING_AGENT_DIR"];
 
 			expect(agentDir).toBe(join(artifactRoot, "agent"));
 			expect(agentDir !== undefined && existsSync(agentDir)).toBe(true);
 			expect(workspace).toBe(join(artifactRoot, "workspace"));
 			expect(existsSync(workspace)).toBe(true);
-			expect(env.PI_CURSOR_RUNTIME).toBe("cloud");
-			expect(env.PI_CURSOR_CLOUD_CONTEXT).toBe("fresh");
-			expect(buildCloudSmokeEnv(artifactRoot, { contextHandoff: "bootstrap" }).PI_CURSOR_CLOUD_CONTEXT).toBe(
+			expect(env["PI_CURSOR_RUNTIME"]).toBe("cloud");
+			expect(env["PI_CURSOR_CLOUD_CONTEXT"]).toBe("fresh");
+			expect(buildCloudSmokeEnv(artifactRoot, { contextHandoff: "bootstrap" })["PI_CURSOR_CLOUD_CONTEXT"]).toBe(
 				"bootstrap",
 			);
 			const repoEnv = buildCloudSmokeEnv(artifactRoot, {
@@ -80,10 +77,10 @@ try {
 				startingRef: "starting-ref",
 				directPush: true,
 			});
-			expect(repoEnv.PI_CURSOR_CLOUD_REPO).toBe("https://github.com/example/throwaway.git");
-			expect(repoEnv.PI_CURSOR_CLOUD_BRANCH).toBe("starting-ref");
-			expect(repoEnv.PI_CURSOR_CLOUD_DIRECT_PUSH).toBe("1");
-			expect(repoEnv.PI_CURSOR_CLOUD_ENV_TYPE).toBeUndefined();
+			expect(repoEnv["PI_CURSOR_CLOUD_REPO"]).toBe("https://github.com/example/throwaway.git");
+			expect(repoEnv["PI_CURSOR_CLOUD_BRANCH"]).toBe("starting-ref");
+			expect(repoEnv["PI_CURSOR_CLOUD_DIRECT_PUSH"]).toBe("1");
+			expect(repoEnv["PI_CURSOR_CLOUD_ENV_TYPE"]).toBeUndefined();
 			expect(
 				assertCloudSmokeEvidenceSafe(
 					{ schemaVersion: 1, agentId: "bc-00000000-0000-0000-0000-000000000001" },
@@ -96,24 +93,24 @@ try {
 			expect(normalizeCloudSmokeGitHubRepo("https://github.com/Example/Repo.git")).toBe("example/repo");
 			expect(normalizeCloudSmokeGitHubRepo("ssh://git@github.com/example/repo")).toBeUndefined();
 			expect(normalizeCloudSmokeGitHubRepo("https://github.com/example/repo/more")).toBeUndefined();
-			expect(env.PI_CURSOR_SETTING_SOURCES).toBe("none");
-			expect(env.PI_CURSOR_CLOUD_REPO).toBeUndefined();
-			expect(env.PI_CURSOR_CLOUD_DIRECT_PUSH).toBeUndefined();
-			expect(env.PI_CURSOR_CLOUD_AUTO_CREATE_PR).toBeUndefined();
-			expect(env.PI_CURSOR_CLOUD_SKIP_REVIEWER_REQUEST).toBeUndefined();
-			expect(env.PI_CURSOR_CLOUD_ENV).toBeUndefined();
-			expect(env.PI_CURSOR_CLOUD_ENV_TYPE).toBe("machine");
-			expect(env.PI_CURSOR_CLOUD_ENV_NAME).toBe("smoke-machine");
+			expect(env["PI_CURSOR_SETTING_SOURCES"]).toBe("none");
+			expect(env["PI_CURSOR_CLOUD_REPO"]).toBeUndefined();
+			expect(env["PI_CURSOR_CLOUD_DIRECT_PUSH"]).toBeUndefined();
+			expect(env["PI_CURSOR_CLOUD_AUTO_CREATE_PR"]).toBeUndefined();
+			expect(env["PI_CURSOR_CLOUD_SKIP_REVIEWER_REQUEST"]).toBeUndefined();
+			expect(env["PI_CURSOR_CLOUD_ENV"]).toBeUndefined();
+			expect(env["PI_CURSOR_CLOUD_ENV_TYPE"]).toBe("machine");
+			expect(env["PI_CURSOR_CLOUD_ENV_NAME"]).toBe("smoke-machine");
 		} finally {
-			delete process.env.PI_CURSOR_CLOUD_REPO;
-			delete process.env.PI_CURSOR_CLOUD_DIRECT_PUSH;
-			delete process.env.PI_CURSOR_CLOUD_AUTO_CREATE_PR;
-			delete process.env.PI_CURSOR_CLOUD_SKIP_REVIEWER_REQUEST;
-			delete process.env.PI_CURSOR_CLOUD_ENV;
-			delete process.env.PI_CURSOR_CLOUD_ENV_TYPE;
-			delete process.env.PI_CURSOR_CLOUD_ENV_NAME;
-			delete process.env.CURSOR_CLOUD_SMOKE_ENV_TYPE;
-			delete process.env.CURSOR_CLOUD_SMOKE_ENV_NAME;
+			delete process.env["PI_CURSOR_CLOUD_REPO"];
+			delete process.env["PI_CURSOR_CLOUD_DIRECT_PUSH"];
+			delete process.env["PI_CURSOR_CLOUD_AUTO_CREATE_PR"];
+			delete process.env["PI_CURSOR_CLOUD_SKIP_REVIEWER_REQUEST"];
+			delete process.env["PI_CURSOR_CLOUD_ENV"];
+			delete process.env["PI_CURSOR_CLOUD_ENV_TYPE"];
+			delete process.env["PI_CURSOR_CLOUD_ENV_NAME"];
+			delete process.env["CURSOR_CLOUD_SMOKE_ENV_TYPE"];
+			delete process.env["CURSOR_CLOUD_SMOKE_ENV_NAME"];
 			rmSync(artifactRoot, { recursive: true, force: true });
 		}
 	});
@@ -140,7 +137,7 @@ try {
 				join(sessions, ".cursor-cloud-lifecycle-test.journal"),
 				['{"partial":', JSON.stringify({ version: 1, action: "record", agentId: secondId })].join("\n"),
 			);
-			const { cloudAgentIdsFromLifecycleArtifacts } = await import("../scripts/cloud-runtime-smoke.mjs");
+			const { cloudAgentIdsFromLifecycleArtifacts } = await import("../scripts/lib/cloud-smoke-artifacts.mjs");
 
 			expect(new Set(cloudAgentIdsFromLifecycleArtifacts(artifactRoot))).toEqual(new Set([firstId, secondId]));
 		} finally {
@@ -169,30 +166,30 @@ try {
 				},
 			});
 
-			expect(env.PI_CURSOR_RUNTIME).toBe("local");
-			expect(env.PI_CURSOR_LOCAL_RESUME).toBe("1");
-			expect(env.PI_CURSOR_CLOUD_ACK).toBeUndefined();
-			expect(env.PI_CURSOR_CLOUD_REPO).toBeUndefined();
-			expect(env.PI_CURSOR_CLOUD_AUTO_CREATE_PR).toBeUndefined();
-			expect(env.PI_CURSOR_CLOUD_SKIP_REVIEWER_REQUEST).toBeUndefined();
-			expect(env.PI_CURSOR_CLOUD_ENV).toBeUndefined();
-			expect(env.PI_CURSOR_PI_TOOL_BRIDGE).toBe("0");
-			expect(env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS).toBe("0");
+			expect(env["PI_CURSOR_RUNTIME"]).toBe("local");
+			expect(env["PI_CURSOR_LOCAL_RESUME"]).toBe("1");
+			expect(env["PI_CURSOR_CLOUD_ACK"]).toBeUndefined();
+			expect(env["PI_CURSOR_CLOUD_REPO"]).toBeUndefined();
+			expect(env["PI_CURSOR_CLOUD_AUTO_CREATE_PR"]).toBeUndefined();
+			expect(env["PI_CURSOR_CLOUD_SKIP_REVIEWER_REQUEST"]).toBeUndefined();
+			expect(env["PI_CURSOR_CLOUD_ENV"]).toBeUndefined();
+			expect(env["PI_CURSOR_PI_TOOL_BRIDGE"]).toBe("0");
+			expect(env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"]).toBe("0");
 			const unsetEnv = buildLocalResumeSmokeEnv(artifactRoot, {
 				localResumeEnv: "unset",
 				baseEnv: { ...process.env, PI_CURSOR_LOCAL_RESUME: "1" },
 			});
-			expect(unsetEnv.PI_CURSOR_LOCAL_RESUME).toBeUndefined();
+			expect(unsetEnv["PI_CURSOR_LOCAL_RESUME"]).toBeUndefined();
 			const optOutEnv = buildLocalResumeSmokeEnv(artifactRoot, {
 				localResumeEnv: "off",
 				baseEnv: { ...process.env, PI_CURSOR_LOCAL_RESUME: "1" },
 			});
-			expect(optOutEnv.PI_CURSOR_LOCAL_RESUME).toBe("0");
+			expect(optOutEnv["PI_CURSOR_LOCAL_RESUME"]).toBe("0");
 			const bridgeEnv = buildLocalResumeSmokeEnv(artifactRoot, { bridge: true, exposeBuiltinTools: true });
-			expect(bridgeEnv.PI_CURSOR_PI_TOOL_BRIDGE).toBe("1");
-			expect(bridgeEnv.PI_CURSOR_EXPOSE_BUILTIN_TOOLS).toBe("1");
-			expect(env.PI_CODING_AGENT_DIR).toBe(join(artifactRoot, "agent"));
-			expect(env.PI_CODING_AGENT_DIR !== undefined && existsSync(env.PI_CODING_AGENT_DIR)).toBe(true);
+			expect(bridgeEnv["PI_CURSOR_PI_TOOL_BRIDGE"]).toBe("1");
+			expect(bridgeEnv["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"]).toBe("1");
+			expect(env["PI_CODING_AGENT_DIR"]).toBe(join(artifactRoot, "agent"));
+			expect(env["PI_CODING_AGENT_DIR"] !== undefined && existsSync(env["PI_CODING_AGENT_DIR"])).toBe(true);
 		} finally {
 			rmSync(artifactRoot, { recursive: true, force: true });
 		}
@@ -344,7 +341,7 @@ try {
 	it("keeps card and bundle evidence checks strict against prompt/path false positives", () => {
 		const code = String.raw`
 import { detectCards, assertRequiredCards } from "./scripts/platform-smoke/card-detect.mjs";
-import { isSafeBundlePath } from "./scripts/platform-smoke/targets.mjs";
+import { isSafePlatformBundlePath as isSafeBundlePath } from "./scripts/platform-smoke/artifacts.mjs";
 const promptOnly = detectCards(["1. call pi__read on ./package.json", "2. grep ./README.md"]);
 const rendered = detectCards("read /workspace/pi-cursor-sdk/package.json\ngrep /pi-cursor-sdk/ in C:/workspace/README.md\nbridge visual smoke\nENOENT: no such file or directory\ncursor:local · fast:off · http1\ngrok-4.6\n".split("\n"));
 const wrapped = detectCards(["read /workspace/very-long-test-workspace/package.js", "on"]);
@@ -483,7 +480,7 @@ try {
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { finalizeSuiteArtifacts } from "./scripts/platform-smoke/targets.mjs";
+import { finalizeSuiteArtifacts } from "./scripts/platform-smoke/target-runtime.mjs";
 const root = mkdtempSync(join(tmpdir(), "platform-smoke-manifest-test-"));
 try {
   const suiteDir = join(root, "suite");

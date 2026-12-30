@@ -30,7 +30,7 @@ function ok(label) {
 }
 /** @param {string} label */
 function warn(label) {
-	console.log(`  \u26a0 ${label}`);
+	console.error(`  \u26a0 ${label}`);
 }
 /** @param {string} label */
 function fail(label) {
@@ -69,7 +69,7 @@ function versionAtLeast(actual, minimum) {
 /** @param {NodeJS.ProcessEnv} [extra] */
 function safeChildEnv(extra = {}) {
 	const childEnv = { ...process.env, ...extra };
-	delete childEnv.CURSOR_API_KEY;
+	delete childEnv["CURSOR_API_KEY"];
 	return childEnv;
 }
 
@@ -104,7 +104,7 @@ function shell(cmd, opts = {}) {
 
 /** @param {string} command */
 function commandPath(command) {
-	return shell(`command -v ${command}`);
+	return silent("sh", ["-c", 'command -v -- "$1"', "--", command]);
 }
 
 /** @param {string} artifactRoot */
@@ -299,10 +299,10 @@ function checkContainer(cbox, ubuntuImage) {
 	if (hasText(lcDoc)) {
 		try {
 			const d = parseJson(lcDoc);
-			if (isRecord(d) && d.ok === true) {
+			if (isRecord(d) && d["ok"] === true) {
 				ok("local-container provider OK");
 			} else {
-				fail(`local-container: ${isRecord(d) && typeof d.error === "string" ? d.error : "not ok"}`);
+				fail(`local-container: ${isRecord(d) && typeof d["error"] === "string" ? d["error"] : "not ok"}`);
 			}
 		} catch {
 			fail("could not parse crabbox doctor --json for local-container");
@@ -336,11 +336,11 @@ function checkSshProvider(cbox) {
 	if (hasText(sshDoc)) {
 		try {
 			const d = parseJson(sshDoc);
-			if (isRecord(d) && d.ok === true) {
+			if (isRecord(d) && d["ok"] === true) {
 				ok("ssh (static) provider OK");
 			} else {
-				const checks = isRecord(d) && isList(d.checks) ? d.checks : [];
-				const check = checks.filter(isRecord).find((c) => c.status !== "ok")?.check;
+				const checks = isRecord(d) && isList(d["checks"]) ? d["checks"] : [];
+				const check = checks.filter(isRecord).find((c) => c["status"] !== "ok")?.["check"];
 				fail(`ssh doctor: ${typeof check === "string" ? check : "some checks not ok"}`);
 			}
 		} catch {
@@ -364,9 +364,16 @@ function checkHost() {
 	console.log("\n── macOS SSH ──");
 	const host = env("PLATFORM_SMOKE_MAC_HOST", "localhost");
 	const user = env("PLATFORM_SMOKE_MAC_USER", env("USER"));
-	const sshOut = shell(
-		`ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no ${user}@${host} 'whoami && node --version && npm --version && git --version && rsync --version | head -1 && tar --version | head -1'`,
-	);
+	const sshOut = silent("ssh", [
+		"-o",
+		"BatchMode=yes",
+		"-o",
+		"ConnectTimeout=5",
+		"-o",
+		"StrictHostKeyChecking=no",
+		`${user}@${host}`,
+		"whoami && node --version && npm --version && git --version && rsync --version | head -1 && tar --version | head -1",
+	]);
 	if (hasText(sshOut)) {
 		const lines = sshOut.trim().split("\n");
 		ok(`SSH to ${host}: ${lines[0] ?? ""}`);
@@ -480,7 +487,7 @@ function checkGit() {
 	console.log("\n── Forbidden files ──");
 	let anyForbidden = false;
 	for (const pat of [".env", "*.tgz"]) {
-		const found = shell(`find . -maxdepth 2 -name "${pat}" 2>/dev/null`);
+		const found = silent("find", [".", "-maxdepth", "2", "-name", pat], { stdio: ["ignore", "pipe", "ignore"] });
 		if (hasText(found)) {
 			fail(`found: ${found.trim()}`);
 			anyForbidden = true;

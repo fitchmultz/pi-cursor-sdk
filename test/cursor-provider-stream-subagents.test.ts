@@ -30,8 +30,8 @@ describe("custom subagent config to ordinary provider turns", () => {
 			const root = mkdtempSync(join(tmpdir(), "cursor-provider-subagents-"));
 			const agentDir = join(root, "agent");
 			const cwd = join(root, "repo");
-			const previous = process.env.PI_CODING_AGENT_DIR;
-			process.env.PI_CODING_AGENT_DIR = agentDir;
+			const previous = process.env["PI_CODING_AGENT_DIR"];
+			process.env["PI_CODING_AGENT_DIR"] = agentDir;
 			mkdirSync(agentDir);
 			mkdirSync(join(cwd, ".pi"), { recursive: true });
 			const userPath = join(agentDir, "cursor-sdk.json");
@@ -130,9 +130,9 @@ describe("custom subagent config to ordinary provider turns", () => {
 			} finally {
 				await resetCursorProviderTestState();
 				if (previous === undefined) {
-					delete process.env.PI_CODING_AGENT_DIR;
+					delete process.env["PI_CODING_AGENT_DIR"];
 				} else {
-					process.env.PI_CODING_AGENT_DIR = previous;
+					process.env["PI_CODING_AGENT_DIR"] = previous;
 				}
 				rmSync(root, { recursive: true, force: true });
 			}
@@ -141,11 +141,11 @@ describe("custom subagent config to ordinary provider turns", () => {
 
 	it("passes configured definitions through the offline cloud prepare branch", async () => {
 		const root = mkdtempSync(join(tmpdir(), "cursor-cloud-subagents-"));
-		const previous = process.env.PI_CODING_AGENT_DIR;
-		process.env.PI_CODING_AGENT_DIR = root;
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
-		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
+		const previous = process.env["PI_CODING_AGENT_DIR"];
+		process.env["PI_CODING_AGENT_DIR"] = root;
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
+		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
+		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
 		writeFileSync(
 			join(root, "cursor-sdk.json"),
 			JSON.stringify({ subagents: { reviewer: { description: "D", prompt: "P", model: "inherit" } } }),
@@ -175,9 +175,9 @@ describe("custom subagent config to ordinary provider turns", () => {
 		} finally {
 			await resetCursorProviderTestState();
 			if (previous === undefined) {
-				delete process.env.PI_CODING_AGENT_DIR;
+				delete process.env["PI_CODING_AGENT_DIR"];
 			} else {
-				process.env.PI_CODING_AGENT_DIR = previous;
+				process.env["PI_CODING_AGENT_DIR"] = previous;
 			}
 			rmSync(root, { recursive: true, force: true });
 		}

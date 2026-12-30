@@ -45,7 +45,7 @@ describe("streamCursor cloud request validation", () => {
 	});
 
 	it("rejects an all-invalid PI_CURSOR_CLOUD_ENV request before SDK calls", async () => {
-		process.env.PI_CURSOR_CLOUD_ENV = "bad-name,CURSOR_SECRET,9INVALID";
+		process.env["PI_CURSOR_CLOUD_ENV"] = "bad-name,CURSOR_SECRET,9INVALID";
 		const send = vi.fn<() => Promise<Run>>();
 		mockCreatedAgent({ send });
 
@@ -60,10 +60,10 @@ describe("streamCursor cloud request validation", () => {
 	});
 
 	it("rejects credential-bearing cloud repo URLs before Agent.create without echoing credentials", async () => {
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
-		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
-		process.env.PI_CURSOR_CLOUD_REPO = "https://repo-user:repo-secret@example.com/org/repo.git";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
+		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
+		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
+		process.env["PI_CURSOR_CLOUD_REPO"] = "https://repo-user:repo-secret@example.com/org/repo.git";
 
 		const events = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
 		const message = getErrorEvent(events).error.errorMessage;
@@ -78,16 +78,16 @@ describe("streamCursor cloud request validation", () => {
 		const root = mkdtempSync(join(tmpdir(), "pi-cursor-cloud-target-"));
 		const cleanHome = mkdtempSync(join(tmpdir(), "pi-cursor-cloud-target-home-"));
 		const cleanXdg = mkdtempSync(join(tmpdir(), "pi-cursor-cloud-target-xdg-"));
-		const previousHome = process.env.HOME;
-		const previousXdg = process.env.XDG_CONFIG_HOME;
-		process.env.HOME = cleanHome;
-		process.env.XDG_CONFIG_HOME = cleanXdg;
+		const previousHome = process.env["HOME"];
+		const previousXdg = process.env["XDG_CONFIG_HOME"];
+		process.env["HOME"] = cleanHome;
+		process.env["XDG_CONFIG_HOME"] = cleanXdg;
 		initTrackedGitRepo(root, "https://github.com/example/local.git");
 		cursorSessionScopeTestUtils.set(root, join(root, "session.jsonl"), "test-session", true);
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
-		process.env.PI_CURSOR_CLOUD_REPO = "https://github.com/example/other.git";
-		process.env.PI_CURSOR_CLOUD_BRANCH = "main";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
+		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
+		process.env["PI_CURSOR_CLOUD_REPO"] = "https://github.com/example/other.git";
+		process.env["PI_CURSOR_CLOUD_BRANCH"] = "main";
 
 		try {
 			const events = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
@@ -97,14 +97,14 @@ describe("streamCursor cloud request validation", () => {
 			expect(mockedCreate).not.toHaveBeenCalled();
 		} finally {
 			if (previousHome === undefined) {
-				delete process.env.HOME;
+				delete process.env["HOME"];
 			} else {
-				process.env.HOME = previousHome;
+				process.env["HOME"] = previousHome;
 			}
 			if (previousXdg === undefined) {
-				delete process.env.XDG_CONFIG_HOME;
+				delete process.env["XDG_CONFIG_HOME"];
 			} else {
-				process.env.XDG_CONFIG_HOME = previousXdg;
+				process.env["XDG_CONFIG_HOME"] = previousXdg;
 			}
 			rmSync(root, { recursive: true, force: true });
 			rmSync(cleanHome, { recursive: true, force: true });
@@ -123,9 +123,9 @@ describe("streamCursor cloud request validation", () => {
 				{ mode: 0o755 },
 			);
 			cursorSessionScopeTestUtils.set(root, join(root, "session.jsonl"), "test-session", true);
-			vi.stubEnv("PATH", `${root}${delimiter}${process.env.PATH ?? ""}`);
-			process.env.PI_CURSOR_RUNTIME = "cloud";
-			process.env.PI_CURSOR_CLOUD_ACK = "1";
+			vi.stubEnv("PATH", `${root}${delimiter}${process.env["PATH"] ?? ""}`);
+			process.env["PI_CURSOR_RUNTIME"] = "cloud";
+			process.env["PI_CURSOR_CLOUD_ACK"] = "1";
 			const controller = new AbortController();
 			const events = collectEvents(
 				streamCursor(makeModel("gpt-5.5@1m"), makeContext(), {
@@ -158,9 +158,9 @@ describe("streamCursor cloud request validation", () => {
 	it("skips local Git inspection when the explicit local-state override is active", async () => {
 		const missingRoot = join(tmpdir(), `pi-cursor-cloud-missing-${Date.now()}`);
 		cursorSessionScopeTestUtils.set(missingRoot, join(missingRoot, "session.jsonl"), "test-session", true);
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
-		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
+		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
+		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
 		const send = vi.fn<() => Promise<Run>>().mockResolvedValue(
 			asMockCursorRun({
 				id: "run-1",
@@ -190,11 +190,11 @@ describe("streamCursor cloud request validation", () => {
 	});
 
 	it("rejects an invalid cloud branch before Agent.create", async () => {
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
-		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
-		process.env.PI_CURSOR_CLOUD_REPO = "https://github.com/example/repo.git";
-		process.env.PI_CURSOR_CLOUD_BRANCH = "foo..bar";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
+		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
+		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
+		process.env["PI_CURSOR_CLOUD_REPO"] = "https://github.com/example/repo.git";
+		process.env["PI_CURSOR_CLOUD_BRANCH"] = "foo..bar";
 
 		const events = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
 
@@ -203,10 +203,10 @@ describe("streamCursor cloud request validation", () => {
 	});
 
 	it("keeps valid names from a mixed request for the existing forwarding preflight", async () => {
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
-		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
-		process.env.PI_CURSOR_CLOUD_ENV = "bad-name,NODE_ENV,CURSOR_SECRET";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
+		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
+		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
+		process.env["PI_CURSOR_CLOUD_ENV"] = "bad-name,NODE_ENV,CURSOR_SECRET";
 
 		const events = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
 

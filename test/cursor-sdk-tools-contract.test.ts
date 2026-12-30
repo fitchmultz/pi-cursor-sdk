@@ -9,7 +9,7 @@ describe("installed SDK MCP-only main-loop contract", () => {
 	it("expands only the MCP family, excludes task and all other main tools, and transmits the restriction", async () => {
 		const modules = await installedCursorModules();
 		const tools = modules("./src/agent/tools-option.ts");
-		const resolveAllowed = requireFunction(tools.TX);
+		const resolveAllowed = requireFunction(tools["TX"]);
 		expect(resolveAllowed(undefined)).toBeUndefined();
 		const none = resolveAllowed([]);
 		const mcp = resolveAllowed(["mcp"]);

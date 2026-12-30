@@ -143,7 +143,7 @@ function isExecutable(path) {
  * @param {string} [envPath]
  * @returns {string}
  */
-function resolveCommand(command, envPath = process.env.PATH ?? "") {
+function resolveCommand(command, envPath = process.env["PATH"] ?? "") {
 	if (command.trim() === "") {
 		fail("empty command name");
 	}
@@ -170,7 +170,7 @@ function resolveCommand(command, envPath = process.env.PATH ?? "") {
  * @returns {string}
  */
 function resolvePiBin() {
-	const configured = process.env.PI_BIN?.trim();
+	const configured = process.env["PI_BIN"]?.trim();
 	const path = configured !== undefined && configured !== "" ? configured : resolveCommand("pi");
 	if (!path.startsWith("/")) {
 		fail(`PI_BIN must be an absolute path when provided: ${path}`);
@@ -186,17 +186,17 @@ function assistantText(events) {
 	/** @type {string[]} */
 	const messages = [];
 	for (const event of events) {
-		if (!isRecord(event) || event.type !== "message_end" || !isRecord(event.message)) {
+		if (!isRecord(event) || event["type"] !== "message_end" || !isRecord(event["message"])) {
 			continue;
 		}
-		if (event.message.role !== "assistant" || !Array.isArray(event.message.content)) {
+		if (event["message"]["role"] !== "assistant" || !Array.isArray(event["message"]["content"])) {
 			continue;
 		}
 		/** @type {string[]} */
 		const parts = [];
-		for (const block of event.message.content) {
-			if (isRecord(block) && block.type === "text" && typeof block.text === "string") {
-				parts.push(block.text);
+		for (const block of event["message"]["content"]) {
+			if (isRecord(block) && block["type"] === "text" && typeof block["text"] === "string") {
+				parts.push(block["text"]);
 			}
 		}
 		messages.push(parts.join("\n"));
@@ -212,10 +212,10 @@ function hasToolUseTurn(events) {
 	return events.some(
 		(event) =>
 			isRecord(event) &&
-			event.type === "message_end" &&
-			isRecord(event.message) &&
-			event.message.role === "assistant" &&
-			event.message.stopReason === "toolUse",
+			event["type"] === "message_end" &&
+			isRecord(event["message"]) &&
+			event["message"]["role"] === "assistant" &&
+			event["message"]["stopReason"] === "toolUse",
 	);
 }
 
@@ -224,7 +224,7 @@ function hasToolUseTurn(events) {
  * @returns {boolean}
  */
 function hasToolExecutionEnd(events) {
-	return events.some((event) => isRecord(event) && event.type === "tool_execution_end");
+	return events.some((event) => isRecord(event) && event["type"] === "tool_execution_end");
 }
 
 /**
@@ -391,7 +391,7 @@ async function runPiRpcSmoke(sessionDir, piBin) {
 				return (
 					text.includes("STEER_OK=yes") &&
 					text.includes("STEER_CHAIN=ok") &&
-					events.some((event) => isRecord(event) && event.type === "agent_settled")
+					events.some((event) => isRecord(event) && event["type"] === "agent_settled")
 				);
 			},
 			phaseOptions("agent_settled with STEER_OK=yes and STEER_CHAIN=ok"),
@@ -447,7 +447,7 @@ function assertHostileEnvIsolation(tempDir, fakePi, fakeNodeMarker, hostilePath)
 	if (resolvePiBin() !== fakePi) {
 		fail("self-test failed: resolvePiBin should use PATH when PI_BIN is absent");
 	}
-	process.env.PI_BIN = fakePi;
+	process.env["PI_BIN"] = fakePi;
 	if (resolvePiBin() !== fakePi) {
 		fail("self-test failed: resolvePiBin should honor absolute PI_BIN");
 	}
@@ -458,16 +458,16 @@ function assertHostileEnvIsolation(tempDir, fakePi, fakeNodeMarker, hostilePath)
 		PI_CURSOR_SETTING_SOURCES: "all",
 		PI_CURSOR_PI_TOOL_BRIDGE: "1",
 	});
-	if ((hostileEnv.PATH ?? "").split(delimiter)[0] !== dirname(process.execPath)) {
+	if ((hostileEnv["PATH"] ?? "").split(delimiter)[0] !== dirname(process.execPath)) {
 		fail("self-test failed: sealed PATH should start with resolved node directory");
 	}
-	if (hostileEnv.PI_CURSOR_REGISTER_NATIVE_TOOLS !== "1") {
+	if (hostileEnv["PI_CURSOR_REGISTER_NATIVE_TOOLS"] !== "1") {
 		fail("self-test failed: native registration should be forced on");
 	}
-	if (hostileEnv.PI_CURSOR_SETTING_SOURCES !== "none") {
+	if (hostileEnv["PI_CURSOR_SETTING_SOURCES"] !== "none") {
 		fail("self-test failed: setting sources should be forced off");
 	}
-	if (hostileEnv.PI_CURSOR_PI_TOOL_BRIDGE !== "0") {
+	if (hostileEnv["PI_CURSOR_PI_TOOL_BRIDGE"] !== "0") {
 		fail("self-test failed: bridge should be forced off");
 	}
 	for (const name of DEBUG_ENV_NAMES) {
@@ -553,30 +553,30 @@ if (!process.argv.includes("--version")) process.stdin.once("data", () => proces
 		writeFileSync(fakeNode, `#!/bin/sh\necho fake-node-used > ${JSON.stringify(fakeNodeMarker)}\nexit 99\n`, "utf8");
 		chmodSync(fakePi, 0o755);
 		chmodSync(fakeNode, 0o755);
-		const hostilePath = `${binDir}${delimiter}${process.env.PATH ?? ""}`;
-		if (buildPiRpcEnv({ PATH: "" }).PATH?.includes(delimiter) === true) {
+		const hostilePath = `${binDir}${delimiter}${process.env["PATH"] ?? ""}`;
+		if (buildPiRpcEnv({ PATH: "" })["PATH"]?.includes(delimiter) === true) {
 			fail("self-test failed: empty inherited PATH left an empty PATH segment");
 		}
 		if (resolveCommand("pi", hostilePath) !== fakePi) {
 			fail("self-test failed: direct PATH resolver did not prefer fake PATH head");
 		}
-		const originalPiBin = process.env.PI_BIN;
-		const originalPath = process.env.PATH;
+		const originalPiBin = process.env["PI_BIN"];
+		const originalPath = process.env["PATH"];
 		try {
-			delete process.env.PI_BIN;
-			process.env.PATH = hostilePath;
+			delete process.env["PI_BIN"];
+			process.env["PATH"] = hostilePath;
 			assertHostileEnvIsolation(tempDir, fakePi, fakeNodeMarker, hostilePath);
 			await assertEarlyExitAndTimeout(tempDir, fakePi);
 		} finally {
 			if (originalPiBin === undefined) {
-				delete process.env.PI_BIN;
+				delete process.env["PI_BIN"];
 			} else {
-				process.env.PI_BIN = originalPiBin;
+				process.env["PI_BIN"] = originalPiBin;
 			}
 			if (originalPath === undefined) {
-				delete process.env.PATH;
+				delete process.env["PATH"];
 			} else {
-				process.env.PATH = originalPath;
+				process.env["PATH"] = originalPath;
 			}
 		}
 		console.log("[steering-rpc-smoke] self-test PASS");
@@ -599,7 +599,7 @@ async function main() {
 	}
 	ensureBuilt();
 
-	const sessionDir = process.env.SMOKE_SESSION_DIR ?? join("/tmp", `pi-cursor-steer-smoke-${Date.now()}`);
+	const sessionDir = process.env["SMOKE_SESSION_DIR"] ?? join("/tmp", `pi-cursor-steer-smoke-${Date.now()}`);
 	const piBin = resolvePiBin();
 	mkdirSync(sessionDir, { recursive: true });
 	console.log(JSON.stringify(await runPiRpcSmoke(sessionDir, piBin)));

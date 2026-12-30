@@ -1,0 +1,6 @@
+src/cursor-fallback-models.generated.ts
+src/bundled-context-windows.ts
+docs/evidence/cursor-cloud-smoke-matrix-latest.json
+package-lock.json
+automation/
+dist/

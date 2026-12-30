@@ -14,7 +14,10 @@ const roots: string[] = [];
 afterEach(() => {
 	// Local retained-workspace checks set this existing evidence flag. Do not
 	// delete their original hook fixtures or containing directories.
-	if (process.env.PI_CURSOR_TEST_EVIDENCE_DIR === undefined || process.env.PI_CURSOR_TEST_EVIDENCE_DIR.length === 0) {
+	if (
+		process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] === undefined ||
+		process.env["PI_CURSOR_TEST_EVIDENCE_DIR"].length === 0
+	) {
 		for (const root of roots) {
 			rmSync(root, { recursive: true, force: true });
 		}
@@ -43,7 +46,7 @@ async function hookResponse(
 	const factory = requireFunction(
 		modules.observeFactoryBinding("./src/agent/local-executor.ts", factoryDecl.name.text),
 	);
-	const base = process.env.PI_CURSOR_TEST_EVIDENCE_DIR ?? tmpdir();
+	const base = process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] ?? tmpdir();
 	mkdirSync(base, { recursive: true });
 	const root = realpathSync(mkdtempSync(join(base, "sdk-hook-contract-")));
 	roots.push(root);
@@ -79,17 +82,17 @@ async function hookResponse(
 			),
 		),
 	);
-	if (typeof runtime.createSessionRuntime !== "function" || typeof runtime.dispose !== "function") {
+	if (typeof runtime["createSessionRuntime"] !== "function" || typeof runtime["dispose"] !== "function") {
 		throw new Error("Expected createSessionRuntime and dispose methods on hook runtime");
 	}
-	const session = requireRecord(Reflect.apply(runtime.createSessionRuntime, runtime, []));
-	const hookExecutor = requireRecord(session.hookExecutor);
-	if (typeof hookExecutor.executeHookForStep !== "function" || typeof session.dispose !== "function") {
+	const session = requireRecord(Reflect.apply(runtime["createSessionRuntime"], runtime, []));
+	const hookExecutor = requireRecord(session["hookExecutor"]);
+	if (typeof hookExecutor["executeHookForStep"] !== "function" || typeof session["dispose"] !== "function") {
 		throw new Error("Expected executeHookForStep and dispose methods on hook session");
 	}
 	try {
 		const rawResult: unknown = await Promise.resolve(
-			Reflect.apply(hookExecutor.executeHookForStep, hookExecutor, [
+			Reflect.apply(hookExecutor["executeHookForStep"], hookExecutor, [
 				"preToolUse",
 				{
 					tool_name: "Shell",
@@ -100,8 +103,8 @@ async function hookResponse(
 		);
 		return rawResult === undefined ? undefined : requireRecord(rawResult);
 	} finally {
-		await Promise.resolve(Reflect.apply(session.dispose, session, []));
-		await Promise.resolve(Reflect.apply(runtime.dispose, runtime, []));
+		await Promise.resolve(Reflect.apply(session["dispose"], session, []));
+		await Promise.resolve(Reflect.apply(runtime["dispose"], runtime, []));
 	}
 }
 
@@ -135,7 +138,7 @@ describe("installed SDK Claude hook output and native exit contract", () => {
 		const mismatch = await hookResponse({
 			hookSpecificOutput: { hookEventName: "PostToolUse", permissionDecision: "deny" },
 		});
-		expect(mismatch?.permission).toBe("deny");
+		expect(mismatch?.["permission"]).toBe("deny");
 		const explicit = await hookResponse({
 			permission: "deny",
 			hookSpecificOutput: {
@@ -143,11 +146,11 @@ describe("installed SDK Claude hook output and native exit contract", () => {
 				permissionDecision: "allow",
 			},
 		});
-		expect(explicit?.permission).toBe("deny");
+		expect(explicit?.["permission"]).toBe("deny");
 	}, 30_000);
 
 	it("preserves native hook exit 2 as a denial without failClosed configuration", async () => {
 		const response = await hookResponse({}, 2);
-		expect(response?.permission).toBe("deny");
+		expect(response?.["permission"]).toBe("deny");
 	}, 30_000);
 });

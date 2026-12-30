@@ -97,7 +97,7 @@ describe("formatCursorToolTranscript read and shell", () => {
 				},
 				{ cwd },
 			);
-			expect(display.args.localReadPreview).toBe(local ? true : undefined);
+			expect(display.args["localReadPreview"]).toBe(local ? true : undefined);
 			expect(display.result.details).toEqual(local ? { localReadPreview: true } : undefined);
 			expect(display.result.content[0]?.text).toBe("{}");
 			expect(formatTranscript()).toBe("read notes.txt\n\n{}\n");
@@ -146,7 +146,7 @@ describe("formatCursorToolTranscript read and shell", () => {
 				const expected = result.status === "success" ? "SDK text" : "failed";
 				expect(display.result.content[0]?.text).toContain(expected);
 				expect(formatTranscript()).toContain(expected);
-				expect(display.args.localReadPreview).toBeUndefined();
+				expect(display.args["localReadPreview"]).toBeUndefined();
 			}
 			expect(preview).not.toHaveBeenCalled();
 		} finally {

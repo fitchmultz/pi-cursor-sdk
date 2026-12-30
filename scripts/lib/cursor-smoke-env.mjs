@@ -45,7 +45,7 @@ export {
  * @param {string} [envPath]
  * @returns {string}
  */
-export function sealedNodePath(nodePath = process.execPath, envPath = process.env.PATH ?? "") {
+export function sealedNodePath(nodePath = process.execPath, envPath = process.env["PATH"] ?? "") {
 	return [dirname(nodePath), envPath].filter((part) => part.length > 0).join(delimiter);
 }
 
@@ -98,26 +98,26 @@ export function buildCursorSmokeEnv({
 } = {}) {
 	/** @type {Record<string, string | undefined>} */
 	const env = clearCursorSdkEventDebugEnv({ ...baseEnv });
-	env.PATH = sealedNodePath(nodePath, baseEnv.PATH ?? "");
+	env["PATH"] = sealedNodePath(nodePath, baseEnv["PATH"] ?? "");
 	if (settingSources === null) {
-		delete env.PI_CURSOR_SETTING_SOURCES;
+		delete env["PI_CURSOR_SETTING_SOURCES"];
 	} else if (settingSources !== undefined) {
-		env.PI_CURSOR_SETTING_SOURCES = settingSources;
+		env["PI_CURSOR_SETTING_SOURCES"] = settingSources;
 	}
 	if (nativeToolDisplay !== undefined) {
-		env.PI_CURSOR_NATIVE_TOOL_DISPLAY = boolEnv(nativeToolDisplay);
+		env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = boolEnv(nativeToolDisplay);
 	}
 	if (registerNativeTools !== undefined) {
-		env.PI_CURSOR_REGISTER_NATIVE_TOOLS = boolEnv(registerNativeTools);
+		env["PI_CURSOR_REGISTER_NATIVE_TOOLS"] = boolEnv(registerNativeTools);
 	}
 	if (bridge !== undefined) {
-		env.PI_CURSOR_PI_TOOL_BRIDGE = boolEnv(bridge);
+		env["PI_CURSOR_PI_TOOL_BRIDGE"] = boolEnv(bridge);
 	}
 	if (exposeBuiltinTools !== undefined) {
-		env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = boolEnv(exposeBuiltinTools);
+		env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = boolEnv(exposeBuiltinTools);
 	}
 	if (term !== undefined) {
-		env.TERM = term;
+		env["TERM"] = term;
 	}
 	if (eventDebugDir !== undefined) {
 		env[CURSOR_SDK_EVENT_DEBUG_ENV] = "1";
@@ -164,7 +164,7 @@ export function buildCursorSmokeEnvPlan(options = {}) {
 	pushIfDefined(envEntries, CURSOR_SDK_EVENT_DEBUG_DIR_ENV, options.eventDebugDir);
 	return {
 		env,
-		sealedPath: env.PATH ?? "",
+		sealedPath: env["PATH"] ?? "",
 		clearEnvNames: [...CURSOR_SDK_EVENT_DEBUG_ENV_NAMES],
 		envEntries,
 	};

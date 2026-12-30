@@ -33,7 +33,7 @@ export function getCursorPiToolDisplayName(toolCall: unknown): string {
 function buildToolDisplayContext(toolCall: unknown, options: TranscriptOptions): ToolDisplayContext {
 	const input = getToolDisplayInput(toolCall);
 	const result = normalizeResult(getToolResult(toolCall));
-	const path = input.args.path;
+	const path = input.args["path"];
 	// Snapshot once, before the native display and transcript apply their separate limits.
 	const localReadPreview =
 		input.name === "read" &&

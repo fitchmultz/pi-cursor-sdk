@@ -70,11 +70,11 @@ export function trimCurrentTurnAlreadyEmittedCursorText(
 export function getFinalAssistantText(message: Pick<AssistantMessage, "content">): string {
 	for (let index = message.content.length - 1; index >= 0; index--) {
 		const block = asRecord(message.content[index]);
-		if (block?.type !== "text" || typeof block.text !== "string") {
+		if (block?.["type"] !== "text" || typeof block["text"] !== "string") {
 			continue;
 		}
-		if (block.text.trim().length > 0) {
-			return block.text;
+		if (block["text"].trim().length > 0) {
+			return block["text"];
 		}
 	}
 	return "";

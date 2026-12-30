@@ -107,13 +107,13 @@ for (const scenario of [undefined, "build", "verify", "native", "forwarded"]) {
 			FIXTURE_COMPAT_FAIL_PHASE: scenario ?? "",
 			npm_config_update_notifier: "false",
 		};
-		delete env.NODE_TEST_CONTEXT;
-		delete env.BASH_ENV;
+		delete env["NODE_TEST_CONTEXT"];
+		delete env["BASH_ENV"];
 		const args = ["run", "check:compat", ...(scenario === "forwarded" ? ["--", "test/forwarded.test.mjs"] : [])];
 		const result = crossSpawnSync("npm", args, { cwd, encoding: "utf8", env });
-		if (process.env.PI_CURSOR_TEST_EVIDENCE_DIR !== undefined && process.env.PI_CURSOR_TEST_EVIDENCE_DIR !== "") {
+		if (process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] !== undefined && process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] !== "") {
 			writeRawTestEvidence(
-				process.env.PI_CURSOR_TEST_EVIDENCE_DIR,
+				process.env["PI_CURSOR_TEST_EVIDENCE_DIR"],
 				`compat-command-${scenario ?? "pass"}.json`,
 				JSON.stringify(
 					{
@@ -244,11 +244,11 @@ await test(
 		writeFileSync(preload, 'if (process.execArgv.includes("--test")) process.kill(process.pid, "SIGTERM");\n');
 		/** @type {NodeJS.ProcessEnv} */
 		const env = { ...process.env, NODE_OPTIONS: `--require=${JSON.stringify(preload)}` };
-		delete env.NODE_TEST_CONTEXT;
+		delete env["NODE_TEST_CONTEXT"];
 		const result = spawnSync(process.execPath, [entry], { cwd, env, encoding: "utf8" });
-		if (process.env.PI_CURSOR_TEST_EVIDENCE_DIR !== undefined && process.env.PI_CURSOR_TEST_EVIDENCE_DIR !== "") {
+		if (process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] !== undefined && process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] !== "") {
 			writeRawTestEvidence(
-				process.env.PI_CURSOR_TEST_EVIDENCE_DIR,
+				process.env["PI_CURSOR_TEST_EVIDENCE_DIR"],
 				"compat-command-signal.json",
 				JSON.stringify(
 					{

@@ -36,7 +36,7 @@ function makeRegex(spec, key = "pattern") {
 		return;
 	}
 	try {
-		return new RegExp(pattern, typeof spec.flags === "string" ? spec.flags : "i");
+		return new RegExp(pattern, typeof spec["flags"] === "string" ? spec["flags"] : "i");
 	} catch {
 		return;
 	}
@@ -52,13 +52,13 @@ export function findVisualEvidenceItems(lines, specs = []) {
 		const regex = makeRegex(spec);
 		const wrappedRegex = makeRegex(spec, "wrappedPattern");
 		if (!regex) {
-			return { id, ok: false, error: `invalid regex: ${String(spec.pattern)}` };
+			return { id, ok: false, error: `invalid regex: ${String(spec["pattern"])}` };
 		}
 		const lineIndex = lines.findIndex((_line, index) => matchesWrappedLineAt(lines, index, regex, wrappedRegex));
 		if (lineIndex === -1) {
-			return { id, ok: false, pattern: spec.pattern };
+			return { id, ok: false, pattern: spec["pattern"] };
 		}
-		return { id, ok: true, pattern: spec.pattern, lineIndex, line: lines[lineIndex] };
+		return { id, ok: true, pattern: spec["pattern"], lineIndex, line: lines[lineIndex] };
 	});
 }
 

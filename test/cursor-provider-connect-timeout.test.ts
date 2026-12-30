@@ -82,7 +82,7 @@ function makeGenericConnectNodeNetworkConnectError(): Error & {
 describe("streamCursor connect timeout boundary", () => {
 	beforeEach(resetCursorProviderTestState);
 	afterEach(() => {
-		delete process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY;
+		delete process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"];
 	});
 
 	it("keeps a transport failure retryable when creating the agent fails before dispatch", async () => {
@@ -93,7 +93,7 @@ describe("streamCursor connect timeout boundary", () => {
 
 	it.each(["direct", "live"] as const)("does not retry a marked SDK stall after partial output (%s)", async (path) => {
 		if (path === "live") {
-			process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+			process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 			await registerNativeToolDisplayForTest([]);
 		}
 		const send = vi
@@ -162,7 +162,7 @@ describe("streamCursor connect timeout boundary", () => {
 	});
 
 	it("surfaces ConnectError from background run.wait on the live-run path without unhandled rejections", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		await registerNativeToolDisplayForTest([]);
 		const { rejections, restore } = trackUnhandledRejections();
 		const connectError = makeConnectTimeoutError();

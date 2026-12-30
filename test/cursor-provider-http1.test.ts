@@ -70,9 +70,9 @@ describe("Cursor provider HTTP/1.1 transport", () => {
 	});
 
 	it("does not configure the local transport for cloud agents", async () => {
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
+		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
+		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
 		const cloudAgentId = "bc-00000000-0000-0000-0000-000000000001";
 		mockSuccessfulAgent(cloudAgentId);
 

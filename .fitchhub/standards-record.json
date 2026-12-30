@@ -1,0 +1,55 @@
+{
+	"$schema": "https://fitchhub.com/standards/waivers.schema.json",
+	"standards": [
+		{
+			"slug": "agent-baseline",
+			"version": "v1.8",
+			"url": "https://fitchhub.com/standards/agent-baseline/v1.8.md"
+		},
+		{
+			"slug": "oxlint-oxfmt",
+			"version": "v6.4",
+			"url": "https://fitchhub.com/standards/oxlint-oxfmt/v6.4.md"
+		},
+		{
+			"slug": "c23",
+			"version": "v1.4",
+			"url": "https://fitchhub.com/standards/c23/v1.4.md"
+		}
+	],
+	"waivers": [
+		{
+			"id": "ts-skip-lib-check",
+			"rule": "oxlint-oxfmt/4.2:skip-lib-check",
+			"scope": "tsconfig.json",
+			"approvedBy": "standards-audit-primitives-update",
+			"approvedAt": "2026-12-30",
+			"expiresOn": "2027-06-30",
+			"reason": "Upstream declarations fail to compile: @cursor/sdk stubs.d.ts reports TS2420 under exactOptionalPropertyTypes (still present in 1.7.0), and @modelcontextprotocol/client reports TS2344 errors from its dual-Zod types.",
+			"compensatingCheck": "npm run typecheck:declarations checks all owned .d.mts files with skipLibCheck: false",
+			"removalCommand": "node tools/probe-ts-waiver.mjs ts-skip-lib-check"
+		},
+		{
+			"id": "sdk-exact-optional-properties",
+			"rule": "oxlint-oxfmt/4.2:exact-optional-property-types",
+			"scope": "tsconfig.sdk-declarations.json",
+			"approvedBy": "standards-audit-primitives-update",
+			"approvedAt": "2026-12-30",
+			"expiresOn": "2027-06-30",
+			"reason": "@cursor/sdk stubs.d.ts declares UnimplementedRun.result: undefined against Run.result?: string (TS2420, reproduced on 1.5.6 and 1.7.0) when imported by shared/cursor-model-selection-identities.d.mts.",
+			"compensatingCheck": "npm run typecheck keeps skipLibCheck: false on shared/cursor-model-selection-identities.d.mts and exactOptionalPropertyTypes: true on all other owned .d.mts files and all implementation/test projects",
+			"removalCommand": "node tools/probe-ts-waiver.mjs sdk-exact-optional-properties"
+		},
+		{
+			"id": "first-party-reusable-workflows-main",
+			"rule": "agent-baseline/8:secret-bearing-reusable-workflow-sha-pin",
+			"scope": ".github/workflows",
+			"approvedBy": "standards-audit-primitives-update",
+			"approvedAt": "2026-12-30",
+			"expiresOn": "2027-06-30",
+			"reason": "First-party fitchmultz/.github reusable release/version workflows track @main fleet-wide per pi-ecosystem/AGENTS.md and release-coverage.mjs automationRef parity.",
+			"compensatingCheck": "npm run check:actions and test/package-metadata.test.ts enforce 40-char commit SHA pinning on every third-party GitHub Action and resolved automation-ref pinning on all automation checkouts."
+		}
+	],
+	"sizeOverrides": []
+}

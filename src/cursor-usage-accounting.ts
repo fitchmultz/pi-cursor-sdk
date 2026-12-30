@@ -80,13 +80,13 @@ export function readCursorSdkTurnUsage(value: unknown): CursorSdkTurnUsage | und
 
 export function readCursorSdkTurnUsageFromUpdate(update: unknown): CursorSdkTurnUsage | undefined {
 	const record = asRecord(update);
-	return record?.type === "turn-ended" ? readCursorSdkTurnUsage(record.usage) : undefined;
+	return record?.["type"] === "turn-ended" ? readCursorSdkTurnUsage(record["usage"]) : undefined;
 }
 
 /** One model request's usage; the SDK counts it like turn-ended usage (full prompt, cache partitioned). */
 export function readCursorSdkModelCallUsageFromUpdate(update: unknown): CursorSdkTurnUsage | undefined {
 	const record = asRecord(update);
-	return record?.type === "model-call-completed" ? readCursorSdkTurnUsage(record.usage) : undefined;
+	return record?.["type"] === "model-call-completed" ? readCursorSdkTurnUsage(record["usage"]) : undefined;
 }
 
 function stringifyUsageValue(value: unknown): string {

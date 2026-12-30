@@ -4,15 +4,15 @@ import { createHostBashFixture } from "./helpers/bash-fixture.js";
 
 /** Run `body` with HOME pointed at `home`, so `~` in a shellPath is testable. */
 function withHome<T>(home: string, body: () => T): T {
-	const previous = process.env.HOME;
-	process.env.HOME = home;
+	const previous = process.env["HOME"];
+	process.env["HOME"] = home;
 	try {
 		return body();
 	} finally {
 		if (previous === undefined) {
-			delete process.env.HOME;
+			delete process.env["HOME"];
 		} else {
-			process.env.HOME = previous;
+			process.env["HOME"] = previous;
 		}
 	}
 }
@@ -24,9 +24,9 @@ describe("Cursor shell follows Pi", () => {
 		expect(cursorShellEnvValue("/bin/sh")).toBeUndefined();
 		const env: NodeJS.ProcessEnv = { SHELL: "/bin/zsh" };
 		applyPiShellToCursorProcess(undefined, env);
-		expect(env.SHELL).toBe("/bin/bash");
+		expect(env["SHELL"]).toBe("/bin/bash");
 		applyPiShellToCursorProcess("/bin/zsh", env);
-		expect(env.SHELL).toBe("/bin/bash");
+		expect(env["SHELL"]).toBe("/bin/bash");
 	});
 
 	it("replaces SHELL from Pi's bash path while Pi's settings are readable", () => {
@@ -38,7 +38,7 @@ describe("Cursor shell follows Pi", () => {
 		try {
 			const env: NodeJS.ProcessEnv = { SHELL: "/bin/zsh" };
 			applyPiShellToCursorProcess(bash.shellPath, env);
-			expect(env.SHELL).toBe(bash.shellPath);
+			expect(env["SHELL"]).toBe(bash.shellPath);
 		} finally {
 			bash.dispose();
 		}
@@ -53,7 +53,7 @@ describe("Cursor shell follows Pi", () => {
 			withHome(bash.home, () => {
 				const env: NodeJS.ProcessEnv = { SHELL: "/bin/zsh" };
 				applyPiShellToCursorProcess(bash.tildePath, env);
-				expect(env.SHELL).toBe(bash.shellPath);
+				expect(env["SHELL"]).toBe(bash.shellPath);
 			});
 		} finally {
 			bash.dispose();
@@ -68,7 +68,7 @@ describe("Cursor shell follows Pi", () => {
 				applyPiShellToCursorProcess("~", env);
 				// A directory is not an executable, so the override correctly
 				// declines instead of writing an unusable SHELL.
-				expect(env.SHELL).toBe("/bin/zsh");
+				expect(env["SHELL"]).toBe("/bin/zsh");
 			});
 		} finally {
 			bash.dispose();

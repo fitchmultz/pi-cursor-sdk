@@ -35,15 +35,15 @@ export async function latestPublishedRelease(repository, token) {
 	const body = await response.json();
 	assert.ok(
 		isRecord(body) &&
-			typeof body.draft === "boolean" &&
-			typeof body.prerelease === "boolean" &&
-			typeof body.tag_name === "string",
+			typeof body["draft"] === "boolean" &&
+			typeof body["prerelease"] === "boolean" &&
+			typeof body["tag_name"] === "string",
 		`Unexpected GitHub release payload from ${path}`,
 	);
 	return {
 		...body,
-		draft: body.draft,
-		prerelease: body.prerelease,
-		tag_name: body.tag_name,
+		draft: body["draft"],
+		prerelease: body["prerelease"],
+		tag_name: body["tag_name"],
 	};
 }

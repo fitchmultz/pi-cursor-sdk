@@ -1,6 +1,6 @@
 import type { SpawnSyncReturns } from "node:child_process";
 
-export type SelectedArtifactCompiler = { compiler: string; isClang: boolean };
+export type SelectedArtifactCompiler = { compiler: string; isClang: boolean; supportsFunctionSanitizer: boolean };
 
 export function selectArtifactCompiler(): SelectedArtifactCompiler | undefined;
 

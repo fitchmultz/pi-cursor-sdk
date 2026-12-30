@@ -18,15 +18,15 @@ describe("resolveCursorSettingSources", () => {
 
 describe("getEffectiveCursorSettingSources", () => {
 	it("reads from process env by default", () => {
-		const previous = process.env.PI_CURSOR_SETTING_SOURCES;
+		const previous = process.env["PI_CURSOR_SETTING_SOURCES"];
 		try {
-			process.env.PI_CURSOR_SETTING_SOURCES = "plugins";
+			process.env["PI_CURSOR_SETTING_SOURCES"] = "plugins";
 			expect(getEffectiveCursorSettingSources()).toEqual(["plugins"]);
 		} finally {
 			if (previous === undefined) {
-				delete process.env.PI_CURSOR_SETTING_SOURCES;
+				delete process.env["PI_CURSOR_SETTING_SOURCES"];
 			} else {
-				process.env.PI_CURSOR_SETTING_SOURCES = previous;
+				process.env["PI_CURSOR_SETTING_SOURCES"] = previous;
 			}
 		}
 	});

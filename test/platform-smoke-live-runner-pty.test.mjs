@@ -41,13 +41,13 @@ function parseLiveStatus(raw) {
 	const parsed = JSON.parse(raw);
 	if (
 		!isRecord(parsed) ||
-		typeof parsed.ok !== "boolean" ||
-		typeof parsed.observation !== "string" ||
-		!isRecord(parsed.ptyExit)
+		typeof parsed["ok"] !== "boolean" ||
+		typeof parsed["observation"] !== "string" ||
+		!isRecord(parsed["ptyExit"])
 	) {
 		throw new Error(`Invalid live-status.json: ${raw}`);
 	}
-	return { ok: parsed.ok, observation: parsed.observation, ptyExit: parsed.ptyExit };
+	return { ok: parsed["ok"], observation: parsed["observation"], ptyExit: parsed["ptyExit"] };
 }
 
 before(() => {
@@ -142,7 +142,7 @@ function runLiveSuite(mode) {
 				.flatMap((line) => {
 					/** @type {unknown} */
 					const parsed = JSON.parse(line);
-					const type = isRecord(parsed) && typeof parsed.type === "string" ? parsed.type : undefined;
+					const type = isRecord(parsed) && typeof parsed["type"] === "string" ? parsed["type"] : undefined;
 					return type !== undefined &&
 						["quit_command_sent", "eof_sent", "interrupt_exit_sent", "kill_sent", "exit"].includes(type)
 						? [type]
@@ -195,8 +195,8 @@ registeredTests.push(
 			assert.equal(run.status, 0, run.stderr);
 			assert.equal(run.liveStatus.ok, true);
 			assert.equal(run.liveStatus.observation, "evidence-observed");
-			assert.equal(run.liveStatus.ptyExit.kind, "exited");
-			assert.equal(run.liveStatus.ptyExit.exitCode, 0);
+			assert.equal(run.liveStatus.ptyExit["kind"], "exited");
+			assert.equal(run.liveStatus.ptyExit["exitCode"], 0);
 			assert.deepEqual(run.exitSteps, ["quit_command_sent", "exit"]);
 			assert.match(run.read("session.jsonl"), /HTTP1_LIVE_OK/);
 		},

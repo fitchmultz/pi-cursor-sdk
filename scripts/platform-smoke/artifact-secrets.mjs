@@ -106,7 +106,7 @@ function asText(value) {
 /** Redact known secret material before writing logs/artifacts. */
 /** @param {unknown} text */
 export function redactSecrets(text) {
-	const cursorKey = process.env.CURSOR_API_KEY;
+	const cursorKey = process.env["CURSOR_API_KEY"];
 	let redacted = redactAuthAssignments(asText(text));
 	redacted = scrubSensitiveText(redacted, cursorKey);
 	if (cursorKey !== undefined && cursorKey.length > 10) {
@@ -326,7 +326,7 @@ export function scanForSecrets(value) {
 	const plainText = buffer ? "" : asText(value);
 	/** @type {Set<string>} */
 	const violations = new Set();
-	const cursorKey = process.env.CURSOR_API_KEY ?? "";
+	const cursorKey = process.env["CURSOR_API_KEY"] ?? "";
 	if (cursorKey.length > 10 && containsKey(buffer, plainText, cursorKey)) {
 		violations.add("CURSOR_API_KEY literal found");
 	}

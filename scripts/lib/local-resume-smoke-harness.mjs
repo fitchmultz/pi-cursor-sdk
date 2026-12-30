@@ -102,7 +102,7 @@ function sleep(ms) {
  * @returns {string}
  */
 export function scrubSmokeText(value) {
-	return scrubSensitiveText(String(value), process.env.CURSOR_API_KEY);
+	return scrubSensitiveText(String(value), process.env["CURSOR_API_KEY"]);
 }
 
 class SmokeFailure extends Error {
@@ -208,11 +208,11 @@ export function buildLocalResumeSmokeEnv(
 	for (const name of CLOUD_RUNTIME_ENV_NAMES) {
 		delete env[name];
 	}
-	delete env.PI_CURSOR_LOCAL_RESUME;
+	delete env["PI_CURSOR_LOCAL_RESUME"];
 	if (resumeMode === "on") {
-		env.PI_CURSOR_LOCAL_RESUME = "1";
+		env["PI_CURSOR_LOCAL_RESUME"] = "1";
 	} else if (resumeMode === "off") {
-		env.PI_CURSOR_LOCAL_RESUME = "0";
+		env["PI_CURSOR_LOCAL_RESUME"] = "0";
 	} else if (resumeMode !== "unset") {
 		fail(`unknown localResumeEnv mode: ${String(localResumeEnv)}`);
 	}
@@ -237,12 +237,12 @@ export function startRpc({
 	localResumeEnv = "on",
 	baseEnv = process.env,
 }) {
-	const configuredModel = process.env.CURSOR_LOCAL_RESUME_SMOKE_MODEL;
+	const configuredModel = process.env["CURSOR_LOCAL_RESUME_SMOKE_MODEL"];
 	const model = configuredModel !== undefined && configuredModel.length > 0 ? configuredModel : "cursor/grok-4.6:slow";
 	const workspaceDir = join(artifactDir, "workspace");
 	mkdirSync(workspaceDir, { recursive: true });
 	const pi = findPiCommand();
-	const configuredExt = process.env.CURSOR_LOCAL_RESUME_SMOKE_EXTENSION_PATH;
+	const configuredExt = process.env["CURSOR_LOCAL_RESUME_SMOKE_EXTENSION_PATH"];
 	const extensionPath = resolve(configuredExt !== undefined && configuredExt.length > 0 ? configuredExt : root);
 	if (!existsSync(extensionPath)) {
 		fail(`local resume extension path does not exist: ${extensionPath}`);
@@ -436,14 +436,14 @@ async function readLastAssistantText(rpc) {
 			);
 		}
 		const data = isRecord(lastResponse.data) ? lastResponse.data : undefined;
-		const text = typeof data?.text === "string" ? data.text : "";
+		const text = typeof data?.["text"] === "string" ? data["text"] : "";
 		if (text.trim().length > 0) {
 			return text;
 		}
 		await sleep(250);
 	}
 	const data = isRecord(lastResponse?.data) ? lastResponse.data : undefined;
-	return typeof data?.text === "string" ? data.text : "";
+	return typeof data?.["text"] === "string" ? data["text"] : "";
 }
 
 /**
@@ -488,10 +488,10 @@ export async function getEntries(rpc) {
  * @returns {Record<string, unknown>[]}
  */
 function entryList(entries) {
-	if (!Array.isArray(entries.entries)) {
+	if (!Array.isArray(entries["entries"])) {
 		return [];
 	}
-	return entries.entries.filter(isRecord);
+	return entries["entries"].filter(isRecord);
 }
 
 /**
@@ -500,7 +500,7 @@ function entryList(entries) {
  */
 export function resumeEntries(entries) {
 	return entryList(entries).filter(
-		(entry) => entry.type === "custom" && entry.customType === "cursor-sdk-agent-resume",
+		(entry) => entry["type"] === "custom" && entry["customType"] === "cursor-sdk-agent-resume",
 	);
 }
 
@@ -509,7 +509,7 @@ export function resumeEntries(entries) {
  * @returns {unknown}
  */
 export function latestResumeEntry(entries) {
-	return resumeEntries(entries).at(-1)?.data;
+	return resumeEntries(entries).at(-1)?.["data"];
 }
 
 /**
@@ -518,7 +518,7 @@ export function latestResumeEntry(entries) {
  */
 function cleanupEntries(entries) {
 	return entryList(entries).filter(
-		(entry) => entry.type === "custom" && entry.customType === "cursor-sdk-agent-cleanup",
+		(entry) => entry["type"] === "custom" && entry["customType"] === "cursor-sdk-agent-cleanup",
 	);
 }
 
@@ -554,7 +554,7 @@ export function resumeEntryCount(entries) {
  * @returns {number}
  */
 export function compactionEntryCount(entries) {
-	return entryList(entries).filter((entry) => entry.type === "compaction").length;
+	return entryList(entries).filter((entry) => entry["type"] === "compaction").length;
 }
 
 /**
@@ -562,8 +562,8 @@ export function compactionEntryCount(entries) {
  * @returns {string}
  */
 function entryText(entry) {
-	const message = isRecord(entry.message) ? entry.message : undefined;
-	const content = message?.content;
+	const message = isRecord(entry["message"]) ? entry["message"] : undefined;
+	const content = message?.["content"];
 	if (typeof content === "string") {
 		return content;
 	}
@@ -573,7 +573,7 @@ function entryText(entry) {
 				if (typeof part === "string") {
 					return part;
 				}
-				return isRecord(part) && typeof part.text === "string" ? part.text : "";
+				return isRecord(part) && typeof part["text"] === "string" ? part["text"] : "";
 			})
 			.join("\n");
 	}
@@ -588,9 +588,9 @@ function entryText(entry) {
 export function userEntryContaining(entries, text) {
 	return entryList(entries).find(
 		(entry) =>
-			entry.type === "message" &&
-			isRecord(entry.message) &&
-			entry.message.role === "user" &&
+			entry["type"] === "message" &&
+			isRecord(entry["message"]) &&
+			entry["message"]["role"] === "user" &&
 			entryText(entry).includes(text),
 	);
 }
@@ -603,9 +603,9 @@ export function userEntryContaining(entries, text) {
 export function assistantEntryContaining(entries, text) {
 	return entryList(entries).find(
 		(entry) =>
-			entry.type === "message" &&
-			isRecord(entry.message) &&
-			entry.message.role === "assistant" &&
+			entry["type"] === "message" &&
+			isRecord(entry["message"]) &&
+			entry["message"]["role"] === "assistant" &&
 			entryText(entry).includes(text),
 	);
 }
@@ -692,20 +692,20 @@ export async function promptAbortAndRead({ rpc, artifactDir, message, markerPath
  * @returns {void}
  */
 export function assertTurnMetadata(label, turn, expected) {
-	const meta = isRecord(turn.metadata.providerMeta) ? turn.metadata.providerMeta : {};
-	if (meta.runtime === "cloud") {
+	const meta = isRecord(turn.metadata["providerMeta"]) ? turn.metadata["providerMeta"] : {};
+	if (meta["runtime"] === "cloud") {
 		fail(`${label} unexpectedly recorded cloud runtime`, turn.metadataPath);
 	}
-	if (meta.localResume !== true) {
+	if (meta["localResume"] !== true) {
 		fail(`${label} did not record localResume=true`, turn.metadataPath);
 	}
-	if (meta.resumedAgent !== expected.resumedAgent) {
+	if (meta["resumedAgent"] !== expected.resumedAgent) {
 		fail(
 			`${label} resumedAgent mismatch`,
 			JSON.stringify(
 				{
 					expected: expected.resumedAgent,
-					actual: meta.resumedAgent,
+					actual: meta["resumedAgent"],
 					metadataPath: turn.metadataPath,
 				},
 				null,
@@ -713,8 +713,8 @@ export function assertTurnMetadata(label, turn, expected) {
 			),
 		);
 	}
-	const run = isRecord(turn.metadata.run) ? turn.metadata.run : undefined;
-	const agentId = typeof run?.agentId === "string" ? run.agentId : "";
+	const run = isRecord(turn.metadata["run"]) ? turn.metadata["run"] : undefined;
+	const agentId = typeof run?.["agentId"] === "string" ? run["agentId"] : "";
 	if (!agentId.startsWith("agent-")) {
 		fail(`${label} did not record local agent id`, turn.metadataPath);
 	}
@@ -728,11 +728,11 @@ export function assertTurnMetadata(label, turn, expected) {
  */
 export function assertNotResumedFrom(label, turn, agentId) {
 	assertTurnMetadata(label, turn, { resumedAgent: false });
-	const run = isRecord(turn.metadata.run) ? turn.metadata.run : undefined;
-	if (run?.agentId === agentId) {
+	const run = isRecord(turn.metadata["run"]) ? turn.metadata["run"] : undefined;
+	if (run?.["agentId"] === agentId) {
 		fail(
 			`${label} reused original local SDK agent`,
-			JSON.stringify({ original: agentId, actual: run.agentId }, null, 2),
+			JSON.stringify({ original: agentId, actual: run["agentId"] }, null, 2),
 		);
 	}
 }
@@ -747,7 +747,7 @@ export function assertNotResumedFrom(label, turn, agentId) {
  * }}
  */
 export function createRunContext(prefix) {
-	const configuredRoot = process.env.CURSOR_LOCAL_RESUME_SMOKE_ARTIFACT_DIR;
+	const configuredRoot = process.env["CURSOR_LOCAL_RESUME_SMOKE_ARTIFACT_DIR"];
 	const artifactRoot =
 		configuredRoot !== undefined && configuredRoot.length > 0
 			? resolve(configuredRoot)
@@ -765,7 +765,7 @@ export function createRunContext(prefix) {
  * @returns {number}
  */
 export function parseTimeout() {
-	const configured = process.env.CURSOR_LOCAL_RESUME_SMOKE_TIMEOUT_MS;
+	const configured = process.env["CURSOR_LOCAL_RESUME_SMOKE_TIMEOUT_MS"];
 	const timeoutMs = Number(configured !== undefined && configured.length > 0 ? configured : 300_000);
 	if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
 		fail("CURSOR_LOCAL_RESUME_SMOKE_TIMEOUT_MS must be a positive number");
@@ -778,7 +778,7 @@ export function parseTimeout() {
  * @returns {void}
  */
 export function cleanupArtifactRoot(artifactRoot) {
-	if (process.env.CURSOR_LOCAL_RESUME_SMOKE_KEEP_ARTIFACTS === "1") {
+	if (process.env["CURSOR_LOCAL_RESUME_SMOKE_KEEP_ARTIFACTS"] === "1") {
 		return;
 	}
 	try {

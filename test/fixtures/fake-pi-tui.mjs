@@ -4,12 +4,12 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const mode = process.env.FAKE_PI_MODE;
+const mode = process.env["FAKE_PI_MODE"];
 const args = process.argv.slice(2);
 const sessionDir = args[args.indexOf("--session-dir") + 1] ?? "";
 const sessionId = args[args.indexOf("--session-id") + 1] ?? "";
-if (process.env.FAKE_PI_PIDFILE !== undefined && process.env.FAKE_PI_PIDFILE !== "") {
-	writeFileSync(process.env.FAKE_PI_PIDFILE, `${process.pid}\n`);
+if (process.env["FAKE_PI_PIDFILE"] !== undefined && process.env["FAKE_PI_PIDFILE"] !== "") {
+	writeFileSync(process.env["FAKE_PI_PIDFILE"], `${process.pid}\n`);
 }
 
 // "evidence-ignore-exit" is a pi that prints its answer but survives /quit, EOF, Ctrl+C and SIGHUP.

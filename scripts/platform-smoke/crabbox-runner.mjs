@@ -47,7 +47,7 @@ export function ensureUbuntuContainerImage(config = {}) {
 		);
 	}
 	const childEnv = { ...process.env };
-	delete childEnv.CURSOR_API_KEY;
+	delete childEnv["CURSOR_API_KEY"];
 	execFileSync("docker", ["build", "--quiet", "--tag", image, "-"], {
 		env: childEnv,
 		input: `FROM ${nodeImage} AS node\nFROM ${baseImage}\nUSER root\nCOPY --from=node /usr/local/bin/node /usr/local/bin/node\n`,
@@ -63,7 +63,7 @@ function buildCrabboxEnv(opts = {}) {
 	const childEnv = { ...process.env, CRABBOX_SYNC_GIT_SEED: "false", ...opts.env };
 	const allowed = new Set(opts.allowEnv ?? []);
 	if (!allowed.has("CURSOR_API_KEY")) {
-		delete childEnv.CURSOR_API_KEY;
+		delete childEnv["CURSOR_API_KEY"];
 	}
 	return childEnv;
 }

@@ -660,7 +660,7 @@ function patchBunConsoleSink(sink, methods) {
 // Bun bypasses process writes. Attach to the active v1 sinks, even when an
 // older copy created them: every v1 owner calls sink.restore() on last release.
 function installBunConsole() {
-	if (typeof process.versions.bun !== "string" || !state.sinks) {
+	if (typeof process.versions["bun"] !== "string" || !state.sinks) {
 		return;
 	}
 	const [stdout, stderr] = state.sinks;

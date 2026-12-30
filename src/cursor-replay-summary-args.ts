@@ -3,6 +3,8 @@
  * and transcript replay builders.
  */
 
+import { asRecord } from "./cursor-record-utils.js";
+
 export interface CursorReplayActivitySummaryOverride {
 	activitySummary?: string;
 }
@@ -89,10 +91,7 @@ export type CursorReplaySummaryArgs =
 	| CursorReplayNeutralActivitySummaryArgs;
 
 function readSummaryField(args: CursorReplaySummaryArgs | undefined, key: string): unknown {
-	if (!args) {
-		return undefined;
-	}
-	return Reflect.get(args, key);
+	return asRecord(args)?.[key];
 }
 
 export function readCursorReplaySummaryString(

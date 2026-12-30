@@ -35,7 +35,7 @@ const PROJECT_CLAUDE_FILE = { path: PROJECT_CLAUDE_PATH, content: "Project claud
 beforeEach(() => {
 	delete process.env[CURSOR_PRESERVE_PI_AGENTS_MD_ENV];
 	delete process.env[CURSOR_SETTING_SOURCES_ENV];
-	delete process.env.PI_CURSOR_RUNTIME;
+	delete process.env["PI_CURSOR_RUNTIME"];
 });
 
 describe("installed Pi context deduplication", () => {
@@ -208,7 +208,7 @@ describe("registerCursorAgentsContextDedup", () => {
 	const cursorModelOverrides = { model: makeModel("composer-2.5"), cwd: "/repo" };
 
 	it("preserves project instructions through registration in cloud runtime", async () => {
-		process.env.PI_CURSOR_RUNTIME = "cloud";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
 		process.env[CURSOR_SETTING_SOURCES_ENV] = "all";
 		const pi = createEventHarness();
 		registerCursorAgentsContextDedup(pi);
@@ -228,7 +228,7 @@ describe("registerCursorAgentsContextDedup", () => {
 	});
 
 	it("ignores invalid Cursor runtime overrides for non-Cursor models", async () => {
-		process.env.PI_CURSOR_RUNTIME = "remote";
+		process.env["PI_CURSOR_RUNTIME"] = "remote";
 		const pi = createEventHarness();
 		registerCursorAgentsContextDedup(pi);
 		const prompt = buildPiSystemPromptWithContextFiles([PROJECT_FILE]);

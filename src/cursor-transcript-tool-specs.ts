@@ -249,7 +249,7 @@ function buildEditPiToolDisplay(context: ToolDisplayContext): CursorPiToolDispla
 	const normalizedDiff = formatDiffString(rawDiff, options);
 	const nativeEditArgs = buildNativeEditDisplayArgs(rawName, args, options);
 	const baseActivityArgs = buildCursorEditActivityDisplayArgs(args, options);
-	const displayPath = typeof baseActivityArgs.path === "string" ? baseActivityArgs.path : undefined;
+	const displayPath = typeof baseActivityArgs["path"] === "string" ? baseActivityArgs["path"] : undefined;
 	const activityTitle = getCursorToolActivityTitle("edit");
 	const activityArgs = buildCursorActivityDisplayArgs(baseActivityArgs, activityTitle, displayPath);
 	const contentText = formatEdit(activityArgs, result, options);
@@ -299,7 +299,7 @@ function buildWritePiToolDisplay(context: ToolDisplayContext): CursorPiToolDispl
 	const value = asRecord(result.value);
 	const content = getCursorWriteArgContent(args);
 	const displayArgs = buildWriteDisplayArgs(args, options);
-	const displayPath = typeof args.path === "string" ? formatDisplayPath(args.path, options.cwd) : undefined;
+	const displayPath = typeof args["path"] === "string" ? formatDisplayPath(args["path"], options.cwd) : undefined;
 	const contentText = formatWrite(args, result, options).trimEnd();
 	const details: CursorReplayToolDetails = {
 		variant: "nativeWrite",

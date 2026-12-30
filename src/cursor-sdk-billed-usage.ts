@@ -19,11 +19,11 @@ export function readCursorUsageTokens(value: unknown): TokenUsage | undefined {
 	if (!record) {
 		return undefined;
 	}
-	const inputTokens = readNonNegativeSafeInt(record.inputTokens);
-	const outputTokens = readNonNegativeSafeInt(record.outputTokens);
-	const cacheReadTokens = readNonNegativeSafeInt(record.cacheReadTokens);
-	const cacheWriteTokens = readNonNegativeSafeInt(record.cacheWriteTokens);
-	const totalTokens = readNonNegativeSafeInt(record.totalTokens);
+	const inputTokens = readNonNegativeSafeInt(record["inputTokens"]);
+	const outputTokens = readNonNegativeSafeInt(record["outputTokens"]);
+	const cacheReadTokens = readNonNegativeSafeInt(record["cacheReadTokens"]);
+	const cacheWriteTokens = readNonNegativeSafeInt(record["cacheWriteTokens"]);
+	const totalTokens = readNonNegativeSafeInt(record["totalTokens"]);
 	if (
 		inputTokens === undefined ||
 		outputTokens === undefined ||
@@ -33,10 +33,10 @@ export function readCursorUsageTokens(value: unknown): TokenUsage | undefined {
 	) {
 		return undefined;
 	}
-	if (record.reasoningTokens === undefined) {
+	if (record["reasoningTokens"] === undefined) {
 		return { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, totalTokens };
 	}
-	const reasoningTokens = readNonNegativeSafeInt(record.reasoningTokens);
+	const reasoningTokens = readNonNegativeSafeInt(record["reasoningTokens"]);
 	if (reasoningTokens === undefined || reasoningTokens > outputTokens) {
 		return undefined;
 	}
@@ -47,8 +47,8 @@ function readCost(value: unknown): UsageCost | undefined {
 	if (!record) {
 		return undefined;
 	}
-	const rawCostCents = readNonNegativeFinite(record.rawCostCents);
-	const chargedCents = readNonNegativeFinite(record.chargedCents);
+	const rawCostCents = readNonNegativeFinite(record["rawCostCents"]);
+	const chargedCents = readNonNegativeFinite(record["chargedCents"]);
 	if (rawCostCents === undefined || chargedCents === undefined) {
 		return undefined;
 	}
@@ -66,33 +66,33 @@ function billedTokens(value: unknown): TokenUsage | undefined {
 }
 function parseBilledRunRow(item: unknown, seenIds: Set<string>): AgentUsage["runs"][number] | undefined {
 	const row = asRecord(item);
-	const tokens = billedTokens(row?.usage);
-	if (!row || typeof row.runId !== "string" || row.runId.length === 0 || row.runId.length > 256 || !tokens) {
+	const tokens = billedTokens(row?.["usage"]);
+	if (!row || typeof row["runId"] !== "string" || row["runId"].length === 0 || row["runId"].length > 256 || !tokens) {
 		return undefined;
 	}
-	if (seenIds.has(row.runId)) {
+	if (seenIds.has(row["runId"])) {
 		return undefined;
 	}
-	const rowCost = row.cost === undefined ? undefined : readCost(row.cost);
-	if (row.cost !== undefined && !rowCost) {
+	const rowCost = row["cost"] === undefined ? undefined : readCost(row["cost"]);
+	if (row["cost"] !== undefined && !rowCost) {
 		return undefined;
 	}
-	seenIds.add(row.runId);
-	return { runId: row.runId, usage: tokens, ...(rowCost ? { cost: rowCost } : {}) };
+	seenIds.add(row["runId"]);
+	return { runId: row["runId"], usage: tokens, ...(rowCost ? { cost: rowCost } : {}) };
 }
 export function readCursorBilledSnapshot(value: unknown): AgentUsage | undefined {
 	const record = asRecord(value);
-	const usage = billedTokens(record?.usage);
-	if (!record || !usage || !Array.isArray(record.runs)) {
+	const usage = billedTokens(record?.["usage"]);
+	if (!record || !usage || !Array.isArray(record["runs"])) {
 		return undefined;
 	}
-	const cost = record.cost === undefined ? undefined : readCost(record.cost);
-	if (record.cost !== undefined && !cost) {
+	const cost = record["cost"] === undefined ? undefined : readCost(record["cost"]);
+	if (record["cost"] !== undefined && !cost) {
 		return undefined;
 	}
 	const runs: AgentUsage["runs"] = [];
 	const ids = new Set<string>();
-	for (const item of record.runs) {
+	for (const item of record["runs"]) {
 		const parsed = parseBilledRunRow(item, ids);
 		if (!parsed) {
 			return undefined;

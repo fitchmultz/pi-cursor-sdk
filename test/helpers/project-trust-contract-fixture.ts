@@ -13,11 +13,11 @@ import { required } from "./required.js";
 const packageRoot = process.cwd();
 const piPackageRoot = resolve("node_modules/@earendil-works/pi-coding-agent");
 const piPackage = requireRecord(JSON.parse(readFileSync(join(piPackageRoot, "package.json"), "utf8")));
-const piBin = requireRecord(piPackage.bin);
-if (typeof piBin.pi !== "string") {
+const piBin = requireRecord(piPackage["bin"]);
+if (typeof piBin["pi"] !== "string") {
 	throw new Error("Installed Pi package.json is missing bin.pi");
 }
-export const piCli = join(piPackageRoot, piBin.pi);
+export const piCli = join(piPackageRoot, piBin["pi"]);
 const trustManagerUrl = pathToFileURL(join(piPackageRoot, "dist/core/trust-manager.js")).href;
 const rpcFramingText = "RPC framing: x\u2028y\u2029z \uD83D\uDC08";
 const OS_ENV_KEYS = new Set(["PATH", "TMPDIR", "TMP", "TEMP"]);
@@ -84,12 +84,12 @@ console.log(JSON.stringify({
 		),
 	);
 	if (
-		typeof snapshot.requiresTrust !== "boolean" ||
-		(snapshot.decision !== null && typeof snapshot.decision !== "boolean")
+		typeof snapshot["requiresTrust"] !== "boolean" ||
+		(snapshot["decision"] !== null && typeof snapshot["decision"] !== "boolean")
 	) {
 		throw new Error("Native trust probe returned invalid snapshot");
 	}
-	return { requiresTrust: snapshot.requiresTrust, decision: snapshot.decision };
+	return { requiresTrust: snapshot["requiresTrust"], decision: snapshot["decision"] };
 }
 
 function createTrustIsolatedFixtureRoot(): string {
@@ -132,7 +132,7 @@ function preparePackedProbeExtension(fixtureRoot: string): { packedPackageRoot: 
 	const extractDir = join(fixtureRoot, "extract");
 	mkdirSync(packDir);
 	mkdirSync(extractDir);
-	const npmCli = process.env.npm_execpath;
+	const npmCli = process.env["npm_execpath"];
 	// The probe loads packaged src through Pi's TypeScript loader, not dist.
 	const packArgs = ["pack", "--ignore-scripts", "--silent", "--pack-destination", packDir];
 	const pack =
@@ -177,15 +177,22 @@ function preparePackedProbeExtension(fixtureRoot: string): { packedPackageRoot: 
 		`
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { ExtensionAPI, ExtensionContext, ProjectTrustEvent } from "@earendil-works/pi-coding-agent";
 import cursorExtension from "./index.js";
 import { resolveCursorProviderTurnConfig } from "./cursor-provider-turn-prepare.js";
-const mark = (event: unknown) => appendFileSync(process.env.PI_CURSOR_CONTRACT_MARKER!, JSON.stringify(event) + "\\n");
-export default async function (pi: any) {
-	pi.on("project_trust", (event: any) => {
+const mark = (event: unknown) => {
+	const markerPath = process.env.PI_CURSOR_CONTRACT_MARKER;
+	if (markerPath === undefined || markerPath.length === 0) {
+		throw new Error("PI_CURSOR_CONTRACT_MARKER is required");
+	}
+	appendFileSync(markerPath, JSON.stringify(event) + "\\n");
+};
+export default async function (pi: ExtensionAPI) {
+	pi.on("project_trust", (event: ProjectTrustEvent) => {
 		mark({ event: "project_trust", cwd: event.cwd });
 		return { trusted: "undecided" };
 	});
-	pi.on("session_start", (_event: unknown, ctx: any) => {
+	pi.on("session_start", (_event: unknown, ctx: ExtensionContext) => {
 		if (process.env.PI_CURSOR_CONTRACT_ADD_TRUST_RESOURCE_AT_SESSION_START === "1") {
 			mkdirSync(join(ctx.cwd, ".pi"), { recursive: true });
 			writeFileSync(join(ctx.cwd, ".pi", "settings.json"), "{}\\n");
@@ -213,8 +220,8 @@ export default async function (pi: any) {
 	);
 	const packageJsonPath = join(packedPackageRoot, "package.json");
 	const packageJson = requireRecord(JSON.parse(readFileSync(packageJsonPath, "utf8")));
-	const existingPi = packageJson.pi === undefined ? {} : requireRecord(packageJson.pi);
-	packageJson.pi = { ...existingPi, extensions: ["./src/project-trust-contract-probe.ts"] };
+	const existingPi = packageJson["pi"] === undefined ? {} : requireRecord(packageJson["pi"]);
+	packageJson["pi"] = { ...existingPi, extensions: ["./src/project-trust-contract-probe.ts"] };
 	writeFileSync(packageJsonPath, `${JSON.stringify(packageJson, null, 2)}\n`);
 	return { packedPackageRoot, probeExtensionPath };
 }

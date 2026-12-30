@@ -148,7 +148,7 @@ function collectConnectErrorEvidence(error: unknown, record: Record<string, unkn
 				evidence.push(field);
 			}
 		}
-		value = currentRecord.cause;
+		value = currentRecord["cause"];
 		currentRecord = asRecord(value);
 	}
 	return evidence.join("\n");
@@ -163,7 +163,7 @@ function collectConnectErrorStacks(error: unknown, record: Record<string, unknow
 		if (stack.length > 0) {
 			stacks.push(stack);
 		}
-		value = currentRecord.cause;
+		value = currentRecord["cause"];
 		currentRecord = asRecord(value);
 	}
 	return stacks.join("\n");
@@ -176,7 +176,7 @@ function isConnectError(error: unknown, record: Record<string, unknown> | undefi
 	}
 	// @cursor/sdk convertConnectError re-wraps backend ConnectErrors (name -> NetworkError,
 	// code -> "unavailable") and leaves the original ConnectError on `.cause` without outer details.
-	return getErrorStringField(asRecord(record?.cause), "name") === "ConnectError";
+	return getErrorStringField(asRecord(record?.["cause"]), "name") === "ConnectError";
 }
 
 function isUnauthenticatedConnectCode(code: unknown): boolean {
@@ -189,8 +189,8 @@ function isUnavailableConnectCode(code: unknown): boolean {
 
 function hasCursorStallCutCause(error: unknown): boolean {
 	const seen = new Set<object>();
-	for (let node = asRecord(error); node && !seen.has(node); node = asRecord(node.cause)) {
-		if (node.cursorStallCut === true) {
+	for (let node = asRecord(error); node && !seen.has(node); node = asRecord(node["cause"])) {
+		if (node["cursorStallCut"] === true) {
 			return true;
 		}
 		seen.add(node);
@@ -242,7 +242,7 @@ function getCursorConnectSource(error: unknown, record: Record<string, unknown> 
 	}
 	let current = record;
 	for (let depth = 0; depth < 3 && current; depth += 1) {
-		const details = Array.isArray(current.details) ? current.details : [];
+		const details = Array.isArray(current["details"]) ? current["details"] : [];
 		const hasCursorBackendDetails = details.some((detail) => {
 			const type = getErrorStringField(asRecord(detail), "type");
 			return typeof type === "string" && type.startsWith("aiserver.");
@@ -250,7 +250,7 @@ function getCursorConnectSource(error: unknown, record: Record<string, unknown> 
 		if (hasCursorBackendDetails) {
 			return "cursor-backend-details";
 		}
-		current = asRecord(current.cause);
+		current = asRecord(current["cause"]);
 	}
 	return "generic-connect";
 }
@@ -270,8 +270,8 @@ function isWrappedAbortConnectError(
 	return (
 		(code === 2 || code === "unknown") &&
 		causeName === "ConnectError" &&
-		(cause?.code === 1 || cause?.code === "canceled") &&
-		asRecord(cause.cause)?.name === "AbortError"
+		(cause?.["code"] === 1 || cause?.["code"] === "canceled") &&
+		asRecord(cause["cause"])?.["name"] === "AbortError"
 	);
 }
 
@@ -304,8 +304,8 @@ export function classifyCursorConnectError(error: unknown): CursorConnectErrorCl
 	}
 	const message = error instanceof Error ? error.message : (getErrorStringField(record, "message") ?? "");
 	const rawMessage = getErrorStringField(record, "rawMessage") ?? message;
-	const code = record?.code;
-	const cause = asRecord(record?.cause);
+	const code = record?.["code"];
+	const cause = asRecord(record?.["cause"]);
 	const causeName = getErrorStringField(cause, "name");
 	const stack = getErrorStack(error, record);
 	if (isAbortConnectError(code, cause, causeName, stack, rawMessage)) {
@@ -454,7 +454,7 @@ function formatErrorDetail(error: unknown, apiKey: string | undefined, depth = 0
 	]
 		.filter(Boolean)
 		.join(" ");
-	const cause = record?.cause === undefined ? "" : formatErrorDetail(record.cause, apiKey, depth + 1);
+	const cause = record?.["cause"] === undefined ? "" : formatErrorDetail(record["cause"], apiKey, depth + 1);
 	return cause.length > 0 ? `${scrubbed}\nCaused by: ${cause}` : scrubbed;
 }
 

@@ -359,9 +359,9 @@ describe("platform smoke artifact transport", () => {
 			await import("../scripts/platform-smoke/artifacts.mjs");
 		const root = mkdtempSync(join(tmpdir(), "platform-binary-secret-"));
 		const out = mkdtempSync(join(tmpdir(), "platform-binary-secret-out-"));
-		const previousKey = process.env.CURSOR_API_KEY;
+		const previousKey = process.env["CURSOR_API_KEY"];
 		const key = "cursor-binary-secret-123456789";
-		process.env.CURSOR_API_KEY = key;
+		process.env["CURSOR_API_KEY"] = key;
 		try {
 			writeFileSync(
 				join(root, "leak.bin"),
@@ -379,9 +379,9 @@ describe("platform smoke artifact transport", () => {
 			expect(existsSync(join(out, "evidence", "leak.bin"))).toBe(false);
 		} finally {
 			if (previousKey === undefined) {
-				delete process.env.CURSOR_API_KEY;
+				delete process.env["CURSOR_API_KEY"];
 			} else {
-				process.env.CURSOR_API_KEY = previousKey;
+				process.env["CURSOR_API_KEY"] = previousKey;
 			}
 			rmSync(root, { recursive: true, force: true });
 			rmSync(out, { recursive: true, force: true });
@@ -392,9 +392,9 @@ describe("platform smoke artifact transport", () => {
 		const { buildPlatformArtifactBundle, scanArtifacts, scanForSecrets } =
 			await import("../scripts/platform-smoke/artifacts.mjs");
 		const root = mkdtempSync(join(tmpdir(), "platform-encoded-binary-secret-"));
-		const previousKey = process.env.CURSOR_API_KEY;
+		const previousKey = process.env["CURSOR_API_KEY"];
 		const key = "cursor-encoded-secret-123456789";
-		process.env.CURSOR_API_KEY = key;
+		process.env["CURSOR_API_KEY"] = key;
 		const encodings = ["utf16le", "utf16be", "utf32le", "utf32be"] as const;
 		try {
 			for (const encoding of encodings) {
@@ -414,9 +414,9 @@ describe("platform smoke artifact transport", () => {
 			expect(bundle.files.map((file) => file.path)).toEqual(["evidence/bundle-redaction-violations.json"]);
 		} finally {
 			if (previousKey === undefined) {
-				delete process.env.CURSOR_API_KEY;
+				delete process.env["CURSOR_API_KEY"];
 			} else {
-				process.env.CURSOR_API_KEY = previousKey;
+				process.env["CURSOR_API_KEY"] = previousKey;
 			}
 			rmSync(root, { recursive: true, force: true });
 		}
@@ -480,9 +480,9 @@ describe("platform smoke artifact transport", () => {
 	it("redacts secret-bearing paths and rejects secret bundle metadata", async () => {
 		const { buildPlatformArtifactBundle, extractPlatformArtifactBundle, formatPlatformArtifactBundle, scanArtifacts } =
 			await import("../scripts/platform-smoke/artifacts.mjs");
-		const previousKey = process.env.CURSOR_API_KEY;
+		const previousKey = process.env["CURSOR_API_KEY"];
 		const key = "cursor-path-secret-123456789";
-		process.env.CURSOR_API_KEY = key;
+		process.env["CURSOR_API_KEY"] = key;
 		const root = mkdtempSync(join(tmpdir(), `platform-${key}-`));
 		const out = mkdtempSync(join(tmpdir(), "platform-path-secret-out-"));
 		try {
@@ -535,9 +535,9 @@ describe("platform smoke artifact transport", () => {
 			).toThrow(Error);
 		} finally {
 			if (previousKey === undefined) {
-				delete process.env.CURSOR_API_KEY;
+				delete process.env["CURSOR_API_KEY"];
 			} else {
-				process.env.CURSOR_API_KEY = previousKey;
+				process.env["CURSOR_API_KEY"] = previousKey;
 			}
 			rmSync(root, { recursive: true, force: true });
 			rmSync(out, { recursive: true, force: true });
@@ -561,9 +561,9 @@ describe("platform smoke artifact transport", () => {
 			await import("../scripts/platform-smoke/artifacts.mjs");
 		const root = mkdtempSync(join(tmpdir(), "platform-env-secret-"));
 		const out = mkdtempSync(join(tmpdir(), "platform-env-secret-out-"));
-		const previousKey = process.env.CURSOR_API_KEY;
+		const previousKey = process.env["CURSOR_API_KEY"];
 		const key = "cursor-env-secret-123456789";
-		process.env.CURSOR_API_KEY = key;
+		process.env["CURSOR_API_KEY"] = key;
 		try {
 			writeFileSync(join(root, ".env.local"), `CURSOR_API_KEY=${key}\n`);
 			const findings = scanArtifacts(root);
@@ -576,9 +576,9 @@ describe("platform smoke artifact transport", () => {
 			expect(existsSync(join(out, "evidence", ".env.local"))).toBe(false);
 		} finally {
 			if (previousKey === undefined) {
-				delete process.env.CURSOR_API_KEY;
+				delete process.env["CURSOR_API_KEY"];
 			} else {
-				process.env.CURSOR_API_KEY = previousKey;
+				process.env["CURSOR_API_KEY"] = previousKey;
 			}
 			rmSync(root, { recursive: true, force: true });
 			rmSync(out, { recursive: true, force: true });

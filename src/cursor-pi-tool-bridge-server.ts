@@ -178,13 +178,13 @@ export class CursorPiToolBridgeRegistry implements CursorPiToolBridge {
 			return undefined;
 		}
 		const address = asRecord(this.httpServer.servers[0].address());
-		if (typeof address?.port !== "number") {
+		if (typeof address?.["port"] !== "number") {
 			return undefined;
 		}
 		return {
-			address: typeof address.address === "string" ? address.address : LOOPBACK_HOST,
-			family: typeof address.family === "string" ? address.family : "IPv4",
-			port: address.port,
+			address: typeof address["address"] === "string" ? address["address"] : LOOPBACK_HOST,
+			family: typeof address["family"] === "string" ? address["family"] : "IPv4",
+			port: address["port"],
 		};
 	}
 
@@ -227,7 +227,7 @@ export class CursorPiToolBridgeRegistry implements CursorPiToolBridge {
 		]);
 		const app = createMcpHonoApp({ host: LOOPBACK_HOST });
 		app.all("*", (context) => {
-			const parsedBody = asRecord(context.var)?.parsedBody;
+			const parsedBody = asRecord(context.var)?.["parsedBody"];
 			return this.handleHttpRequest(context.req.raw, parsedBody);
 		});
 		const listener = getRequestListener(app.fetch, { overrideGlobalObjects: false });

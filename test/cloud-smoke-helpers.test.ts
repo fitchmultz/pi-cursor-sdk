@@ -7,13 +7,14 @@ import { dirname, join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
 	assertCloudSmokeEvidenceSafe,
-	buildCloudSmokeEvidenceProvenance,
-	cleanupCloudAgent,
-	coordinateCloudSmokeReleaseGate,
-	listCloudSmokePackageSourcePaths,
 	projectCloudSmokeMatrixEvidence,
 	validateCloudSmokeMatrixEvidence,
 } from "../scripts/lib/cloud-smoke-cleanup-evidence.mjs";
+import {
+	buildCloudSmokeEvidenceProvenance,
+	listCloudSmokePackageSourcePaths,
+} from "../scripts/lib/cloud-smoke-provenance.mjs";
+import { cleanupCloudAgent, coordinateCloudSmokeReleaseGate } from "../scripts/lib/cloud-smoke-release-gate.mjs";
 import {
 	awaitCloudSmokeShutdown,
 	checkpointCloudSmokeShutdown,
@@ -922,7 +923,7 @@ process.stdin.on("end", () => process.stdout.write(held.join("")));
 			root,
 			model: "cursor/test",
 			shutdown,
-			buildEnv: () => ({ PATH: process.env.PATH }),
+			buildEnv: () => ({ PATH: process.env["PATH"] }),
 			buildWorkspace: (artifactDir) => artifactDir,
 		});
 		try {
@@ -944,7 +945,7 @@ process.stdin.on("end", () => process.stdout.write(held.join("")));
 			await exiting.stop();
 
 			const interrupted = await runner.startRpc({ artifactDir: join(root, "shutdown"), sessionId: "shutdown" });
-			const pid = Number((await interrupted.send("get_state")).data?.pid);
+			const pid = Number((await interrupted.send("get_state")).data?.["pid"]);
 			// Termination closes stdin, so the held response arrives during shutdown and must not resolve.
 			const interruptedHold = interrupted.send("hold").then(
 				() => "resolved",

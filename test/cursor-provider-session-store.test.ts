@@ -159,7 +159,7 @@ describe("streamCursor session store", () => {
 		"disposes the isolated summary agent and ephemeral store before the $outcome summary result",
 		async ({ terminal, wait }) => {
 			vi.stubEnv("PI_CURSOR_TEAM_ID", "41");
-			process.env.PI_CURSOR_SANDBOX = "off";
+			process.env["PI_CURSOR_SANDBOX"] = "off";
 			const storeMock = installCursorSessionStoreMock();
 			const agentDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 			mockCreatedAgent({

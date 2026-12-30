@@ -58,7 +58,7 @@ registeredTests.push(
 		{ timeout: 60000 },
 		async (t) => {
 			await concurrentFixture(t, async ({ root, create }) => {
-				process.env.PI_CURSOR_LOCAL_RESUME = "1";
+				process.env["PI_CURSOR_LOCAL_RESUME"] = "1";
 				const notice = join(root, "native-notice.mjs");
 				await writeFile(
 					notice,
@@ -127,11 +127,14 @@ registeredTests.push(
 				const start = state.sends.length;
 				await owner.session.prompt(`OLD_NATIVE_REQUEST ${"old history ".repeat(3000)}`, { images: [image] });
 				assertLastTurnStopped(owner.session, "first native prompt");
-				if (process.env.PI_CURSOR_TEST_EVIDENCE_DIR !== undefined && process.env.PI_CURSOR_TEST_EVIDENCE_DIR !== "") {
+				if (
+					process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] !== undefined &&
+					process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] !== ""
+				) {
 					const user = owner.manager.buildSessionProjection().messages.findLast((m) => m.role === "user");
 					assert.ok(user !== undefined && typeof user.content !== "string");
 					writeRawTestEvidence(
-						process.env.PI_CURSOR_TEST_EVIDENCE_DIR,
+						process.env["PI_CURSOR_TEST_EVIDENCE_DIR"],
 						"native-input-first-send.json",
 						JSON.stringify(
 							{
@@ -201,9 +204,12 @@ registeredTests.push(
 				await owner.session.prompt("RESET_ONLY_NATIVE_REQUEST", { images: [latestImage] });
 				assertLastTurnStopped(owner.session, "reset continuation native prompt");
 				await retainNativeEvidence("native-input", owner.manager, owner.cwd);
-				if (process.env.PI_CURSOR_TEST_EVIDENCE_DIR !== undefined && process.env.PI_CURSOR_TEST_EVIDENCE_DIR !== "") {
+				if (
+					process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] !== undefined &&
+					process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] !== ""
+				) {
 					writeRawTestEvidence(
-						process.env.PI_CURSOR_TEST_EVIDENCE_DIR,
+						process.env["PI_CURSOR_TEST_EVIDENCE_DIR"],
 						"native-input-payloads.json",
 						JSON.stringify({ sends: state.sends.slice(start), boundaries }, null, 2),
 					);
@@ -330,9 +336,12 @@ for (const [transform, messages] of Object.entries({
 				}
 				const label = `origin-${transform.replaceAll(" ", "-")}`;
 				await retainNativeEvidence(label, owner.manager, owner.cwd);
-				if (process.env.PI_CURSOR_TEST_EVIDENCE_DIR !== undefined && process.env.PI_CURSOR_TEST_EVIDENCE_DIR !== "") {
+				if (
+					process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] !== undefined &&
+					process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] !== ""
+				) {
 					writeRawTestEvidence(
-						process.env.PI_CURSOR_TEST_EVIDENCE_DIR,
+						process.env["PI_CURSOR_TEST_EVIDENCE_DIR"],
 						`${label}-payloads.json`,
 						JSON.stringify(state.sends.slice(start), null, 2),
 					);
@@ -429,9 +438,12 @@ registeredTests.push(
 					"offline Cloud fresh/custom-only payloads preserve the same GitHub soft guidance",
 				);
 				await retainNativeEvidence("cloud-native-input", owner.manager, owner.cwd);
-				if (process.env.PI_CURSOR_TEST_EVIDENCE_DIR !== undefined && process.env.PI_CURSOR_TEST_EVIDENCE_DIR !== "") {
+				if (
+					process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] !== undefined &&
+					process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] !== ""
+				) {
 					writeRawTestEvidence(
-						process.env.PI_CURSOR_TEST_EVIDENCE_DIR,
+						process.env["PI_CURSOR_TEST_EVIDENCE_DIR"],
 						"cloud-native-input-payloads.json",
 						JSON.stringify(state.sends.slice(start), null, 2),
 					);

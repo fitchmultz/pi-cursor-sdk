@@ -368,12 +368,12 @@ registeredTests.push(
 			const agentDir = join(root, "agent");
 			await mkdir(agentDir);
 			const oldEnv = { ...process.env };
-			process.env.PI_CODING_AGENT_DIR = agentDir;
-			process.env.PI_OFFLINE = "1";
-			delete process.env.CURSOR_API_KEY;
-			process.env.PI_CURSOR_SETTING_SOURCES = "none";
-			process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
-			process.env.PI_CURSOR_ASK_QUESTION = "0";
+			process.env["PI_CODING_AGENT_DIR"] = agentDir;
+			process.env["PI_OFFLINE"] = "1";
+			delete process.env["CURSOR_API_KEY"];
+			process.env["PI_CURSOR_SETTING_SOURCES"] = "none";
+			process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
+			process.env["PI_CURSOR_ASK_QUESTION"] = "0";
 			const originalFetch = globalThis.fetch;
 			globalThis.fetch = async () => {
 				throw new Error("Native Cursor contract must not access the network");
@@ -432,10 +432,10 @@ registeredTests.push(
 			 * @returns {string[]}
 			 */
 			const readToolNames = (value) => {
-				assert.ok(isRecord(value) && Array.isArray(value.tools));
-				return value.tools.map((tool) => {
-					assert.ok(isRecord(tool) && typeof tool.name === "string");
-					return tool.name;
+				assert.ok(isRecord(value) && Array.isArray(value["tools"]));
+				return value["tools"].map((tool) => {
+					assert.ok(isRecord(tool) && typeof tool["name"] === "string");
+					return tool["name"];
 				});
 			};
 			/**
@@ -443,8 +443,8 @@ registeredTests.push(
 			 * @returns {{ text: string; images: unknown[] }}
 			 */
 			const readPrompt = (value) => {
-				assert.ok(isRecord(value) && typeof value.text === "string" && Array.isArray(value.images));
-				return { text: value.text, images: value.images };
+				assert.ok(isRecord(value) && typeof value["text"] === "string" && Array.isArray(value["images"]));
+				return { text: value["text"], images: value["images"] };
 			};
 			/** @type {Array<{ context: { systemPrompt?: unknown; tools?: unknown; messages: Array<{ role: string }> }; toolNames: string[]; prompt: { text: string; images: unknown[] } }>} */
 			const requests = [];
@@ -563,8 +563,8 @@ registeredTests.push(
 				}
 				/** @type {unknown} */
 				const firstBlock = message.content[0];
-				assert.ok(isRecord(firstBlock) && firstBlock.type === "text");
-				assert.equal(firstBlock.text, "first native request", "raw history stays intact");
+				assert.ok(isRecord(firstBlock) && firstBlock["type"] === "text");
+				assert.equal(firstBlock["text"], "first native request", "raw history stays intact");
 
 				filterContext = true;
 				await session.prompt("filtered request");
@@ -606,10 +606,10 @@ registeredTests.push(
 			await mkdir(agentDir);
 			const oldEnv = { ...process.env };
 			const oldFetch = globalThis.fetch;
-			process.env.PI_CODING_AGENT_DIR = agentDir;
-			process.env.PI_OFFLINE = "1";
-			process.env.PI_CURSOR_HIDE_MODELS_WHEN_LOGGED_OUT = "1";
-			delete process.env.CURSOR_API_KEY;
+			process.env["PI_CODING_AGENT_DIR"] = agentDir;
+			process.env["PI_OFFLINE"] = "1";
+			process.env["PI_CURSOR_HIDE_MODELS_WHEN_LOGGED_OUT"] = "1";
+			delete process.env["CURSOR_API_KEY"];
 			let catalogCalls = 0;
 			/** @type {(() => void) | undefined} */
 			let enter;
@@ -797,15 +797,15 @@ registeredTests.push(
 						),
 				);
 				if (
-					process.env.PI_CURSOR_TEST_EVIDENCE_DIR !== undefined &&
-					process.env.PI_CURSOR_TEST_EVIDENCE_DIR.length > 0
+					process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] !== undefined &&
+					process.env["PI_CURSOR_TEST_EVIDENCE_DIR"].length > 0
 				) {
 					writeRawTestEvidence(
-						process.env.PI_CURSOR_TEST_EVIDENCE_DIR,
+						process.env["PI_CURSOR_TEST_EVIDENCE_DIR"],
 						"auth-native-model-selection.jsonl",
 						readFileSync(sessionFile),
 					);
-					writeRawTestEvidence(process.env.PI_CURSOR_TEST_EVIDENCE_DIR, "auth-native-accepted-cache.json", accepted);
+					writeRawTestEvidence(process.env["PI_CURSOR_TEST_EVIDENCE_DIR"], "auth-native-accepted-cache.json", accepted);
 				}
 				assert.deepEqual(errors, []);
 			} finally {

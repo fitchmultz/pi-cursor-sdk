@@ -68,7 +68,7 @@ describe("native replay stress", () => {
 			},
 		},
 	])("replays $name when its display tool is explicitly active", async ({ name, args, result, expected }) => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const pi = await createNativeToolDisplayPiForTest();
 		pi.setActiveTools(["read", expected.name]);
 		await pi.runTurnStart({ model: CURSOR_MODEL });
@@ -99,7 +99,7 @@ describe("native replay stress", () => {
 	] as const)(
 		"inactive %s in context uses trace fallback instead of toolUse",
 		async (name, args, result, traceMatcher) => {
-			process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+			process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 			await createNativeToolDisplayPiForTest();
 			mockCreatedAgent({
 				agentId: "agent-1",
@@ -116,7 +116,7 @@ describe("native replay stress", () => {
 	);
 
 	it("inactive MCP trace scrubs secrets from collapsed summary", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		await createNativeToolDisplayPiForTest();
 		const secret = "super-secret-key-12345";
 		mockCreatedAgent({
@@ -166,7 +166,7 @@ describe("native replay stress", () => {
 	});
 
 	it("incomplete started external tool uses inactive trace when cursor is not in context", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		await createNativeToolDisplayPiForTest();
 		mockCreatedAgent({
 			agentId: "agent-1",
@@ -204,8 +204,8 @@ describe("native replay stress", () => {
 	});
 
 	it("incomplete started external tool uses transcript trace when native replay is unavailable", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
-		process.env.PI_CURSOR_REGISTER_NATIVE_TOOLS = "0";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
+		process.env["PI_CURSOR_REGISTER_NATIVE_TOOLS"] = "0";
 		mockCreatedAgent({
 			agentId: "agent-1",
 			send: vi.fn<(message: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>(

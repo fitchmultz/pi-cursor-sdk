@@ -17,6 +17,15 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+	getCursorSdkProjectConfigPath,
+	getCursorSdkUserConfigPath,
+	loadCursorSdkConfig,
+	loadCursorSdkUserConfig,
+	mergeCursorSdkConfigForUpdate,
+	resolveCursorTeamId,
+	updateCursorSdkConfig,
+} from "../src/cursor-config-file.js";
+import {
 	CURSOR_AUTO_REVIEW_ENV,
 	CURSOR_CLOUD_ALLOW_LOCAL_STATE_ENV,
 	CURSOR_CLOUD_AUTO_CREATE_PR_ENV,
@@ -37,16 +46,9 @@ import {
 	CURSOR_HTTP1_ENV,
 	CURSOR_STATE_ROOT_ENV,
 	cursorFastDefaultsFromConfig,
-	getCursorSdkProjectConfigPath,
-	getCursorSdkUserConfigPath,
-	loadCursorSdkConfig,
-	loadCursorSdkUserConfig,
-	mergeCursorSdkConfigForUpdate,
 	parseCursorSdkConfig,
 	resolveCursorFastDefault,
 	resolveCursorSdkConfig,
-	resolveCursorTeamId,
-	updateCursorSdkConfig,
 } from "../src/cursor-config.js";
 
 function runConfigWriter(path: string, gatePath: string, key: string) {
@@ -96,7 +98,12 @@ describe("Cursor SDK config resolver", () => {
 			);
 		}
 		writeFileSync(path, '{"teamId": 23,}');
-		expect(() => resolveCursorTeamId({}, path)).toThrow(/Invalid JSON in Cursor SDK config/);
+		const invalidJsonMessage: unknown = expect.stringContaining("Invalid JSON in Cursor SDK config");
+		const syntaxErrorCause: unknown = expect.any(SyntaxError);
+		expect(() => resolveCursorTeamId({}, path)).toThrow(
+			expect.objectContaining({ message: invalidJsonMessage, cause: syntaxErrorCause }),
+		);
+		expect(loadCursorSdkUserConfig(path)).toEqual({});
 		for (const teamId of ["42", false, null, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
 			writeFileSync(path, JSON.stringify({ teamId }));
 			expect(() => resolveCursorTeamId({}, path)).toThrow(/teamId.*positive safe integer/);
@@ -108,6 +115,8 @@ describe("Cursor SDK config resolver", () => {
 		const loopPath = join(agentDir, "loop-cursor-sdk.json");
 		symlinkSync(loopPath, loopPath);
 		expect(() => resolveCursorTeamId({}, loopPath)).toThrow(/Failed to read Cursor SDK config/);
+		const symlinkLoopCause: unknown = expect.objectContaining({ code: "ELOOP" });
+		expect(() => loadCursorSdkUserConfig(loopPath)).toThrow(expect.objectContaining({ cause: symlinkLoopCause }));
 	});
 
 	it("validates named subagents individually without forwarding unsupported fields", () => {

@@ -15,8 +15,9 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { assert, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionManager, type SessionEntry } from "@earendil-works/pi-coding-agent";
+import { CLOUD_LIFECYCLE_ENTRY_TYPE } from "../shared/cursor-cloud-lifecycle-constants.mjs";
+import { __testUtils as cloudLifecycleJournalTestUtils } from "../src/cursor-cloud-lifecycle-journal.js";
 import {
-	CLOUD_LIFECYCLE_ENTRY_TYPE,
 	__testUtils as cloudLifecycleTestUtils,
 	formatCursorCloudLifecycleList,
 	recordCursorCloudLifecycleRun,
@@ -76,6 +77,7 @@ const eagerCustomEntryHost = hostPersistsCustomEntriesBeforeFirstResponse();
 
 function resetCloudLifecycleTestState(): void {
 	cloudLifecycleTestUtils.reset();
+	cloudLifecycleJournalTestUtils.reset();
 	cloudLifecycleTestUtils.setRuntimeApiKeyResolver(async () => "test-key");
 }
 
@@ -90,11 +92,12 @@ function registerCloudLifecycle(pi: PiHarness): void {
 describe("Cursor cloud lifecycle ledger", () => {
 	beforeEach(() => {
 		resetCloudLifecycleTestState();
-		cloudLifecycleTestUtils.setDurableWriter(() => true);
+		cloudLifecycleJournalTestUtils.setDurableWriter(() => true);
 	});
 
 	afterEach(() => {
 		cloudLifecycleTestUtils.reset();
+		cloudLifecycleJournalTestUtils.reset();
 		vi.clearAllMocks();
 	});
 
@@ -135,11 +138,11 @@ describe("Cursor cloud lifecycle ledger", () => {
 		pi.appendEntry.mockImplementation(() => {
 			order.push("pi-entry");
 		});
-		cloudLifecycleTestUtils.setSessionFsync(() => {
+		cloudLifecycleJournalTestUtils.setSessionFsync(() => {
 			order.push("session-fsync");
 			return true;
 		});
-		cloudLifecycleTestUtils.setDurableWriter(() => {
+		cloudLifecycleJournalTestUtils.setDurableWriter(() => {
 			order.push("journal-fsync");
 			return true;
 		});
@@ -149,7 +152,7 @@ describe("Cursor cloud lifecycle ledger", () => {
 		expect(order).toEqual(["pi-entry", "session-fsync", "journal-fsync"]);
 
 		order.length = 0;
-		cloudLifecycleTestUtils.setSessionFsync(() => {
+		cloudLifecycleJournalTestUtils.setSessionFsync(() => {
 			order.push("session-fsync");
 			return false;
 		});
@@ -260,22 +263,29 @@ describe("Cursor cloud lifecycle ledger", () => {
 				sdk.resolve(undefined);
 				await command;
 				const journal = readFileSync(
-					cloudLifecycleTestUtils.durableLedgerPath(required(a.manager.getSessionFile()), a.manager.getSessionId()),
+					cloudLifecycleJournalTestUtils.durableLedgerPath(
+						required(a.manager.getSessionFile()),
+						a.manager.getSessionId(),
+					),
 					"utf8",
 				)
 					.trim()
 					.split("\n")
 					.map((line) => required(asRecord(JSON.parse(line))));
-				expect(journal.map((entry) => entry.action)).toEqual(["record", `${action}_intent`, action]);
+				expect(journal.map((entry) => entry["action"])).toEqual(["record", `${action}_intent`, action]);
 				expect(
 					journal.every(
-						(entry) => entry.sessionId === a.manager.getSessionId() && entry.sessionFile === a.manager.getSessionFile(),
+						(entry) =>
+							entry["sessionId"] === a.manager.getSessionId() && entry["sessionFile"] === a.manager.getSessionFile(),
 					),
 				).toBe(true);
 				expect(readFileSync(required(b.manager.getSessionFile()), "utf8")).toBe(beforeB);
 				expect(() =>
 					readFileSync(
-						cloudLifecycleTestUtils.durableLedgerPath(required(b.manager.getSessionFile()), b.manager.getSessionId()),
+						cloudLifecycleJournalTestUtils.durableLedgerPath(
+							required(b.manager.getSessionFile()),
+							b.manager.getSessionId(),
+						),
 					),
 				).toThrow(/ENOENT/);
 			} finally {
@@ -312,7 +322,7 @@ describe("Cursor cloud lifecycle ledger", () => {
 			registerCloudLifecycle(pi);
 			await pi.runSessionStart({ sessionManager });
 			expect(recordCursorCloudLifecycleRun({ agentId: cloudAgentId(), branches: [] })).toBe(true);
-			const path = cloudLifecycleTestUtils.durableLedgerPath(
+			const path = cloudLifecycleJournalTestUtils.durableLedgerPath(
 				required(manager.getSessionFile()),
 				manager.getSessionId(),
 			);
@@ -378,7 +388,7 @@ describe("Cursor cloud lifecycle ledger", () => {
 			})}\n`;
 			writeFileSync(target, forged);
 			chmodSync(target, 0o640);
-			const journal = cloudLifecycleTestUtils.durableLedgerPath(
+			const journal = cloudLifecycleJournalTestUtils.durableLedgerPath(
 				required(manager.getSessionFile()),
 				manager.getSessionId(),
 			);
@@ -391,11 +401,13 @@ describe("Cursor cloud lifecycle ledger", () => {
 			registerCloudLifecycle(pi);
 			await pi.runSessionStart({ cwd: tempDir, sessionManager });
 
-			const notify = vi.fn<(message: string, type?: "info" | "warning" | "error") => void>();
-			await pi.runCommand("cursor-cloud", "list", { cwd: tempDir, sessionManager, ui: { notify } });
-			expect(notify.mock.calls.at(-1)?.[0]).not.toContain(forgedAgent);
+			await expect(pi.runCommand("cursor-cloud", "list", { cwd: tempDir, sessionManager })).rejects.toThrow(
+				"path is not a regular file",
+			);
 			expect(recordCursorCloudLifecycleRun({ agentId: cloudAgentId(3), branches: [] })).toBe(false);
-			await pi.runCommand("cursor-cloud", `archive ${recordedAgent}`, { cwd: tempDir, sessionManager });
+			await expect(
+				pi.runCommand("cursor-cloud", `archive ${recordedAgent}`, { cwd: tempDir, sessionManager }),
+			).rejects.toThrow("path is not a regular file");
 
 			expect(archive).not.toHaveBeenCalled();
 			expect(readFileSync(target, "utf8")).toBe(forged);
@@ -425,7 +437,7 @@ describe("Cursor cloud lifecycle ledger", () => {
 			pi.appendEntry.mockImplementation((customType, data) => firstManager.appendCustomEntry(customType, data));
 			registerCloudLifecycle(pi);
 			await pi.runSessionStart({ sessionManager: firstSessionManager });
-			const ledgerPath = cloudLifecycleTestUtils.durableLedgerPath(firstSessionFile, sessionId);
+			const ledgerPath = cloudLifecycleJournalTestUtils.durableLedgerPath(firstSessionFile, sessionId);
 			writeFileSync(ledgerPath, '{"partial":');
 
 			expect(recordCursorCloudLifecycleRun({ agentId: cloudAgentId(), branches: [] })).toBe(true);
@@ -452,7 +464,7 @@ describe("Cursor cloud lifecycle ledger", () => {
 				getSessionId: () => recoveryManager.getSessionId(),
 			};
 			expect(recoverySessionFile).not.toBe(firstSessionFile);
-			expect(cloudLifecycleTestUtils.durableLedgerPath(recoverySessionFile, sessionId)).toBe(ledgerPath);
+			expect(cloudLifecycleJournalTestUtils.durableLedgerPath(recoverySessionFile, sessionId)).toBe(ledgerPath);
 			recoveryManager.appendMessage({ role: "user", content: "recover cloud work", timestamp: 2 });
 			recoveryManager.appendMessage(makeAssistantMessage("recovery session persisted"));
 			expect(existsSync(recoverySessionFile)).toBe(true);
@@ -495,7 +507,7 @@ describe("Cursor cloud lifecycle ledger", () => {
 			pi.appendEntry.mockImplementation((customType, data) => manager.appendCustomEntry(customType, data));
 			registerCloudLifecycle(pi);
 			await pi.runSessionStart({ sessionManager });
-			const ledgerPath = cloudLifecycleTestUtils.durableLedgerPath(sessionFile, sessionId);
+			const ledgerPath = cloudLifecycleJournalTestUtils.durableLedgerPath(sessionFile, sessionId);
 			writeFileSync(ledgerPath, '{"partial":');
 
 			expect(recordCursorCloudLifecycleRun({ agentId: cloudAgentId(), branches: [] })).toBe(true);
@@ -592,7 +604,7 @@ describe("Cursor cloud lifecycle ledger", () => {
 		try {
 			const manager = SessionManager.create(tempDir, tempDir, { id: sessionId });
 			const sessionFile = required(manager.getSessionFile());
-			const journalPath = cloudLifecycleTestUtils.durableLedgerPath(sessionFile, sessionId);
+			const journalPath = cloudLifecycleJournalTestUtils.durableLedgerPath(sessionFile, sessionId);
 			const base = {
 				version: 1,
 				action: "record",
@@ -697,13 +709,13 @@ describe("Cursor cloud lifecycle ledger", () => {
 			const archive = vi.fn<CloudOperation>().mockResolvedValue(undefined);
 			const deleteAgent = vi.fn<CloudOperation>().mockResolvedValue(undefined);
 			cloudLifecycleTestUtils.setSdkOperations({ archive, delete: deleteAgent });
-			cloudLifecycleTestUtils.setDurableWriter(() => false);
+			cloudLifecycleJournalTestUtils.setDurableWriter(() => false);
 			expect(recordCursorCloudLifecycleRun({ agentId: cloudAgentId(3), branches: [] })).toBe(false);
-			cloudLifecycleTestUtils.setDurableWriter(undefined);
+			cloudLifecycleJournalTestUtils.setDurableWriter(undefined);
 			await pi.runCommand("cursor-cloud", `archive ${cloudAgentId(3)}`, { cwd: tempDir, sessionManager });
 			await pi.runCommand("cursor-cloud", `archive ${cloudAgentId(3)}`, { cwd: tempDir, sessionManager });
 
-			cloudLifecycleTestUtils.setDurableWriter(
+			cloudLifecycleJournalTestUtils.setDurableWriter(
 				(data) => data.action === "archive_intent" || data.action === "delete_intent",
 			);
 			await pi.runCommand("cursor-cloud", `archive ${cloudAgentId(1)}`, { cwd: tempDir, sessionManager });
@@ -752,7 +764,7 @@ describe("Cursor cloud lifecycle ledger", () => {
 
 			expect(archive).toHaveBeenCalledTimes(1);
 			const journal = readFileSync(
-				cloudLifecycleTestUtils.durableLedgerPath(required(manager.getSessionFile()), manager.getSessionId()),
+				cloudLifecycleJournalTestUtils.durableLedgerPath(required(manager.getSessionFile()), manager.getSessionId()),
 				"utf8",
 			);
 			expect(journal).toContain('"action":"archive_intent"');
@@ -833,7 +845,7 @@ describe("Cursor cloud lifecycle ledger", () => {
 			expect(archive).toHaveBeenCalledTimes(2);
 			manager.branch(staleIntentLeaf);
 			const journal = readFileSync(
-				cloudLifecycleTestUtils.durableLedgerPath(sessionFile, manager.getSessionId()),
+				cloudLifecycleJournalTestUtils.durableLedgerPath(sessionFile, manager.getSessionId()),
 				"utf8",
 			)
 				.trim()
@@ -841,12 +853,12 @@ describe("Cursor cloud lifecycle ledger", () => {
 				.map((line) => required(asRecord(JSON.parse(line))));
 			for (const agentId of [staleAgent, mirroredAgent]) {
 				const [intent, result] = ["archive_intent", "archive"].map((action) =>
-					journal.find((entry) => entry.agentId === agentId && entry.action === action),
+					journal.find((entry) => entry["agentId"] === agentId && entry["action"] === action),
 				);
 				assert.isDefined(intent);
 				assert.isDefined(result);
-				assert.isOk(typeof result.timestamp === "string" && typeof intent.timestamp === "string");
-				expect(Date.parse(result.timestamp)).toBeLessThan(Date.parse(intent.timestamp));
+				assert.isOk(typeof result["timestamp"] === "string" && typeof intent["timestamp"] === "string");
+				expect(Date.parse(result["timestamp"])).toBeLessThan(Date.parse(intent["timestamp"]));
 			}
 			expect(
 				manager
@@ -932,13 +944,13 @@ describe("Cursor cloud lifecycle ledger", () => {
 		const branch = required(asRecord(getArray(data, "branches")?.[0]));
 		expect(JSON.stringify(data).length).toBeLessThan(900);
 		expect(JSON.stringify(data)).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u);
-		expect(data.runId).toContain("…");
-		expect(data.runId).not.toContain("abc123");
+		expect(data["runId"]).toContain("…");
+		expect(data["runId"]).not.toContain("abc123");
 		expect(JSON.stringify(data)).not.toContain(apiKey);
-		expect(branch.branch).not.toBe(hugeBranch);
-		expect(branch.prUrl).not.toBe(hugePrUrl);
-		expect(branch.branch).toContain("…");
-		expect(branch.prUrl).toContain("…");
+		expect(branch["branch"]).not.toBe(hugeBranch);
+		expect(branch["prUrl"]).not.toBe(hugePrUrl);
+		expect(branch["branch"]).toContain("…");
+		expect(branch["prUrl"]).toContain("…");
 
 		const report = formatCursorCloudLifecycleList([lifecycleEntry("oversized", data)]);
 		expect(report).not.toContain(hugeBranch);
@@ -988,7 +1000,7 @@ describe("Cursor cloud lifecycle ledger", () => {
 			registerCloudLifecycle(pi);
 			await pi.runSessionStart({ cwd: tempDir, sessionManager: originalSessionManager });
 			expect(recordCursorCloudLifecycleRun({ agentId: cloudAgentId(), branches: [] })).toBe(true);
-			const journalPath = cloudLifecycleTestUtils.durableLedgerPath(
+			const journalPath = cloudLifecycleJournalTestUtils.durableLedgerPath(
 				required(original.getSessionFile()),
 				original.getSessionId(),
 			);
@@ -1067,8 +1079,8 @@ describe("Cursor cloud lifecycle ledger", () => {
 	});
 
 	it("resolves mutation auth through the command ModelRegistry and normalizes placeholders", async () => {
-		const originalKey = process.env.CURSOR_API_KEY;
-		process.env.CURSOR_API_KEY = "env-key";
+		const originalKey = process.env["CURSOR_API_KEY"];
+		process.env["CURSOR_API_KEY"] = "env-key";
 		cloudLifecycleTestUtils.setRuntimeApiKeyResolver(undefined);
 		const archive = vi.fn<CloudOperation>().mockResolvedValue(undefined);
 		cloudLifecycleTestUtils.setSdkOperations({ archive, delete: vi.fn<CloudOperation>() });
@@ -1086,9 +1098,9 @@ describe("Cursor cloud lifecycle ledger", () => {
 		} finally {
 			getApiKeyForProvider.mockRestore();
 			if (originalKey === undefined) {
-				delete process.env.CURSOR_API_KEY;
+				delete process.env["CURSOR_API_KEY"];
 			} else {
-				process.env.CURSOR_API_KEY = originalKey;
+				process.env["CURSOR_API_KEY"] = originalKey;
 			}
 		}
 	});

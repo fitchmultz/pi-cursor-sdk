@@ -35,14 +35,14 @@ it("initializes real native Bash parsing before SDK import when Pi lives outside
 		throw new Error("Expected loaded native parser constructor and bash language module");
 	}
 	const parser = requireRecord(Reflect.construct(parserModule.module, []));
-	if (typeof parser.setLanguage !== "function" || typeof parser.parse !== "function") {
+	if (typeof parser["setLanguage"] !== "function" || typeof parser["parse"] !== "function") {
 		throw new Error("Expected setLanguage and parse methods on native parser");
 	}
-	Reflect.apply(parser.setLanguage, parser, [bashModule.module]);
-	const tree = requireRecord(Reflect.apply(parser.parse, parser, ["printf '%s\\n' hello | cat > output.txt"]));
-	const rootNode = requireRecord(tree.rootNode);
-	expect(rootNode.type).toBe("program");
-	expect(rootNode.hasError).toBe(false);
+	Reflect.apply(parser["setLanguage"], parser, [bashModule.module]);
+	const tree = requireRecord(Reflect.apply(parser["parse"], parser, ["printf '%s\\n' hello | cat > output.txt"]));
+	const rootNode = requireRecord(tree["rootNode"]);
+	expect(rootNode["type"]).toBe("program");
+	expect(rootNode["hasError"]).toBe(false);
 	const sexpMethod: unknown = Reflect.get(rootNode, "toString");
 	if (typeof sexpMethod !== "function") {
 		throw new Error("Expected toString method on tree-sitter rootNode");
@@ -53,11 +53,11 @@ it("initializes real native Bash parsing before SDK import when Pi lives outside
 it("still needs the vendor env under Bun, whose SDK entry searches from a build-time module path", () => {
 	const sdkRoot = join(dirname(sdkEntry), "..", "..");
 	const sdkPackage = requireRecord(JSON.parse(readFileSync(join(sdkRoot, "package.json"), "utf8")));
-	const rootExport = requireRecord(requireRecord(sdkPackage.exports)["."]);
-	if (typeof rootExport.bun !== "string") {
+	const rootExport = requireRecord(requireRecord(sdkPackage["exports"])["."]);
+	if (typeof rootExport["bun"] !== "string") {
 		throw new Error("Expected bun export entry in @cursor/sdk package.json");
 	}
-	const bunEntry = readFileSync(join(sdkRoot, rootExport.bun), "utf8");
+	const bunEntry = readFileSync(join(sdkRoot, rootExport["bun"]), "utf8");
 	// The Node entries read their own location at run time; the Bun entry carries the path it was built at.
 	const builtAt = /var __filename="([^"]+platform-package-locator\.ts)"/.exec(bunEntry)?.[1];
 	expect(builtAt).toBeDefined();
@@ -73,5 +73,5 @@ it.each(["/explicit/vendor", "relative/vendor", ""])("preserves the explicit ven
 	vi.resetModules();
 	const { loadCursorSdk } = await import("../src/cursor-sdk-runtime.js");
 	await loadCursorSdk();
-	expect(process.env.CURSOR_TREE_SITTER_VENDOR_DIR).toBe(override);
+	expect(process.env["CURSOR_TREE_SITTER_VENDOR_DIR"]).toBe(override);
 });

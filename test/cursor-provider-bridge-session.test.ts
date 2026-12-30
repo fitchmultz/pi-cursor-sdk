@@ -68,7 +68,7 @@ describe("streamCursor session agent", () => {
 	});
 
 	it("reuses the session agent and prefers current registry capabilities with real MCP catalog descriptions", async () => {
-		process.env.PI_CURSOR_TOOL_MANIFEST = "1";
+		process.env["PI_CURSOR_TOOL_MANIFEST"] = "1";
 		const mockDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 		// Owner-deployment registry fixtures, not official Pi builtins or a claim
 		// about native delegation schemas. The bridge must retain supplied metadata.
@@ -296,8 +296,8 @@ describe("streamCursor session agent", () => {
 	});
 
 	it("rebinds bridge onToolRequest when reusing the session agent on a follow-up turn", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
-		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
+		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
 		registerBridgeForProviderTest({
 			active: ["read"],
 			tools: [createBuiltinToolInfo("read", Type.Object({ path: Type.String() }), "Read files")],
@@ -429,7 +429,7 @@ describe("streamCursor session agent", () => {
 	});
 
 	it("injects bootstrap callable-surface manifest into the first send when enabled", async () => {
-		process.env.PI_CURSOR_TOOL_MANIFEST = "1";
+		process.env["PI_CURSOR_TOOL_MANIFEST"] = "1";
 		const mockSend = vi.fn<SDKAgent["send"]>().mockResolvedValue(
 			asMockCursorRun({
 				id: "run-1",

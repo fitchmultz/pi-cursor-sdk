@@ -61,14 +61,14 @@ function readJsonRecord(path) {
  */
 function readManifest(path) {
 	const parsed = readJsonRecord(path);
-	const name = parsed.name;
-	const version = parsed.version;
+	const name = parsed["name"];
+	const version = parsed["version"];
 	assert.ok(typeof name === "string", `Expected string name in ${path}`);
 	assert.ok(typeof version === "string", `Expected string version in ${path}`);
 	/** @type {Record<string, string>} */
 	const dependencies = {};
-	if (isRecord(parsed.dependencies)) {
-		for (const [depName, depVersion] of Object.entries(parsed.dependencies)) {
+	if (isRecord(parsed["dependencies"])) {
+		for (const [depName, depVersion] of Object.entries(parsed["dependencies"])) {
 			if (typeof depVersion === "string") {
 				dependencies[depName] = depVersion;
 			}
@@ -86,7 +86,7 @@ function packageRoot(entry, name) {
 	let directory = dirname(realpathSync(entry));
 	while (true) {
 		const manifest = join(directory, "package.json");
-		if (existsSync(manifest) && readJsonRecord(manifest).name === name) {
+		if (existsSync(manifest) && readJsonRecord(manifest)["name"] === name) {
 			return directory;
 		}
 		const parent = dirname(directory);
@@ -144,17 +144,17 @@ console.log(JSON.stringify(entries));`;
  * @returns {{ success: boolean, issueCodes: unknown[] }}
  */
 function parseSafeParseOutcome(result) {
-	assert.ok(isRecord(result) && typeof result.success === "boolean", "Expected Zod safeParse result");
-	if (result.error === undefined) {
-		return { success: result.success, issueCodes: [] };
+	assert.ok(isRecord(result) && typeof result["success"] === "boolean", "Expected Zod safeParse result");
+	if (result["error"] === undefined) {
+		return { success: result["success"], issueCodes: [] };
 	}
-	assert.ok(isRecord(result.error) && Array.isArray(result.error.issues), "Expected Zod error issues array");
+	assert.ok(isRecord(result["error"]) && Array.isArray(result["error"]["issues"]), "Expected Zod error issues array");
 	/** @type {unknown[]} */
 	const issueCodes = [];
-	for (const issue of result.error.issues) {
-		issueCodes.push(isRecord(issue) ? issue.code : undefined);
+	for (const issue of result["error"]["issues"]) {
+		issueCodes.push(isRecord(issue) ? issue["code"] : undefined);
 	}
-	return { success: result.success, issueCodes };
+	return { success: result["success"], issueCodes };
 }
 
 /**
@@ -244,7 +244,7 @@ assertStringEqual(sdk.version, expectedSdkVersion);
 /** @type {Record<string, { entry: string, version: string }>} */
 const resolved = {};
 const zodImports = importFrom(sdkRoot, ["zod", "zod/v3", "zod/v4", "zod/v4-mini"]);
-const expectedZodVersion = candidate.dependencies.zod;
+const expectedZodVersion = candidate.dependencies["zod"];
 assert.ok(typeof expectedZodVersion === "string", "Candidate package.json is missing zod dependency");
 for (const [specifier, url] of Object.entries(zodImports)) {
 	const entry = fileURLToPath(url);

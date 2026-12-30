@@ -30,12 +30,12 @@ function harnessWithSettings(getSettings: () => { shellPath?: string }) {
 }
 
 describe("Cursor shell override follows Pi settings without failing extension load", () => {
-	const originalShell = process.env.SHELL;
+	const originalShell = process.env["SHELL"];
 	afterEach(() => {
 		if (originalShell === undefined) {
-			delete process.env.SHELL;
+			delete process.env["SHELL"];
 		} else {
-			process.env.SHELL = originalShell;
+			process.env["SHELL"] = originalShell;
 		}
 	});
 
@@ -48,10 +48,10 @@ describe("Cursor shell override follows Pi settings without failing extension lo
 			// Registration alone must not touch settings: Pi throws when they are
 			// read before the extension runtime initializes.
 			expect(getSettings).not.toHaveBeenCalled();
-			process.env.SHELL = "/bin/zsh";
+			process.env["SHELL"] = "/bin/zsh";
 			await runHandler(handlers[0]);
 			expect(getSettings).toHaveBeenCalled();
-			expect(process.env.SHELL).toBe(bash.shellPath);
+			expect(process.env["SHELL"]).toBe(bash.shellPath);
 		} finally {
 			bash.dispose();
 		}
@@ -62,8 +62,8 @@ describe("Cursor shell override follows Pi settings without failing extension lo
 			throw new Error("Extension runtime not initialized. Action methods cannot be called during extension loading.");
 		});
 		registerCursorShellEnv(pi);
-		process.env.SHELL = "/bin/zsh";
+		process.env["SHELL"] = "/bin/zsh";
 		expect(() => runHandler(handlers[0])).not.toThrow();
-		expect(process.env.SHELL).toBe("/bin/zsh");
+		expect(process.env["SHELL"]).toBe("/bin/zsh");
 	});
 });

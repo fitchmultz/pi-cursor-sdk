@@ -72,7 +72,7 @@ describe("streamCursor bridge MCP", () => {
 
 	it("safely stringifies unknown MCP content fallbacks", () => {
 		const circular: Record<string, unknown> = {};
-		circular.self = circular;
+		circular["self"] = circular;
 		const throwing = {
 			toJSON: () => {
 				throw new Error("boom");
@@ -142,7 +142,7 @@ describe("streamCursor bridge MCP", () => {
 	});
 
 	it("rejects late bridge MCP calls after a successful live run is released", async () => {
-		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
+		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
 		registerBridgeForProviderTest({
 			active: ["read"],
 			tools: [createBuiltinToolInfo("read", Type.Object({ path: Type.String() }), "Read files")],
@@ -240,7 +240,7 @@ describe("streamCursor bridge MCP", () => {
 			settingSources: ["all"],
 		});
 		expect(createOptions.local?.store).toBeInstanceOf(Object);
-		expect(createOptions.mcpServers?.pi_tools?.type).toBe("http");
+		expect(createOptions.mcpServers?.["pi_tools"]?.type).toBe("http");
 		const url = new URL(getPiToolsMcpUrlFromAgentCreateOptions(createOptions));
 		expect(url.hostname).toBe("127.0.0.1");
 		expect(url.pathname).toContain("/cursor-pi-tool-bridge/");
@@ -277,7 +277,7 @@ describe("streamCursor bridge MCP", () => {
 		await cursorPiToolBridgeTestUtils.resetRegisteredBridgeForTests();
 		await cursorProviderTestUtils.resetSessionCursorAgents();
 		vi.clearAllMocks();
-		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
+		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
 		registerBridgeForProviderTest({
 			active: ["read", "bash"],
 			tools: [
@@ -292,11 +292,11 @@ describe("streamCursor bridge MCP", () => {
 		});
 
 		await collectEvents(streamCursor(makeModel("composer-2"), makeContext(), { apiKey: "test-key" }));
-		expect(getCreatedAgentOptions().mcpServers?.pi_tools?.type).toBe("http");
+		expect(getCreatedAgentOptions().mcpServers?.["pi_tools"]?.type).toBe("http");
 	});
 
 	it("omits bridge MCP servers from Agent.create when disabled or when the active snapshot is empty", async () => {
-		process.env.PI_CURSOR_PI_TOOL_BRIDGE = "0";
+		process.env["PI_CURSOR_PI_TOOL_BRIDGE"] = "0";
 		registerBridgeForProviderTest({
 			active: ["read"],
 			tools: [createTestToolInfo("read")],
@@ -323,8 +323,8 @@ describe("streamCursor bridge MCP", () => {
 
 		await cursorPiToolBridgeTestUtils.resetRegisteredBridgeForTests();
 		await cursorProviderTestUtils.resetSessionCursorAgents();
-		delete process.env.PI_CURSOR_PI_TOOL_BRIDGE;
-		delete process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS;
+		delete process.env["PI_CURSOR_PI_TOOL_BRIDGE"];
+		delete process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"];
 		vi.clearAllMocks();
 		const { pi } = registerBridgeForProviderTest({
 			active: ["cursor"],
@@ -348,9 +348,9 @@ describe("streamCursor bridge MCP", () => {
 			const model = { ...makeModel("composer-2"), cost: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0.5 } };
 			await setCursorModeForBridgeTest("plan");
 			vi.stubEnv("PI_CURSOR_TEAM_ID", teamId);
-			process.env.PI_CURSOR_SANDBOX = "off";
-			process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
-			process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
+			process.env["PI_CURSOR_SANDBOX"] = "off";
+			process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
+			process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
 			const registeredTools: RegisteredTool[] = [];
 			await registerNativeToolDisplayForTest(registeredTools);
 			registerBridgeForProviderTest({
@@ -498,10 +498,10 @@ describe("streamCursor bridge MCP", () => {
 				vi.stubEnv("PI_CURSOR_TEAM_ID", teamId);
 
 				// Returning to the inherited policy must not feed results to a run created with sandboxing off.
-				delete process.env.PI_CURSOR_SANDBOX;
+				delete process.env["PI_CURSOR_SANDBOX"];
 				const changed = await collectEvents(streamCursor(model, replayContext, { apiKey: "test-key" }));
 				expect(getErrorEvent(changed).error.errorMessage).toMatch(/sandbox policy changed.*\/cursor-abort/i);
-				process.env.PI_CURSOR_SANDBOX = "off";
+				process.env["PI_CURSOR_SANDBOX"] = "off";
 				// Keyless replay remains valid; a new send still requires credentials.
 				const replayEventsPromise = collectEvents(
 					streamCursor(model, replayContext, teamId !== undefined ? {} : { apiKey: "test-key" }),
@@ -586,7 +586,7 @@ describe("streamCursor bridge MCP", () => {
 	});
 
 	it("answers a real question after five minutes and continues the same SDK run", async () => {
-		process.env.PI_CURSOR_ASK_QUESTION = "1";
+		process.env["PI_CURSOR_ASK_QUESTION"] = "1";
 		cursorProviderTestUtils.setCursorNativeReplayIdleDisposeMs(300_000);
 		const pi = createPiHarness();
 		registerCursorQuestionTool(pi);
@@ -713,11 +713,11 @@ describe("streamCursor bridge MCP", () => {
 	] as const)(
 		"protects pending bridge MCP waits until $cleanup and still abandons the session agent",
 		async ({ cleanup, advanceMs }) => {
-			const previousBridgeTimeout = process.env.PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS;
-			process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
+			const previousBridgeTimeout = process.env["PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS"];
+			process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
 			cursorProviderTestUtils.setCursorNativeReplayIdleDisposeMs(1);
 			if (cleanup === "bridge deadline") {
-				process.env.PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS = "500";
+				process.env["PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS"] = "500";
 			}
 			registerBridgeForProviderTest({
 				active: ["read"],
@@ -778,9 +778,9 @@ describe("streamCursor bridge MCP", () => {
 			} finally {
 				vi.useRealTimers();
 				if (previousBridgeTimeout === undefined) {
-					delete process.env.PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS;
+					delete process.env["PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS"];
 				} else {
-					process.env.PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS = previousBridgeTimeout;
+					process.env["PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS"] = previousBridgeTimeout;
 				}
 				await client.close().catch(() => undefined);
 				await transport.close().catch(() => undefined);
@@ -789,7 +789,7 @@ describe("streamCursor bridge MCP", () => {
 	);
 
 	it("surfaces incomplete external Cursor tools as transcript traces in bridge-only live runs", async () => {
-		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
+		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
 		registerBridgeForProviderTest({
 			active: ["read"],
 			tools: [createBuiltinToolInfo("read", Type.Object({ path: Type.String() }), "Read files")],

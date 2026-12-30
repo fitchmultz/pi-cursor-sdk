@@ -9,8 +9,8 @@ import { installedCursorModules, requireFunction, requireRecord } from "./helper
 it("keeps Cursor's Windows shell when Pi finds Git Bash outside PATH", async () => {
 	const modules = await installedCursorModules();
 	const shellApi = modules("../shell-exec/dist/api/index.js");
-	const pickShell = requireFunction(shellApi.G6);
-	const createExecutor = requireFunction(shellApi.Fn);
+	const pickShell = requireFunction(shellApi["G6"]);
+	const createExecutor = requireFunction(shellApi["Fn"]);
 	const root = mkdtempSync(join(tmpdir(), "cursor-shell-"));
 	try {
 		const programFiles = join(root, "Program Files");
@@ -28,17 +28,17 @@ it("keeps Cursor's Windows shell when Pi finds Git Bash outside PATH", async () 
 		vi.stubEnv("SHELL", bash);
 		expect(pickShell()).toBe("bash");
 		const executor = requireRecord(createExecutor());
-		if (typeof executor.getCwd !== "function") {
+		if (typeof executor["getCwd"] !== "function") {
 			throw new Error("Expected executor.getCwd to be a function");
 		}
-		await expect(Promise.resolve(Reflect.apply(executor.getCwd, executor, []))).rejects.toThrow("Can't find Bash");
+		await expect(Promise.resolve(Reflect.apply(executor["getCwd"], executor, []))).rejects.toThrow("Can't find Bash");
 
 		vi.stubEnv("SHELL", undefined);
 		applyPiShellToCursorProcess(undefined);
 		expect(pickShell()).toBe("powershell");
 		vi.stubEnv("SHELL", "pwsh.exe");
 		applyPiShellToCursorProcess(bash);
-		expect(process.env.SHELL).toBe("pwsh.exe");
+		expect(process.env["SHELL"]).toBe("pwsh.exe");
 	} finally {
 		vi.unstubAllGlobals();
 		vi.unstubAllEnvs();

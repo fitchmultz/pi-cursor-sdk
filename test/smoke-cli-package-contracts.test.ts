@@ -9,7 +9,7 @@ import { run } from "./helpers/smoke-command.js";
 describe("smoke CLI and package contracts", () => {
 	it("waits for final RPC settlement instead of a low-level run end", () => {
 		for (const path of [
-			"scripts/cloud-runtime-smoke.mjs",
+			"scripts/lib/cloud-smoke-lanes.mjs",
 			"scripts/debug-provider-events.mjs",
 			"scripts/lib/local-resume-smoke-harness.mjs",
 			"scripts/steering-rpc-smoke.mjs",
@@ -76,7 +76,7 @@ describe("smoke CLI and package contracts", () => {
 			...process.env,
 			CURSOR_LOCAL_RESUME_SMOKE_TIMEOUT_MS: "-1",
 		};
-		delete env.CURSOR_API_KEY;
+		delete env["CURSOR_API_KEY"];
 		const cases = [
 			{
 				args: ["scripts/local-resume-smoke.mjs", "--safty"],

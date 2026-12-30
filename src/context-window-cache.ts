@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { BUNDLED_CONTEXT_WINDOWS } from "./bundled-context-windows.js";
-import { asRecord } from "./cursor-record-utils.js";
+import { replaceDurableFile } from "./cursor-durable-fs.js";
+import { asRecord, isErrnoException } from "./cursor-record-utils.js";
 
 const bundledContextWindows = new Map(Object.entries(BUNDLED_CONTEXT_WINDOWS));
 const CONTEXT_WINDOW_CACHE_FILE = "cursor-sdk-context-windows.json";
@@ -41,19 +42,17 @@ function parseContextWindowCacheFile(value: unknown): ContextWindowCacheFile | u
 
 function loadUserContextWindowOverrides(): Map<string, number> {
 	const path = getCachePath();
-	const overrides = new Map<string, number>();
-	if (!existsSync(path)) {
-		return overrides;
-	}
+	let value: unknown;
 	try {
-		const parsed = parseContextWindowCacheFile(JSON.parse(readFileSync(path, "utf-8")));
-		for (const [modelId, contextWindow] of Object.entries(parsed?.contextWindows ?? {})) {
-			overrides.set(modelId, contextWindow);
+		value = JSON.parse(readFileSync(path, "utf-8"));
+	} catch (error) {
+		if (error instanceof SyntaxError || isErrnoException(error, "ENOENT") || isErrnoException(error, "ENOTDIR")) {
+			return new Map();
 		}
-	} catch {
-		return overrides;
+		throw error;
 	}
-	return overrides;
+	const parsed = parseContextWindowCacheFile(value);
+	return new Map(Object.entries(parsed?.contextWindows ?? {}));
 }
 
 export function loadContextWindowCache(): Map<string, number> {
@@ -65,8 +64,8 @@ export function loadContextWindowCache(): Map<string, number> {
 }
 
 export function getCheckpointContextWindow(checkpoint: unknown): number | undefined {
-	const tokenDetails = asRecord(checkpoint)?.tokenDetails;
-	const maxTokens = asRecord(tokenDetails)?.maxTokens;
+	const tokenDetails = asRecord(checkpoint)?.["tokenDetails"];
+	const maxTokens = asRecord(tokenDetails)?.["maxTokens"];
 	return isPositiveInteger(maxTokens) ? maxTokens : undefined;
 }
 
@@ -87,12 +86,10 @@ export function saveCachedContextWindow(modelId: string, contextWindow: number):
 		}
 		overrides.set(modelId, contextWindow);
 	}
-	const path = getCachePath();
-	mkdirSync(dirname(path), { recursive: true });
 	const data: ContextWindowCacheFile = {
 		contextWindows: Object.fromEntries([...overrides.entries()].sort(([a], [b]) => a.localeCompare(b))),
 	};
-	writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
+	replaceDurableFile(getCachePath(), `${JSON.stringify(data, null, 2)}\n`, 0o600);
 }
 
 export const __testUtils = {

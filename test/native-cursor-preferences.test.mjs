@@ -68,12 +68,12 @@ function createdAgentForLastSend() {
  */
 function modelParamValue(agent, id) {
 	const model = agent.options.model;
-	if (!isRecord(model) || !Array.isArray(model.params)) {
+	if (!isRecord(model) || !Array.isArray(model["params"])) {
 		throw new Error("Expected model.params array on created agent");
 	}
 	/** @type {unknown} */
-	const param = model.params.find((entry) => isRecord(entry) && entry.id === id);
-	return isRecord(param) ? param.value : undefined;
+	const param = model["params"].find((entry) => isRecord(entry) && entry["id"] === id);
+	return isRecord(param) ? param["value"] : undefined;
 }
 
 /**
@@ -81,10 +81,10 @@ function modelParamValue(agent, id) {
  */
 function assertLastAssistantStopped(session) {
 	const last = session.messages.at(-1);
-	if (!isRecord(last) || last.role !== "assistant") {
+	if (!isRecord(last) || last["role"] !== "assistant") {
 		throw new Error("Expected trailing assistant message");
 	}
-	assert.equal(last.stopReason, "stop", typeof last.errorMessage === "string" ? last.errorMessage : undefined);
+	assert.equal(last["stopReason"], "stop", typeof last["errorMessage"] === "string" ? last["errorMessage"] : undefined);
 }
 
 /**
@@ -123,7 +123,7 @@ registeredTests.push(
 					await rm(journal, { recursive: true });
 					await rename(`${journal}.held`, journal);
 				}
-				const agentDir = requireString(process.env.PI_CODING_AGENT_DIR, "PI_CODING_AGENT_DIR");
+				const agentDir = requireString(process.env["PI_CODING_AGENT_DIR"], "PI_CODING_AGENT_DIR");
 				assert.deepEqual(JSON.parse(await readFile(join(agentDir, "cursor-sdk.json"), "utf8")), {
 					fastDefaults: { fixture: false },
 					local: { useHttp1ForAgent: false },
@@ -210,7 +210,7 @@ registeredTests.push(
 				assert.equal(lastRecordedSend().force, undefined);
 				assert.equal(lastRecordedSend().mode, "plan");
 				try {
-					process.env.PI_CURSOR_LOCAL_FORCE = "1";
+					process.env["PI_CURSOR_LOCAL_FORCE"] = "1";
 					await a.session.prompt("environment local force fires once");
 					assert.equal(lastRecordedSend().force, true);
 					await a.session.reload();
@@ -256,7 +256,7 @@ registeredTests.push(
 					/** @type {unknown} */
 					const envForce = Reflect.get(globalThis, Symbol.for("pi-cursor-sdk.env-local-force.v1"));
 					if (isRecord(envForce)) {
-						envForce.consumed = false;
+						envForce["consumed"] = false;
 					}
 				}
 			});
@@ -272,7 +272,7 @@ registeredTests.push(
 			await concurrentFixture(t, async ({ root, create }) => {
 				const name = "cli-persisted";
 				const cwd = join(root, name);
-				const agentDir = requireString(process.env.PI_CODING_AGENT_DIR, "PI_CODING_AGENT_DIR");
+				const agentDir = requireString(process.env["PI_CODING_AGENT_DIR"], "PI_CODING_AGENT_DIR");
 				await mkdir(cwd);
 				const flags = { "cursor-runtime": "local", "cursor-local-force": true };
 				const newManager = () => SessionManager.create(cwd, join(root, "sessions"));

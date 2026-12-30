@@ -87,8 +87,8 @@ describe("streamCursor auth and abort", () => {
 		"${CURSOR_API_KEY}",
 		"pi-cursor-sdk-cursor-api-key-placeholder",
 	])("rejects missing credentials or unresolved provider placeholder %s before Agent.create", async (placeholder) => {
-		const originalKey = process.env.CURSOR_API_KEY;
-		delete process.env.CURSOR_API_KEY;
+		const originalKey = process.env["CURSOR_API_KEY"];
+		delete process.env["CURSOR_API_KEY"];
 		try {
 			const stream = streamCursor(makeModel(), makeContext(), placeholder === undefined ? {} : { apiKey: placeholder });
 			const events = await collectEvents(stream);
@@ -101,9 +101,9 @@ describe("streamCursor auth and abort", () => {
 			expect(mockedCreate).not.toHaveBeenCalled();
 		} finally {
 			if (originalKey === undefined) {
-				delete process.env.CURSOR_API_KEY;
+				delete process.env["CURSOR_API_KEY"];
 			} else {
-				process.env.CURSOR_API_KEY = originalKey;
+				process.env["CURSOR_API_KEY"] = originalKey;
 			}
 		}
 	});
@@ -111,8 +111,8 @@ describe("streamCursor auth and abort", () => {
 	it.each(["CURSOR_API_KEY", "$CURSOR_API_KEY", "${CURSOR_API_KEY}", "pi-cursor-sdk-cursor-api-key-placeholder"])(
 		"resolves %s provider placeholders through the env var when present",
 		async (placeholder) => {
-			const originalKey = process.env.CURSOR_API_KEY;
-			process.env.CURSOR_API_KEY = "env-key-123";
+			const originalKey = process.env["CURSOR_API_KEY"];
+			process.env["CURSOR_API_KEY"] = "env-key-123";
 			try {
 				const mockSend = vi.fn<() => Promise<Run>>().mockResolvedValue(
 					asMockCursorRun({
@@ -136,9 +136,9 @@ describe("streamCursor auth and abort", () => {
 				expect(mockedCreate).toHaveBeenCalledWith(expect.objectContaining({ apiKey: "env-key-123" }));
 			} finally {
 				if (originalKey === undefined) {
-					delete process.env.CURSOR_API_KEY;
+					delete process.env["CURSOR_API_KEY"];
 				} else {
-					process.env.CURSOR_API_KEY = originalKey;
+					process.env["CURSOR_API_KEY"] = originalKey;
 				}
 			}
 		},
@@ -186,9 +186,9 @@ describe("streamCursor auth and abort", () => {
 	});
 
 	it("labels cloud Agent.create auth failures as Cloud API auth before prepare completes", async () => {
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
-		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
+		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
+		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
 		mockedCreate.mockRejectedValueOnce(
 			new AuthenticationError("Invalid User API Key at https://alice:super-secret-key-12345@api.cursor.com"),
 		);
@@ -415,10 +415,10 @@ describe("streamCursor auth and abort", () => {
 	it("emits start before sanitized error and disposes abort suppression when debug run dir setup fails", async () => {
 		const invalidRunDirFile = join(tmpdir(), `pi-cursor-sdk-debug-run-dir-${process.pid}`);
 		writeFileSync(invalidRunDirFile, "not-a-directory");
-		const previousDebug = process.env.PI_CURSOR_SDK_EVENT_DEBUG;
-		const previousRunDir = process.env.PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR;
-		process.env.PI_CURSOR_SDK_EVENT_DEBUG = "1";
-		process.env.PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR = invalidRunDirFile;
+		const previousDebug = process.env["PI_CURSOR_SDK_EVENT_DEBUG"];
+		const previousRunDir = process.env["PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"];
+		process.env["PI_CURSOR_SDK_EVENT_DEBUG"] = "1";
+		process.env["PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"] = invalidRunDirFile;
 
 		try {
 			expect(cursorSdkProcessGuardTestUtils.activeProviderTurnCount()).toBe(0);
@@ -436,14 +436,14 @@ describe("streamCursor auth and abort", () => {
 		} finally {
 			rmSync(invalidRunDirFile, { force: true });
 			if (previousDebug === undefined) {
-				delete process.env.PI_CURSOR_SDK_EVENT_DEBUG;
+				delete process.env["PI_CURSOR_SDK_EVENT_DEBUG"];
 			} else {
-				process.env.PI_CURSOR_SDK_EVENT_DEBUG = previousDebug;
+				process.env["PI_CURSOR_SDK_EVENT_DEBUG"] = previousDebug;
 			}
 			if (previousRunDir === undefined) {
-				delete process.env.PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR;
+				delete process.env["PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"];
 			} else {
-				process.env.PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR = previousRunDir;
+				process.env["PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"] = previousRunDir;
 			}
 		}
 	});

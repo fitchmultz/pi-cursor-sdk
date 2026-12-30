@@ -7,8 +7,9 @@ import type { LocalAgentStore, Run, RunResult, SDKAgent } from "@cursor/sdk";
 import { CursorSdkTurnCoordinator } from "../src/cursor-provider-turn-coordinator.js";
 import type { StartedCursorProviderTurn } from "../src/cursor-provider-turn-types.js";
 import { CursorSdkEventDebugSink } from "../src/cursor-sdk-event-debug.js";
+import { CLOUD_LIFECYCLE_ENTRY_TYPE } from "../shared/cursor-cloud-lifecycle-constants.mjs";
+import { __testUtils as cloudLifecycleJournalTestUtils } from "../src/cursor-cloud-lifecycle-journal.js";
 import {
-	CLOUD_LIFECYCLE_ENTRY_TYPE,
 	__testUtils as cloudLifecycleTestUtils,
 	captureCursorCloudLifecycleRecorder,
 	recordCursorCloudLifecycleRun,
@@ -125,7 +126,8 @@ describe("awaitFinalizeCursorRunOutcome", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		cloudLifecycleTestUtils.reset();
-		cloudLifecycleTestUtils.setDurableWriter(() => true);
+		cloudLifecycleJournalTestUtils.reset();
+		cloudLifecycleJournalTestUtils.setDurableWriter(() => true);
 	});
 
 	afterEach(() => {

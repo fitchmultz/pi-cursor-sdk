@@ -19,7 +19,8 @@ describe("installed MCP server initialization and catalog diagnostic receipts", 
 			.map((line) => required(asRecord(JSON.parse(line))));
 	const receipts = (runId: string) =>
 		records().filter(
-			(record) => record.runId === runId && (record.event === "mcp_initialized" || record.event === "mcp_tools_list"),
+			(record) =>
+				record["runId"] === runId && (record["event"] === "mcp_initialized" || record["event"] === "mcp_tools_list"),
 		);
 	const createRegistry = () =>
 		__testUtils.createRegistry(

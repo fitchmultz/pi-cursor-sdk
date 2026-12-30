@@ -83,10 +83,10 @@ describe("extension session cwd integration", () => {
 		installCursorSessionStoreMock();
 		await cursorPiToolBridgeTestUtils.resetRegisteredBridgeForTests();
 		vi.clearAllMocks();
-		delete process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY;
-		delete process.env.PI_CURSOR_REGISTER_NATIVE_TOOLS;
-		delete process.env.PI_CURSOR_SETTING_SOURCES;
-		delete process.env.PI_CURSOR_HTTP_1_1;
+		delete process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"];
+		delete process.env["PI_CURSOR_REGISTER_NATIVE_TOOLS"];
+		delete process.env["PI_CURSOR_SETTING_SOURCES"];
+		delete process.env["PI_CURSOR_HTTP_1_1"];
 		cursorHttp1TestUtils.reset();
 		if (cursorProviderTestUtils.pendingCursorNativeRunCount() !== 0) {
 			throw new Error("Expected zero pending Cursor native runs before test");

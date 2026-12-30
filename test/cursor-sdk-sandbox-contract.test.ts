@@ -39,6 +39,6 @@ it("inherits the SDK's per-user policy unless the operator explicitly opts out",
 	}
 	for (const sandboxOptions of [options({ user: off }), options({ env: { PI_CURSOR_SANDBOX: "0" } })]) {
 		const result = requireRecord(await Promise.resolve(initialize({ cwd, perUserSandboxPolicy, sandboxOptions })));
-		expect(requireRecord(result.defaultSandboxPolicy).type).toBe("insecure_none");
+		expect(requireRecord(result["defaultSandboxPolicy"])["type"]).toBe("insecure_none");
 	}
 }, 30_000);

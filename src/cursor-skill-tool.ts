@@ -99,11 +99,11 @@ function replaceGeneratedSkillsCatalog(text: string, replacement: string): strin
 }
 
 function applyCursorSkillsPromptOptions(options: BuildSystemPromptOptions, runtime: CursorRuntime): void {
-	const existingSection = options.sections?.skills;
+	const existingSection = options.sections?.["skills"];
 	if (runtime === "cloud") {
 		options.skills = [];
 		if (options.sections && existingSection !== undefined && SKILLS_SECTION_BODY.test(existingSection)) {
-			delete options.sections.skills;
+			delete options.sections["skills"];
 		}
 		return;
 	}
@@ -114,11 +114,11 @@ function applyCursorSkillsPromptOptions(options: BuildSystemPromptOptions, runti
 	const sections = options.sections ?? {};
 	options.sections = sections;
 	if (existingSection === undefined || existingSection.length === 0) {
-		sections.skills = catalog;
+		sections["skills"] = catalog;
 	} else if (SKILLS_SECTION_BODY.test(existingSection)) {
-		sections.skills = catalog;
+		sections["skills"] = catalog;
 	} else {
-		sections.skills = `${existingSection.trimEnd()}\n\n${catalog}`;
+		sections["skills"] = `${existingSection.trimEnd()}\n\n${catalog}`;
 	}
 }
 
@@ -253,7 +253,7 @@ export function registerCursorSkillTool(pi: CursorSkillToolExtensionApi): void {
 		parameters: cursorActivateSkillSchema,
 		prepareArguments(args) {
 			const record = asRecord(args);
-			if (record && !Object.hasOwn(record, "skill") && typeof record.name === "string") {
+			if (record && !Object.hasOwn(record, "skill") && typeof record["name"] === "string") {
 				const { name, ...rest } = record;
 				return { ...rest, skill: name };
 			}
@@ -261,7 +261,7 @@ export function registerCursorSkillTool(pi: CursorSkillToolExtensionApi): void {
 			return args;
 		},
 		async execute(_toolCallId, params) {
-			const skillParam = asRecord(params)?.skill;
+			const skillParam = asRecord(params)?.["skill"];
 			if (typeof skillParam !== "string") {
 				throw new Error("No skill name was provided.");
 			}

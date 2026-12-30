@@ -24,11 +24,11 @@ import { writeJson } from "./lib/release-review-io.mjs";
 function safeText(text) {
 	/** @type {string[]} */
 	const secrets = [];
-	if (process.env.CURSOR_API_KEY !== undefined && process.env.CURSOR_API_KEY !== "") {
-		secrets.push(process.env.CURSOR_API_KEY);
+	if (process.env["CURSOR_API_KEY"] !== undefined && process.env["CURSOR_API_KEY"] !== "") {
+		secrets.push(process.env["CURSOR_API_KEY"]);
 	}
-	if (process.env.GH_TOKEN !== undefined && process.env.GH_TOKEN !== "") {
-		secrets.push(process.env.GH_TOKEN);
+	if (process.env["GH_TOKEN"] !== undefined && process.env["GH_TOKEN"] !== "") {
+		secrets.push(process.env["GH_TOKEN"]);
 	}
 	return secrets.reduce((value, secret) => scrubSensitiveText(value, secret), scrubSensitiveText(String(text)));
 }
@@ -47,7 +47,7 @@ function catalogEnv(directory) {
 		HOME: home,
 		TMPDIR: temp,
 		PI_CODING_AGENT_DIR: join(directory, "agent"),
-		CURSOR_API_KEY: process.env.CURSOR_API_KEY,
+		CURSOR_API_KEY: process.env["CURSOR_API_KEY"],
 	};
 }
 
@@ -58,10 +58,10 @@ function catalogEnv(directory) {
  * @returns {"passed" | "stale"}
  */
 function runCatalog(root, receipt, directory) {
-	assert.match(process.env.GITHUB_RUN_ID ?? "", /^\d+$/, "Catalog check needs a GitHub run ID");
-	assert.match(process.env.GITHUB_RUN_ATTEMPT ?? "", /^\d+$/, "Catalog check needs a GitHub run attempt");
+	assert.match(process.env["GITHUB_RUN_ID"] ?? "", /^\d+$/, "Catalog check needs a GitHub run ID");
+	assert.match(process.env["GITHUB_RUN_ATTEMPT"] ?? "", /^\d+$/, "Catalog check needs a GitHub run attempt");
 	assert.ok(
-		process.env.CURSOR_API_KEY !== undefined && process.env.CURSOR_API_KEY.trim() !== "",
+		process.env["CURSOR_API_KEY"] !== undefined && process.env["CURSOR_API_KEY"].trim() !== "",
 		"CURSOR_API_KEY is required for the authenticated catalog check",
 	);
 	requireCleanCheckout(root);
@@ -108,10 +108,10 @@ function runCatalog(root, receipt, directory) {
  * @returns {Promise<void>}
  */
 async function runReleasePrepare(root, values) {
-	const evidenceValue = values.evidence;
-	const source = values.source;
+	const evidenceValue = values["evidence"];
+	const source = values["source"];
 	const releaseSource = values["release-source"];
-	const artifact = values.artifact;
+	const artifact = values["artifact"];
 	const catalogReceipt = values["catalog-receipt"];
 	assert.ok(
 		evidenceValue !== undefined &&

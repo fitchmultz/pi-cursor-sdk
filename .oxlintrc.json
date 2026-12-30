@@ -276,6 +276,7 @@
 		"no-eval": "error",
 		"no-implied-eval": "error",
 		"no-new-func": "error",
+		"no-new": "off",
 		"no-with": "error",
 		"no-debugger": "error",
 		"no-control-regex": "off",
@@ -293,7 +294,6 @@
 				"checkArrowFunctionBody": false
 			}
 		],
-		"unicorn/no-abusive-eslint-disable": "error",
 		"typescript/prefer-readonly-parameter-types": "off",
 		"no-await-in-loop": "off",
 		"oxc/no-async-endpoint-handlers": "off",
@@ -304,13 +304,10 @@
 		"unicorn/consistent-function-scoping": "off",
 		"unicorn/no-array-sort": "off",
 		"unicorn/no-array-reverse": "off",
+		"unicorn/prefer-add-event-listener": "off",
 		"unicorn/require-post-message-target-origin": "off"
 	},
 	"overrides": [
-		{
-			"files": ["src/cursor-fallback-models.generated.ts"],
-			"rules": { "max-lines": "off" }
-		},
 		{
 			"files": [
 				"**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
@@ -350,7 +347,7 @@
 						"max": 8
 					}
 				],
-				"max-lines": "off",
+				"max-lines": ["error", { "max": 2000, "skipBlankLines": true, "skipComments": true }],
 				"no-empty-function": "off"
 			}
 		},
@@ -360,11 +357,32 @@
 				"complexity": "off",
 				"max-depth": "off",
 				"max-params": "off",
-				"max-lines": "off"
+				"max-lines": "off",
+				"typescript/consistent-type-imports": [
+					"error",
+					{
+						"prefer": "type-imports",
+						"fixStyle": "inline-type-imports",
+						"disallowTypeAnnotations": false
+					}
+				]
 			}
 		},
 		{
-			"files": ["**/*.test-d.{ts,mts,cts}", "**/*.spec-d.{ts,mts,cts}"],
+			"files": ["**/*.{js,mjs,cjs}"],
+			"rules": {
+				"typescript/consistent-type-imports": [
+					"error",
+					{
+						"prefer": "type-imports",
+						"fixStyle": "inline-type-imports",
+						"disallowTypeAnnotations": false
+					}
+				]
+			}
+		},
+		{
+			"files": ["**/*.test-d.{ts,tsx,mts,cts}", "**/*.spec-d.{ts,tsx,mts,cts}"],
 			"rules": {
 				"typescript/ban-ts-comment": [
 					"error",
@@ -402,12 +420,12 @@
 						"max": 8
 					}
 				],
-				"max-lines": "off",
+				"max-lines": ["error", { "max": 2000, "skipBlankLines": true, "skipComments": true }],
 				"no-empty-function": "off"
 			}
 		},
 		{
-			"files": ["**/*.test.{js,jsx,ts,tsx,mjs,cjs,mts,cts}", "**/*.spec.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"],
+			"files": ["test/**/*.test.ts"],
 			"plugins": ["vitest"],
 			"rules": {
 				"vitest/no-focused-tests": "error",
@@ -426,9 +444,14 @@
 							"expect$",
 							"expect.soft$",
 							"expect.poll$",
-							"expectTypeOf$",
 							"assert$",
-							"assertType$"
+							"assert.equal$",
+							"assert.strictEqual$",
+							"assert.ok$",
+							"assert.instanceOf$",
+							"assert.isDefined$",
+							"assert.isOk$",
+							"assert.isString$"
 						]
 					}
 				],

@@ -42,7 +42,7 @@ describe("streamCursor native replay live run: lifecycle and steering", () => {
 	installCursorProviderVirtualTime();
 
 	it("does not replay queued live-run tools that became inactive after the run started", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -96,7 +96,7 @@ describe("streamCursor native replay live run: lifecycle and steering", () => {
 	});
 
 	it("replaces an active live run when a steering user message follows tool results", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -169,7 +169,7 @@ describe("streamCursor native replay live run: lifecycle and steering", () => {
 	});
 
 	it("does not let idle disposal release an active run while pre-send drain owns it", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		cursorProviderTestUtils.setCursorNativeReplayIdleDisposeMs(10);
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
@@ -215,7 +215,7 @@ describe("streamCursor native replay live run: lifecycle and steering", () => {
 	});
 
 	it("drops additional old-run tool batches when steering user input should start a fresh send", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -295,7 +295,7 @@ describe("streamCursor native replay live run: lifecycle and steering", () => {
 	});
 
 	it("sends user input after tool results instead of surfacing the error of a run that failed meanwhile", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -368,7 +368,7 @@ describe("streamCursor native replay live run: lifecycle and steering", () => {
 	});
 
 	it("awaits pooled-agent idle before compaction-style follow-up send", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -428,7 +428,7 @@ describe("streamCursor native replay live run: lifecycle and steering", () => {
 	});
 
 	it("aborts while waiting for an active scoped live run and releases it once", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 

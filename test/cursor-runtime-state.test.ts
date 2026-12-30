@@ -14,7 +14,8 @@ import { tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Run, SDKAgent } from "@cursor/sdk";
 import type { ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
-import { CURSOR_HTTP1_ENV, getCursorSdkUserConfigPath } from "../src/cursor-config.js";
+import { getCursorSdkUserConfigPath } from "../src/cursor-config-file.js";
+import { CURSOR_HTTP1_ENV } from "../src/cursor-config.js";
 import { __testUtils, CURSOR_FOOTER_ENV, registerCursorRuntimeControls } from "../src/cursor-state.js";
 import { getCursorCliConfig, getCursorSessionConfig } from "../src/cursor-runtime-state.js";
 import {
@@ -104,12 +105,12 @@ function runtimeEntry(runtime: "local" | "cloud", cloudAcknowledged = false): Se
 
 describe("Cursor cloud runtime state", () => {
 	let tmpAgentDir: string;
-	const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
+	const originalAgentDir = process.env["PI_CODING_AGENT_DIR"];
 	const originalEnv = new Map<string, string | undefined>();
 
 	beforeEach(() => {
 		tmpAgentDir = mkdtempSync(join(tmpdir(), "pi-cursor-runtime-state-"));
-		process.env.PI_CODING_AGENT_DIR = tmpAgentDir;
+		process.env["PI_CODING_AGENT_DIR"] = tmpAgentDir;
 		for (const name of RUNTIME_ENV_NAMES) {
 			originalEnv.set(name, process.env[name]);
 			delete process.env[name];
@@ -139,9 +140,9 @@ describe("Cursor cloud runtime state", () => {
 
 	afterEach(() => {
 		if (originalAgentDir === undefined) {
-			delete process.env.PI_CODING_AGENT_DIR;
+			delete process.env["PI_CODING_AGENT_DIR"];
 		} else {
-			process.env.PI_CODING_AGENT_DIR = originalAgentDir;
+			process.env["PI_CODING_AGENT_DIR"] = originalAgentDir;
 		}
 		for (const name of RUNTIME_ENV_NAMES) {
 			const value = originalEnv.get(name);
@@ -202,7 +203,7 @@ describe("Cursor cloud runtime state", () => {
 	it("rejects an invalid runtime before SDK creation with the footer hidden", async () => {
 		await resetCursorProviderTestState();
 		process.env[CURSOR_FOOTER_ENV] = "0";
-		process.env.PI_CURSOR_RUNTIME = "remote";
+		process.env["PI_CURSOR_RUNTIME"] = "remote";
 		const harness = createCursorRuntimeHarness();
 		await harness.pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, harness.ctx);
 		expect(harness.setStatus).toHaveBeenLastCalledWith("cursor", undefined);
@@ -221,7 +222,7 @@ describe("Cursor cloud runtime state", () => {
 		expect(harness.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:cloud · fast:n/a");
 
 		__testUtils.resetCursorModeStateForTests();
-		process.env.PI_CURSOR_RUNTIME = " cloud ";
+		process.env["PI_CURSOR_RUNTIME"] = " cloud ";
 		harness = createCursorRuntimeHarness();
 		await harness.pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, harness.ctx);
 		expect(harness.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:cloud · fast:n/a");
@@ -252,7 +253,7 @@ describe("Cursor cloud runtime state", () => {
 		expect(harness.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:invalid · fast:n/a");
 
 		__testUtils.resetCursorModeStateForTests();
-		process.env.PI_CURSOR_CLOUD_CONTEXT = "reuse";
+		process.env["PI_CURSOR_CLOUD_CONTEXT"] = "reuse";
 		harness = createCursorRuntimeHarness();
 		await harness.pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, harness.ctx);
 		expect(harness.setStatus).toHaveBeenLastCalledWith("cursor", "cursor:invalid · fast:n/a");
@@ -271,7 +272,7 @@ describe("Cursor cloud runtime state", () => {
 		);
 
 		__testUtils.resetCursorModeStateForTests();
-		process.env.PI_CURSOR_RUNTIME = "local";
+		process.env["PI_CURSOR_RUNTIME"] = "local";
 		harness = createCursorRuntimeHarness({ branch: [runtimeEntry("cloud", true)] });
 		await harness.pi.invokeEventWithContext("session_start", { type: "session_start", reason: "startup" }, harness.ctx);
 		await harness.runRuntimeCommand("");
@@ -482,12 +483,12 @@ describe("Cursor cloud runtime state", () => {
 			if (target === "user") {
 				const blockedAgentDir = join(tmpAgentDir, "blocked-agent-dir");
 				writeFileSync(blockedAgentDir, "not a directory");
-				process.env.PI_CODING_AGENT_DIR = blockedAgentDir;
+				process.env["PI_CODING_AGENT_DIR"] = blockedAgentDir;
 			} else {
 				cwd = join(tmpAgentDir, "blocked-project");
 				mkdirSync(join(cwd, ".pi"), { recursive: true });
 				writeFileSync(join(cwd, ".pi", "settings.json"), "{}\n");
-				mkdirSync(join(cwd, ".pi", "cursor-sdk.json"));
+				writeFileSync(join(cwd, ".pi", "cursor-sdk.json"), "[]\n");
 			}
 			const harness = createCursorRuntimeHarness({ ...(cwd !== undefined && { cwd }), confirm: true });
 			if (cwd !== undefined) {

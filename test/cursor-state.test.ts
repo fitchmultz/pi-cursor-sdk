@@ -13,7 +13,8 @@ import type { ModelListItem } from "@cursor/sdk";
 import type { Api } from "@earendil-works/pi-ai";
 import type { ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { required } from "./helpers/required.js";
-import { CURSOR_HTTP1_ENV, getCursorSdkUserConfigPath } from "../src/cursor-config.js";
+import { getCursorSdkUserConfigPath } from "../src/cursor-config-file.js";
+import { CURSOR_HTTP1_ENV } from "../src/cursor-config.js";
 import { getCursorCliConfig } from "../src/cursor-runtime-state.js";
 import { registerCursorSessionScope } from "../src/cursor-session-scope.js";
 import {
@@ -137,12 +138,12 @@ function createCursorRuntimeHarness(
 
 describe("Cursor runtime state", () => {
 	let tmpAgentDir: string;
-	const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
+	const originalAgentDir = process.env["PI_CODING_AGENT_DIR"];
 	const originalHttp1Env = process.env[CURSOR_HTTP1_ENV];
 
 	beforeEach(() => {
 		tmpAgentDir = mkdtempSync(join(tmpdir(), "pi-cursor-state-"));
-		process.env.PI_CODING_AGENT_DIR = tmpAgentDir;
+		process.env["PI_CODING_AGENT_DIR"] = tmpAgentDir;
 		delete process.env[CURSOR_HTTP1_ENV];
 		__testUtils.resetCursorModeStateForTests();
 		modelDiscoveryTestUtils.registerModelItems(modelItems);
@@ -151,9 +152,9 @@ describe("Cursor runtime state", () => {
 	afterEach(() => {
 		vi.unstubAllEnvs();
 		if (originalAgentDir === undefined) {
-			delete process.env.PI_CODING_AGENT_DIR;
+			delete process.env["PI_CODING_AGENT_DIR"];
 		} else {
-			process.env.PI_CODING_AGENT_DIR = originalAgentDir;
+			process.env["PI_CODING_AGENT_DIR"] = originalAgentDir;
 		}
 		if (originalHttp1Env === undefined) {
 			delete process.env[CURSOR_HTTP1_ENV];
@@ -684,10 +685,10 @@ describe("Cursor runtime state", () => {
 	});
 
 	it("registers /cursor-tools and reports bridge and setting sources", async () => {
-		const originalBridgeEnv = process.env.PI_CURSOR_PI_TOOL_BRIDGE;
-		const originalSettingSourcesEnv = process.env.PI_CURSOR_SETTING_SOURCES;
-		process.env.PI_CURSOR_PI_TOOL_BRIDGE = "1";
-		process.env.PI_CURSOR_SETTING_SOURCES = "none";
+		const originalBridgeEnv = process.env["PI_CURSOR_PI_TOOL_BRIDGE"];
+		const originalSettingSourcesEnv = process.env["PI_CURSOR_SETTING_SOURCES"];
+		process.env["PI_CURSOR_PI_TOOL_BRIDGE"] = "1";
+		process.env["PI_CURSOR_SETTING_SOURCES"] = "none";
 		try {
 			const pi = createPiHarness({
 				activeTools: ["custom_bridge_tool"],
@@ -724,14 +725,14 @@ describe("Cursor runtime state", () => {
 			expect(report).not.toContain("Callable tool surfaces this run:");
 		} finally {
 			if (originalBridgeEnv === undefined) {
-				delete process.env.PI_CURSOR_PI_TOOL_BRIDGE;
+				delete process.env["PI_CURSOR_PI_TOOL_BRIDGE"];
 			} else {
-				process.env.PI_CURSOR_PI_TOOL_BRIDGE = originalBridgeEnv;
+				process.env["PI_CURSOR_PI_TOOL_BRIDGE"] = originalBridgeEnv;
 			}
 			if (originalSettingSourcesEnv === undefined) {
-				delete process.env.PI_CURSOR_SETTING_SOURCES;
+				delete process.env["PI_CURSOR_SETTING_SOURCES"];
 			} else {
-				process.env.PI_CURSOR_SETTING_SOURCES = originalSettingSourcesEnv;
+				process.env["PI_CURSOR_SETTING_SOURCES"] = originalSettingSourcesEnv;
 			}
 		}
 	});
@@ -791,11 +792,11 @@ describe("Cursor runtime state", () => {
 	] as const)(
 		"registered local cleanup %s ignores unrelated invalid runtime config",
 		async (args, message, level, ledger) => {
-			const originalRuntime = process.env.PI_CURSOR_RUNTIME;
+			const originalRuntime = process.env["PI_CURSOR_RUNTIME"];
 			const deleteAgent =
 				vi.fn<NonNullable<NonNullable<Parameters<typeof cleanupTestUtils.setSdkOperations>[0]>["delete"]>>();
 			cleanupTestUtils.setSdkOperations({ delete: deleteAgent });
-			process.env.PI_CURSOR_RUNTIME = "invalid-unrelated-runtime";
+			process.env["PI_CURSOR_RUNTIME"] = "invalid-unrelated-runtime";
 			try {
 				const { pi, notify, runRegisteredCommand } = createCursorRuntimeHarness();
 				await runRegisteredCommand("cursor-local-resume-cleanup", args);
@@ -809,9 +810,9 @@ describe("Cursor runtime state", () => {
 			} finally {
 				cleanupTestUtils.reset();
 				if (originalRuntime === undefined) {
-					delete process.env.PI_CURSOR_RUNTIME;
+					delete process.env["PI_CURSOR_RUNTIME"];
 				} else {
-					process.env.PI_CURSOR_RUNTIME = originalRuntime;
+					process.env["PI_CURSOR_RUNTIME"] = originalRuntime;
 				}
 			}
 		},
@@ -820,11 +821,11 @@ describe("Cursor runtime state", () => {
 	it.each(["--help", "--invalid"] as const)(
 		"registered local cleanup %s rejects invalid arguments while ignoring unrelated invalid runtime config",
 		async (args) => {
-			const originalRuntime = process.env.PI_CURSOR_RUNTIME;
+			const originalRuntime = process.env["PI_CURSOR_RUNTIME"];
 			const deleteAgent =
 				vi.fn<NonNullable<NonNullable<Parameters<typeof cleanupTestUtils.setSdkOperations>[0]>["delete"]>>();
 			cleanupTestUtils.setSdkOperations({ delete: deleteAgent });
-			process.env.PI_CURSOR_RUNTIME = "invalid-unrelated-runtime";
+			process.env["PI_CURSOR_RUNTIME"] = "invalid-unrelated-runtime";
 			try {
 				const { pi, notify, runRegisteredCommand } = createCursorRuntimeHarness();
 				await runRegisteredCommand("cursor-local-resume-cleanup", args);
@@ -837,28 +838,31 @@ describe("Cursor runtime state", () => {
 			} finally {
 				cleanupTestUtils.reset();
 				if (originalRuntime === undefined) {
-					delete process.env.PI_CURSOR_RUNTIME;
+					delete process.env["PI_CURSOR_RUNTIME"];
 				} else {
-					process.env.PI_CURSOR_RUNTIME = originalRuntime;
+					process.env["PI_CURSOR_RUNTIME"] = originalRuntime;
 				}
 			}
 		},
 	);
 
-	it("logs /cursor-tools to stdout when UI is unavailable", async () => {
-		const consoleSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
+	it("writes /cursor-tools to stderr when UI is unavailable", async () => {
+		const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+		const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
 		try {
 			const pi = createPiHarness();
 			registerCursorSessionScope(pi);
 			registerCursorRuntimeControls(pi);
 			await pi.runCommand("cursor-tools", "", { hasUI: false });
 
-			expect(consoleSpy).toHaveBeenCalledWith(
+			expect(stderr).toHaveBeenCalledWith(
 				expect.stringContaining("Cursor tool surfaces (current registry snapshot; not a live run):"),
 			);
-			expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining("does not prove a run's endpoint attachment"));
+			expect(stderr).toHaveBeenCalledWith(expect.stringMatching(/does not prove a run's endpoint attachment.*\n$/s));
+			expect(stdout).not.toHaveBeenCalled();
 		} finally {
-			consoleSpy.mockRestore();
+			stdout.mockRestore();
+			stderr.mockRestore();
 		}
 	});
 });

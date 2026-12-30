@@ -64,7 +64,7 @@ const mockedStreamCursor = vi.mocked(streamCursor);
 type DiscoverOptions = Parameters<typeof discoverModels>[0];
 
 async function startQuestionTool() {
-	process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "0";
+	process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "0";
 	mockedDiscover.mockResolvedValueOnce([]);
 	const pi = createExtensionPi();
 	await extensionFactory(pi);
@@ -80,7 +80,7 @@ describe("extension registration and discovery", () => {
 	afterEach(resetIndexExtensionTestState);
 	beforeEach(async () => {
 		await resetIndexExtensionTestState();
-		process.env.PI_CURSOR_ASK_QUESTION = "1";
+		process.env["PI_CURSOR_ASK_QUESTION"] = "1";
 	});
 
 	it("keeps one process sink across extension initialization and the session lifecycle", async () => {
@@ -117,7 +117,7 @@ describe("extension registration and discovery", () => {
 		const mockModels = [makeProviderModelConfig("composer-2", { name: "Cursor Composer 2" })];
 		mockedDiscover.mockResolvedValueOnce(mockModels);
 
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const pi = createExtensionPi();
 		await extensionFactory(pi);
 		await pi.runSessionStart();
@@ -336,7 +336,7 @@ describe("extension registration and discovery", () => {
 	});
 
 	it("keeps registered replay tools inactive by default across model changes", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi();
 		await extensionFactory(pi);
@@ -358,7 +358,7 @@ describe("extension registration and discovery", () => {
 	});
 
 	it("registers replay wrappers without activating them when session startup did not know the model", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi();
 		await extensionFactory(pi);
@@ -396,7 +396,7 @@ describe("extension registration and discovery", () => {
 	});
 
 	it("does not reactivate Cursor-only tools when pi tools are disabled", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPiWithOptions({ activeTools: [] });
 		await extensionFactory(pi);
@@ -647,7 +647,7 @@ describe("extension registration and discovery", () => {
 	});
 
 	it("registers Cursor pi tool bridge state and activates the Cursor question tool", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "0";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "0";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi();
 
@@ -667,8 +667,8 @@ describe("extension registration and discovery", () => {
 
 	it("leaves the Cursor question tool off unless PI_CURSOR_ASK_QUESTION is enabled", async () => {
 		expect(resolveCursorAskQuestionEnabled({})).toBe(false);
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "0";
-		process.env.PI_CURSOR_ASK_QUESTION = "0";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "0";
+		process.env["PI_CURSOR_ASK_QUESTION"] = "0";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const bridgeToolName = "sem_reindex";
 		const pi = createExtensionPiWithOptions({
@@ -688,8 +688,8 @@ describe("extension registration and discovery", () => {
 	});
 
 	it("honors PI_CURSOR_PI_TOOL_BRIDGE=0 at the extension registration path", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "0";
-		process.env.PI_CURSOR_PI_TOOL_BRIDGE = "0";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "0";
+		process.env["PI_CURSOR_PI_TOOL_BRIDGE"] = "0";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi();
 

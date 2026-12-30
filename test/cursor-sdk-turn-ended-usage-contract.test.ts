@@ -94,14 +94,14 @@ function readStringField(rec: Record<string, unknown>, key: string): string {
 
 function parseTurnEndedUsageFixture(raw: unknown): TurnEndedUsageContractFixture {
 	const rec = requireRecord(raw);
-	const provenance = requireRecord(rec.provenance);
-	const transform = requireRecord(rec.installedSdkPublishedTransform);
-	const divergence = requireRecord(rec.runtimeDivergenceEvidence);
+	const provenance = requireRecord(rec["provenance"]);
+	const transform = requireRecord(rec["installedSdkPublishedTransform"]);
+	const divergence = requireRecord(rec["runtimeDivergenceEvidence"]);
 	if (
-		!Array.isArray(provenance.notes) ||
-		!provenance.notes.every((item) => typeof item === "string") ||
-		!Array.isArray(rec.observedRawTurnEnded) ||
-		!Array.isArray(rec.expectedPiMappingFromRawTurnEnded)
+		!Array.isArray(provenance["notes"]) ||
+		!provenance["notes"].every((item) => typeof item === "string") ||
+		!Array.isArray(rec["observedRawTurnEnded"]) ||
+		!Array.isArray(rec["expectedPiMappingFromRawTurnEnded"])
 	) {
 		throw new Error("Invalid turn-ended usage fixture arrays");
 	}
@@ -112,7 +112,7 @@ function parseTurnEndedUsageFixture(raw: unknown): TurnEndedUsageContractFixture
 			verified: readStringField(provenance, "verified"),
 			issue: readStringField(provenance, "issue"),
 			capture: readStringField(provenance, "capture"),
-			notes: provenance.notes,
+			notes: provenance["notes"],
 		},
 		installedSdkPublishedTransform: {
 			sdkVersion: readStringField(transform, "sdkVersion"),
@@ -122,9 +122,9 @@ function parseTurnEndedUsageFixture(raw: unknown): TurnEndedUsageContractFixture
 			inputTokensDeclaration: readStringField(transform, "inputTokensDeclaration"),
 			docsUrl: readStringField(transform, "docsUrl"),
 		},
-		observedRawTurnEnded: rec.observedRawTurnEnded.map((entry: unknown) => {
+		observedRawTurnEnded: rec["observedRawTurnEnded"].map((entry: unknown) => {
 			const row = requireRecord(entry);
-			const usage = requireRecord(row.usage);
+			const usage = requireRecord(row["usage"]);
 			return {
 				label: readStringField(row, "label"),
 				model: readStringField(row, "model"),
@@ -136,7 +136,7 @@ function parseTurnEndedUsageFixture(raw: unknown): TurnEndedUsageContractFixture
 				},
 			};
 		}),
-		expectedPiMappingFromRawTurnEnded: rec.expectedPiMappingFromRawTurnEnded.map((entry: unknown) => {
+		expectedPiMappingFromRawTurnEnded: rec["expectedPiMappingFromRawTurnEnded"].map((entry: unknown) => {
 			const row = requireRecord(entry);
 			return {
 				input: readNumberField(row, "input"),
@@ -195,7 +195,7 @@ describe("installed Cursor SDK turn-ended usage contract", () => {
 				},
 			]),
 		);
-		const applyFn = accumulator.apply;
+		const applyFn = accumulator["apply"];
 		if (typeof applyFn !== "function") {
 			throw new Error("Expected apply method on installed accumulator");
 		}

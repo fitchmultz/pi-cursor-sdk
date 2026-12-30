@@ -162,16 +162,16 @@ function deferred() {
 }
 
 async function bootstrapCapture() {
-	const proof = process.env.PI_CURSOR_BOOTSTRAP_PROOF_DIR;
+	const proof = process.env["PI_CURSOR_BOOTSTRAP_PROOF_DIR"];
 	const capture =
 		proof === undefined || proof === ""
 			? undefined
 			: record(JSON.parse(await readFile(join(proof, "sdk-capture-ansi.json"), "utf8")));
 	const plugin =
-		capture?.plugin ??
+		capture?.["plugin"] ??
 		"[local-plugins-bootstrap] loadUserLocalPlugin outside rejected: symlink target /outside is outside /local-root {}\n";
 	const parser =
-		capture?.parserWarning ??
+		capture?.["parserWarning"] ??
 		"shell-parser: tree-sitter natives are unavailable in this artifact; shell command analysis degrades to parsingFailed";
 	assert.ok(typeof plugin === "string");
 	assert.ok(typeof parser === "string");
@@ -370,8 +370,8 @@ test(
 						parameters: Type.Object({ value: Type.String() }),
 						execute: async (_id, args) => {
 							bridgeCalls++;
-							assert.ok(isRecord(args) && typeof args.value === "string");
-							return { content: [{ type: "text", text: args.value }], details: {} };
+							assert.ok(isRecord(args) && typeof args["value"] === "string");
+							return { content: [{ type: "text", text: args["value"] }], details: {} };
 						},
 					},
 				],
@@ -394,7 +394,7 @@ test(
 			);
 			assert.ok(fetchCalls > 0);
 			assert.ok(state.bridgeCatalog.includes("pi__fixture_bridge"));
-			assert.equal(record(state.bridgeResults[0]).isError, undefined);
+			assert.equal(record(state.bridgeResults[0])["isError"], undefined);
 			assert.equal(state.created.length, 1, "bridge and native replay must drain the same Cursor agent/run");
 			let entries = manager.getEntries();
 			const results = entries.flatMap((entry) =>
@@ -532,10 +532,10 @@ test(
 				const persisted = await readFile(sessionFile(a.manager), "utf8");
 				const notices = capabilityNotices(a.manager);
 				assert.deepEqual(
-					notices.map((e) => e.kind),
+					notices.map((e) => e["kind"]),
 					["outsidePlugin", "parserUnavailable"],
 				);
-				assert.ok(notices.every((e) => typeof e.message === "string" && e.message.length < 200));
+				assert.ok(notices.every((e) => typeof e["message"] === "string" && e["message"].length < 200));
 				assert.doesNotMatch(
 					persisted,
 					/symlink target|\/outside|local-root|managed_skills|natives are unavailable in this artifact/,
@@ -592,7 +592,7 @@ test(
 				await owner.session.prompt("notices after actual extension reload");
 				const notices = capabilityNotices(owner.manager);
 				assert.deepEqual(
-					notices.map((e) => e.kind),
+					notices.map((e) => e["kind"]),
 					["outsidePlugin", "parserUnavailable"],
 				);
 				assert.doesNotMatch(retained.join(""), /local-plugins-bootstrap|shell-parser:/);
@@ -697,7 +697,9 @@ for (const runtime of ["local", "cloud"]) {
 						const cloudAgent = createdAgent(cloudSend.agentId);
 						assert.ok(Boolean(cloudAgent.options.cloud));
 						assert.match(await readFile(sessionFile(child.manager), "utf8"), new RegExp(cloudAgent.agentId));
-						assert.ok((await cloudJournal(child.manager)).every((e) => e.sessionFile === sessionFile(child.manager)));
+						assert.ok(
+							(await cloudJournal(child.manager)).every((e) => e["sessionFile"] === sessionFile(child.manager)),
+						);
 					}
 				} finally {
 					Reflect.deleteProperty(globalThis, key);
@@ -864,7 +866,7 @@ async function cloudJournal(manager) {
 	for (const path of paths) {
 		entries.push(...(await readJsonLines(join(directory, path))));
 	}
-	return entries.filter((entry) => entry.sessionId === manager.getSessionId());
+	return entries.filter((entry) => entry["sessionId"] === manager.getSessionId());
 }
 
 test(
@@ -919,8 +921,8 @@ for (const transition of ["branch", "reload", "shutdown"]) {
 				await entered.promise;
 				const postStartLeaf = a.manager.getLeafId();
 				const intent = required((await cloudJournal(a.manager)).at(-1));
-				assert.equal(intent.action, "delete_intent");
-				assert.equal(intent.anchorEntryId, recordLeaf);
+				assert.equal(intent["action"], "delete_intent");
+				assert.equal(intent["anchorEntryId"], recordLeaf);
 				if (transition === "branch") {
 					a.manager.branch(originalLeaf);
 				} else if (transition === "reload") {
@@ -933,15 +935,15 @@ for (const transition of ["branch", "reload", "shutdown"]) {
 				await command;
 				const journal = await cloudJournal(a.manager);
 				assert.deepEqual(
-					journal.map((e) => e.action),
+					journal.map((e) => e["action"]),
 					["delete_intent", "delete"],
 				);
 				assert.equal(
-					required(journal.at(-1)).anchorEntryId,
+					required(journal.at(-1))["anchorEntryId"],
 					postStartLeaf,
 					"completion retains its original post-start anchor",
 				);
-				assert.ok(journal.every((e) => e.sessionFile === sessionFile(a.manager)));
+				assert.ok(journal.every((e) => e["sessionFile"] === sessionFile(a.manager)));
 				assert.equal(state.cloudMutations.length, before + 1);
 				assert.equal(a.manager.getLeafId(), selectedLeaf, "no mirror into the replacement/current branch");
 			});
@@ -980,7 +982,9 @@ test(
 			for (const owner of [parent, child]) {
 				const lineage = customData(owner.manager.getEntries(), "cursor-sdk-agent-lineage");
 				assert.ok(lineage.length > 0);
-				assert.ok(lineage.every((entry) => entry.scopeKey === sessionFile(owner.manager) && entry.cwd === owner.cwd));
+				assert.ok(
+					lineage.every((entry) => entry["scopeKey"] === sessionFile(owner.manager) && entry["cwd"] === owner.cwd),
+				);
 				const agents = state.created.filter((entry) => entry.options.local?.cwd === owner.cwd);
 				assert.equal(agents.length, 1);
 				assert.ok(state.stores.some((store) => "workspaceRef" in store && store.workspaceRef === owner.cwd));
@@ -1000,9 +1004,9 @@ for (const cleanup of ["answer", "abort", "shutdown", "deadline"]) {
 	test(title, { timeout: 60000 }, async (t) => {
 		await captureNativeOutput(({ collect, retained }) =>
 			concurrentFixture(t, async ({ create }) => {
-				process.env.PI_CURSOR_LIVE_RUN_IDLE_DISPOSE_MS = "20";
+				process.env["PI_CURSOR_LIVE_RUN_IDLE_DISPOSE_MS"] = "20";
 				if (cleanup === "deadline") {
-					process.env.PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS = "500";
+					process.env["PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS"] = "500";
 				}
 				const entered = deferred();
 				const answer = deferred();
@@ -1036,8 +1040,8 @@ for (const cleanup of ["answer", "abort", "shutdown", "deadline"]) {
 				/** @type {import("./fixtures/native-cursor-sdk.mjs").FixtureOutputChunk[]} */
 				const bytes = [{ stream: "stderr", bytes: plugin + plugin + parser + "\n" }];
 				if (capture !== undefined) {
-					assert.ok(typeof capture.inventory === "string");
-					bytes.push({ stream: "stdout", bytes: capture.inventory });
+					assert.ok(typeof capture["inventory"] === "string");
+					bytes.push({ stream: "stdout", bytes: capture["inventory"] });
 				}
 				state.waitOutputByCwd.set(owner.cwd, {
 					ready: outputReady.promise,
@@ -1079,43 +1083,43 @@ for (const cleanup of ["answer", "abort", "shutdown", "deadline"]) {
 						assert.equal(executionAborts, 0);
 						assert.equal(extensionAbortRequests.callCount(), 0);
 						assert.equal(state.bridgeResults.length, before.results + 1);
-						assert.deepEqual(record(state.bridgeResults.at(-1)).content, [
+						assert.deepEqual(record(state.bridgeResults.at(-1))["content"], [
 							{ type: "text", text: "delayed owned answer" },
 						]);
 						assertStopped(owner.session);
 						const persisted = await readJsonLines(sessionFile(owner.manager));
-						const messages = persisted.filter((e) => e.type === "message").map((e) => record(e.message));
+						const messages = persisted.filter((e) => e["type"] === "message").map((e) => record(e["message"]));
 						const calls = messages
-							.filter((message) => message.role === "assistant")
-							.flatMap((message) => records(message.content).filter((c) => c.type === "toolCall"));
-						const results = messages.filter((message) => message.role === "toolResult");
+							.filter((message) => message["role"] === "assistant")
+							.flatMap((message) => records(message["content"]).filter((c) => c["type"] === "toolCall"));
+						const results = messages.filter((message) => message["role"] === "toolResult");
 						assert.equal(calls.length, 1);
-						assert.equal(required(calls[0]).id, actualToolCallId);
+						assert.equal(required(calls[0])["id"], actualToolCallId);
 						assert.equal(results.length, 1);
-						assert.equal(required(results[0]).toolCallId, actualToolCallId);
-						assert.equal(required(results[0]).isError, false);
-						assert.match(JSON.stringify(required(results[0]).content), /delayed owned answer/);
+						assert.equal(required(results[0])["toolCallId"], actualToolCallId);
+						assert.equal(required(results[0])["isError"], false);
+						assert.match(JSON.stringify(required(results[0])["content"]), /delayed owned answer/);
 						assert.equal(state.created.filter((e) => e.options.local?.cwd === owner.cwd).length, 1);
 						assert.ok(
 							persisted.some(
 								(e) =>
-									e.type === "custom" &&
-									e.customType === "cursor-sdk-agent-lineage" &&
-									record(e.data).agentId === send.agentId,
+									e["type"] === "custom" &&
+									e["customType"] === "cursor-sdk-agent-lineage" &&
+									record(e["data"])["agentId"] === send.agentId,
 							),
 						);
 						const facts = persisted
-							.filter((e) => e.type === "custom" && e.customType === "pi-cursor-sdk:usage-v1")
-							.map((e) => record(e.data));
+							.filter((e) => e["type"] === "custom" && e["customType"] === "pi-cursor-sdk:usage-v1")
+							.map((e) => record(e["data"]));
 						assert.ok(
 							facts.some(
 								(fact) =>
-									fact.kind === "run" &&
-									fact.runId === send.runId &&
-									record(fact.origin).sessionFile === sessionFile(owner.manager),
+									fact["kind"] === "run" &&
+									fact["runId"] === send.runId &&
+									record(fact["origin"])["sessionFile"] === sessionFile(owner.manager),
 							),
 						);
-						assert.ok(facts.some((fact) => fact.kind === "terminal" && fact.status === "success"));
+						assert.ok(facts.some((fact) => fact["kind"] === "terminal" && fact["status"] === "success"));
 					} else {
 						// SDK/MCP completion and its existing fail-closed finalizer are asynchronous.
 						while (!state.disposed.includes(send.agentId)) {
@@ -1143,10 +1147,10 @@ for (const cleanup of ["answer", "abort", "shutdown", "deadline"]) {
 					);
 					const notices = capabilityNotices(owner.manager);
 					assert.deepEqual(
-						notices.map((e) => e.kind),
+						notices.map((e) => e["kind"]),
 						["outsidePlugin", "parserUnavailable"],
 					);
-					assert.ok(notices.every((e) => typeof e.message === "string" && e.message.length < 200));
+					assert.ok(notices.every((e) => typeof e["message"] === "string" && e["message"].length < 200));
 					assert.doesNotMatch(
 						await readFile(sessionFile(owner.manager), "utf8"),
 						/symlink target|natives are unavailable in this artifact/,
@@ -1164,7 +1168,7 @@ for (const cleanup of ["answer", "abort", "shutdown", "deadline"]) {
 for (const scenario of ["overlay", "custom", "native", "revert", "missing", "image", "queued", "settled"]) {
 	test(`background input after a tool result stays on the pooled agent: ${scenario}`, { timeout: 10000 }, async (t) => {
 		await concurrentFixture(t, async ({ root, create }) => {
-			process.env.PI_CURSOR_LOCAL_RESUME = "1";
+			process.env["PI_CURSOR_LOCAL_RESUME"] = "1";
 			const overlay = scenario === "overlay";
 			const native = scenario === "native" || scenario === "settled";
 			// The loopback client can finish before bridge delivery flushes. Keep
@@ -1233,7 +1237,7 @@ for (const scenario of ["overlay", "custom", "native", "revert", "missing", "ima
 			}
 			const branch = SessionManager.open(sessionFile(manager)).getBranch();
 			const handle = customData(branch, "cursor-sdk-agent-resume").at(-1);
-			assert.equal(handle?.agentId, first.agentId);
+			assert.equal(handle?.["agentId"], first.agentId);
 			assert.equal(
 				branch.filter((e) => e.type === "custom_message" && e.customType === "subagent-notify").length,
 				overlay ? 0 : 1,
@@ -1395,10 +1399,10 @@ for (const operation of ["compact", "tree", "bugreport"]) {
 						(e) =>
 							e.type === "custom" && ["cursor-sdk-agent-lineage", "cursor-sdk-agent-resume"].includes(e.customType),
 					);
-				const previousRoot = process.env.PI_CURSOR_SDK_STATE_ROOT;
+				const previousRoot = process.env["PI_CURSOR_SDK_STATE_ROOT"];
 				try {
 					if (operation !== "bugreport") {
-						process.env.PI_CURSOR_SDK_STATE_ROOT = "unusable-relative-persistent-root";
+						process.env["PI_CURSOR_SDK_STATE_ROOT"] = "unusable-relative-persistent-root";
 					}
 					if (operation === "compact") {
 						await a.session.compact();
@@ -1409,9 +1413,9 @@ for (const operation of ["compact", "tree", "bugreport"]) {
 					}
 				} finally {
 					if (previousRoot === undefined) {
-						delete process.env.PI_CURSOR_SDK_STATE_ROOT;
+						delete process.env["PI_CURSOR_SDK_STATE_ROOT"];
 					} else {
-						process.env.PI_CURSOR_SDK_STATE_ROOT = previousRoot;
+						process.env["PI_CURSOR_SDK_STATE_ROOT"] = previousRoot;
 					}
 				}
 				assert.ok(state.sends.length > before, "real host issued a direct auxiliary stream");
@@ -1464,18 +1468,18 @@ for (const operation of ["compact", "tree", "bugreport"]) {
 				assert.ok(metadataPaths.length > 0);
 				for (const path of metadataPaths) {
 					const metadata = record(JSON.parse(await readFile(join(a.cwd, path), "utf8")));
-					assert.equal(metadata.sessionFile, sessionFile(a.manager));
+					assert.equal(metadata["sessionFile"], sessionFile(a.manager));
 				}
 				assert.ok(
 					customData(a.manager.getEntries(), "cursor-sdk-agent-lineage").every(
-						(entry) => entry.scopeKey === sessionFile(a.manager),
+						(entry) => entry["scopeKey"] === sessionFile(a.manager),
 					),
 				);
 				await a.session.prompt("A resumes after auxiliary");
 				const resumed = createdAgent(lastSend().agentId);
 				assert.equal(resumed.options.local?.cwd, a.cwd);
 				assert.equal(resumed.options.mode, "plan");
-				assert.ok(resumed.options.mcpServers?.pi_tools, "ordinary bridge restored after summary");
+				assert.ok(resumed.options.mcpServers?.["pi_tools"], "ordinary bridge restored after summary");
 				assert.deepEqual(Object.keys(required(resumed.options.agents)), ["reviewer"]);
 				await retainNativeEvidence(`auxiliary-${operation}`, a.manager, a.cwd);
 			});
@@ -1507,7 +1511,7 @@ for (const failure of ["cancel", "error"]) {
 		{ timeout: 60000 },
 		async (t) => {
 			await concurrentFixture(t, async ({ create }) => {
-				process.env.PI_CURSOR_LOCAL_RESUME = "1";
+				process.env["PI_CURSOR_LOCAL_RESUME"] = "1";
 				const a = await create("failure-A");
 				await a.session.prompt("A first");
 				await a.session.prompt("A second");
@@ -1541,13 +1545,13 @@ for (const failure of ["cancel", "error"]) {
 				await a.session.prompt("A resumes after failed compact");
 				assertStopped(a.session);
 				assert.ok(
-					createdAgent(lastSend().agentId).options.mcpServers?.pi_tools,
+					createdAgent(lastSend().agentId).options.mcpServers?.["pi_tools"],
 					"ordinary bridge remains available after failed/cancelled summary",
 				);
 				const resume = customData(a.manager.getEntries(), "cursor-sdk-agent-resume").at(-1);
 				assert.ok(resume, "ordinary turn persists its own resume after unsuccessful compaction");
-				assert.equal(resume.scopeKey, sessionFile(a.manager));
-				assert.equal(resume.agentId, lastSend().agentId);
+				assert.equal(resume["scopeKey"], sessionFile(a.manager));
+				assert.equal(resume["agentId"], lastSend().agentId);
 				await b.session.prompt("B unchanged pool");
 				assert.equal(lastSend().agentId, bAgent);
 				await retainNativeEvidence(`summary-${failure}`, a.manager, a.cwd);
@@ -1707,27 +1711,30 @@ for (const pressure of [false, true]) {
 					await owner.session.prompt(`short occupancy turn ${index}`);
 				}
 				const persisted = await readJsonLines(sessionFile(owner.manager));
-				const compactions = persisted.filter((e) => e.type === "compaction");
+				const compactions = persisted.filter((e) => e["type"] === "compaction");
 				const ordinary = persisted
-					.filter((e) => e.type === "message")
-					.map((e) => record(e.message))
-					.filter((message) => message.role === "assistant");
+					.filter((e) => e["type"] === "message")
+					.map((e) => record(e["message"]))
+					.filter((message) => message["role"] === "assistant");
 				assert.equal(ordinary.length, pressure ? 1 : 3);
 				for (const message of ordinary) {
 					assert.equal(
-						message.stopReason,
+						message["stopReason"],
 						"stop",
-						typeof message.errorMessage === "string" ? message.errorMessage : undefined,
+						typeof message["errorMessage"] === "string" ? message["errorMessage"] : undefined,
 					);
-					const usage = record(message.usage);
+					const usage = record(message["usage"]);
 					assert.ok(
-						typeof usage.input === "number" &&
-							typeof usage.output === "number" &&
-							typeof usage.cacheRead === "number" &&
-							typeof usage.cacheWrite === "number",
+						typeof usage["input"] === "number" &&
+							typeof usage["output"] === "number" &&
+							typeof usage["cacheRead"] === "number" &&
+							typeof usage["cacheWrite"] === "number",
 					);
-					assert.equal(usage.input + usage.output + usage.cacheRead + usage.cacheWrite, usage.totalTokens);
-					assert.equal(usage.totalTokens, pressure ? 125006 : 31);
+					assert.equal(
+						usage["input"] + usage["output"] + usage["cacheRead"] + usage["cacheWrite"],
+						usage["totalTokens"],
+					);
+					assert.equal(usage["totalTokens"], pressure ? 125006 : 31);
 				}
 				assert.equal(
 					compactions.length,
@@ -1736,57 +1743,59 @@ for (const pressure of [false, true]) {
 				);
 				if (!pressure) {
 					const facts = persisted
-						.filter((e) => e.type === "custom" && e.customType === "pi-cursor-sdk:usage-v1")
-						.map((e) => record(e.data));
-					const starts = facts.filter((fact) => fact.kind === "start" && record(fact.data).purpose === "normal");
+						.filter((e) => e["type"] === "custom" && e["customType"] === "pi-cursor-sdk:usage-v1")
+						.map((e) => record(e["data"]));
+					const starts = facts.filter(
+						(fact) => fact["kind"] === "start" && record(fact["data"])["purpose"] === "normal",
+					);
 					assert.equal(starts.length, 3, "each native ordinary send has its own durable origin");
-					const ordinaryTurns = new Set(starts.map((fact) => fact.turnId));
-					for (const fact of facts.filter((candidate) => ordinaryTurns.has(candidate.turnId))) {
-						const origin = record(fact.origin);
-						assert.equal(origin.sessionFile, sessionFile(owner.manager));
-						assert.equal(origin.sessionId, owner.manager.getSessionId());
-						const claim = required(persisted.find((entry) => entry.id === origin.anchorId));
-						assert.equal(claim.customType, "pi-cursor-sdk:usage-origin-v1");
+					const ordinaryTurns = new Set(starts.map((fact) => fact["turnId"]));
+					for (const fact of facts.filter((candidate) => ordinaryTurns.has(candidate["turnId"]))) {
+						const origin = record(fact["origin"]);
+						assert.equal(origin["sessionFile"], sessionFile(owner.manager));
+						assert.equal(origin["sessionId"], owner.manager.getSessionId());
+						const claim = required(persisted.find((entry) => entry["id"] === origin["anchorId"]));
+						assert.equal(claim["customType"], "pi-cursor-sdk:usage-origin-v1");
 						assert.equal(
-							record(claim.data).turnId,
-							fact.turnId,
+							record(claim["data"])["turnId"],
+							fact["turnId"],
 							"usage is anchored to its actual native claim, not the latest mutable leaf",
 						);
 					}
-					const raw = facts.filter((fact) => fact.kind === "raw" && ordinaryTurns.has(fact.turnId));
+					const raw = facts.filter((fact) => fact["kind"] === "raw" && ordinaryTurns.has(fact["turnId"]));
 					assert.equal(raw.length, 3);
 					assert.ok(
 						raw.every((fact) => {
-							const reported = record(fact.reported);
-							const corrected = record(fact.corrected);
+							const reported = record(fact["reported"]);
+							const corrected = record(fact["corrected"]);
 							return (
-								reported.inputTokens === 25 &&
-								reported.totalTokens === 36 &&
-								corrected.inputTokens === 20 &&
-								corrected.totalTokens === 31
+								reported["inputTokens"] === 25 &&
+								reported["totalTokens"] === 36 &&
+								corrected["inputTokens"] === 20 &&
+								corrected["totalTokens"] === 31
 							);
 						}),
 						"raw SDK telemetry and corrected context partition remain separately persisted",
 					);
 					const bills = facts
-						.filter((fact) => fact.kind === "billing" && ordinaryTurns.has(fact.turnId))
-						.map((fact) => record(fact.observation));
+						.filter((fact) => fact["kind"] === "billing" && ordinaryTurns.has(fact["turnId"]))
+						.map((fact) => record(fact["observation"]));
 					assert.equal(bills.length, 3);
 					const bill = required(bills.at(-1));
-					assert.equal(bill.status, "observed-pending-settlement");
+					assert.equal(bill["status"], "observed-pending-settlement");
 					assert.equal(
-						record(bill.usage).totalTokens,
+						record(bill["usage"])["totalTokens"],
 						900120,
 						"complete cumulative bills survive outside native occupancy",
 					);
 					assert.deepEqual(
-						bills.map((observation) => records(observation.upsertRuns).length),
+						bills.map((observation) => records(observation["upsertRuns"]).length),
 						[1, 1, 1],
 						"each compact revision persists only its new billing UUID, not the full history",
 					);
 					assert.ok(
 						bills.every(
-							(observation) => Array.isArray(observation.deletedRunIds) && observation.deletedRunIds.length === 0,
+							(observation) => Array.isArray(observation["deletedRunIds"]) && observation["deletedRunIds"].length === 0,
 						),
 					);
 					const result = await owner.session.compact();
@@ -1799,7 +1808,7 @@ for (const pressure of [false, true]) {
 					);
 					assert.equal(
 						customData(reopened.getEntries(), "pi-cursor-sdk:usage-v1").filter(
-							(data) => data.kind === "raw" && ordinaryTurns.has(data.turnId),
+							(data) => data["kind"] === "raw" && ordinaryTurns.has(data["turnId"]),
 						).length,
 						3,
 						"ordinary origin/raw facts survive native compaction and reopen",

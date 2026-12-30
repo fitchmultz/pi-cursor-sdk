@@ -182,8 +182,8 @@ async function discoverInstalledCursorModules() {
 			continue;
 		}
 		const chunk = requireRecord(await import(pathToFileURL(join(root, "dist/esm", name)).href));
-		if (chunk.__webpack_esm_modules__ !== undefined) {
-			Object.assign(table, requireRecord(chunk.__webpack_esm_modules__));
+		if (chunk["__webpack_esm_modules__"] !== undefined) {
+			Object.assign(table, requireRecord(chunk["__webpack_esm_modules__"]));
 		}
 	}
 	const require = createRequire(entry);
@@ -236,7 +236,7 @@ async function discoverInstalledCursorModules() {
 						Object.defineProperty(target, key, { enumerable: true, get });
 					}
 				},
-				n: (value: unknown) => (isRecord(value) && value.__esModule === true ? () => value.default : () => value),
+				n: (value: unknown) => (isRecord(value) && value["__esModule"] === true ? () => value["default"] : () => value),
 				o: (target: object, key: string) => Object.hasOwn(target, key),
 				// Observe one discovered lexical binding in a fresh test-only factory.
 				// Its installed body runs unchanged; no SDK file or production export changes.

@@ -7,15 +7,15 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ensureCursorRipgrepPath, resolveBundledCursorRipgrepPath } from "../src/cursor-ripgrep-path.js";
 import { readInstalledPackageDistText } from "./helpers/installed-package.js";
 
-const originalRipgrepPath = process.env.CURSOR_RIPGREP_PATH;
+const originalRipgrepPath = process.env["CURSOR_RIPGREP_PATH"];
 const platformPackage = `@cursor/sdk-${process.platform}-${process.arch}`;
 const rgBinaryName = process.platform === "win32" ? "rg.exe" : "rg";
 
 afterEach(() => {
 	if (originalRipgrepPath === undefined) {
-		delete process.env.CURSOR_RIPGREP_PATH;
+		delete process.env["CURSOR_RIPGREP_PATH"];
 	} else {
-		process.env.CURSOR_RIPGREP_PATH = originalRipgrepPath;
+		process.env["CURSOR_RIPGREP_PATH"] = originalRipgrepPath;
 	}
 });
 
@@ -80,13 +80,13 @@ describe("Cursor ripgrep path", () => {
 	});
 
 	it("configures an empty path without overriding an existing absolute value", () => {
-		process.env.CURSOR_RIPGREP_PATH = "";
+		process.env["CURSOR_RIPGREP_PATH"] = "";
 		const bundledPath = ensureCursorRipgrepPath();
-		expect(process.env.CURSOR_RIPGREP_PATH).toBe(bundledPath);
+		expect(process.env["CURSOR_RIPGREP_PATH"]).toBe(bundledPath);
 
 		const configuredPath = resolve("/custom", rgBinaryName);
-		process.env.CURSOR_RIPGREP_PATH = configuredPath;
+		process.env["CURSOR_RIPGREP_PATH"] = configuredPath;
 		expect(ensureCursorRipgrepPath()).toBe(configuredPath);
-		expect(process.env.CURSOR_RIPGREP_PATH).toBe(configuredPath);
+		expect(process.env["CURSOR_RIPGREP_PATH"]).toBe(configuredPath);
 	});
 });

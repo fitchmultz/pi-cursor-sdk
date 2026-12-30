@@ -38,7 +38,8 @@ function isPiRpcRecord(value) {
 		typeof value === "object" &&
 		value !== null &&
 		!Array.isArray(value) &&
-		typeof Reflect.get(value, "type") === "string"
+		"type" in value &&
+		typeof value.type === "string"
 	);
 }
 
@@ -47,7 +48,7 @@ function isPiRpcRecord(value) {
  * @returns {value is PiRpcResponse}
  */
 function isPiRpcResponse(value) {
-	return value.type === "response" && typeof value.id === "string" && typeof value.success === "boolean";
+	return value.type === "response" && typeof value["id"] === "string" && typeof value["success"] === "boolean";
 }
 
 /**

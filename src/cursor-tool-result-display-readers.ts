@@ -23,10 +23,10 @@ export function getReadLintPaths(
 	options: CursorToolResultReaderOptions,
 ): string[] {
 	let explicitPaths: string[] = [];
-	if (Array.isArray(args.paths)) {
-		explicitPaths = args.paths.filter((entry): entry is string => typeof entry === "string");
-	} else if (typeof args.path === "string") {
-		explicitPaths = [args.path];
+	if (Array.isArray(args["paths"])) {
+		explicitPaths = args["paths"].filter((entry): entry is string => typeof entry === "string");
+	} else if (typeof args["path"] === "string") {
+		explicitPaths = [args["path"]];
 	}
 	const resultPaths = (getArray(asRecord(result.value), "fileDiagnostics") ?? [])
 		.map((file) => getString(asRecord(file), "path"))
@@ -220,7 +220,7 @@ export function readMcpDisplayResult(result: CursorToolResultLike): McpDisplayRe
 	}
 
 	const value = asRecord(result.value);
-	const isToolError = value?.isError === true;
+	const isToolError = value?.["isError"] === true;
 	const { textParts, nonTextParts, preview } = collectMcpDisplayParts(getArray(value, "content") ?? []);
 	const text = textParts.join("\n");
 	const nonTextSummary = nonTextParts.join("\n");

@@ -31,7 +31,7 @@ export function loadInstalledPiBuildSystemPrompt(): PiBuildSystemPrompt {
 	const piMain = fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"));
 	const require = createRequire(piMain);
 	const systemPromptModule = requireRecord(require(join(dirname(dirname(piMain)), "dist/core/system-prompt.js")));
-	const buildSystemPrompt = requireFunction(systemPromptModule.buildSystemPrompt);
+	const buildSystemPrompt = requireFunction(systemPromptModule["buildSystemPrompt"]);
 	cachedBuildSystemPrompt = (options: BuildSystemPromptOptions): string => {
 		const rendered = buildSystemPrompt(options);
 		if (typeof rendered !== "string") {

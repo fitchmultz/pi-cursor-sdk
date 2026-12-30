@@ -57,3 +57,4 @@ export declare function walkArtifactTree(
 ): void;
 export declare function writeExtractedFiles(outputDir: string, files: Files): string;
 export declare function writeBundleSpillFile(path: string, content: Uint8Array): void;
+export declare function writeAtomicUtf8FileSync(outPath: string, content: string): void;

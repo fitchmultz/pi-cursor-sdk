@@ -23,7 +23,8 @@ import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 import { required } from "./helpers/required.js";
 import { asMockCursorRun } from "./helpers/sdk-fixtures.js";
 import { cursorLiveRuns } from "../src/cursor-provider-live-run-drain.js";
-import { CLOUD_LIFECYCLE_ENTRY_TYPE, registerCursorCloudLifecycleLedger } from "../src/cursor-cloud-lifecycle.js";
+import { CLOUD_LIFECYCLE_ENTRY_TYPE } from "../shared/cursor-cloud-lifecycle-constants.mjs";
+import { registerCursorCloudLifecycleLedger } from "../src/cursor-cloud-lifecycle.js";
 import { registerCursorRuntimeControls } from "../src/cursor-state.js";
 import { __testUtils as cursorSessionScopeTestUtils, registerCursorSessionScope } from "../src/cursor-session-scope.js";
 import { __testUtils as contextWindowCacheTestUtils } from "../src/context-window-cache.js";
@@ -144,14 +145,14 @@ describe("streamCursor prompt and model config", () => {
 	});
 
 	it("restricts ordinary local turns to MCP without implicitly exposing Pi builtins", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOLS = " off ";
-		process.env.PI_CURSOR_TOOL_MANIFEST = "1";
+		process.env["PI_CURSOR_NATIVE_TOOLS"] = " off ";
+		process.env["PI_CURSOR_TOOL_MANIFEST"] = "1";
 		const send = createMockSend({ id: "run-mcp", result: "done", supports: () => false });
 		mockCreatedAgent({ send });
 		await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 		expect(getCreatedAgentOptions().tools).toEqual(["mcp"]);
 		expect(getCreatedAgentOptions()).not.toHaveProperty("agents");
-		expect(process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS).toBeUndefined();
+		expect(process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"]).toBeUndefined();
 		const text = getSentUserMessage(send).text;
 		expect(text).toContain("Cursor native tools (including task/subagents): disabled");
 		expect(text).not.toContain("Shell: use explicit");
@@ -159,8 +160,8 @@ describe("streamCursor prompt and model config", () => {
 	});
 
 	it("rejects native-tools opt-out on Cloud before SDK creation or local acquisition", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOLS = "0";
-		process.env.PI_CURSOR_RUNTIME = "cloud";
+		process.env["PI_CURSOR_NATIVE_TOOLS"] = "0";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
 		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 		expect(getErrorEvent(events).error.errorMessage).toContain("PI_CURSOR_NATIVE_TOOLS=0 requires local runtime");
 		expect(mockedCreate).not.toHaveBeenCalled();
@@ -169,10 +170,10 @@ describe("streamCursor prompt and model config", () => {
 	});
 
 	it("sets absolute CURSOR_RIPGREP_PATH before local Agent.create", async () => {
-		delete process.env.CURSOR_RIPGREP_PATH;
+		delete process.env["CURSOR_RIPGREP_PATH"];
 		let pathAtCreate: string | undefined;
 		mockedCreate.mockImplementation(async () => {
-			pathAtCreate = process.env.CURSOR_RIPGREP_PATH;
+			pathAtCreate = process.env["CURSOR_RIPGREP_PATH"];
 			return asMockSdkAgent({ send: createMockSend() });
 		});
 
@@ -186,7 +187,7 @@ describe("streamCursor prompt and model config", () => {
 	});
 
 	it("passes an explicit environment opt-out to the local SDK", async () => {
-		process.env.PI_CURSOR_SANDBOX = " off ";
+		process.env["PI_CURSOR_SANDBOX"] = " off ";
 		mockCreatedAgent({
 			send: createMockSend({ id: "run-off", result: "done", supports: () => false }),
 		});
@@ -195,8 +196,8 @@ describe("streamCursor prompt and model config", () => {
 	});
 
 	it("passes enabled local safety controls from env into Agent.create", async () => {
-		process.env.PI_CURSOR_AUTO_REVIEW = "1";
-		process.env.PI_CURSOR_SANDBOX = "true";
+		process.env["PI_CURSOR_AUTO_REVIEW"] = "1";
+		process.env["PI_CURSOR_SANDBOX"] = "true";
 		mockCreatedAgent({ send: createMockSend() });
 
 		await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
@@ -226,8 +227,8 @@ describe("streamCursor prompt and model config", () => {
 	});
 
 	it("lets CLI local safety flags override disabled env/config", async () => {
-		process.env.PI_CURSOR_AUTO_REVIEW = "0";
-		process.env.PI_CURSOR_SANDBOX = "0";
+		process.env["PI_CURSOR_AUTO_REVIEW"] = "0";
+		process.env["PI_CURSOR_SANDBOX"] = "0";
 		const pi = createPiHarness({ flagValues: { "cursor-auto-review": true, "cursor-sandbox": true } });
 		registerCursorSessionScope(pi);
 		registerCursorRuntimeControls(pi);
@@ -279,8 +280,8 @@ describe("streamCursor prompt and model config", () => {
 	});
 
 	it("fails closed with cloud preflight remediation before cloud agent creation", async () => {
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_LOCAL_FORCE = "1";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
+		process.env["PI_CURSOR_LOCAL_FORCE"] = "1";
 
 		const events = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
 
@@ -291,10 +292,10 @@ describe("streamCursor prompt and model config", () => {
 	});
 
 	it("starts explicit cloud runs without local tools or prior context by default", async () => {
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
-		process.env.PI_CURSOR_LOCAL_FORCE = "1";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
+		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
+		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
+		process.env["PI_CURSOR_LOCAL_FORCE"] = "1";
 		const mockSend = createMockSend({
 			agentId: "bc-00000000-0000-0000-0000-000000000001",
 			result: "cloud done",
@@ -332,13 +333,13 @@ describe("streamCursor prompt and model config", () => {
 	});
 
 	it("passes explicit Cursor-managed cloud environment selection into Agent.create", async () => {
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
-		process.env.PI_CURSOR_CLOUD_ENV_TYPE = "machine";
-		process.env.PI_CURSOR_CLOUD_ENV_NAME = "large-runner";
-		process.env.PI_CURSOR_CLOUD_AUTO_CREATE_PR = "1";
-		process.env.PI_CURSOR_CLOUD_SKIP_REVIEWER_REQUEST = "1";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
+		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
+		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
+		process.env["PI_CURSOR_CLOUD_ENV_TYPE"] = "machine";
+		process.env["PI_CURSOR_CLOUD_ENV_NAME"] = "large-runner";
+		process.env["PI_CURSOR_CLOUD_AUTO_CREATE_PR"] = "1";
+		process.env["PI_CURSOR_CLOUD_SKIP_REVIEWER_REQUEST"] = "1";
 		mockCreatedAgent({
 			agentId: "bc-00000000-0000-0000-0000-000000000001",
 			send: createMockSend({
@@ -393,9 +394,9 @@ describe("streamCursor prompt and model config", () => {
 	});
 
 	it("names cloud agents from the normalized current pi session", async () => {
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
+		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
+		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
 		cursorSessionScopeTestUtils.set(
 			process.cwd(),
 			"/tmp/session-cloud-name.jsonl",
@@ -417,9 +418,9 @@ describe("streamCursor prompt and model config", () => {
 	});
 
 	it("does not drain a pending local live run before cloud preflight", async () => {
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
+		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
+		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
 		const liveRun = cursorLiveRuns.start({
 			id: "cursor-replay-cloud-boundary",
 			agent: asMockSdkAgent({ agentId: "local-agent", send: vi.fn<SDKAgent["send"]>() }),
@@ -439,9 +440,9 @@ describe("streamCursor prompt and model config", () => {
 	});
 
 	it("disposes a cloud agent if the turn aborts after Agent.create but before send", async () => {
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
+		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
+		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
 		const abortController = new AbortController();
 		const lifecyclePi = createPiHarness();
 		registerCursorCloudLifecycleLedger(lifecyclePi);
@@ -535,8 +536,8 @@ describe("streamCursor prompt and model config", () => {
 			send: mockSend,
 			[Symbol.asyncDispose]: vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined),
 		});
-		const previousManifest = process.env.PI_CURSOR_TOOL_MANIFEST;
-		delete process.env.PI_CURSOR_TOOL_MANIFEST;
+		const previousManifest = process.env["PI_CURSOR_TOOL_MANIFEST"];
+		delete process.env["PI_CURSOR_TOOL_MANIFEST"];
 		const context = makeContext([{ role: "user", content: "return code only", timestamp: 1 }]);
 		context.tools = [];
 
@@ -546,9 +547,9 @@ describe("streamCursor prompt and model config", () => {
 			);
 		} finally {
 			if (previousManifest === undefined) {
-				delete process.env.PI_CURSOR_TOOL_MANIFEST;
+				delete process.env["PI_CURSOR_TOOL_MANIFEST"];
 			} else {
-				process.env.PI_CURSOR_TOOL_MANIFEST = previousManifest;
+				process.env["PI_CURSOR_TOOL_MANIFEST"] = previousManifest;
 			}
 		}
 
@@ -565,8 +566,8 @@ describe("streamCursor prompt and model config", () => {
 
 	it("caches SDK checkpoint context windows after successful runs", async () => {
 		const tmpAgentDir = mkdtempSync(join(tmpdir(), "pi-cursor-provider-context-window-"));
-		const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
-		process.env.PI_CODING_AGENT_DIR = tmpAgentDir;
+		const originalAgentDir = process.env["PI_CODING_AGENT_DIR"];
+		process.env["PI_CODING_AGENT_DIR"] = tmpAgentDir;
 		try {
 			const loadLatest = vi
 				.fn<CursorAgentPlatformForTest["checkpointStore"]["loadLatest"]>()
@@ -584,12 +585,12 @@ describe("streamCursor prompt and model config", () => {
 
 			expect(loadLatest).toHaveBeenCalledWith("agent-ctx");
 			const cache: unknown = JSON.parse(readFileSync(contextWindowCacheTestUtils.getCachePath(), "utf-8"));
-			expect(isRecord(cache) ? cache.contextWindows : undefined).toEqual({ "composer-2": 201000 });
+			expect(isRecord(cache) ? cache["contextWindows"] : undefined).toEqual({ "composer-2": 201000 });
 		} finally {
 			if (originalAgentDir === undefined) {
-				delete process.env.PI_CODING_AGENT_DIR;
+				delete process.env["PI_CODING_AGENT_DIR"];
 			} else {
-				process.env.PI_CODING_AGENT_DIR = originalAgentDir;
+				process.env["PI_CODING_AGENT_DIR"] = originalAgentDir;
 			}
 			rmSync(tmpAgentDir, { recursive: true, force: true });
 		}

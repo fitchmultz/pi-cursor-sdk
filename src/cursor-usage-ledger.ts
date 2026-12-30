@@ -427,7 +427,7 @@ function claimOrigin(pi: CursorUsageApi, captured: CursorUsageOrigin, turnId: st
 		throw new Error("Cursor usage origin changed during claim");
 	}
 	const entry = current.sessionManager.getLeafEntry();
-	if (entry?.type !== "custom" || entry.customType !== CLAIM_TYPE || asRecord(entry.data)?.turnId !== turnId) {
+	if (entry?.type !== "custom" || entry.customType !== CLAIM_TYPE || asRecord(entry.data)?.["turnId"] !== turnId) {
 		throw new Error("Cursor usage origin claim was not appended");
 	}
 	const origin = originOf(current);
@@ -523,16 +523,17 @@ export function captureCursorUsageRecorder(pi: CursorUsageApi, ctx: ExtensionCon
 					const reported = readCursorUsageTokens({
 						...raw,
 						totalTokens:
-							raw.totalTokens ??
-							Number(raw.inputTokens) +
-								Number(raw.outputTokens) +
-								Number(raw.cacheReadTokens) +
-								Number(raw.cacheWriteTokens),
+							raw["totalTokens"] ??
+							Number(raw["inputTokens"]) +
+								Number(raw["outputTokens"]) +
+								Number(raw["cacheReadTokens"]) +
+								Number(raw["cacheWriteTokens"]),
 					});
 					if (!reported) {
 						throw new Error("invalid Cursor raw numeric usage");
 					}
-					const reportedTotalSource = raw.totalTokens === undefined ? ("derived-additive" as const) : ("sdk" as const);
+					const reportedTotalSource =
+						raw["totalTokens"] === undefined ? ("derived-additive" as const) : ("sdk" as const);
 					if (input.runtime === "cloud") {
 						write({ kind: "raw", reported, reportedTotalSource, normalization: "cloud-unqualified" });
 						return;

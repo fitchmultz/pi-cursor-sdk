@@ -60,7 +60,7 @@ function isRecord(value) {
 function readPackageVersion(packagePath) {
 	/** @type {unknown} */
 	const parsed = JSON.parse(readFileSync(packagePath, "utf8"));
-	return isRecord(parsed) && typeof parsed.version === "string" ? parsed.version : "unknown";
+	return isRecord(parsed) && typeof parsed["version"] === "string" ? parsed["version"] : "unknown";
 }
 
 const packageVersion = readPackageVersion(join(root, "package.json"));
@@ -169,8 +169,8 @@ function defaultOutDir() {
  * @returns {string}
  */
 function eventType(value) {
-	if (isRecord(value) && typeof value.type === "string") {
-		return value.type;
+	if (isRecord(value) && typeof value["type"] === "string") {
+		return value["type"];
 	}
 	return "unknown";
 }

@@ -45,13 +45,15 @@ import {
 import { refreshSessionCursorAgentConfig } from "./cursor-session-agent.js";
 import { getCursorModelMetadata } from "./model-discovery.js";
 import {
-	cursorFastDefaultsFromConfig,
 	getCursorSdkUserConfigPath,
 	loadCursorSdkUserConfig,
 	mergeCursorSdkConfigForUpdate,
+	updateCursorSdkConfig,
+} from "./cursor-config-file.js";
+import {
+	cursorFastDefaultsFromConfig,
 	resolveCursorFastDefault,
 	resolveCursorLocalStoreRoot,
-	updateCursorSdkConfig,
 } from "./cursor-config.js";
 import {
 	formatCursorStatus,
@@ -117,7 +119,8 @@ function isCursorFastEntryData(value: unknown): value is CursorFastEntryData {
 		return false;
 	}
 	return (
-		(typeof record.modelId === "string" || typeof record.baseModelId === "string") && typeof record.fast === "boolean"
+		(typeof record["modelId"] === "string" || typeof record["baseModelId"] === "string") &&
+		typeof record["fast"] === "boolean"
 	);
 }
 
@@ -126,7 +129,7 @@ function getCursorFastEntryModelId(data: CursorFastEntryData): string {
 }
 
 function isCursorModeEntryData(value: unknown): value is CursorModeEntryData {
-	return isCursorAgentMode(asRecord(value)?.mode);
+	return isCursorAgentMode(asRecord(value)?.["mode"]);
 }
 
 function loadGlobalFastPreferences(): Map<string, boolean> {
@@ -137,7 +140,7 @@ function saveGlobalFastPreference(modelId: string, fast: boolean): void {
 	updateCursorSdkConfig(
 		getCursorSdkUserConfigPath(),
 		(current) => {
-			const fastDefaults = { ...asRecord(current.fastDefaults), [modelId]: fast };
+			const fastDefaults = { ...asRecord(current["fastDefaults"]), [modelId]: fast };
 			return {
 				...current,
 				fastDefaults: Object.fromEntries(Object.entries(fastDefaults).sort(([a], [b]) => a.localeCompare(b))),
@@ -470,7 +473,7 @@ function emitCursorToolsDebugReport(
 		ctx.ui.notify(report, "info");
 		return;
 	}
-	console.log(report);
+	process.stderr.write(`${report}\n`);
 }
 
 export function getEffectiveFastForModelId(modelId: string, scopeKey?: string): boolean | undefined {

@@ -93,9 +93,9 @@ export function cloudAgentIdsFromMetadata(artifactDir) {
 	/** @type {Set<string>} */
 	const ids = new Set();
 	for (const { metadata } of readCloudSmokeMetadata(artifactDir)) {
-		const run = isRecord(metadata.run) ? metadata.run : undefined;
-		const providerMeta = isRecord(metadata.providerMeta) ? metadata.providerMeta : undefined;
-		const value = run?.agentId ?? providerMeta?.cloudAgentId;
+		const run = isRecord(metadata["run"]) ? metadata["run"] : undefined;
+		const providerMeta = isRecord(metadata["providerMeta"]) ? metadata["providerMeta"] : undefined;
+		const value = run?.["agentId"] ?? providerMeta?.["cloudAgentId"];
 		if (typeof value === "string" && CLOUD_AGENT_ID_PATTERN.test(value)) {
 			ids.add(value);
 		}
@@ -115,13 +115,17 @@ function extractLifecycleData(entry, journal) {
 	let candidate;
 	if (journal) {
 		candidate = entry;
-	} else if (entry.type === "custom" && entry.customType === CLOUD_LIFECYCLE_ENTRY_TYPE && isRecord(entry.data)) {
-		candidate = entry.data;
+	} else if (
+		entry["type"] === "custom" &&
+		entry["customType"] === CLOUD_LIFECYCLE_ENTRY_TYPE &&
+		isRecord(entry["data"])
+	) {
+		candidate = entry["data"];
 	}
-	if (!candidate || typeof candidate.agentId !== "string" || !CLOUD_AGENT_ID_PATTERN.test(candidate.agentId)) {
+	if (!candidate || typeof candidate["agentId"] !== "string" || !CLOUD_AGENT_ID_PATTERN.test(candidate["agentId"])) {
 		return;
 	}
-	return { ...candidate, agentId: candidate.agentId };
+	return { ...candidate, agentId: candidate["agentId"] };
 }
 
 /**
@@ -191,16 +195,16 @@ function readJsonlIfPresent(path) {
  * @returns {Record<string, unknown> | undefined}
  */
 export function readCloudRunReport({ metadataPath, metadata }) {
-	const artifacts = isRecord(metadata.artifacts) ? metadata.artifacts : undefined;
-	const artifactPath = artifacts?.providerEvents;
+	const artifacts = isRecord(metadata["artifacts"]) ? metadata["artifacts"] : undefined;
+	const artifactPath = artifacts?.["providerEvents"];
 	if (typeof artifactPath !== "string" || artifactPath.length === 0) {
 		return;
 	}
 	const providerEventsPath =
 		resolve(artifactPath) === artifactPath ? artifactPath : join(dirname(metadataPath), artifactPath);
 	for (const event of readJsonlIfPresent(providerEventsPath)) {
-		if (isRecord(event) && event.phase === "cloud_run_report" && isRecord(event.payload)) {
-			return event.payload;
+		if (isRecord(event) && event["phase"] === "cloud_run_report" && isRecord(event["payload"])) {
+			return event["payload"];
 		}
 	}
 	return;

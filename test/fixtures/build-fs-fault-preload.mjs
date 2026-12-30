@@ -25,7 +25,7 @@ function useSimulatedRetryClock() {
 /**
  * @param {string} name
  */
-const barrier = (name) => join(process.env.BUILD_SWAP_BARRIER_DIR ?? "", name);
+const barrier = (name) => join(process.env["BUILD_SWAP_BARRIER_DIR"] ?? "", name);
 /**
  * @param {string} name
  */
@@ -131,7 +131,7 @@ function patchRename(inPhase, fault) {
 const faults = {
 	"stale-rm"() {
 		fsPromises.rm = async (path, options) => {
-			if (basename(String(path)) === process.env.LOCKED_STAGING_NAME) {
+			if (basename(String(path)) === process.env["LOCKED_STAGING_NAME"]) {
 				throw new Error("synthetic stale-staging lock");
 			}
 			return originalRm(path, options);
@@ -156,7 +156,7 @@ const faults = {
 			fs.writeFileSync(join(dist, "winner.txt"), "published");
 			// Same optional asset-list interface as pi-mcp-adapter's separate fixture copy.
 			// Its __tests__/packaging/build-script-swap.test.ts supplies assets; this package does not.
-			for (const asset of (process.env.BUILD_SWAP_RUNTIME_ASSETS ?? "").split(",").filter(Boolean)) {
+			for (const asset of (process.env["BUILD_SWAP_RUNTIME_ASSETS"] ?? "").split(",").filter(Boolean)) {
 				fs.copyFileSync(join(cwd, asset), join(dist, asset));
 			}
 			throw new Error("synthetic race loss");
@@ -181,7 +181,7 @@ const faults = {
 	// build then publishes; the failing build moves that output aside and fails afterwards.
 	"serialized-publication"() {
 		useSimulatedRetryClock();
-		const role = process.env.BUILD_SWAP_ROLE;
+		const role = process.env["BUILD_SWAP_ROLE"];
 		if (role === "holder") {
 			fsPromises.rename = async (oldPath, newPath) => {
 				const from = basename(String(oldPath));
@@ -244,7 +244,7 @@ const faults = {
 	},
 };
 
-const faultName = process.env.BUILD_SWAP_FAULT;
+const faultName = process.env["BUILD_SWAP_FAULT"];
 if (faultName !== undefined && faultName !== "") {
 	const fault = Object.hasOwn(faults, faultName) ? faults[faultName] : undefined;
 	if (!fault) {

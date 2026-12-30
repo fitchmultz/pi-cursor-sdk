@@ -65,19 +65,19 @@ export function packPublishedPackage(root, manifest, directory) {
 	const [packed] = entries;
 	assert.ok(
 		isRecord(packed) &&
-			typeof packed.name === "string" &&
-			typeof packed.version === "string" &&
-			typeof packed.filename === "string" &&
-			typeof packed.integrity === "string",
+			typeof packed["name"] === "string" &&
+			typeof packed["version"] === "string" &&
+			typeof packed["filename"] === "string" &&
+			typeof packed["integrity"] === "string",
 		"Expected npm pack metadata entry",
 	);
-	assertStringEqual(packed.name, manifest.name);
-	assertStringEqual(packed.version, manifest.version);
-	assertStringEqual(basename(packed.filename), packed.filename);
-	const tarball = join(destination, packed.filename);
+	assertStringEqual(packed["name"], manifest.name);
+	assertStringEqual(packed["version"], manifest.version);
+	assertStringEqual(basename(packed["filename"]), packed["filename"]);
+	const tarball = join(destination, packed["filename"]);
 	assertStringEqual(
 		`sha512-${hash(tarball, "sha512", "base64")}`,
-		packed.integrity,
+		packed["integrity"],
 		"Previous npm tarball integrity differs",
 	);
 	return { tarball, receipt: output };

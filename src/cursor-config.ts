@@ -1,23 +1,6 @@
-import { randomUUID } from "node:crypto";
-import {
-	chmodSync,
-	closeSync,
-	existsSync,
-	mkdirSync,
-	openSync,
-	readFileSync,
-	renameSync,
-	rmSync,
-	statSync,
-	writeFileSync,
-} from "node:fs";
-import { dirname, join } from "node:path";
-import { CONFIG_DIR_NAME, getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { parseOptionalEnvBoolean } from "./cursor-env-boolean.js";
-import { isErrnoException, asRecord, hasUsableText } from "./cursor-record-utils.js";
-
-export const CURSOR_SDK_CONFIG_FILE = "cursor-sdk.json";
+import { asRecord, hasUsableText } from "./cursor-record-utils.js";
 
 export const CURSOR_RUNTIME_ENV = "PI_CURSOR_RUNTIME";
 export const CURSOR_CLOUD_REPO_ENV = "PI_CURSOR_CLOUD_REPO";
@@ -161,12 +144,6 @@ export interface ResolveCursorSdkConfigOptions {
 	builtIn?: CursorSdkConfig;
 }
 
-export interface LoadCursorSdkConfigOptions {
-	cwd?: string;
-	projectTrusted?: boolean;
-	agentDir?: string;
-}
-
 const TRUST_LEVELS: Record<CursorConfigSource, CursorConfigTrustLevel> = {
 	cli: "one-shot",
 	environment: "environment",
@@ -265,8 +242,8 @@ function parseCloudEnvironment(value: unknown): CursorCloudEnvironmentConfig | u
 		return undefined;
 	}
 	const parsed: CursorCloudEnvironmentConfig = {};
-	const rawType = parseNonEmptyString(environment.type);
-	const name = parseNonEmptyString(environment.name);
+	const rawType = parseNonEmptyString(environment["type"]);
+	const name = parseNonEmptyString(environment["name"]);
 	if (rawType !== undefined) {
 		parsed.type = rawType;
 	}
@@ -302,13 +279,13 @@ function parseCustomSubagents(value: unknown): CursorCustomSubagentsConfig | und
 			continue;
 		}
 		const entry = asRecord(raw);
-		const description = parseNonEmptyString(entry?.description);
-		const prompt = parseNonEmptyString(entry?.prompt);
+		const description = parseNonEmptyString(entry?.["description"]);
+		const prompt = parseNonEmptyString(entry?.["prompt"]);
 		if (!entry || description === undefined || prompt === undefined) {
 			continue;
 		}
-		const model = parseNonEmptyString(entry.model);
-		const thinking = entry.thinking;
+		const model = parseNonEmptyString(entry["model"]);
+		const thinking = entry["thinking"];
 		entries.push([
 			name,
 			{
@@ -316,7 +293,7 @@ function parseCustomSubagents(value: unknown): CursorCustomSubagentsConfig | und
 				prompt,
 				...(model !== undefined ? { model } : {}),
 				...(isCursorSubagentThinkingLevel(thinking) ? { thinking } : {}),
-				...(typeof entry.fast === "boolean" ? { fast: entry.fast } : {}),
+				...(typeof entry["fast"] === "boolean" ? { fast: entry["fast"] } : {}),
 			},
 		]);
 	}
@@ -325,42 +302,42 @@ function parseCustomSubagents(value: unknown): CursorCustomSubagentsConfig | und
 
 function parseCloudConfig(cloud: Record<string, unknown>): CursorSdkConfig["cloud"] {
 	const parsedCloud: NonNullable<CursorSdkConfig["cloud"]> = {};
-	const repo = parseNonEmptyString(cloud.repo);
-	const branch = parseNonEmptyString(cloud.branch);
-	const envNames = parseEnvNames(cloud.envNames);
-	const environment = parseCloudEnvironment(cloud.environment);
+	const repo = parseNonEmptyString(cloud["repo"]);
+	const branch = parseNonEmptyString(cloud["branch"]);
+	const envNames = parseEnvNames(cloud["envNames"]);
+	const environment = parseCloudEnvironment(cloud["environment"]);
 	if (repo !== undefined) {
 		parsedCloud.repo = repo;
 	}
 	if (branch !== undefined) {
 		parsedCloud.branch = branch;
 	}
-	if (isCursorCloudContextHandoff(cloud.contextHandoff)) {
-		parsedCloud.contextHandoff = cloud.contextHandoff;
+	if (isCursorCloudContextHandoff(cloud["contextHandoff"])) {
+		parsedCloud.contextHandoff = cloud["contextHandoff"];
 	}
-	if (typeof cloud.directPush === "boolean") {
-		parsedCloud.directPush = cloud.directPush;
+	if (typeof cloud["directPush"] === "boolean") {
+		parsedCloud.directPush = cloud["directPush"];
 	}
-	if (typeof cloud.autoCreatePR === "boolean") {
-		parsedCloud.autoCreatePR = cloud.autoCreatePR;
+	if (typeof cloud["autoCreatePR"] === "boolean") {
+		parsedCloud.autoCreatePR = cloud["autoCreatePR"];
 	}
-	if (typeof cloud.skipReviewerRequest === "boolean") {
-		parsedCloud.skipReviewerRequest = cloud.skipReviewerRequest;
+	if (typeof cloud["skipReviewerRequest"] === "boolean") {
+		parsedCloud.skipReviewerRequest = cloud["skipReviewerRequest"];
 	}
-	if (typeof cloud.allowLocalState === "boolean") {
-		parsedCloud.allowLocalState = cloud.allowLocalState;
+	if (typeof cloud["allowLocalState"] === "boolean") {
+		parsedCloud.allowLocalState = cloud["allowLocalState"];
 	}
 	if (envNames) {
 		parsedCloud.envNames = envNames;
 	}
-	if (typeof cloud.envFromFiles === "boolean") {
-		parsedCloud.envFromFiles = cloud.envFromFiles;
+	if (typeof cloud["envFromFiles"] === "boolean") {
+		parsedCloud.envFromFiles = cloud["envFromFiles"];
 	}
 	if (environment) {
 		parsedCloud.environment = environment;
 	}
-	if (typeof cloud.acknowledged === "boolean") {
-		parsedCloud.acknowledged = cloud.acknowledged;
+	if (typeof cloud["acknowledged"] === "boolean") {
+		parsedCloud.acknowledged = cloud["acknowledged"];
 	}
 
 	return Object.keys(parsedCloud).length > 0 ? parsedCloud : undefined;
@@ -368,27 +345,27 @@ function parseCloudConfig(cloud: Record<string, unknown>): CursorSdkConfig["clou
 
 function parseLocalConfig(local: Record<string, unknown>): NonNullable<CursorSdkConfig["local"]> {
 	const parsedLocal: NonNullable<CursorSdkConfig["local"]> = {};
-	if (typeof local.storeRoot === "string" && local.storeRoot.trim() !== "") {
-		parsedLocal.storeRoot = local.storeRoot;
+	if (typeof local["storeRoot"] === "string" && local["storeRoot"].trim() !== "") {
+		parsedLocal.storeRoot = local["storeRoot"];
 	}
-	if (typeof local.autoReview === "boolean") {
-		parsedLocal.autoReview = local.autoReview;
+	if (typeof local["autoReview"] === "boolean") {
+		parsedLocal.autoReview = local["autoReview"];
 	}
-	if (typeof local.sandbox === "boolean") {
-		parsedLocal.sandbox = local.sandbox;
+	if (typeof local["sandbox"] === "boolean") {
+		parsedLocal.sandbox = local["sandbox"];
 	}
-	if (typeof local.force === "boolean") {
-		parsedLocal.force = local.force;
+	if (typeof local["force"] === "boolean") {
+		parsedLocal.force = local["force"];
 	}
-	if (typeof local.resume === "boolean") {
-		parsedLocal.resume = local.resume;
+	if (typeof local["resume"] === "boolean") {
+		parsedLocal.resume = local["resume"];
 	}
-	if (typeof local.useHttp1ForAgent === "boolean") {
-		parsedLocal.useHttp1ForAgent = local.useHttp1ForAgent;
+	if (typeof local["useHttp1ForAgent"] === "boolean") {
+		parsedLocal.useHttp1ForAgent = local["useHttp1ForAgent"];
 	}
-	const sandboxOptions = asRecord(local.sandboxOptions);
-	if (typeof sandboxOptions?.enabled === "boolean") {
-		parsedLocal.sandboxOptions = { enabled: sandboxOptions.enabled };
+	const sandboxOptions = asRecord(local["sandboxOptions"]);
+	if (typeof sandboxOptions?.["enabled"] === "boolean") {
+		parsedLocal.sandboxOptions = { enabled: sandboxOptions["enabled"] };
 	}
 
 	return parsedLocal;
@@ -401,30 +378,30 @@ export function parseCursorSdkConfig(value: unknown): CursorSdkConfig | undefine
 	}
 	const config: CursorSdkConfig = {};
 
-	if (isCursorRuntime(record.runtime)) {
-		config.runtime = record.runtime;
+	if (isCursorRuntime(record["runtime"])) {
+		config.runtime = record["runtime"];
 	}
 
-	const subagents = parseCustomSubagents(record.subagents);
+	const subagents = parseCustomSubagents(record["subagents"]);
 	if (subagents) {
 		config.subagents = subagents;
 	}
 
-	const fastDefaults = asRecord(record.fastDefaults);
+	const fastDefaults = asRecord(record["fastDefaults"]);
 	if (fastDefaults) {
 		config.fastDefaults = Object.fromEntries(
 			Object.entries(fastDefaults).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"),
 		);
 	}
 
-	const cloud = asRecord(record.cloud);
+	const cloud = asRecord(record["cloud"]);
 	if (cloud) {
 		const parsedCloud = parseCloudConfig(cloud);
 		if (parsedCloud) {
 			config.cloud = parsedCloud;
 		}
 	}
-	const local = asRecord(record.local);
+	const local = asRecord(record["local"]);
 	if (local) {
 		const parsedLocal = parseLocalConfig(local);
 		if (Object.keys(parsedLocal).length > 0) {
@@ -435,225 +412,8 @@ export function parseCursorSdkConfig(value: unknown): CursorSdkConfig | undefine
 	return config;
 }
 
-export function getCursorSdkUserConfigPath(agentDir = getAgentDir()): string {
-	return join(agentDir, CURSOR_SDK_CONFIG_FILE);
-}
-
-export function getCursorSdkProjectConfigPath(cwd: string, configDirName = CONFIG_DIR_NAME): string {
-	return join(cwd, configDirName, CURSOR_SDK_CONFIG_FILE);
-}
-
-function readCursorSdkConfigFile(path: string): CursorSdkConfig {
-	if (!existsSync(path)) {
-		return {};
-	}
-	try {
-		return parseCursorSdkConfig(JSON.parse(readFileSync(path, "utf-8"))) ?? {};
-	} catch {
-		return {};
-	}
-}
-
-function readCursorSdkConfigObject(path: string): Record<string, unknown> {
-	let source: string;
-	try {
-		source = readFileSync(path, "utf-8");
-	} catch (error) {
-		if (isErrnoException(error, "ENOENT")) {
-			return {};
-		}
-		throw new Error(
-			`Failed to read Cursor SDK config ${path}: ${error instanceof Error ? error.message : String(error)}`,
-			{ cause: error },
-		);
-	}
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(source);
-	} catch {
-		throw new Error(`Invalid JSON in Cursor SDK config ${path}`);
-	}
-	const record = asRecord(parsed);
-	if (!record) {
-		throw new Error(`Invalid Cursor SDK config ${path}: expected a JSON object`);
-	}
-	return record;
-}
-
-function validTeamNumber(value: number): boolean {
-	return Number.isSafeInteger(value) && value > 0;
-}
-
-export function isCursorTeamId(value: unknown): value is number {
-	return typeof value === "number" && validTeamNumber(value);
-}
-
-/** Billing is personal: never merge trusted project settings into this lookup. */
-export function resolveCursorTeamId(env = process.env, path = getCursorSdkUserConfigPath()): number | undefined {
-	const raw = env.PI_CURSOR_TEAM_ID?.trim();
-	if (raw !== undefined && raw !== "") {
-		const teamId = Number(raw);
-		if (/^\d+$/.test(raw) && validTeamNumber(teamId)) {
-			return teamId;
-		}
-		throw new Error("Invalid PI_CURSOR_TEAM_ID: expected a positive safe integer.");
-	}
-	// An unreadable or malformed personal file cannot establish that billing was left unset.
-	const { teamId } = readCursorSdkConfigObject(path);
-	if (teamId === undefined || (typeof teamId === "string" && teamId.trim() === "")) {
-		return undefined;
-	}
-	if (!isCursorTeamId(teamId)) {
-		throw new Error(`Invalid teamId in ${path}: expected a positive safe integer.`);
-	}
-	return teamId;
-}
-
 export function cursorTeamOptions(teamId?: number): { teamId?: number } {
 	return teamId === undefined ? {} : { teamId };
-}
-
-/** Non-turn callers can display the error without issuing a default-team request. */
-export function tryResolveCursorTeam(): { teamId?: number; teamError?: string } {
-	try {
-		return cursorTeamOptions(resolveCursorTeamId());
-	} catch (error) {
-		return { teamError: error instanceof Error ? error.message : String(error) };
-	}
-}
-
-export function loadCursorSdkUserConfig(path = getCursorSdkUserConfigPath()): CursorSdkConfig {
-	return readCursorSdkConfigFile(path);
-}
-
-export function loadCursorSdkProjectConfig(cwd: string, projectTrusted: boolean): CursorSdkConfig | undefined {
-	if (!projectTrusted) {
-		return undefined;
-	}
-	const path = getCursorSdkProjectConfigPath(cwd);
-	return existsSync(path) ? readCursorSdkConfigFile(path) : undefined;
-}
-
-export function loadCursorSdkConfig(options: LoadCursorSdkConfigOptions = {}): {
-	user: CursorSdkConfig;
-	project?: CursorSdkConfig;
-} {
-	const user = loadCursorSdkUserConfig(getCursorSdkUserConfigPath(options.agentDir));
-	const project =
-		options.cwd !== undefined && options.cwd !== ""
-			? loadCursorSdkProjectConfig(options.cwd, options.projectTrusted === true)
-			: undefined;
-	return project ? { user, project } : { user };
-}
-
-const CONFIG_LOCK_RETRY_MS = 20;
-const CONFIG_LOCK_TIMEOUT_MS = 5_000;
-const configLockWaitBuffer = new Int32Array(new SharedArrayBuffer(4));
-
-function sleepForConfigLock(): void {
-	Atomics.wait(configLockWaitBuffer, 0, 0, CONFIG_LOCK_RETRY_MS);
-}
-
-function acquireCursorSdkConfigLock(path: string): () => void {
-	mkdirSync(dirname(path), { recursive: true });
-	const lockPath = `${path}.lock`;
-	const deadline = Date.now() + CONFIG_LOCK_TIMEOUT_MS;
-	while (true) {
-		try {
-			const descriptor = openSync(lockPath, "wx", 0o600);
-			return () => {
-				try {
-					closeSync(descriptor);
-				} finally {
-					rmSync(lockPath, { force: true });
-				}
-			};
-		} catch (error) {
-			if (!isErrnoException(error, "EEXIST")) {
-				throw error;
-			}
-			if (Date.now() >= deadline) {
-				throw new Error(
-					`Timed out waiting for Cursor SDK config lock ${lockPath}; remove it only if no pi process is writing this config`,
-					{ cause: error },
-				);
-			}
-			sleepForConfigLock();
-		}
-	}
-}
-
-function replaceJsonFile(path: string, config: object, mode?: number): void {
-	mkdirSync(dirname(path), { recursive: true });
-	const tempPath = `${path}.${process.pid}.${randomUUID()}.tmp`;
-	let replaced = false;
-	try {
-		writeFileSync(tempPath, `${JSON.stringify(config, null, 2)}\n`, {
-			encoding: "utf8",
-			flag: "wx",
-			...(mode === undefined ? {} : { mode }),
-		});
-		if (mode !== undefined) {
-			chmodSync(tempPath, mode);
-		}
-		renameSync(tempPath, path);
-		replaced = true;
-	} finally {
-		if (!replaced) {
-			try {
-				rmSync(tempPath, { force: true });
-			} catch {
-				// Keep the replacement failure; cleanup is best effort.
-			}
-		}
-	}
-}
-
-function withCursorSdkConfigLock<T>(path: string, operation: () => T): T {
-	const release = acquireCursorSdkConfigLock(path);
-	try {
-		return operation();
-	} finally {
-		release();
-	}
-}
-
-export function updateCursorSdkConfig(
-	path: string,
-	update: (current: Record<string, unknown>) => Record<string, unknown>,
-	options: { newFileMode?: number } = {},
-): Record<string, unknown> {
-	return withCursorSdkConfigLock(path, () => {
-		const updated = update(readCursorSdkConfigObject(path));
-		const mode = existsSync(path) ? statSync(path).mode & 0o777 : options.newFileMode;
-		replaceJsonFile(path, updated, mode);
-		return updated;
-	});
-}
-
-export function mergeCursorSdkConfigForUpdate(
-	base: Record<string, unknown>,
-	patch: CursorSdkConfig,
-): Record<string, unknown> {
-	const baseCloud = asRecord(base.cloud);
-	const baseLocal = asRecord(base.local);
-	const baseSandboxOptions = asRecord(baseLocal?.sandboxOptions);
-	return {
-		...base,
-		...patch,
-		...(baseCloud || patch.cloud ? { cloud: { ...baseCloud, ...patch.cloud } } : {}),
-		...(baseLocal || patch.local
-			? {
-					local: {
-						...baseLocal,
-						...patch.local,
-						...(baseSandboxOptions || patch.local?.sandboxOptions
-							? { sandboxOptions: { ...baseSandboxOptions, ...patch.local?.sandboxOptions } }
-							: {}),
-					},
-				}
-			: {}),
-	};
 }
 
 export function cursorFastDefaultsFromConfig(config: CursorSdkConfig | undefined): Map<string, boolean> {

@@ -22,7 +22,7 @@ import {
 import { loadInstalledPiBuildSystemPrompt } from "./helpers/pi-system-prompt.js";
 
 afterEach(() => {
-	delete process.env.PI_CURSOR_RUNTIME;
+	delete process.env["PI_CURSOR_RUNTIME"];
 });
 
 function makeSkill(overrides: Partial<Skill> & Pick<Skill, "name" | "filePath">): Skill {
@@ -151,7 +151,7 @@ describe("registerCursorSkillTool", () => {
 		const result = await pi.invokeEvent("before_agent_start", event, { model: makeModel("composer-2.5"), cwd: dir });
 
 		expect(result).toBeUndefined();
-		expect(event.systemPromptOptions.sections.skills).toContain(CURSOR_ACTIVATE_SKILL_MCP_NAME);
+		expect(event.systemPromptOptions.sections["skills"]).toContain(CURSOR_ACTIVATE_SKILL_MCP_NAME);
 		expect(pi._activeToolNames()).toContain(CURSOR_ACTIVATE_SKILL_TOOL_NAME);
 		const skillBridgeTool = buildCursorPiToolBridgeSnapshot(pi).tools.find(
 			(entry) => entry.piToolName === CURSOR_ACTIVATE_SKILL_TOOL_NAME,
@@ -185,7 +185,7 @@ describe("registerCursorSkillTool", () => {
 	});
 
 	it("keeps the activation tool inactive and omits the catalog in cloud runtime", async () => {
-		process.env.PI_CURSOR_RUNTIME = "cloud";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
 		const skill = makeSkill({
 			name: "global-skill",
 			description: "Global skill",
@@ -230,7 +230,7 @@ describe("registerCursorSkillTool", () => {
 		const pi = createPiHarness({ activeTools: ["read"] });
 		registerCursorSkillTool(pi);
 
-		process.env.PI_CURSOR_RUNTIME = "cloud";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
 		const cloudEvent = {
 			type: "before_agent_start",
 			messageType: "user",
@@ -246,7 +246,7 @@ describe("registerCursorSkillTool", () => {
 		expect(cloudEvent.systemPromptOptions.skills).toEqual([]);
 		expect(cloudEvent.systemPromptOptions.sections.skills).toBe(customGuidance);
 
-		process.env.PI_CURSOR_RUNTIME = "local";
+		process.env["PI_CURSOR_RUNTIME"] = "local";
 		const localEvent = {
 			type: "before_agent_start",
 			messageType: "user",
@@ -289,7 +289,7 @@ describe("registerCursorSkillTool", () => {
 	it.each(["local", "cloud"])(
 		"keeps the %s forced fallback in sync with Pi's structured skill section",
 		async (runtime) => {
-			process.env.PI_CURSOR_RUNTIME = runtime;
+			process.env["PI_CURSOR_RUNTIME"] = runtime;
 			const pi = createPiHarness({ activeTools: ["read"] });
 			registerCursorSkillTool(pi);
 			const render = loadInstalledPiBuildSystemPrompt();
@@ -326,7 +326,7 @@ describe("registerCursorSkillTool", () => {
 	);
 
 	it("ignores invalid Cursor runtime overrides for non-Cursor models", async () => {
-		process.env.PI_CURSOR_RUNTIME = "remote";
+		process.env["PI_CURSOR_RUNTIME"] = "remote";
 		const pi = createPiHarness({ activeTools: ["read"] });
 		registerCursorSkillTool(pi);
 		const model = { ...makeModel("claude-sonnet-4-5"), provider: "anthropic", api: "anthropic-messages" };

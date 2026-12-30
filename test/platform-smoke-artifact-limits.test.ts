@@ -71,7 +71,7 @@ describe("platform smoke artifact limits", () => {
 		let phaseStarted = performance.now();
 		const recordPhase = (phase: string) => {
 			const now = performance.now();
-			if (process.env.CI !== undefined && process.env.CI.length > 0) {
+			if (process.env["CI"] !== undefined && process.env["CI"].length > 0) {
 				process.stderr.write(`artifact-writer-limits ${phase}: ${Math.round(now - phaseStarted)}ms\n`);
 			}
 			phaseStarted = now;

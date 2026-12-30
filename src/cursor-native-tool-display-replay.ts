@@ -92,7 +92,7 @@ function getCursorReplayPath(
 	args: Record<string, unknown> | undefined,
 	details: Pick<CursorReplayNativeEditDetails, "path"> | Pick<CursorReplayNativeWriteDetails, "path"> | undefined,
 ): string {
-	const argPath = args?.path;
+	const argPath = args?.["path"];
 	return details?.path ?? (typeof argPath === "string" && argPath.trim() !== "" ? argPath : "unknown");
 }
 
@@ -376,8 +376,8 @@ export function formatCursorReplayFilePreview(
 }
 
 function getCursorReplayCardTitle(args: Record<string, unknown> | undefined): string {
-	if (typeof args?.activityTitle === "string" && args.activityTitle.trim() !== "") {
-		return args.activityTitle.trim();
+	if (typeof args?.["activityTitle"] === "string" && args["activityTitle"].trim() !== "") {
+		return args["activityTitle"].trim();
 	}
 	return "Cursor activity";
 }
@@ -414,10 +414,10 @@ export function renderNativeLookingCursorFileMutationCall(
 		return new Text("", 0, 0);
 	}
 	let text = theme.fg("toolTitle", theme.bold(`${toolName} `));
-	const path = typeof args?.path === "string" && args.path.trim() !== "" ? args.path : "unknown";
+	const path = typeof args?.["path"] === "string" && args["path"].trim() !== "" ? args["path"] : "unknown";
 	text += theme.fg("accent", path);
-	if (toolName === "write" && typeof args?.content === "string" && args.content.length > 0) {
-		const lineCount = countDisplayLines(args.content);
+	if (toolName === "write" && typeof args?.["content"] === "string" && args["content"].length > 0) {
+		const lineCount = countDisplayLines(args["content"]);
 		text += theme.fg("dim", ` (${pluralize(lineCount, "line")})`);
 	}
 	return new Text(text.trimEnd(), 0, 0);
@@ -669,8 +669,8 @@ export function renderNativeLookingCursorReadReplayResult(
 	const readArgs = asRecord(context.args);
 	const replayDetails = asRecord(result.details);
 	const usesLocalPreview =
-		readArgs?.localReadPreview === true ||
-		replayDetails?.localReadPreview === true ||
+		readArgs?.["localReadPreview"] === true ||
+		replayDetails?.["localReadPreview"] === true ||
 		isLocalReadPreviewContent(firstContentText(result));
 	if (usesLocalPreview && !options.expanded && !context.isError) {
 		const noticeText = `\n${theme.fg("warning", LOCAL_READ_PREVIEW_NOTICE)}`;

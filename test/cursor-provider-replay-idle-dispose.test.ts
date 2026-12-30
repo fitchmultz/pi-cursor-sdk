@@ -28,8 +28,8 @@ describe("streamCursor native replay idle dispose", () => {
 	installCursorProviderVirtualTime();
 
 	it("keeps an eligible replay run past five minutes and disposes it at the configured deadline", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
-		process.env.PI_CURSOR_LIVE_RUN_IDLE_DISPOSE_MS = "900000";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
+		process.env["PI_CURSOR_LIVE_RUN_IDLE_DISPOSE_MS"] = "900000";
 		await registerNativeToolDisplayForTest([]);
 		const mockDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 		mockCreatedAgent({
@@ -75,7 +75,7 @@ describe("streamCursor native replay idle dispose", () => {
 	it.each(["signal", "disposed"] as const)(
 		"closes replay output and abandons the session agent on %s interruption",
 		async (interruption) => {
-			process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+			process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 			const registeredTools: RegisteredTool[] = [];
 			await registerNativeToolDisplayForTest(registeredTools);
 
@@ -195,7 +195,7 @@ describe("streamCursor native replay idle dispose", () => {
 	);
 
 	it("cleans up pending native replay runs when the replay signal is already aborted before wait listener registration", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 

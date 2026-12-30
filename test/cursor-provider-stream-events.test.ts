@@ -85,7 +85,7 @@ describe("streamCursor stream events", () => {
 		// holds the turn lease, so its abort must leave that SDK run and agent alone; native
 		// replay/display setup enables that pending-live-run path, making the no-cancel/
 		// no-dispose assertions nonvacuous.
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		await registerNativeToolDisplayForTest([]);
 		const firstRunFinished = Promise.withResolvers<undefined>();
 		const firstWait = vi.fn<() => Promise<RunResult>>(async () => {

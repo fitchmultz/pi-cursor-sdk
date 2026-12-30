@@ -69,10 +69,10 @@ function isCursorSdkWriteIterableClosedError(error: unknown): boolean {
 // `AbortError` name plus the same `@cursor/sdk/dist` stack provenance the
 // WriteIterableClosedError recognizer uses, keeping unrelated AbortErrors fatal.
 function isCursorSdkAbortError(error: unknown): boolean {
-	if (typeof error !== "object" || error === null) {
+	if (typeof error !== "object" || error === null || !("name" in error) || !("stack" in error)) {
 		return false;
 	}
-	const { name, stack } = error as { name?: unknown; stack?: unknown };
+	const { name, stack } = error;
 	return name === "AbortError" && typeof stack === "string" && hasCursorSdkStackFrame(stack, "installed-dist");
 }
 

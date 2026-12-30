@@ -91,11 +91,11 @@ function buildCursorCloudGitEnvironment(source: NodeJS.ProcessEnv, isolateConfig
 		env[name] = value;
 	}
 	if (isolateConfig) {
-		env.GIT_CONFIG_GLOBAL = devNull;
-		env.GIT_CONFIG_SYSTEM = devNull;
-		env.GIT_CONFIG_NOSYSTEM = "1";
+		env["GIT_CONFIG_GLOBAL"] = devNull;
+		env["GIT_CONFIG_SYSTEM"] = devNull;
+		env["GIT_CONFIG_NOSYSTEM"] = "1";
 	}
-	env.GIT_NO_REPLACE_OBJECTS = "1";
+	env["GIT_NO_REPLACE_OBJECTS"] = "1";
 	return env;
 }
 
@@ -144,7 +144,7 @@ async function runGitWithEnvironment(
 			}
 			if (child.pid !== undefined) {
 				if (windows) {
-					const taskkill = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe");
+					const taskkill = join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "taskkill.exe");
 					execFile(taskkill, ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }, (error) => {
 						if (error) {
 							killChild();

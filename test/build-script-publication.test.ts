@@ -33,28 +33,32 @@ function faultArgs(): string[] {
 	return ["--import", pathToFileURL(faultPreload).href];
 }
 
-// Node 24.0-24.14 announce node:sqlite as experimental on stderr. The exact stderr assertions
-// below check the build's own diagnostics, so these children suppress ExperimentalWarning,
-// including warnings from any other experimental API. Build errors, cleanup warnings and
-// other warning classes still print; real npm run build keeps all warnings.
-const buildNodeArgs = ["--disable-warning=ExperimentalWarning"];
+// Node 24.0-24.14 announce node:sqlite as experimental on stderr. Strip only that exact
+// warning (and its immediately following trace-warnings hint) so exact stderr assertions
+// keep failing on any other ExperimentalWarning or build diagnostic.
+const SQLITE_EXPERIMENTAL_WARNING_RE =
+	/^\(node:\d+\) ExperimentalWarning: SQLite is an experimental feature[^\r\n]*(?:\r?\n(?:\(Use `node --trace-warnings \.\.\.` to show where the warning was created\)\r?\n?)?|$)/gm;
+
+function normalizeBuildStderr(stderr: string): string {
+	return stderr.replace(SQLITE_EXPERIMENTAL_WARNING_RE, "");
+}
 
 // Returns stderr alongside the exit code so a storm failure in CI reports the
 // build's own diagnostic instead of a bare "expected 1 to be 0".
 async function runBuild(cwd: string, env: Record<string, string> = {}, nodeArgs: string[] = []) {
 	try {
-		const { stderr } = await execFile(process.execPath, [...buildNodeArgs, ...nodeArgs, buildScript], {
+		const { stderr } = await execFile(process.execPath, [...nodeArgs, buildScript], {
 			cwd,
 			env: { ...process.env, ...env },
 		});
-		return { code: 0, stderr };
+		return { code: 0, stderr: normalizeBuildStderr(stderr) };
 	} catch (error) {
 		if (!(error instanceof Error)) {
 			throw error;
 		}
 		return {
 			code: "code" in error && typeof error.code === "number" ? error.code : 1,
-			stderr: "stderr" in error && typeof error.stderr === "string" ? error.stderr : "",
+			stderr: "stderr" in error && typeof error.stderr === "string" ? normalizeBuildStderr(error.stderr) : "",
 		};
 	}
 }
@@ -283,7 +287,7 @@ describe("build.mjs publication", () => {
 		writePreviousDist(dir);
 		const barriers = mkdtempSync(join(tmpdir(), "build-swap-barriers-"));
 		fixtures.push(barriers);
-		const victim = spawn(process.execPath, [...buildNodeArgs, ...faultArgs(), buildScript], {
+		const victim = spawn(process.execPath, [...faultArgs(), buildScript], {
 			cwd: dir,
 			env: { ...process.env, BUILD_SWAP_FAULT: "hold-publication", BUILD_SWAP_BARRIER_DIR: barriers },
 			stdio: "ignore",

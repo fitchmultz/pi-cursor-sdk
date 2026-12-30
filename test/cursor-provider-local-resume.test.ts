@@ -70,7 +70,7 @@ describe("streamCursor local resume", () => {
 	}
 
 	it("resumes with current bridge MCP and bootstraps the current Pi transcript", async () => {
-		process.env.PI_CURSOR_LOCAL_RESUME = "1";
+		process.env["PI_CURSOR_LOCAL_RESUME"] = "1";
 		registerBridgeForProviderTest({
 			active: ["mcp", "subagent"],
 			tools: [
@@ -123,7 +123,7 @@ describe("streamCursor local resume", () => {
 	])(
 		"replaces a resumed agent with Agent.create for $reason while preserving resume persistence",
 		async ({ fingerprint, count }) => {
-			process.env.PI_CURSOR_LOCAL_RESUME = "1";
+			process.env["PI_CURSOR_LOCAL_RESUME"] = "1";
 			const context = makeContext();
 			const oldDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 			mockedResume.mockResolvedValueOnce(
@@ -159,7 +159,7 @@ describe("streamCursor local resume", () => {
 	);
 
 	it("does not pass a crafted cloud agent ID to local Agent.resume", async () => {
-		process.env.PI_CURSOR_LOCAL_RESUME = "1";
+		process.env["PI_CURSOR_LOCAL_RESUME"] = "1";
 		mockCreatedAgent({
 			agentId: "agent-new",
 			send: vi.fn<() => Promise<Run>>().mockResolvedValue(
@@ -182,7 +182,7 @@ describe("streamCursor local resume", () => {
 	});
 
 	it("falls back from local Agent.resume with a display-only continuity note", async () => {
-		process.env.PI_CURSOR_LOCAL_RESUME = "1";
+		process.env["PI_CURSOR_LOCAL_RESUME"] = "1";
 		const mockSend = vi.fn<() => Promise<Run>>().mockResolvedValue(
 			asMockCursorRun({
 				id: "run-1",
@@ -211,8 +211,8 @@ describe("streamCursor local resume", () => {
 	});
 
 	it("emits the resume fallback continuity note on the live native replay path", async () => {
-		process.env.PI_CURSOR_LOCAL_RESUME = "1";
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_LOCAL_RESUME"] = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		await registerNativeToolDisplayForTest([]);
 		const mockSend = vi.fn<() => Promise<Run>>().mockResolvedValue(
 			asMockCursorRun({

@@ -15,8 +15,9 @@ import {
 	type CursorDeltaHandler,
 } from "./helpers/cursor-provider-harness.js";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
+import { CLOUD_LIFECYCLE_ENTRY_TYPE } from "../shared/cursor-cloud-lifecycle-constants.mjs";
+import { __testUtils as cloudLifecycleJournalTestUtils } from "../src/cursor-cloud-lifecycle-journal.js";
 import {
-	CLOUD_LIFECYCLE_ENTRY_TYPE,
 	registerCursorCloudLifecycleLedger,
 	__testUtils as cloudLifecycleTestUtils,
 } from "../src/cursor-cloud-lifecycle.js";
@@ -32,14 +33,15 @@ describe("streamCursor cloud reporting", () => {
 
 	afterEach(() => {
 		cloudLifecycleTestUtils.reset();
+		cloudLifecycleJournalTestUtils.reset();
 		vi.unstubAllEnvs();
 	});
 
 	it("streams bounded cloud completion telemetry, records lifecycle, and keeps raw usage out of pi usage", async () => {
 		vi.stubEnv("PI_CURSOR_TEAM_ID", "42");
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
+		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
+		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
 		const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
 			new Response(
 				JSON.stringify({
@@ -187,9 +189,9 @@ describe("streamCursor cloud reporting", () => {
 	});
 
 	it("records the cloud agent before a rejected send", async () => {
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
+		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
+		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
 		const pi = createPiHarness();
 		registerCursorCloudLifecycleLedger(pi);
 		const send = vi.fn<() => Promise<Run>>().mockRejectedValue(new Error("send failed"));
@@ -213,9 +215,9 @@ describe("streamCursor cloud reporting", () => {
 	it.each(["cancelled result", "wait rejection"])(
 		"records returned cloud run IDs and awaits post-send abort: %s",
 		async (outcome) => {
-			process.env.PI_CURSOR_RUNTIME = "cloud";
-			process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
-			process.env.PI_CURSOR_CLOUD_ACK = "1";
+			process.env["PI_CURSOR_RUNTIME"] = "cloud";
+			process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
+			process.env["PI_CURSOR_CLOUD_ACK"] = "1";
 			const pi = createPiHarness();
 			registerCursorCloudLifecycleLedger(pi);
 			const abortController = new AbortController();
@@ -258,12 +260,12 @@ describe("streamCursor cloud reporting", () => {
 	);
 
 	it("fails before cloud send when its durable agent intent cannot be recorded", async () => {
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
+		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
+		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
 		const apiKey = "cursor-secret-intent-key";
 		const pi = createPiHarness();
-		cloudLifecycleTestUtils.setDurableWriter(() => false);
+		cloudLifecycleJournalTestUtils.setDurableWriter(() => false);
 		registerCursorCloudLifecycleLedger(pi);
 		const send = vi.fn<() => Promise<Run>>();
 		mockCreatedAgent({ agentId: CLOUD_AGENT_ID, send });
@@ -280,12 +282,12 @@ describe("streamCursor cloud reporting", () => {
 	});
 
 	it("cancels a returned cloud run when its run ID cannot be recorded", async () => {
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
+		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
+		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
 		const pi = createPiHarness();
 		let durableWrites = 0;
-		cloudLifecycleTestUtils.setDurableWriter(() => ++durableWrites === 1);
+		cloudLifecycleJournalTestUtils.setDurableWriter(() => ++durableWrites === 1);
 		registerCursorCloudLifecycleLedger(pi);
 		const cancel = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 		const wait = vi.fn<() => Promise<RunResult>>();
@@ -315,9 +317,9 @@ describe("streamCursor cloud reporting", () => {
 	});
 
 	it.each(["error", "cancelled"] as const)("skips cloud completion telemetry after %s runs", async (status) => {
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
+		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
+		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
 		const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
 		const listArtifacts = vi
 			.fn<SDKAgent["listArtifacts"]>()
@@ -350,9 +352,9 @@ describe("streamCursor cloud reporting", () => {
 	});
 
 	it("omits malformed hostile telemetry while recording lifecycle and keeping the run successful", async () => {
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
+		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
+		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
 		const hostile = `remote\u0085\u2028${"x".repeat(500)}`;
 		const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
 			new Response(

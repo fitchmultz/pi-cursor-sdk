@@ -28,8 +28,8 @@ async function waitForQueuedRequest(run: CursorPiToolBridgeRun) {
 describe("cursor pi tool bridge CallTool deadline", () => {
 	afterEach(async () => {
 		vi.useRealTimers();
-		delete process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS;
-		delete process.env.PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS;
+		delete process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"];
+		delete process.env["PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS"];
 		await __testUtils.resetRegisteredBridgeForTests();
 	});
 
@@ -47,7 +47,7 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 	});
 
 	it("protects a real pending MCP call from idle cleanup and re-arms cleanup after its result", async () => {
-		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
+		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
 		const pi = createBridgePiHarness({
 			active: ["bash"],
 			tools: [createBuiltinToolInfo("bash", Type.Object({ command: Type.String() }))],
@@ -108,8 +108,8 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 	});
 
 	it("rejects a stranded call, clears pending state, and aborts active pi execution", async () => {
-		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
-		process.env.PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS = "500";
+		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
+		process.env["PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS"] = "500";
 		const pi = createBridgePiHarness({
 			active: ["bash"],
 			tools: [createBuiltinToolInfo("bash", Type.Object({ command: Type.String() }), "Run shell commands")],
@@ -159,7 +159,7 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 	});
 
 	it("aborts active pi execution when the MCP client cancels CallTool", async () => {
-		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
+		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
 		const pi = createBridgePiHarness({
 			active: ["bash"],
 			tools: [createBuiltinToolInfo("bash", Type.Object({ command: Type.String() }), "Run shell commands")],
@@ -194,8 +194,8 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 	});
 
 	it("blocks a bridge tool event that reaches pi after its call expired", async () => {
-		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
-		process.env.PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS = "500";
+		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
+		process.env["PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS"] = "500";
 		const pi = createBridgePiHarness({
 			active: ["bash"],
 			tools: [createBuiltinToolInfo("bash", Type.Object({ command: Type.String() }), "Run shell commands")],
@@ -233,7 +233,7 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 	});
 
 	it("does not let a superseded tool_call handler block the replacement bridge", async () => {
-		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
+		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
 		const pi = createBridgePiHarness({
 			active: ["bash"],
 			tools: [createBuiltinToolInfo("bash", Type.Object({ command: Type.String() }), "Run shell commands")],
@@ -287,7 +287,7 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 	});
 
 	it("aborts active pi execution when its bridge run is cancelled", async () => {
-		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
+		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
 		const pi = createBridgePiHarness({
 			active: ["bash"],
 			tools: [createBuiltinToolInfo("bash", Type.Object({ command: Type.String() }), "Run shell commands")],

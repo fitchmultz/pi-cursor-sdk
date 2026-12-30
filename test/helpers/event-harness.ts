@@ -55,10 +55,10 @@ function isContentBlock(value: unknown): value is ToolResultEvent["content"][num
 	if (!isRecord(value)) {
 		return false;
 	}
-	if (value.type === "text") {
-		return typeof value.text === "string";
+	if (value["type"] === "text") {
+		return typeof value["text"] === "string";
 	}
-	return value.type === "image" && typeof value.data === "string" && typeof value.mimeType === "string";
+	return value["type"] === "image" && typeof value["data"] === "string" && typeof value["mimeType"] === "string";
 }
 
 function isToolResultContent(value: unknown): value is ToolResultEvent["content"] {
@@ -70,9 +70,9 @@ function isBeforeAgentStartMessage(value: unknown): value is BeforeAgentStartMes
 		return false;
 	}
 	return (
-		typeof value.customType === "string" &&
-		typeof value.display === "boolean" &&
-		(typeof value.content === "string" || isToolResultContent(value.content))
+		typeof value["customType"] === "string" &&
+		typeof value["display"] === "boolean" &&
+		(typeof value["content"] === "string" || isToolResultContent(value["content"]))
 	);
 }
 
@@ -109,11 +109,11 @@ async function invokeBeforeAgentStartHandlers(
 		if (!isRecord(result)) {
 			continue;
 		}
-		if (isBeforeAgentStartMessage(result.message)) {
-			messages.push(result.message);
+		if (isBeforeAgentStartMessage(result["message"])) {
+			messages.push(result["message"]);
 		}
-		if (typeof result.systemPrompt === "string") {
-			currentSystemPrompt = result.systemPrompt;
+		if (typeof result["systemPrompt"] === "string") {
+			currentSystemPrompt = result["systemPrompt"];
 			systemPromptModified = true;
 		}
 	}
@@ -138,16 +138,16 @@ async function invokeToolResultHandlers(
 		if (!isRecord(result)) {
 			continue;
 		}
-		if (isToolResultContent(result.content)) {
-			currentEvent.content = result.content;
+		if (isToolResultContent(result["content"])) {
+			currentEvent.content = result["content"];
 			modified = true;
 		}
-		if (result.details !== undefined) {
-			currentEvent.details = result.details;
+		if (result["details"] !== undefined) {
+			currentEvent.details = result["details"];
 			modified = true;
 		}
-		if (typeof result.isError === "boolean") {
-			currentEvent.isError = result.isError;
+		if (typeof result["isError"] === "boolean") {
+			currentEvent.isError = result["isError"];
 			modified = true;
 		}
 	}
@@ -171,21 +171,23 @@ async function invokeSessionBeforeTreeHandlers(
 		const handlerResult = await callStoredHandler(handler, payload, ctx);
 		if (isRecord(handlerResult)) {
 			const next: HarnessSessionBeforeTreeCombinedResult = {
-				...(typeof handlerResult.cancel === "boolean" && { cancel: handlerResult.cancel }),
-				...(isRecord(handlerResult.summary) &&
-					typeof handlerResult.summary.summary === "string" && {
+				...(typeof handlerResult["cancel"] === "boolean" && { cancel: handlerResult["cancel"] }),
+				...(isRecord(handlerResult["summary"]) &&
+					typeof handlerResult["summary"]["summary"] === "string" && {
 						summary: {
-							summary: handlerResult.summary.summary,
-							...(handlerResult.summary.details !== undefined && { details: handlerResult.summary.details }),
+							summary: handlerResult["summary"]["summary"],
+							...(handlerResult["summary"]["details"] !== undefined && {
+								details: handlerResult["summary"]["details"],
+							}),
 						},
 					}),
-				...(typeof handlerResult.customInstructions === "string" && {
-					customInstructions: handlerResult.customInstructions,
+				...(typeof handlerResult["customInstructions"] === "string" && {
+					customInstructions: handlerResult["customInstructions"],
 				}),
-				...(typeof handlerResult.replaceInstructions === "boolean" && {
-					replaceInstructions: handlerResult.replaceInstructions,
+				...(typeof handlerResult["replaceInstructions"] === "boolean" && {
+					replaceInstructions: handlerResult["replaceInstructions"],
 				}),
-				...(typeof handlerResult.label === "string" && { label: handlerResult.label }),
+				...(typeof handlerResult["label"] === "string" && { label: handlerResult["label"] }),
 			};
 			result = next;
 			if (next.cancel === true) {
@@ -206,8 +208,8 @@ async function invokeToolCallHandlers(
 		const raw = await callStoredHandler(handler, payload, ctx);
 		if (isRecord(raw)) {
 			const next: ToolCallEventResult = {
-				...(typeof raw.block === "boolean" && { block: raw.block }),
-				...(typeof raw.reason === "string" && { reason: raw.reason }),
+				...(typeof raw["block"] === "boolean" && { block: raw["block"] }),
+				...(typeof raw["reason"] === "string" && { reason: raw["reason"] }),
 			};
 			toolCallResult = next;
 			if (next.block === true) {

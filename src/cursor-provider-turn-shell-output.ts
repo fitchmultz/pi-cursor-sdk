@@ -75,7 +75,7 @@ export function mergeShellOutputDeltasIntoCursorToolCall(
 	const toolRecord = asRecord(toolCall);
 	const result = getField(toolRecord, "result");
 	const resultRecord = asRecord(result);
-	if (!toolRecord || !resultRecord || resultRecord.status !== "success") {
+	if (!toolRecord || !resultRecord || resultRecord["status"] !== "success") {
 		return toolCall;
 	}
 

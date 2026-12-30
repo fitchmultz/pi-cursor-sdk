@@ -90,17 +90,19 @@ smoke_build_cursor_sdk_event_debug_unsets() {
 smoke_stop_children() {
 	local pid
 	trap '' INT TERM
-	[[ -n "$smoke_watcher_pid" || -n "$smoke_child_pid" ]] || return 0
+	[[ -n "${smoke_watcher_pid:-}" || -n "${smoke_child_pid:-}" ]] || return 0
 	for pid in "$smoke_watcher_pid" "$smoke_child_pid"; do
 		[[ -n "$pid" ]] || continue
 		kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
 	done
-	sleep 0.2
+	sleep 0.2 || true
 	for pid in "$smoke_watcher_pid" "$smoke_child_pid"; do
 		[[ -n "$pid" ]] || continue
 		kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
 		wait "$pid" 2>/dev/null || true
 	done
+	smoke_watcher_pid=""
+	smoke_child_pid=""
 }
 
 # Under set -m the watcher leads its own process group, including its sleep.
@@ -206,7 +208,8 @@ smoke_has_auth_provider() {
 import json, sys
 provider, path = sys.argv[1], sys.argv[2]
 try:
-    data = json.load(open(path))
+    with open(path, encoding="utf-8") as handle:
+        data = json.load(handle)
 except FileNotFoundError:
     sys.exit(1)
 sys.exit(0 if provider in data and data[provider] else 1)

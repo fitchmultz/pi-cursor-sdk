@@ -31,36 +31,36 @@ type TextCallback =
 
 function parseTextCallback(value: unknown): TextCallback {
 	const rec = requireRecord(value);
-	const args = requireRecord(rec.args);
-	if (rec.channel === "onDelta") {
-		const update = requireRecord(args.update);
-		if (update.type === "text-delta" && typeof update.text === "string") {
-			return { channel: "onDelta", args: { update: { type: "text-delta", text: update.text } } };
+	const args = requireRecord(rec["args"]);
+	if (rec["channel"] === "onDelta") {
+		const update = requireRecord(args["update"]);
+		if (update["type"] === "text-delta" && typeof update["text"] === "string") {
+			return { channel: "onDelta", args: { update: { type: "text-delta", text: update["text"] } } };
 		}
 		throw new Error(`Unexpected onDelta fixture callback: ${JSON.stringify(update)}`);
 	}
-	if (rec.channel === "onStep") {
-		const step = requireRecord(args.step);
-		const message = requireRecord(step.message);
-		if (step.type === "assistantMessage" && typeof message.text === "string") {
-			return { channel: "onStep", args: { step: { type: "assistantMessage", message: { text: message.text } } } };
+	if (rec["channel"] === "onStep") {
+		const step = requireRecord(args["step"]);
+		const message = requireRecord(step["message"]);
+		if (step["type"] === "assistantMessage" && typeof message["text"] === "string") {
+			return { channel: "onStep", args: { step: { type: "assistantMessage", message: { text: message["text"] } } } };
 		}
 		throw new Error(`Unexpected onStep fixture callback: ${JSON.stringify(step)}`);
 	}
-	throw new Error(`Unexpected fixture channel: ${String(rec.channel)}`);
+	throw new Error(`Unexpected fixture channel: ${String(rec["channel"])}`);
 }
 
 function loadTextBoundariesFixture(): { sdkVersion: string; callbacks: TextCallback[]; result: string } {
 	const raw = requireRecord(
 		JSON.parse(readFileSync(new URL("./fixtures/cursor-text-boundaries-1.0.32.json", import.meta.url), "utf8")),
 	);
-	if (typeof raw.sdkVersion !== "string" || typeof raw.result !== "string" || !Array.isArray(raw.callbacks)) {
+	if (typeof raw["sdkVersion"] !== "string" || typeof raw["result"] !== "string" || !Array.isArray(raw["callbacks"])) {
 		throw new Error("Invalid cursor-text-boundaries fixture");
 	}
 	return {
-		sdkVersion: raw.sdkVersion,
-		callbacks: raw.callbacks.map(parseTextCallback),
-		result: raw.result,
+		sdkVersion: raw["sdkVersion"],
+		callbacks: raw["callbacks"].map(parseTextCallback),
+		result: raw["result"],
 	};
 }
 
@@ -171,33 +171,35 @@ describe("Cursor completed assistant-message boundaries", () => {
 				{
 					onStep: ({ step }: { step: unknown }) => {
 						const stepRec = requireRecord(step);
-						if (stepRec.type === "assistantMessage") {
-							const msgRec = requireRecord(stepRec.message);
-							if (typeof msgRec.text === "string") {
-								completed.push(msgRec.text);
+						if (stepRec["type"] === "assistantMessage") {
+							const msgRec = requireRecord(stepRec["message"]);
+							if (typeof msgRec["text"] === "string") {
+								completed.push(msgRec["text"]);
 							}
 						}
 					},
 				},
 			]),
 		);
-		if (typeof accumulator.apply !== "function" || typeof accumulator.finalAssistantText !== "function") {
+		if (typeof accumulator["apply"] !== "function" || typeof accumulator["finalAssistantText"] !== "function") {
 			throw new Error("Expected apply and finalAssistantText methods on installed accumulator");
 		}
 		// Keep the original .32 capture/provenance. Only exercise the installed
 		// accumulator contract here; this is not a new live SDK capture.
 		for (const callback of fixture.callbacks) {
 			if (callback.channel === "onDelta") {
-				await Promise.resolve(Reflect.apply(accumulator.apply, accumulator, [callback.args.update]));
+				await Promise.resolve(Reflect.apply(accumulator["apply"], accumulator, [callback.args.update]));
 			}
 			if (callback.channel === "onStep" && callback.args.step.type === "assistantMessage") {
 				await Promise.resolve(
-					Reflect.apply(accumulator.apply, accumulator, [{ type: "tool-call-completed", toolCall: { type: "read" } }]),
+					Reflect.apply(accumulator["apply"], accumulator, [
+						{ type: "tool-call-completed", toolCall: { type: "read" } },
+					]),
 				);
 			}
 		}
 		expect(completed).toEqual(messages);
-		expect(Reflect.apply(accumulator.finalAssistantText, accumulator, [])).toBe(fixture.result);
+		expect(Reflect.apply(accumulator["finalAssistantText"], accumulator, [])).toBe(fixture.result);
 	});
 
 	it.each(["cloud", "local", "local-live"])(
@@ -205,11 +207,11 @@ describe("Cursor completed assistant-message boundaries", () => {
 		async (runtime) => {
 			expect(messages.at(-1)).toBe(fixture.result);
 			if (runtime === "cloud") {
-				process.env.PI_CURSOR_RUNTIME = "cloud";
-				process.env.PI_CURSOR_CLOUD_ACK = "1";
-				process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
+				process.env["PI_CURSOR_RUNTIME"] = "cloud";
+				process.env["PI_CURSOR_CLOUD_ACK"] = "1";
+				process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
 			} else if (runtime === "local-live") {
-				process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+				process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 				await registerNativeToolDisplayForTest([]);
 			}
 			installSend(fixture.callbacks, fixture.result);
@@ -249,7 +251,7 @@ describe("Cursor completed assistant-message boundaries", () => {
 
 	it.each([false, true])("separates a wait-only final result after completed progress (live=%s)", async (live) => {
 		if (live) {
-			process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+			process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 			await registerNativeToolDisplayForTest([]);
 		}
 		installSend([text("Working"), complete("Working")], "NO_MARKER");
@@ -260,7 +262,7 @@ describe("Cursor completed assistant-message boundaries", () => {
 
 	it.each([false, true])("retains progress/thinking separation before the final message (live=%s)", async (live) => {
 		if (live) {
-			process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+			process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 			await registerNativeToolDisplayForTest([]);
 		}
 		installSend(
@@ -338,7 +340,7 @@ describe("Cursor completed assistant-message boundaries", () => {
 		"pairs interleaved thinking and text block events by content index (live=$live)",
 		async ({ live, blocks, content }) => {
 			if (live) {
-				process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+				process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 				await registerNativeToolDisplayForTest([]);
 			}
 			installSend(
@@ -408,7 +410,7 @@ describe("Cursor completed assistant-message boundaries", () => {
 	});
 
 	it("preserves a message boundary across native tool-use and pending-run drain", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const tools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(tools);
 		let options: SendOptions = {};
@@ -480,7 +482,7 @@ describe("Cursor completed assistant-message boundaries", () => {
 		"keeps completed progress and the SDK abort reason on cancellation without a dangling separator (live=%s)",
 		async (live) => {
 			if (live) {
-				process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+				process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 				await registerNativeToolDisplayForTest([]);
 			}
 			installSend([text("Working"), complete("Working")], "NO_MARKER", "cancelled");

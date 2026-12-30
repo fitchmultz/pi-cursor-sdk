@@ -62,11 +62,11 @@ describe("extension native Cursor tool replay", () => {
 	afterEach(resetIndexExtensionTestState);
 	beforeEach(async () => {
 		await resetIndexExtensionTestState();
-		process.env.PI_CURSOR_ASK_QUESTION = "1";
+		process.env["PI_CURSOR_ASK_QUESTION"] = "1";
 	});
 
 	it("defers native Cursor tool wrapper registration until session_start", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi();
 		pi.getAllTools.mockImplementation(() => {
@@ -83,7 +83,7 @@ describe("extension native Cursor tool replay", () => {
 	});
 
 	it("updates registered native Cursor tool wrappers to the latest pi session cwd", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const firstDir = mkdtempSync(join(tmpdir(), "pi-cursor-native-cwd-first-"));
 		const secondDir = mkdtempSync(join(tmpdir(), "pi-cursor-native-cwd-second-"));
@@ -123,7 +123,7 @@ describe("extension native Cursor tool replay", () => {
 	});
 
 	it("registered native Cursor tool wrappers return recorded Cursor results without executing built-ins", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi();
 		await extensionFactory(pi);
@@ -155,7 +155,7 @@ describe("extension native Cursor tool replay", () => {
 	});
 
 	it("preserves another binding's overwritten Cursor replay result while removing a shut-down binding's own results", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const [owner, sibling] = [createExtensionPi(), createExtensionPi()];
 		for (const pi of [owner, sibling]) {
 			mockedDiscover.mockResolvedValueOnce([]);
@@ -193,7 +193,7 @@ describe("extension native Cursor tool replay", () => {
 	});
 
 	it("labels collapsed native read replay cards when only local preview content is available", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const dir = mkdtempSync(join(tmpdir(), "pi-cursor-read-preview-replay-"));
 		try {
@@ -258,7 +258,7 @@ describe("extension native Cursor tool replay", () => {
 	});
 
 	it("renders Cursor generateImage replay results with a visible path and image fallback", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const dir = mkdtempSync(join(tmpdir(), "pi-cursor-image-replay-"));
 		const imagePath = join(dir, "badge.png");
@@ -303,7 +303,7 @@ describe("extension native Cursor tool replay", () => {
 	});
 
 	it("renders Cursor web replay cards summary-only until expanded", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi();
 		await extensionFactory(pi);
@@ -349,7 +349,7 @@ describe("extension native Cursor tool replay", () => {
 	});
 
 	it("renders canonical neutral Cursor activity labels", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi();
 		await extensionFactory(pi);
@@ -400,7 +400,7 @@ describe("extension native Cursor tool replay", () => {
 	});
 
 	it("renders native edit and write replay wrappers without synthetic card names", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi();
 		await extensionFactory(pi);
@@ -492,7 +492,7 @@ describe("extension native Cursor tool replay", () => {
 	});
 
 	it("renders Cursor replay-only results with collapsed previews instead of summary-only cards", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi();
 		await extensionFactory(pi);
@@ -634,7 +634,7 @@ describe("extension native Cursor tool replay", () => {
 	});
 
 	it("registered native Cursor tool wrappers replay recorded Cursor errors as tool errors", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi();
 		await extensionFactory(pi);
@@ -655,7 +655,7 @@ describe("extension native Cursor tool replay", () => {
 	});
 
 	it("registers native Cursor tool wrappers only after the first Cursor model transition", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi();
 		await extensionFactory(pi);
@@ -683,8 +683,8 @@ describe("extension native Cursor tool replay", () => {
 	});
 
 	it("keeps a read-only Pi loadout across native wrapper registration and a Cursor prompt", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
-		process.env.PI_CURSOR_ASK_QUESTION = "0";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
+		process.env["PI_CURSOR_ASK_QUESTION"] = "0";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi();
 		await extensionFactory(pi);
@@ -698,7 +698,7 @@ describe("extension native Cursor tool replay", () => {
 	});
 
 	it("core native Cursor wrappers delegate ordinary non-Cursor execution and rendering after model switch", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const dir = mkdtempSync(join(tmpdir(), "pi-cursor-native-cross-model-"));
 		try {
@@ -792,7 +792,7 @@ describe("extension native Cursor tool replay", () => {
 	});
 
 	it("warns once for conflicting native Cursor tool wrappers across turn lifecycle hooks", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const notify = vi.fn<(message: string, level?: "info" | "warning" | "error") => void>();
 		const ui = { notify, setStatus: vi.fn<(key: string, text: string | undefined) => void>() };
@@ -830,7 +830,7 @@ describe("extension native Cursor tool replay", () => {
 	it.each(["PI_CURSOR_NATIVE_TOOL_DISPLAY", "PI_CURSOR_REGISTER_NATIVE_TOOLS"])(
 		"does not register native Cursor tool wrappers when %s is disabled",
 		async (disabledEnv) => {
-			process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+			process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 			process.env[disabledEnv] = "0";
 			mockedDiscover.mockResolvedValueOnce([]);
 			const pi = createExtensionPi();
@@ -846,7 +846,7 @@ describe("extension native Cursor tool replay", () => {
 	);
 
 	it("skips only native Cursor tool wrappers owned by another extension", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const pi = createExtensionPi([
 			{
@@ -888,7 +888,7 @@ describe("extension native Cursor tool replay", () => {
 	});
 
 	it("re-registers bash wrappers after the session registry falls back to builtins", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		mockedDiscover.mockResolvedValueOnce([]);
 		const dir = mkdtempSync(join(tmpdir(), "pi-cursor-replay-reregister-"));
 		const markerPath = join(dir, "marker.txt");

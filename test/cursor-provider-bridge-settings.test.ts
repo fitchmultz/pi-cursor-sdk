@@ -22,7 +22,7 @@ describe("streamCursor bridge settings", () => {
 		["narrowed", "project,user", ["project", "user"]],
 	] as const)("passes %s Cursor setting sources to Agent.create", async (_label, raw, expected) => {
 		if (raw !== undefined) {
-			process.env.PI_CURSOR_SETTING_SOURCES = raw;
+			process.env["PI_CURSOR_SETTING_SOURCES"] = raw;
 		}
 		mockCreatedAgent({
 			send: vi.fn<() => Promise<Run>>().mockResolvedValue(

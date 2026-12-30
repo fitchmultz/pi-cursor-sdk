@@ -54,52 +54,52 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isReadToolCall(value: Record<string, unknown>, requireResult: boolean): boolean {
-	if (value.type !== "read" || !isRecord(value.args) || typeof value.args.path !== "string") {
+	if (value["type"] !== "read" || !isRecord(value["args"]) || typeof value["args"]["path"] !== "string") {
 		return false;
 	}
 	if (!requireResult) {
 		return true;
 	}
 	return (
-		isRecord(value.result) &&
-		value.result.status === "success" &&
-		isRecord(value.result.value) &&
-		typeof value.result.value.content === "string" &&
-		typeof value.result.value.totalLines === "number" &&
-		typeof value.result.value.fileSize === "number"
+		isRecord(value["result"]) &&
+		value["result"]["status"] === "success" &&
+		isRecord(value["result"]["value"]) &&
+		typeof value["result"]["value"]["content"] === "string" &&
+		typeof value["result"]["value"]["totalLines"] === "number" &&
+		typeof value["result"]["value"]["fileSize"] === "number"
 	);
 }
 
 function isShellToolCall(value: Record<string, unknown>, requireResult: boolean): boolean {
-	if (value.type !== "shell" || !isRecord(value.args) || typeof value.args.command !== "string") {
+	if (value["type"] !== "shell" || !isRecord(value["args"]) || typeof value["args"]["command"] !== "string") {
 		return false;
 	}
 	if (!requireResult) {
 		return true;
 	}
 	return (
-		isRecord(value.result) &&
-		value.result.status === "success" &&
-		isRecord(value.result.value) &&
-		typeof value.result.value.stdout === "string" &&
-		typeof value.result.value.stderr === "string" &&
-		typeof value.result.value.exitCode === "number"
+		isRecord(value["result"]) &&
+		value["result"]["status"] === "success" &&
+		isRecord(value["result"]["value"]) &&
+		typeof value["result"]["value"]["stdout"] === "string" &&
+		typeof value["result"]["value"]["stderr"] === "string" &&
+		typeof value["result"]["value"]["exitCode"] === "number"
 	);
 }
 
 function isTaskToolCall(value: Record<string, unknown>, requireResult: boolean): boolean {
-	if (value.type !== "task" || !isRecord(value.args) || typeof value.args.description !== "string") {
+	if (value["type"] !== "task" || !isRecord(value["args"]) || typeof value["args"]["description"] !== "string") {
 		return false;
 	}
 	if (!requireResult) {
 		return true;
 	}
 	return (
-		isRecord(value.result) &&
-		value.result.status === "success" &&
-		isRecord(value.result.value) &&
-		typeof value.result.value.description === "string" &&
-		typeof value.result.value.result === "string"
+		isRecord(value["result"]) &&
+		value["result"]["status"] === "success" &&
+		isRecord(value["result"]["value"]) &&
+		typeof value["result"]["value"]["description"] === "string" &&
+		typeof value["result"]["value"]["result"] === "string"
 	);
 }
 
@@ -115,18 +115,18 @@ function isToolCallShape(value: unknown, requireResult: boolean): boolean {
 }
 
 function isOnDeltaArgs(value: unknown): value is Parameters<NonNullable<SendOptions["onDelta"]>>[0] {
-	if (!isRecord(value) || !isRecord(value.update)) {
+	if (!isRecord(value) || !isRecord(value["update"])) {
 		return false;
 	}
-	const { type } = value.update;
+	const { type } = value["update"];
 	if (type === "text-delta") {
-		return typeof value.update.text === "string";
+		return typeof value["update"]["text"] === "string";
 	}
 	if (type === "tool-call-started") {
-		return typeof value.update.callId === "string" && isToolCallShape(value.update.toolCall, false);
+		return typeof value["update"]["callId"] === "string" && isToolCallShape(value["update"]["toolCall"], false);
 	}
 	if (type === "tool-call-completed") {
-		return typeof value.update.callId === "string" && isToolCallShape(value.update.toolCall, true);
+		return typeof value["update"]["callId"] === "string" && isToolCallShape(value["update"]["toolCall"], true);
 	}
 	return false;
 }
@@ -134,34 +134,34 @@ function isOnDeltaArgs(value: unknown): value is Parameters<NonNullable<SendOpti
 function isOnStepArgs(value: unknown): value is Parameters<NonNullable<SendOptions["onStep"]>>[0] {
 	return (
 		isRecord(value) &&
-		isRecord(value.step) &&
-		value.step.type === "toolCall" &&
-		isToolCallShape(value.step.message, true)
+		isRecord(value["step"]) &&
+		value["step"]["type"] === "toolCall" &&
+		isToolCallShape(value["step"]["message"], true)
 	);
 }
 
 function parseSourceCapture(raw: unknown): CapturedCallbackFixture["sourceCapture"] {
 	if (
 		!isRecord(raw) ||
-		typeof raw.agentId !== "string" ||
-		typeof raw.runId !== "string" ||
-		typeof raw.onDeltaCount !== "number" ||
-		typeof raw.onStepCount !== "number" ||
-		raw.terminalStatus !== "finished" ||
-		!isRecord(raw.cleanup) ||
-		raw.cleanup.archived !== true ||
-		raw.cleanup.deleted !== true ||
-		raw.cleanup.getNotFound !== true ||
-		raw.cleanup.listExcluded !== true
+		typeof raw["agentId"] !== "string" ||
+		typeof raw["runId"] !== "string" ||
+		typeof raw["onDeltaCount"] !== "number" ||
+		typeof raw["onStepCount"] !== "number" ||
+		raw["terminalStatus"] !== "finished" ||
+		!isRecord(raw["cleanup"]) ||
+		raw["cleanup"]["archived"] !== true ||
+		raw["cleanup"]["deleted"] !== true ||
+		raw["cleanup"]["getNotFound"] !== true ||
+		raw["cleanup"]["listExcluded"] !== true
 	) {
 		throw new Error("Captured callback fixture sourceCapture missing required fields");
 	}
 	return {
-		agentId: raw.agentId,
-		runId: raw.runId,
-		onDeltaCount: raw.onDeltaCount,
-		onStepCount: raw.onStepCount,
-		terminalStatus: raw.terminalStatus,
+		agentId: raw["agentId"],
+		runId: raw["runId"],
+		onDeltaCount: raw["onDeltaCount"],
+		onStepCount: raw["onStepCount"],
+		terminalStatus: raw["terminalStatus"],
 		cleanup: {
 			archived: true,
 			deleted: true,
@@ -190,12 +190,12 @@ function parseCapturedCallbackFixture(raw: unknown): CapturedCallbackFixture {
 		if (!isRecord(entry)) {
 			throw new Error("Expected callback fixture entry object");
 		}
-		if (entry.channel === "onDelta" && isOnDeltaArgs(entry.args)) {
-			parsedCallbacks.push({ channel: "onDelta", args: entry.args });
-		} else if (entry.channel === "onStep" && isOnStepArgs(entry.args)) {
-			parsedCallbacks.push({ channel: "onStep", args: entry.args });
+		if (entry["channel"] === "onDelta" && isOnDeltaArgs(entry["args"])) {
+			parsedCallbacks.push({ channel: "onDelta", args: entry["args"] });
+		} else if (entry["channel"] === "onStep" && isOnStepArgs(entry["args"])) {
+			parsedCallbacks.push({ channel: "onStep", args: entry["args"] });
 		} else {
-			throw new Error(`Unexpected callback fixture entry: ${String(entry.channel)}`);
+			throw new Error(`Unexpected callback fixture entry: ${String(entry["channel"])}`);
 		}
 	}
 	return {
@@ -240,13 +240,13 @@ describe("cloud provider captured activity callbacks", () => {
 		expect(fixture.sourceCapture.onDeltaCount).toBeGreaterThan(retainedDeltaCount);
 		expect(fixture.sourceCapture.onStepCount).toBeGreaterThan(retainedStepCount);
 
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
-		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
-		process.env.PI_CURSOR_REGISTER_NATIVE_TOOLS = "1";
-		process.env.PI_CURSOR_PI_TOOL_BRIDGE = "1";
-		process.env.PI_CURSOR_EXPOSE_BUILTIN_TOOLS = "1";
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
+		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
+		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
+		process.env["PI_CURSOR_REGISTER_NATIVE_TOOLS"] = "1";
+		process.env["PI_CURSOR_PI_TOOL_BRIDGE"] = "1";
+		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
 		registerBridgeForProviderTest({ active: ["read"], tools: [createBuiltinToolInfo("read")] });
 
 		let observedSendOptions: SendOptions | undefined;

@@ -54,7 +54,7 @@ function isRecord(value) {
 function readPackageVersion(packagePath) {
 	/** @type {unknown} */
 	const parsed = JSON.parse(readFileSync(packagePath, "utf8"));
-	return isRecord(parsed) && typeof parsed.version === "string" ? parsed.version : "unknown";
+	return isRecord(parsed) && typeof parsed["version"] === "string" ? parsed["version"] : "unknown";
 }
 
 const extensionVersion = readPackageVersion(join(root, "package.json"));
@@ -211,19 +211,19 @@ function parseCountsRecord(value) {
  * @returns {CursorPiSessionSnapshotState | undefined}
  */
 function parseSnapshotState(value) {
-	if (!isRecord(value) || typeof value.copied !== "boolean") {
+	if (!isRecord(value) || typeof value["copied"] !== "boolean") {
 		return;
 	}
 	/** @type {CursorPiSessionSnapshotState} */
-	const state = { copied: value.copied };
-	if (typeof value.sessionFile === "string") {
-		state.sessionFile = value.sessionFile;
+	const state = { copied: value["copied"] };
+	if (typeof value["sessionFile"] === "string") {
+		state.sessionFile = value["sessionFile"];
 	}
-	if (typeof value.reason === "string") {
-		state.reason = value.reason;
+	if (typeof value["reason"] === "string") {
+		state.reason = value["reason"];
 	}
-	if (typeof value.recoveredAfterChildExit === "boolean") {
-		state.recoveredAfterChildExit = value.recoveredAfterChildExit;
+	if (typeof value["recoveredAfterChildExit"] === "boolean") {
+		state.recoveredAfterChildExit = value["recoveredAfterChildExit"];
 	}
 	return state;
 }
@@ -235,34 +235,34 @@ function parseSnapshotState(value) {
 function parseCaptureSummary(raw) {
 	/** @type {unknown} */
 	const parsed = JSON.parse(raw);
-	if (!isRecord(parsed) || typeof parsed.artifactDir !== "string") {
+	if (!isRecord(parsed) || typeof parsed["artifactDir"] !== "string") {
 		return;
 	}
-	const counts = parseCountsRecord(parsed.counts);
+	const counts = parseCountsRecord(parsed["counts"]);
 	if (!counts) {
 		return;
 	}
 	/** @type {CursorDebugCaptureSummary} */
 	const summary = {
-		artifactDir: parsed.artifactDir,
+		artifactDir: parsed["artifactDir"],
 		counts,
 	};
-	if (typeof parsed.sessionFile === "string") {
-		summary.sessionFile = parsed.sessionFile;
+	if (typeof parsed["sessionFile"] === "string") {
+		summary.sessionFile = parsed["sessionFile"];
 	}
-	const piSessionSnapshot = parseSnapshotState(parsed.piSessionSnapshot);
+	const piSessionSnapshot = parseSnapshotState(parsed["piSessionSnapshot"]);
 	if (piSessionSnapshot) {
 		summary.piSessionSnapshot = piSessionSnapshot;
 	}
-	const artifacts = parseStringRecord(parsed.artifacts);
+	const artifacts = parseStringRecord(parsed["artifacts"]);
 	if (artifacts) {
 		summary.artifacts = artifacts;
 	}
-	if (typeof parsed.elapsedMs === "number") {
-		summary.elapsedMs = parsed.elapsedMs;
+	if (typeof parsed["elapsedMs"] === "number") {
+		summary.elapsedMs = parsed["elapsedMs"];
 	}
-	if (typeof parsed.waitResultRecorded === "boolean") {
-		summary.waitResultRecorded = parsed.waitResultRecorded;
+	if (typeof parsed["waitResultRecorded"] === "boolean") {
+		summary.waitResultRecorded = parsed["waitResultRecorded"];
 	}
 	return summary;
 }
@@ -394,7 +394,7 @@ export async function runDebugProviderEvents(args, envInput = process.env) {
 	}
 	const apiKey = requireApiKey(args, envInput, fail);
 	args.apiKey = apiKey;
-	const timeoutMs = Number(envInput.PI_PROVIDER_EVENT_DEBUG_TIMEOUT_MS ?? 600_000);
+	const timeoutMs = Number(envInput["PI_PROVIDER_EVENT_DEBUG_TIMEOUT_MS"] ?? 600_000);
 	if (!Number.isFinite(timeoutMs)) {
 		fail("PI_PROVIDER_EVENT_DEBUG_TIMEOUT_MS must be a finite number of milliseconds");
 	}
@@ -422,8 +422,8 @@ export async function runDebugProviderEvents(args, envInput = process.env) {
 		PI_CURSOR_SDK_EVENT_DEBUG: "1",
 		PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR: artifactDir,
 		PI_CURSOR_SETTING_SOURCES: serializeCursorSettingSources(args.settingSources),
-		PI_CURSOR_NATIVE_TOOL_DISPLAY: envFlag(envInput.PI_CURSOR_NATIVE_TOOL_DISPLAY, "1"),
-		PI_CURSOR_PI_TOOL_BRIDGE: envFlag(envInput.PI_CURSOR_PI_TOOL_BRIDGE, "1"),
+		PI_CURSOR_NATIVE_TOOL_DISPLAY: envFlag(envInput["PI_CURSOR_NATIVE_TOOL_DISPLAY"], "1"),
+		PI_CURSOR_PI_TOOL_BRIDGE: envFlag(envInput["PI_CURSOR_PI_TOOL_BRIDGE"], "1"),
 	};
 
 	const child = spawn("pi", piArgs, {
@@ -459,7 +459,7 @@ export async function runDebugProviderEvents(args, envInput = process.env) {
 			const start = Date.now();
 			const tick = () => {
 				const events = parseJsonLines(stdout);
-				if (events.some((event) => isRecord(event) && event.type === "agent_settled")) {
+				if (events.some((event) => isRecord(event) && event["type"] === "agent_settled")) {
 					resolve(events);
 					return;
 				}

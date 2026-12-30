@@ -10,7 +10,7 @@ import { getCursorSessionScopeSnapshot, registerCursorSessionScope } from "./cur
 import { registerCursorSessionAgentLifecycle } from "./cursor-session-agent-lifecycle.js";
 import { registerCursorSessionAgentLineage } from "./cursor-session-agent-lineage.js";
 import { registerCursorSessionAgentResume } from "./cursor-session-agent-resume.js";
-import { tryResolveCursorTeam } from "./cursor-config.js";
+import { tryResolveCursorTeam } from "./cursor-config-file.js";
 import { normalizeCursorApiKey } from "./cursor-api-key.js";
 import { registerCursorFallbackIssueWarning } from "./cursor-fallback-warning.js";
 import { registerCursorAgentsContextDedup } from "./cursor-agents-context-registration.js";
@@ -84,7 +84,7 @@ export default async function (pi: CursorExtensionApi): Promise<void> {
 	registerCursorOverflowNormalization(pi);
 	let initialMetadata: readonly CursorModelMetadata[] | undefined;
 	const models = await discoverModels({
-		apiKey: normalizeCursorApiKey(process.env.CURSOR_API_KEY),
+		apiKey: normalizeCursorApiKey(process.env["CURSOR_API_KEY"]),
 		...tryResolveCursorTeam(),
 		allowNetwork: false,
 		onCatalog: (provenance, metadata) => {

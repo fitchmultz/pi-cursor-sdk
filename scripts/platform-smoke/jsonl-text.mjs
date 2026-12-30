@@ -22,7 +22,7 @@ export function parseJson(text) {
 }
 /** @param {unknown} block */
 function blockText(block) {
-	return isRecord(block) && typeof block.text === "string" ? block.text : undefined;
+	return isRecord(block) && typeof block["text"] === "string" ? block["text"] : undefined;
 }
 /** @param {unknown} content */
 export function extractContentText(content) {
@@ -55,7 +55,7 @@ export function extractFinalTextContent(content) {
 
 /** @param {unknown} message */
 export function getAssistantFinalText(message) {
-	return isRecord(message) && message.role === "assistant" ? extractFinalTextContent(message.content) : "";
+	return isRecord(message) && message["role"] === "assistant" ? extractFinalTextContent(message["content"]) : "";
 }
 
 /**
@@ -104,8 +104,8 @@ export function* jsonlRecords(raw) {
 /** @param {string} raw */
 export function* jsonlMessages(raw) {
 	for (const event of jsonlRecords(raw)) {
-		if (isRecord(event.message)) {
-			yield event.message;
+		if (isRecord(event["message"])) {
+			yield event["message"];
 		}
 	}
 }
@@ -115,16 +115,16 @@ export function collectJsonlToolResults(raw) {
 	/** @type {Array<{toolName:string,isError:boolean,sourceToolName:unknown,path:unknown,contentText:string}>} */
 	const results = [];
 	for (const message of jsonlMessages(raw)) {
-		if (message.role !== "toolResult" || typeof message.toolName !== "string") {
+		if (message["role"] !== "toolResult" || typeof message["toolName"] !== "string") {
 			continue;
 		}
-		const details = isRecord(message.details) ? message.details : undefined;
+		const details = isRecord(message["details"]) ? message["details"] : undefined;
 		results.push({
-			toolName: message.toolName,
-			isError: message.isError === true,
-			sourceToolName: details?.sourceToolName,
-			path: details?.path,
-			contentText: extractContentText(message.content),
+			toolName: message["toolName"],
+			isError: message["isError"] === true,
+			sourceToolName: details?.["sourceToolName"],
+			path: details?.["path"],
+			contentText: extractContentText(message["content"]),
 		});
 	}
 	return results;
@@ -143,21 +143,21 @@ export function nonEmpty(value) {
  * @param {Record<string,unknown>} requirement
  */
 export function matchesJsonlResult(result, requirement) {
-	if (nonEmpty(requirement.toolName) && result.toolName !== requirement.toolName) {
+	if (nonEmpty(requirement["toolName"]) && result.toolName !== requirement["toolName"]) {
 		return false;
 	}
-	if (nonEmpty(requirement.sourceToolName) && result.sourceToolName !== requirement.sourceToolName) {
+	if (nonEmpty(requirement["sourceToolName"]) && result.sourceToolName !== requirement["sourceToolName"]) {
 		return false;
 	}
-	if (typeof requirement.isError === "boolean" && result.isError !== requirement.isError) {
+	if (typeof requirement["isError"] === "boolean" && result.isError !== requirement["isError"]) {
 		return false;
 	}
 	const path = typeof result.path === "string" ? result.path : "";
 	const haystack = `${result.contentText}\n${path}`;
-	if (nonEmpty(requirement.contains) && !haystack.includes(requirement.contains)) {
+	if (nonEmpty(requirement["contains"]) && !haystack.includes(requirement["contains"])) {
 		return false;
 	}
-	const flags = typeof requirement.flags === "string" ? requirement.flags : "i";
+	const flags = typeof requirement["flags"] === "string" ? requirement["flags"] : "i";
 	const { pattern } = requirement;
 	if (pattern instanceof RegExp || nonEmpty(pattern)) {
 		return new RegExp(pattern, flags).test(haystack);

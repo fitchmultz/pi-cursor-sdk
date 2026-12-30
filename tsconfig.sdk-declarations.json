@@ -2,8 +2,7 @@
 	"extends": "./tsconfig.json",
 	"compilerOptions": {
 		"skipLibCheck": false,
-		// QX-SDK: @cursor/sdk 1.5.6 stubs.d.ts:12 implements Run.result with undefined (TS2420).
-		// Retry with exact optionals on SDK upgrades. Source and test consumers use exact optionals.
+		// See waiver sdk-exact-optional-properties in .fitchhub/standards-record.json.
 		"exactOptionalPropertyTypes": false
 	},
 	"include": ["shared/cursor-model-selection-identities.d.mts"]

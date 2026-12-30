@@ -270,7 +270,6 @@ function formatMessage(msg: Message): string | undefined {
 			return `${label} (${getCursorReplayPromptLabel(msg.toolName)}, call ${msg.toolCallId}): ${text}`;
 		}
 	}
-	return undefined;
 }
 
 function getLatestUserMessageIndex(messages: Message[]): number {
@@ -446,10 +445,13 @@ function parseCursorContextFingerprint(fingerprint: string): CursorContextFinger
 	try {
 		const parsed = asRecord(JSON.parse(fingerprint));
 		const messageHashes = getArray(parsed, "messageHashes");
-		if (typeof parsed?.systemHash !== "string" || messageHashes?.every((entry) => typeof entry === "string") !== true) {
+		if (
+			typeof parsed?.["systemHash"] !== "string" ||
+			messageHashes?.every((entry) => typeof entry === "string") !== true
+		) {
 			return undefined;
 		}
-		return { systemHash: parsed.systemHash, messageHashes };
+		return { systemHash: parsed["systemHash"], messageHashes };
 	} catch {
 		return undefined;
 	}

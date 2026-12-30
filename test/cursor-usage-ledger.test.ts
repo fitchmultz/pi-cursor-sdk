@@ -123,10 +123,10 @@ describe("origin usage recorder and supported view", () => {
 			.split("\n")
 			.map((line) => {
 				const entry = parseEntry(line);
-				if (entry.customType !== "pi-cursor-sdk:usage-origin-v1") {
+				if (entry["customType"] !== "pi-cursor-sdk:usage-origin-v1") {
 					return line;
 				}
-				required(asRecord(getField(entry.data, "origin"))).sessionFile = relative(process.cwd(), sessionFile);
+				required(asRecord(getField(entry["data"], "origin")))["sessionFile"] = relative(process.cwd(), sessionFile);
 				return JSON.stringify(entry);
 			});
 		writeFileSync(sessionFile, `${lines.join("\n")}\n`);
@@ -364,7 +364,7 @@ describe("origin usage recorder and supported view", () => {
 		const path = usageJournal(s.root);
 		expect(readCursorUsageView(s.pi, s.ctx()).records.filter((record) => record.kind === "billing")).toHaveLength(1);
 		const frames = readFileSync(path, "utf8").trimEnd().split("\n").map(parseEntry);
-		const billing = frames.find((frame) => frame.kind === "billing");
+		const billing = frames.find((frame) => frame["kind"] === "billing");
 		expect(billing).toBeDefined();
 		appendFileSync(
 			path,
@@ -384,9 +384,9 @@ describe("origin usage recorder and supported view", () => {
 		const path = usageJournal(s.root);
 		const frames = readFileSync(path, "utf8").trimEnd().split("\n").map(parseEntry);
 		if (kind === "date without a time") {
-			required(frames[0]).timestamp = "2030-01-01";
+			required(frames[0])["timestamp"] = "2030-01-01";
 		} else {
-			required(asRecord(frames[1]?.observation)).deletedRunIds = ["old-run", "old-run"];
+			required(asRecord(frames[1]?.["observation"]))["deletedRunIds"] = ["old-run", "old-run"];
 		}
 		writeFileSync(path, frames.map((frame) => JSON.stringify(frame)).join("\n") + "\n");
 		expect(() => readCursorUsageView(s.pi, s.ctx())).toThrow("current Cursor usage journal unavailable or invalid");
@@ -471,9 +471,9 @@ describe("origin usage recorder and supported view", () => {
 		await turn.recordSnapshot();
 		const path = usageJournal(s.root);
 		const frames = readFileSync(path, "utf8").trim().split("\n").map(parseEntry);
-		required(frames[1]).timestamp = "2030-01-01T00:00:00Z";
-		required(frames[2]).timestamp = "1990-01-01T00:00:00Z";
-		required(frames[3]).timestamp = "1990-01-01T00:00:00Z";
+		required(frames[1])["timestamp"] = "2030-01-01T00:00:00Z";
+		required(frames[2])["timestamp"] = "1990-01-01T00:00:00Z";
+		required(frames[3])["timestamp"] = "1990-01-01T00:00:00Z";
 		writeFileSync(path, frames.map((frame) => JSON.stringify(frame)).join("\n") + "\n");
 		expect(readCursorUsageView(s.pi, s.ctx()).agents[0]?.wholeAgent?.cost?.chargedCents).toBe(0.05);
 	});
@@ -588,13 +588,13 @@ describe("origin usage recorder and supported view", () => {
 			...createExtensionCommandContext({ cwd: s.root }),
 			sessionManager: s.manager,
 		});
-		const agents = parseEntry(readFileSync(exported, "utf8")).agents;
+		const agents = parseEntry(readFileSync(exported, "utf8"))["agents"];
 		assert.ok(Array.isArray(agents));
 		const exportedAgent = required(asRecord(agents[0]));
-		expect(exportedAgent.latestAggregate).toEqual({ usage: lower.usage, cost: lower.cost });
+		expect(exportedAgent["latestAggregate"]).toEqual({ usage: lower.usage, cost: lower.cost });
 		expect(exportedAgent).not.toHaveProperty("wholeAgent");
 		expect(exportedAgent).not.toHaveProperty("aggregateOnly");
-		const observations = exportedAgent.observationsByOrigin;
+		const observations = exportedAgent["observationsByOrigin"];
 		assert.ok(Array.isArray(observations));
 		expect(observations[0]).not.toHaveProperty("wholeAgent");
 	});
@@ -696,7 +696,7 @@ describe("origin usage recorder and supported view", () => {
 		const commandCtx = { ...createExtensionCommandContext({ cwd: s.root }), sessionManager: s.manager };
 		await command.handler(`export ${path}`, commandCtx);
 		const content = readFileSync(path, "utf8");
-		expect(parseEntry(content).records).toHaveLength(2);
+		expect(parseEntry(content)["records"]).toHaveLength(2);
 		expect(content).not.toContain("not exported");
 		await command.handler(`export ${path}`, commandCtx);
 		expect(readFileSync(path, "utf8")).toBe(content);

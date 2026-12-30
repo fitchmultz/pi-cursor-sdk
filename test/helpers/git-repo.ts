@@ -48,24 +48,24 @@ export function useTrackedGitRepoFixture(): {
 	beforeAll(() => {
 		cleanHome = mkdtempSync(join(tmpdir(), "pi-cursor-cloud-local-state-home-"));
 		cleanXdgConfigHome = mkdtempSync(join(tmpdir(), "pi-cursor-cloud-local-state-xdg-"));
-		previousHome = process.env.HOME;
-		previousXdgConfigHome = process.env.XDG_CONFIG_HOME;
-		process.env.HOME = cleanHome;
-		process.env.XDG_CONFIG_HOME = cleanXdgConfigHome;
+		previousHome = process.env["HOME"];
+		previousXdgConfigHome = process.env["XDG_CONFIG_HOME"];
+		process.env["HOME"] = cleanHome;
+		process.env["XDG_CONFIG_HOME"] = cleanXdgConfigHome;
 		template = mkdtempSync(join(tmpdir(), "pi-cursor-cloud-local-state-template-"));
 		initTrackedGitRepo(template);
 	});
 
 	afterAll(() => {
 		if (previousHome === undefined) {
-			delete process.env.HOME;
+			delete process.env["HOME"];
 		} else {
-			process.env.HOME = previousHome;
+			process.env["HOME"] = previousHome;
 		}
 		if (previousXdgConfigHome === undefined) {
-			delete process.env.XDG_CONFIG_HOME;
+			delete process.env["XDG_CONFIG_HOME"];
 		} else {
-			process.env.XDG_CONFIG_HOME = previousXdgConfigHome;
+			process.env["XDG_CONFIG_HOME"] = previousXdgConfigHome;
 		}
 		rmSync(template, { recursive: true, force: true });
 		rmSync(cleanHome, { recursive: true, force: true });

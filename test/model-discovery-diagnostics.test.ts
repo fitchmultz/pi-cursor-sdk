@@ -28,7 +28,7 @@ describe("model discovery fallback diagnostics", () => {
 		const issues: CursorModelFallbackIssue[] = [];
 		mockedList.mockRejectedValueOnce(new Error("network error"));
 		const models = await discoverModels({
-			apiKey: process.env.CURSOR_API_KEY,
+			apiKey: process.env["CURSOR_API_KEY"],
 			onCatalog: ({ issue }) => {
 				if (issue) {
 					issues.push(issue);
@@ -54,7 +54,7 @@ describe("model discovery fallback diagnostics", () => {
 			message: "Cannot find module '@cursor/sdk' Bearer test-key-123",
 		});
 		await discoverModels({
-			apiKey: process.env.CURSOR_API_KEY,
+			apiKey: process.env["CURSOR_API_KEY"],
 			onCatalog: ({ issue }) => {
 				if (issue) {
 					issues.push(issue);
@@ -76,7 +76,7 @@ describe("model discovery fallback diagnostics", () => {
 		);
 
 		await discoverModels({
-			apiKey: process.env.CURSOR_API_KEY,
+			apiKey: process.env["CURSOR_API_KEY"],
 			onCatalog: ({ issue }) => {
 				if (issue) {
 					issues.push(issue);
@@ -106,7 +106,7 @@ describe("model discovery fallback diagnostics", () => {
 		const issues: CursorModelFallbackIssue[] = [];
 		mockedList.mockResolvedValueOnce([]);
 		const models = await discoverModels({
-			apiKey: process.env.CURSOR_API_KEY,
+			apiKey: process.env["CURSOR_API_KEY"],
 			onCatalog: ({ issue }) => {
 				if (issue) {
 					issues.push(issue);

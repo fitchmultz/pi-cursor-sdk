@@ -25,7 +25,10 @@ TMUX_SESSIONS=()
 SELF_TEST_TEMP_DIR=""
 
 cleanup() {
+	local exit_code=$?
 	local session
+	set +e
+	trap - EXIT
 	smoke_stop_children
 	if [[ -n "${TMUX_BIN:-}" ]]; then
 		for session in "${TMUX_SESSIONS[@]:-}"; do
@@ -34,8 +37,10 @@ cleanup() {
 		done
 	fi
 	if [[ -n "${SELF_TEST_TEMP_DIR:-}" ]]; then
-		rm -rf -- "$SELF_TEST_TEMP_DIR"
+		rm -rf -- "$SELF_TEST_TEMP_DIR" || true
 	fi
+	trap - EXIT INT TERM
+	return "$exit_code"
 }
 
 trap cleanup EXIT
@@ -301,14 +306,18 @@ run_self_test() {
 	fake_node="$bin_dir/node"
 	fake_node_marker="$temp_dir/fake-node-used"
 	env_capture="$temp_dir/fake-pi.env"
-	cat >"$fake_pi" <<EOF_SELFTEST_PI
+	cat >"$fake_pi" <<'EOF_SELFTEST_PI'
 #!/usr/bin/env node
 import { writeFileSync } from "node:fs";
-writeFileSync("$env_capture", Object.entries(process.env).map(([key, value]) => key + "=" + (value ?? "")).join("\\n") + "\\n", "utf8");
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+const envCapture = join(dirname(fileURLToPath(import.meta.url)), "..", "fake-pi.env");
+writeFileSync(envCapture, Object.entries(process.env).map(([key, value]) => `${key}=${value ?? ""}`).join("\n") + "\n", "utf8");
 EOF_SELFTEST_PI
-	cat >"$fake_node" <<EOF_SELFTEST_NODE
+	cat >"$fake_node" <<'EOF_SELFTEST_NODE'
 #!/usr/bin/env bash
-echo fake-node-used > "$fake_node_marker"
+set -euo pipefail
+printf 'fake-node-used\n' >"$(cd "$(dirname "$0")/.." && pwd)/fake-node-used"
 exit 99
 EOF_SELFTEST_NODE
 	chmod +x "$fake_pi" "$fake_node"
@@ -402,26 +411,7 @@ EOF_FAKE_DIRECT
 
 	# Exercise the real TUI poll against a fake tmux that serves a screen and pane state.
 	local fake_tmux="$bin_dir/tmux" poll_case poll_screen poll_pane poll_result
-	cat >"$fake_tmux" <<'EOF_FAKE_TMUX'
-#!/usr/bin/env bash
-case "$1" in
-	new-session)
-		case " $* " in *" remain-on-exit on "*) : >"$FAKE_TMUX_REMAIN_ON_EXIT" ;; esac ;;
-	kill-session) ;;
-	capture-pane|display-message)
-		# Like tmux: once pi exits, its session is gone unless new-session asked for remain-on-exit.
-		if [[ "$(cat "$FAKE_TMUX_PANE")" == 1\|* && ! -e "$FAKE_TMUX_REMAIN_ON_EXIT" ]]; then
-			echo "can't find session" >&2
-			exit 1
-		fi
-		if [[ "$1" == display-message ]]; then cat "$FAKE_TMUX_PANE"
-		# Like tmux: a dead pane's visible screen keeps only the exit notice; history keeps pi's output.
-		elif [[ "$(cat "$FAKE_TMUX_PANE")" == 1\|* && " $* " != *" -S "* ]]; then echo 'Pane is dead'
-		else cat "$FAKE_TMUX_SCREEN"; fi ;;
-	*) echo "unexpected tmux command: $*" >&2; exit 64 ;;
-esac
-EOF_FAKE_TMUX
-	chmod +x "$fake_tmux"
+	ln -s "$ROOT/scripts/lib/selftest-fake-tmux.sh" "$fake_tmux"
 	printf 'SUM=42\n(cursor) grok-4.6\n' >"$temp_dir/tui-answer.screen"
 	printf 'fake pi crashed before answering\n' >"$temp_dir/tui-exited.screen"
 	mkdir -p "$temp_dir/tui-persisted"

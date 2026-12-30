@@ -17,9 +17,9 @@ describe("formatCursorToolTranscript MCP and web", () => {
 			},
 		});
 
-		expect(display.args.activitySummary).toContain("auth · apiKey=[redacted]");
-		expect(display.args.activitySummary).not.toContain(secret);
-		expect(display.args.activitySummary).not.toContain("bearer-token-value");
+		expect(display.args["activitySummary"]).toContain("auth · apiKey=[redacted]");
+		expect(display.args["activitySummary"]).not.toContain(secret);
+		expect(display.args["activitySummary"]).not.toContain("bearer-token-value");
 		expect(getCursorDisplayDetailSummary(display)).toContain("[redacted]");
 		expect(getCursorDisplayDetailSummary(display)).not.toContain(secret);
 		expect(getCursorDisplayDetailSummary(display)).not.toContain("bearer-token-value");
@@ -40,7 +40,7 @@ describe("formatCursorToolTranscript MCP and web", () => {
 			},
 		};
 		const display = buildCursorPiToolDisplay(toolCall);
-		expect(display.args.activitySummary).toBe("image_service · useful text preview");
+		expect(display.args["activitySummary"]).toBe("image_service · useful text preview");
 		expect(display.result.content[0]?.text).toBe("image_service\n\nuseful text preview\nsecond line");
 		expect(formatCursorToolTranscript(toolCall)).toBe("image_service\n\nuseful text preview\nsecond line\n");
 	});
@@ -75,7 +75,7 @@ describe("formatCursorToolTranscript MCP and web", () => {
 
 		const toolCall = { name: "mcp", args: { toolName: "empty" }, result };
 		const display = buildCursorPiToolDisplay(toolCall);
-		expect(display.args.activitySummary).toBe("empty");
+		expect(display.args["activitySummary"]).toBe("empty");
 		expect(display.result.content[0]?.text).toBe('empty\n\n{"content":[]}');
 		expect(formatCursorToolTranscript(toolCall)).toBe('empty\n\n{"content":[]}\n');
 	});
@@ -85,7 +85,7 @@ describe("formatCursorToolTranscript MCP and web", () => {
 
 		const toolCall = { name: "mcp", args: { toolName: "remote" }, result };
 		const display = buildCursorPiToolDisplay(toolCall);
-		expect(display.args.activitySummary).toBe("remote · failed remotely");
+		expect(display.args["activitySummary"]).toBe("remote · failed remotely");
 		expect(display.result.content[0]?.text).toBe("remote\n\n[tool error]\nfailed remotely");
 		expect(formatCursorToolTranscript(toolCall)).toBe("remote\n\n[tool error]\nfailed remotely\n");
 	});

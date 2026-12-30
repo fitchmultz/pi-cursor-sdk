@@ -23,8 +23,8 @@ describe("cursor cloud reporting", () => {
 	it.each([true, false])(
 		"matches the captured official raw usage route and response contract (runId: %s)",
 		async (includeRunId) => {
-			const previousBackendUrl = process.env.CURSOR_BACKEND_URL;
-			process.env.CURSOR_BACKEND_URL = "https://evil.example";
+			const previousBackendUrl = process.env["CURSOR_BACKEND_URL"];
+			process.env["CURSOR_BACKEND_URL"] = "https://evil.example";
 			const fetchImpl = vi
 				.fn<typeof fetch>()
 				.mockResolvedValue(new Response(JSON.stringify(usageContractFixture.response), { status: 200 }));
@@ -57,9 +57,9 @@ describe("cursor cloud reporting", () => {
 				});
 			} finally {
 				if (previousBackendUrl === undefined) {
-					delete process.env.CURSOR_BACKEND_URL;
+					delete process.env["CURSOR_BACKEND_URL"];
 				} else {
-					process.env.CURSOR_BACKEND_URL = previousBackendUrl;
+					process.env["CURSOR_BACKEND_URL"] = previousBackendUrl;
 				}
 			}
 		},

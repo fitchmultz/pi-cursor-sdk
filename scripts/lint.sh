@@ -9,10 +9,19 @@ fi
 
 case "${1:-}" in
 	shell)
-		scripts=(scripts/*.sh scripts/lib/*.sh)
+		scripts=(scripts/*.sh scripts/lib/*.sh tools/*.sh)
 		(( ${#scripts[@]} > 0 )) || exit 1
 		for script in "${scripts[@]}"; do
-			bash -n "$script"
+			first_line=""
+			IFS= read -r first_line <"$script" || true
+			case "$first_line" in
+				"#!/bin/sh"|"#!/bin/sh "*|"#!/usr/bin/env sh"|"#!/usr/bin/env sh "*)
+					sh -n "$script"
+					;;
+				*)
+					bash -n "$script"
+					;;
+			esac
 		done
 		shellcheck "${scripts[@]}"
 		;;

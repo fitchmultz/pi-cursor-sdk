@@ -34,7 +34,7 @@ describe("streamCursor native replay live run: tool coalescing", () => {
 	it.each([false, true])(
 		"streams shell progress and waits past the usage deadline for the last call's sibling (mixed batch: %s)",
 		async (mixedBatch) => {
-			process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+			process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 			const registeredTools: RegisteredTool[] = [];
 			await registerNativeToolDisplayForTest(registeredTools);
 
@@ -157,7 +157,7 @@ describe("streamCursor native replay live run: tool coalescing", () => {
 	);
 
 	it("releases a partial batch immediately if model-call-completed arrives before an orphaned started sibling finishes", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -221,7 +221,7 @@ describe("streamCursor native replay live run: tool coalescing", () => {
 	});
 
 	it("coalesces a sibling native tool and trace that first appear during the usage wait", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -298,7 +298,7 @@ describe("streamCursor native replay live run: tool coalescing", () => {
 	});
 
 	it("aborts instead of emitting a native toolUse turn when cancelled in the same tick that wakes sibling coalescing", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -365,7 +365,7 @@ describe("streamCursor native replay live run: tool coalescing", () => {
 	});
 
 	it("waits exactly one 75 ms settle window before emitting an initial native tool batch", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -404,7 +404,7 @@ describe("streamCursor native replay live run: tool coalescing", () => {
 	});
 
 	it("wakes immediately on delayed model-call-completed usage without 25 ms polling lag and switches to sibling wait when a sibling starts mid-wait", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 

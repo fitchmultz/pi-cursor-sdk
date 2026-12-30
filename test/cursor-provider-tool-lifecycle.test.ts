@@ -78,7 +78,7 @@ describe("streamCursor Cursor tool lifecycle", () => {
 	});
 
 	it("surfaces deferred MCP lifecycle progress then a single completed replay card", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -157,7 +157,7 @@ describe("streamCursor Cursor tool lifecycle", () => {
 	});
 
 	it("deduplicates duplicate lifecycle starts while keeping completed shell results", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "0";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "0";
 		const shellCall = { name: "shell", args: { command: "npm test" } };
 		const mockSend = vi
 			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
@@ -202,7 +202,7 @@ describe("streamCursor Cursor tool lifecycle", () => {
 	});
 
 	it("keeps same-label siblings suppressed until their own completion, which releases only their own start", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "0";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "0";
 		// Different arguments share one label, so siblings are suppressed rather than skipped as duplicate starts.
 		const owner = mcpStarted("mcp-owner", "alpha");
 		const earlySibling = mcpStarted("mcp-early-sibling", "beta");
@@ -252,7 +252,7 @@ describe("streamCursor Cursor tool lifecycle", () => {
 	});
 
 	it("does not let an empty SDK call ID mask the active owner of an identical start", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "0";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "0";
 		// The installed SDK admits an empty call ID, which must not block another call's label.
 		const emptyId = mcpStarted("", "beta");
 		const owner = mcpStarted("mcp-owner", "beta");
@@ -295,7 +295,7 @@ describe("streamCursor Cursor tool lifecycle", () => {
 	});
 
 	it("surfaces safe distinct shell lifecycle labels while keeping completed shell results", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "0";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "0";
 		const shellCalls = [
 			{ callId: "shell-1", toolCall: { name: "shell", input: { command: "npm test" } } },
 			{ callId: "shell-2", toolCall: { name: "shell", input: { command: "git status" } } },
@@ -346,7 +346,7 @@ describe("streamCursor Cursor tool lifecycle", () => {
 	});
 
 	it("preserves shell command paths in lifecycle progress and completed results", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "0";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "0";
 		const shellCall = { name: "shell", args: { command: "cd /Users/test/project && gh pr view 114" } };
 		const mockSend = vi
 			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
@@ -388,7 +388,7 @@ describe("streamCursor Cursor tool lifecycle", () => {
 	});
 
 	it("does not emit lifecycle progress for fast lifecycle-eligible MCP completions", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const mockSend = vi
 			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
 			.mockImplementation(async (_msg, opts) => {
@@ -437,7 +437,7 @@ describe("streamCursor Cursor tool lifecycle", () => {
 	});
 
 	it("does not emit lifecycle progress for delayed pi bridge MCP calls", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		registerBridgeForProviderTest({
 			active: ["sem_reindex"],
 			tools: [createTestToolInfo("sem_reindex", Type.Object({ target: Type.String() }), "Reindex semantic cache")],
@@ -540,9 +540,9 @@ describe("streamCursor Cursor tool lifecycle", () => {
 	});
 
 	it("does not append deferred lifecycle progress after non-live run.wait resolves before slow debug capture", async () => {
-		process.env.PI_CURSOR_SDK_EVENT_DEBUG = "1";
+		process.env["PI_CURSOR_SDK_EVENT_DEBUG"] = "1";
 		artifactDir = mkdtempSync(join(tmpdir(), "pi-cursor-lifecycle-"));
-		process.env.PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR = artifactDir;
+		process.env["PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"] = artifactDir;
 		const captureSpy = mockSlowDebugCapture();
 		const mockSend = vi
 			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
@@ -580,15 +580,15 @@ describe("streamCursor Cursor tool lifecycle", () => {
 
 		expect(collectThinkingDeltas(events)).not.toMatch(lifecycleShellProgressPattern);
 		captureSpy.mockRestore();
-		delete process.env.PI_CURSOR_SDK_EVENT_DEBUG;
-		delete process.env.PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR;
+		delete process.env["PI_CURSOR_SDK_EVENT_DEBUG"];
+		delete process.env["PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"];
 	});
 
 	it("does not append deferred lifecycle progress after live background run.wait resolves before slow debug capture", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
-		process.env.PI_CURSOR_SDK_EVENT_DEBUG = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
+		process.env["PI_CURSOR_SDK_EVENT_DEBUG"] = "1";
 		artifactDir = mkdtempSync(join(tmpdir(), "pi-cursor-lifecycle-"));
-		process.env.PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR = artifactDir;
+		process.env["PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"] = artifactDir;
 		const captureSpy = mockSlowDebugCapture();
 		await registerNativeToolDisplayForTest([]);
 		const mockSend = vi
@@ -647,15 +647,15 @@ describe("streamCursor Cursor tool lifecycle", () => {
 
 		expect(collectThinkingDeltas(events)).not.toMatch(lifecycleShellProgressPattern);
 		captureSpy.mockRestore();
-		delete process.env.PI_CURSOR_SDK_EVENT_DEBUG;
-		delete process.env.PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR;
+		delete process.env["PI_CURSOR_SDK_EVENT_DEBUG"];
+		delete process.env["PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"];
 	});
 
 	it("does not append deferred lifecycle progress after live background run.wait rejection", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
-		process.env.PI_CURSOR_SDK_EVENT_DEBUG = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
+		process.env["PI_CURSOR_SDK_EVENT_DEBUG"] = "1";
 		artifactDir = mkdtempSync(join(tmpdir(), "pi-cursor-lifecycle-"));
-		process.env.PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR = artifactDir;
+		process.env["PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"] = artifactDir;
 		const captureSpy = mockSlowDebugCapture();
 		await registerNativeToolDisplayForTest([]);
 		const waitError = new Error("run wait failed");
@@ -717,7 +717,7 @@ describe("streamCursor Cursor tool lifecycle", () => {
 		expect(collectThinkingDeltas(firstEvents)).not.toMatch(lifecycleShellProgressPattern);
 		expect(collectThinkingDeltas(secondEvents)).not.toMatch(lifecycleShellProgressPattern);
 		captureSpy.mockRestore();
-		delete process.env.PI_CURSOR_SDK_EVENT_DEBUG;
-		delete process.env.PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR;
+		delete process.env["PI_CURSOR_SDK_EVENT_DEBUG"];
+		delete process.env["PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"];
 	});
 });

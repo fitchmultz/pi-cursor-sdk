@@ -55,7 +55,7 @@ function fixture(t) {
 	const base = command(repo, "git", ["rev-parse", "HEAD"]);
 	const receipt = join(directory, "catalog.json");
 	const env = {
-		PATH: process.env.PATH,
+		PATH: process.env["PATH"],
 		HOME: directory,
 		GITHUB_REPOSITORY: "fitchmultz/pi-cursor-sdk",
 		GITHUB_RUN_ID: "123",
@@ -145,13 +145,13 @@ await test("catalog qualification passes on a match and fails on service errors"
 	const passed = setupCatalogRepo(t, 0);
 	const passedResult = passed.run("catalog", "--receipt", passed.receipt);
 	assert.equal(passedResult.status, 0, passedResult.stderr);
-	assert.equal(parseJsonRecord(readFileSync(passed.receipt, "utf8")).status, "passed");
+	assert.equal(parseJsonRecord(readFileSync(passed.receipt, "utf8"))["status"], "passed");
 	assert.doesNotMatch(passedResult.stdout, /^::warning /m);
 
 	const errored = setupCatalogRepo(t, 1);
 	const erroredResult = errored.run("catalog", "--receipt", errored.receipt);
 	assert.equal(erroredResult.status, 1, erroredResult.stdout);
-	assert.equal(parseJsonRecord(readFileSync(errored.receipt, "utf8")).status, "failed");
+	assert.equal(parseJsonRecord(readFileSync(errored.receipt, "utf8"))["status"], "failed");
 	assert.match(erroredResult.stderr, /The authenticated Cursor catalog check failed/);
 });
 
@@ -160,13 +160,13 @@ await test("stale catalog receipts qualify the retained candidate against the pr
 	const staleResult = stale.run("catalog", "--receipt", stale.receipt);
 	assert.equal(staleResult.status, 0, staleResult.stderr);
 	const staleReceipt = parseJsonRecord(readFileSync(stale.receipt, "utf8"));
-	assert.equal(staleReceipt.status, "stale");
+	assert.equal(staleReceipt["status"], "stale");
 	assert.match(
 		staleResult.stdout,
 		/^::warning file=src\/cursor-fallback-models\.generated\.ts,title=Cursor fallback catalog is stale::/m,
 	);
 	const staleLog = readFileSync(`${stale.receipt}.log`, "utf8");
-	assert.equal(staleReceipt.outputSha256, createHash("sha256").update(staleLog).digest("hex"));
+	assert.equal(staleReceipt["outputSha256"], createHash("sha256").update(staleLog).digest("hex"));
 	assert.doesNotMatch(staleLog, /^::warning /m);
 
 	const directory = dirname(stale.receipt);
@@ -252,9 +252,9 @@ globalThis.fetch = async url => {
 	);
 	assert.equal(qualified.status, 0, qualified.stderr);
 	const result = parseJsonRecord(readFileSync(receipt, "utf8"));
-	assert.equal(result.status, "skipped");
-	assert.equal(result.source, stale.head);
-	assert.equal(result.previousTarballSha256, createHash("sha256").update(readFileSync(previous)).digest("hex"));
+	assert.equal(result["status"], "skipped");
+	assert.equal(result["source"], stale.head);
+	assert.equal(result["previousTarballSha256"], createHash("sha256").update(readFileSync(previous)).digest("hex"));
 
 	writeFileSync(stale.receipt, JSON.stringify({ ...staleReceipt, runAttempt: "2" }));
 	assert.match(prepare("wrong-attempt").stderr, /Catalog check did not cover this source, run, and output/);

@@ -74,7 +74,7 @@ function hasBuildDependencies() {
  * @returns {Promise<void>}
  */
 async function runNpm(args) {
-	const npmExecPath = process.env.npm_execpath;
+	const npmExecPath = process.env["npm_execpath"];
 	if (npmExecPath === undefined || npmExecPath === "") {
 		throw new Error(`npm_execpath is not set; run "npm ${args.join(" ")}" manually in ${process.cwd()} and retry.`);
 	}

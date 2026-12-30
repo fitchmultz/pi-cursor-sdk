@@ -241,11 +241,14 @@ describe("cursor-session-agent local resume", () => {
 			expect(changed.resumed).toBe(false);
 			expect(changed.sendState.bootstrapped).toBe(false);
 			expect(resumeAgent).toHaveBeenCalledTimes(1);
-			expect(required(createAgent.mock.calls.at(-1))[0]?.agents?.reviewer?.prompt).toBe("changed private prompt");
-			if (process.env.PI_CURSOR_TEST_EVIDENCE_DIR !== undefined && process.env.PI_CURSOR_TEST_EVIDENCE_DIR.length > 0) {
-				writeRawTestEvidence(process.env.PI_CURSOR_TEST_EVIDENCE_DIR, "custom-agent-resume.jsonl", persisted);
+			expect(required(createAgent.mock.calls.at(-1))[0]?.agents?.["reviewer"]?.prompt).toBe("changed private prompt");
+			if (
+				process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] !== undefined &&
+				process.env["PI_CURSOR_TEST_EVIDENCE_DIR"].length > 0
+			) {
+				writeRawTestEvidence(process.env["PI_CURSOR_TEST_EVIDENCE_DIR"], "custom-agent-resume.jsonl", persisted);
 				writeRawTestEvidence(
-					process.env.PI_CURSOR_TEST_EVIDENCE_DIR,
+					process.env["PI_CURSOR_TEST_EVIDENCE_DIR"],
 					"custom-agent-resume.json",
 					JSON.stringify(
 						{

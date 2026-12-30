@@ -44,12 +44,12 @@ typedef struct {
     dev_t dev;
     ino_t ino;
     int parent_fd;
-    int directory;
+    bool directory;
 } CreatedEntry;
 
 /* Run-level destination facts that select the failure exit status in main. */
-static int entries_created;
-static int cleanup_incomplete;
+static bool entries_created;
+static bool cleanup_incomplete;
 
 [[nodiscard]] static uint32_t read_u32(const unsigned char *bytes) {
     return (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8) | ((uint32_t)bytes[2] << 16) |
@@ -160,9 +160,16 @@ static int cleanup_incomplete;
         *count_out = 0;
         return 1;
     }
-    InputFile *files = calloc(count, sizeof(*files));
+    size_t files_size = 0;
+    if (compat_ckd_mul(&files_size, (size_t)count, sizeof(InputFile))) {
+        return 0;
+    }
+    InputFile *files = malloc(files_size);
     if (!files) {
         return 0;
+    }
+    for (uint32_t index = 0; index < count; index++) {
+        files[index] = (InputFile){};
     }
     size_t offset = 12;
     uint64_t total = 0;
@@ -290,13 +297,13 @@ static void remove_created_entry(int parent_fd, const char *name, const struct s
     struct stat current = {};
     if (fstatat(parent_fd, name, &current, AT_SYMLINK_NOFOLLOW) != 0 ||
         !same_identity(identity, &current) || unlinkat(parent_fd, name, flags) != 0) {
-        cleanup_incomplete = 1;
+        cleanup_incomplete = true;
     }
 }
 
 [[nodiscard]] static int add_created(CreatedEntry *entries, size_t *count, const char *path,
                                      const char *name, const struct stat *entry_stat, int parent_fd,
-                                     int directory) {
+                                     bool directory) {
     if (*count >= MAX_CREATED_ENTRIES) {
         return 0;
     }
@@ -319,7 +326,7 @@ static void remove_created_entry(int parent_fd, const char *name, const struct s
 }
 
 [[nodiscard]] static int open_parent(int root_fd, const char *path, CreatedEntry *created,
-                                     size_t *created_count, int create, char **name_out) {
+                                     size_t *created_count, bool create, char **name_out) {
     const size_t path_len = strlen(path);
     size_t prefix_cap = 0;
     if (compat_ckd_add(&prefix_cap, path_len, (size_t)1u)) {
@@ -367,13 +374,14 @@ static void remove_created_entry(int parent_fd, const char *name, const struct s
             if (mkdirat(current, cursor, 0700) != 0) {
                 goto fail;
             }
-            entries_created = 1;
+            entries_created = true;
             if (fstatat(current, cursor, &created_stat, AT_SYMLINK_NOFOLLOW) != 0 ||
                 !S_ISDIR(created_stat.st_mode)) {
-                cleanup_incomplete = 1;
+                cleanup_incomplete = true;
                 goto fail;
             }
-            if (!add_created(created, created_count, prefix, cursor, &created_stat, current, 1)) {
+            if (!add_created(created, created_count, prefix, cursor, &created_stat, current,
+                             true)) {
                 remove_created_entry(current, cursor, &created_stat, AT_REMOVEDIR);
                 goto fail;
             }
@@ -417,21 +425,21 @@ fail:
                                        int *parent_out, char **name_out) {
     CreatedEntry unused[1] = {};
     size_t unused_count = 0;
-    const int parent = open_parent(root_fd, path, unused, &unused_count, 0, name_out);
+    const int parent = open_parent(root_fd, path, unused, &unused_count, false, name_out);
     if (parent < 0) {
         return 0;
     }
     if (fstatat(parent, *name_out, result, AT_SYMLINK_NOFOLLOW) != 0) {
         (void)close(parent);
         free(*name_out);
+        *name_out = nullptr;
         return 0;
     }
     *parent_out = parent;
     return 1;
 }
 
-static void rollback(int root_fd, CreatedEntry *entries, size_t count) {
-    (void)root_fd;
+static void rollback(CreatedEntry *entries, size_t count) {
     while (count > 0) {
         CreatedEntry *entry = &entries[--count];
         const struct stat identity = {.st_dev = entry->dev, .st_ino = entry->ino};
@@ -465,7 +473,7 @@ static void rollback(int root_fd, CreatedEntry *entries, size_t count) {
     for (uint32_t index = 0; index < count; index++) {
         char *name = nullptr;
         const int parent =
-            open_parent(root_fd, files[index].path, created, created_count, 1, &name);
+            open_parent(root_fd, files[index].path, created, created_count, true, &name);
         if (parent < 0) {
             return 0;
         }
@@ -475,10 +483,10 @@ static void rollback(int root_fd, CreatedEntry *entries, size_t count) {
             free(name);
             return 0;
         }
-        entries_created = 1;
+        entries_created = true;
         struct stat file_stat = {};
         if (fstat(fd, &file_stat) != 0) {
-            cleanup_incomplete = 1;
+            cleanup_incomplete = true;
             (void)close(fd);
             (void)close(parent);
             free(name);
@@ -491,7 +499,8 @@ static void rollback(int root_fd, CreatedEntry *entries, size_t count) {
             free(name);
             return 0;
         }
-        if (!add_created(created, created_count, files[index].path, name, &file_stat, parent, 0)) {
+        if (!add_created(created, created_count, files[index].path, name, &file_stat, parent,
+                         false)) {
             (void)close(fd);
             remove_created_entry(parent, name, &file_stat, 0);
             (void)close(parent);
@@ -505,13 +514,12 @@ static void rollback(int root_fd, CreatedEntry *entries, size_t count) {
             if (written < 0 && errno == EINTR) {
                 continue;
             }
-            if (written <= 0) {
+            if (written <= 0 || compat_ckd_add(&offset, offset, (size_t)written)) {
                 (void)close(fd);
                 (void)close(parent);
                 free(name);
                 return 0;
             }
-            offset += (size_t)written;
         }
         struct stat after = {};
         const int stat_ok = fstat(fd, &after) == 0 && same_identity(&file_stat, &after) &&
@@ -527,8 +535,8 @@ static void rollback(int root_fd, CreatedEntry *entries, size_t count) {
     return 1;
 }
 
-/* Exit status: 0 committed; otherwise 2 when nothing was created, 3 when every created entry was
- * removed, and 4 when an entry this run created could not be confirmed removed. */
+/* Exit status: 0 committed; 2 nothing created; 3 rolled back; 4 rollback incomplete;
+ * 5 committed but a rollback descriptor could not be closed. */
 int main(int argc, char **argv) {
     if (argc != 4) {
         return 2;
@@ -550,26 +558,30 @@ int main(int argc, char **argv) {
     struct stat root_identity = {};
     const int root_fd = created ? open_root(argv[1], &root_identity) : -1;
     size_t created_count = 0;
-    int ok = root_fd >= 0 && dev_matches(root_identity.st_dev, expected_dev) &&
-             (unsigned long long)root_identity.st_ino == expected_ino &&
-             extract_files(root_fd, files, file_count, created, &created_count) &&
-             verify_entries(root_fd, created, created_count);
+    bool ok = root_fd >= 0 && dev_matches(root_identity.st_dev, expected_dev) &&
+              (unsigned long long)root_identity.st_ino == expected_ino &&
+              extract_files(root_fd, files, file_count, created, &created_count) &&
+              verify_entries(root_fd, created, created_count);
     struct stat root_after = {};
     if (ok && (lstat(argv[1], &root_after) != 0 || !S_ISDIR(root_after.st_mode) ||
                !same_identity(&root_identity, &root_after))) {
-        ok = 0;
+        ok = false;
     }
     if (root_fd >= 0 && close(root_fd) != 0) {
-        ok = 0;
+        ok = false;
     }
     if (!ok && root_fd >= 0) {
-        rollback(root_fd, created, created_count);
+        rollback(created, created_count);
     }
-    for (size_t index = 0; index < created_count; index++) {
-        free(created[index].path);
-        free(created[index].name);
-        /* Read-only O_DIRECTORY close cannot lose written data or invalidate commit/rollback. */
-        (void)close(created[index].parent_fd);
+    bool close_failed = false;
+    while (created_count > 0) {
+        const CreatedEntry *entry = &created[--created_count];
+        if (close(entry->parent_fd) != 0 && ok && !close_failed) {
+            perror("close rollback parent descriptor");
+            close_failed = true;
+        }
+        free(entry->name);
+        free(entry->path);
     }
     for (uint32_t index = 0; index < file_count; index++) {
         free(files[index].path);
@@ -577,5 +589,8 @@ int main(int argc, char **argv) {
     free(created);
     free(files);
     free(buffer);
-    return ok ? 0 : cleanup_incomplete ? 4 : entries_created ? 3 : 2;
+    if (ok) {
+        return close_failed ? 5 : 0;
+    }
+    return cleanup_incomplete ? 4 : entries_created ? 3 : 2;
 }

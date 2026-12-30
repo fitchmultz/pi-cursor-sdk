@@ -29,24 +29,24 @@ interface RetriableStalledFixture {
 
 function parseBranch(entry: unknown): RetriableStalledBranch {
 	const rec = requireRecord(entry);
-	const err = requireRecord(rec.error);
-	const displayInfo = requireRecord(err.displayInfo);
+	const err = requireRecord(rec["error"]);
+	const displayInfo = requireRecord(err["displayInfo"]);
 	if (
-		(rec.transportErrorRetries !== null && typeof rec.transportErrorRetries !== "number") ||
-		typeof err.name !== "string" ||
-		typeof err.kind !== "string" ||
-		typeof err.message !== "string" ||
-		typeof err.code !== "string"
+		(rec["transportErrorRetries"] !== null && typeof rec["transportErrorRetries"] !== "number") ||
+		typeof err["name"] !== "string" ||
+		typeof err["kind"] !== "string" ||
+		typeof err["message"] !== "string" ||
+		typeof err["code"] !== "string"
 	) {
 		throw new Error("Invalid retriable-stalled branch fixture");
 	}
 	return {
-		transportErrorRetries: rec.transportErrorRetries,
+		transportErrorRetries: rec["transportErrorRetries"],
 		error: {
-			name: err.name,
-			kind: err.kind,
-			message: err.message,
-			code: err.code,
+			name: err["name"],
+			kind: err["kind"],
+			message: err["message"],
+			code: err["code"],
 			displayInfo,
 		},
 	};
@@ -54,24 +54,24 @@ function parseBranch(entry: unknown): RetriableStalledBranch {
 
 function parseRetriableStalledFixture(raw: unknown): RetriableStalledFixture {
 	const rec = requireRecord(raw);
-	const provenance = requireRecord(rec.provenance);
+	const provenance = requireRecord(rec["provenance"]);
 	if (
-		typeof provenance.sdkPackage !== "string" ||
-		typeof provenance.sdkVersion !== "string" ||
-		typeof provenance.sourceFile !== "string" ||
-		typeof provenance.sourceSha256 !== "string" ||
-		!Array.isArray(rec.branches)
+		typeof provenance["sdkPackage"] !== "string" ||
+		typeof provenance["sdkVersion"] !== "string" ||
+		typeof provenance["sourceFile"] !== "string" ||
+		typeof provenance["sourceSha256"] !== "string" ||
+		!Array.isArray(rec["branches"])
 	) {
 		throw new Error("Invalid retriable-stalled fixture");
 	}
 	return {
 		provenance: {
-			sdkPackage: provenance.sdkPackage,
-			sdkVersion: provenance.sdkVersion,
-			sourceFile: provenance.sourceFile,
-			sourceSha256: provenance.sourceSha256,
+			sdkPackage: provenance["sdkPackage"],
+			sdkVersion: provenance["sdkVersion"],
+			sourceFile: provenance["sourceFile"],
+			sourceSha256: provenance["sourceSha256"],
 		},
-		branches: rec.branches.map(parseBranch),
+		branches: rec["branches"].map(parseBranch),
 	};
 }
 
@@ -124,13 +124,13 @@ describe("installed Cursor SDK RetriableError connection-stalled contract", () =
 			const record = requireRecord(error);
 			expect({
 				name: error.name,
-				kind: record.kind,
+				kind: record["kind"],
 				message: error.message,
-				code: record.code,
-				displayInfo: record.displayInfo,
+				code: record["code"],
+				displayInfo: record["displayInfo"],
 			}).toEqual(branch.error);
 			expect(error.cause).toBe(cause);
-			expect(record.requestId).toBe("offline-request");
+			expect(record["requestId"]).toBe("offline-request");
 			expect(error.stack).toMatch(/@cursor[\\/]sdk[\\/]dist[\\/]esm[\\/]/);
 			expect(isCursorSdkConnectionStalledError(error)).toBe(true);
 			const sanitized = sanitizeCursorProviderError(error, "test-key");

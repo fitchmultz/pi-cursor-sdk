@@ -214,7 +214,7 @@ describe("cursor sdk event debug sink", () => {
 				},
 			});
 			const circular: Record<string, unknown> = { value: 123n };
-			circular.self = circular;
+			circular["self"] = circular;
 
 			expect(() => sink?.recordPiStreamEvent({ type: "text_delta", payload: circular })).not.toThrow();
 			await sink?.finalize();
@@ -228,8 +228,8 @@ describe("cursor sdk event debug sink", () => {
 	});
 
 	it("never blocks the pi stream when debug recording throws", async () => {
-		const originalDebug = process.env.PI_CURSOR_SDK_EVENT_DEBUG;
-		process.env.PI_CURSOR_SDK_EVENT_DEBUG = "1";
+		const originalDebug = process.env["PI_CURSOR_SDK_EVENT_DEBUG"];
+		process.env["PI_CURSOR_SDK_EVENT_DEBUG"] = "1";
 		try {
 			const stream = createAssistantMessageEventStream();
 			const originalPush = vi.spyOn(stream, "push");
@@ -249,9 +249,9 @@ describe("cursor sdk event debug sink", () => {
 			await sink.finalize();
 		} finally {
 			if (originalDebug === undefined) {
-				delete process.env.PI_CURSOR_SDK_EVENT_DEBUG;
+				delete process.env["PI_CURSOR_SDK_EVENT_DEBUG"];
 			} else {
-				process.env.PI_CURSOR_SDK_EVENT_DEBUG = originalDebug;
+				process.env["PI_CURSOR_SDK_EVENT_DEBUG"] = originalDebug;
 			}
 		}
 	});
@@ -879,7 +879,7 @@ console.log(JSON.stringify(await runDebugProviderEvents(parseDebugProviderEvents
 				"test-dummy-key",
 			],
 			{
-				env: { PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`, HOME: baseDir, ...env },
+				env: { PATH: `${bin}${delimiter}${process.env["PATH"] ?? ""}`, HOME: baseDir, ...env },
 				stdio: ["ignore", "pipe", "pipe"],
 			},
 		);

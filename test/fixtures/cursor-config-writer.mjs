@@ -2,7 +2,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 
 // Node 24 strips source types; resolve the source tree's emitted .js imports to .ts.
-// src/cursor-config.ts and its imports must stay erasable (no enums or parameter properties; type-only imports use `type`).
+// The config file module and its imports must stay erasable.
 const sourceUrl = new URL("../../src/", import.meta.url).href;
 registerHooks({
 	resolve(specifier, context, nextResolve) {
@@ -18,10 +18,10 @@ registerHooks({
 	},
 });
 // Dynamic specifier preserves direct Node 24 .ts loading under checkJs without allowImportingTsExtensions.
-const cursorConfigPath = "../../src/cursor-config.ts";
+const cursorConfigPath = "../../src/cursor-config-file.ts";
 /**
  * @param {unknown} value
- * @returns {value is typeof import("../../src/cursor-config.js").updateCursorSdkConfig}
+ * @returns {value is typeof import("../../src/cursor-config-file.js").updateCursorSdkConfig}
  */
 function isUpdateCursorSdkConfig(value) {
 	return typeof value === "function";

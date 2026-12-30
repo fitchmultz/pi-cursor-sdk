@@ -44,7 +44,7 @@ export function buildDeleteReplaySummaryArgs({
 	args,
 	options,
 }: CursorReplayActivityBuildContext): CursorReplayPathSummaryArgs {
-	const displayPath = typeof args.path === "string" ? formatDisplayPath(args.path, options.cwd) : undefined;
+	const displayPath = typeof args["path"] === "string" ? formatDisplayPath(args["path"], options.cwd) : undefined;
 	return displayPath !== undefined && displayPath.length > 0 ? { path: displayPath } : {};
 }
 
@@ -52,7 +52,7 @@ export function buildDeleteReplayDetailFields({ args, result, options }: CursorR
 	path?: string | undefined;
 	fileSize?: number | undefined;
 } {
-	const displayPath = typeof args.path === "string" ? formatDisplayPath(args.path, options.cwd) : undefined;
+	const displayPath = typeof args["path"] === "string" ? formatDisplayPath(args["path"], options.cwd) : undefined;
 	const value = asRecord(result.value);
 	return {
 		path: displayPath,

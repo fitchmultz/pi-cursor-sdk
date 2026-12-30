@@ -1,6 +1,6 @@
 import type * as FsModule from "node:fs";
 import type { ModelListItem } from "@cursor/sdk";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assert, describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -38,7 +38,7 @@ function register(items: ModelListItem[]) {
 }
 
 function writeStoredCursorApiKey(apiKey: string): void {
-	const agentDir = process.env.PI_CODING_AGENT_DIR;
+	const agentDir = process.env["PI_CODING_AGENT_DIR"];
 	assert.isDefined(agentDir);
 	writeFileSync(join(agentDir, "auth.json"), JSON.stringify({ cursor: { type: "api_key", key: apiKey } }, null, 2));
 }
@@ -50,10 +50,10 @@ describe("discoverModels", () => {
 
 	beforeEach(() => {
 		process.env = { ...originalEnv };
-		delete process.env.CURSOR_API_KEY;
-		delete process.env.PI_CURSOR_HIDE_MODELS_WHEN_LOGGED_OUT;
+		delete process.env["CURSOR_API_KEY"];
+		delete process.env["PI_CURSOR_HIDE_MODELS_WHEN_LOGGED_OUT"];
 		tmpAgentDir = mkdtempSync(join(tmpdir(), "pi-cursor-discovery-"));
-		process.env.PI_CODING_AGENT_DIR = tmpAgentDir;
+		process.env["PI_CODING_AGENT_DIR"] = tmpAgentDir;
 		process.argv = ["node", "vitest"];
 	});
 
@@ -65,10 +65,10 @@ describe("discoverModels", () => {
 	});
 
 	it("returns generated fallback models when no API key", async () => {
-		delete process.env.CURSOR_API_KEY;
+		delete process.env["CURSOR_API_KEY"];
 		const issues: CursorModelFallbackIssue[] = [];
 		const models = await discoverModels({
-			apiKey: process.env.CURSOR_API_KEY,
+			apiKey: process.env["CURSOR_API_KEY"],
 			onCatalog: ({ issue }) => {
 				if (issue) {
 					issues.push(issue);
@@ -172,7 +172,7 @@ describe("discoverModels", () => {
 			"last-key",
 		];
 
-		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
+		const models = await discoverModels({ apiKey: process.env["CURSOR_API_KEY"] });
 
 		expect(models.some((model) => model.id === "composer-2.5")).toBe(true);
 		expect(mockedList).not.toHaveBeenCalled();
@@ -197,7 +197,7 @@ describe("discoverModels", () => {
 		"never falls through an explicit missing native key %s to unrelated default auth or ambient env",
 		async (apiKey) => {
 			writeStoredCursorApiKey("unrelated-default-key");
-			process.env.CURSOR_API_KEY = "unrelated-ambient-key";
+			process.env["CURSOR_API_KEY"] = "unrelated-ambient-key";
 			const issues: CursorModelFallbackIssue[] = [];
 			const models = await discoverModels({
 				apiKey,
@@ -214,7 +214,7 @@ describe("discoverModels", () => {
 	);
 
 	it("sorts by base id while preserving Cursor SDK context value order inside each model", async () => {
-		process.env.CURSOR_API_KEY = "test-key-123";
+		process.env["CURSOR_API_KEY"] = "test-key-123";
 		mockedList.mockResolvedValueOnce([
 			{
 				id: "z-model",
@@ -230,7 +230,7 @@ describe("discoverModels", () => {
 			},
 		]);
 
-		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
+		const models = await discoverModels({ apiKey: process.env["CURSOR_API_KEY"] });
 
 		expect(mockedList).toHaveBeenCalledExactlyOnceWith({ apiKey: "test-key-123" });
 		expect(models[0]?.name).toBe("A Model @ 300k");
@@ -240,7 +240,7 @@ describe("discoverModels", () => {
 	});
 
 	it("registers Cursor model aliases with the same params and context variants", async () => {
-		process.env.CURSOR_API_KEY = "test-key-123";
+		process.env["CURSOR_API_KEY"] = "test-key-123";
 		mockedList.mockResolvedValueOnce([
 			{
 				id: "gpt-5.5",
@@ -263,7 +263,7 @@ describe("discoverModels", () => {
 			},
 		]);
 
-		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
+		const models = await discoverModels({ apiKey: process.env["CURSOR_API_KEY"] });
 
 		expect(models.map((model) => model.id)).toEqual(["gpt-5.5@1m", "gpt-5.5@272k", "gpt-latest@1m", "gpt-latest@272k"]);
 		expect(models[2]?.name).toBe("GPT-5.5 (gpt-latest) @ 1m");
@@ -282,7 +282,7 @@ describe("discoverModels", () => {
 	});
 
 	it("uses the aliased base model context-window cache for aliases without context params", async () => {
-		process.env.CURSOR_API_KEY = "test-key-123";
+		process.env["CURSOR_API_KEY"] = "test-key-123";
 		mockedList.mockResolvedValueOnce([
 			{
 				id: "gpt-5-mini",
@@ -292,7 +292,7 @@ describe("discoverModels", () => {
 			},
 		]);
 
-		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
+		const models = await discoverModels({ apiKey: process.env["CURSOR_API_KEY"] });
 
 		expect(models.map((model) => [model.id, model.contextWindow])).toEqual([
 			["gpt-5-mini", 272000],
@@ -301,7 +301,7 @@ describe("discoverModels", () => {
 	});
 
 	it("registers one pi model per Cursor context value", async () => {
-		process.env.CURSOR_API_KEY = "test-key-123";
+		process.env["CURSOR_API_KEY"] = "test-key-123";
 		mockedList.mockResolvedValueOnce([
 			{
 				id: "gpt-5.4",
@@ -328,7 +328,7 @@ describe("discoverModels", () => {
 				],
 			},
 		]);
-		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
+		const models = await discoverModels({ apiKey: process.env["CURSOR_API_KEY"] });
 		expect(models.map((model) => model.id)).toEqual([
 			"gpt-5.4@272k",
 			"gpt-5.4@272k:fast",
@@ -389,7 +389,7 @@ describe("discoverModels", () => {
 	});
 
 	it("does not encode reasoning, effort, or thinking into pi model IDs", async () => {
-		process.env.CURSOR_API_KEY = "test-key-123";
+		process.env["CURSOR_API_KEY"] = "test-key-123";
 		mockedList.mockResolvedValueOnce([
 			{
 				id: "gpt-5.3-codex",
@@ -410,7 +410,7 @@ describe("discoverModels", () => {
 				],
 			},
 		]);
-		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
+		const models = await discoverModels({ apiKey: process.env["CURSOR_API_KEY"] });
 		expect(models.map((model) => model.id)).toEqual(["gpt-5.3-codex", "gpt-5.3-codex:fast", "gpt-5.3-codex:slow"]);
 		expect(getCursorModelMetadata("gpt-5.3-codex")?.defaultParams).toEqual([
 			{ id: "reasoning", value: "high" },
@@ -419,7 +419,7 @@ describe("discoverModels", () => {
 	});
 
 	it("uses bundled SDK-derived context windows for models without context params", async () => {
-		process.env.CURSOR_API_KEY = "test-key-123";
+		process.env["CURSOR_API_KEY"] = "test-key-123";
 		mockedList.mockResolvedValueOnce([
 			{
 				id: "composer-2",
@@ -434,7 +434,7 @@ describe("discoverModels", () => {
 			},
 		]);
 
-		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
+		const models = await discoverModels({ apiKey: process.env["CURSOR_API_KEY"] });
 
 		expect(models.find(({ id }) => id === "new-sdk-model")).toMatchObject({
 			reasoning: false,
@@ -452,7 +452,7 @@ describe("discoverModels", () => {
 	it.each([3, 25])("bounds populated context-window cache reads for a %i-model catalog", async (catalogSize) => {
 		const cachePath = join(tmpAgentDir, "cursor-sdk-context-windows.json");
 		writeFileSync(cachePath, JSON.stringify({ contextWindows: { default: 321000, "synthetic-model-0": 654000 } }));
-		process.env.CURSOR_API_KEY = "test-key-123";
+		process.env["CURSOR_API_KEY"] = "test-key-123";
 		mockedList.mockResolvedValueOnce(
 			Array.from({ length: catalogSize }, (_, index) => ({
 				id: `synthetic-model-${index}`,
@@ -461,7 +461,7 @@ describe("discoverModels", () => {
 			})),
 		);
 
-		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
+		const models = await discoverModels({ apiKey: process.env["CURSOR_API_KEY"] });
 
 		expect(models).toHaveLength(catalogSize);
 		expect(models.find(({ id }) => id === "synthetic-model-0")?.contextWindow).toBe(654000);
@@ -475,7 +475,7 @@ describe("discoverModels", () => {
 
 	it("lets user cache override context-qualified model IDs", async () => {
 		saveCachedContextWindow("gpt-5.5@1m", 950000);
-		process.env.CURSOR_API_KEY = "test-key-123";
+		process.env["CURSOR_API_KEY"] = "test-key-123";
 		mockedList.mockResolvedValueOnce([
 			{
 				id: "gpt-5.5",
@@ -485,7 +485,7 @@ describe("discoverModels", () => {
 			},
 		]);
 
-		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
+		const models = await discoverModels({ apiKey: process.env["CURSOR_API_KEY"] });
 
 		expect(models.map((model) => [model.id, model.contextWindow])).toEqual([
 			["gpt-5.5@1m", 950000],
@@ -528,8 +528,13 @@ describe("discoverModels", () => {
 	});
 
 	it("lets user cache override bundled context windows", async () => {
+		const cachePath = join(tmpAgentDir, "cursor-sdk-context-windows.json");
+		writeFileSync(cachePath, "{ malformed JSON");
+		const previousInode = statSync(cachePath).ino;
 		saveCachedContextWindow("composer-2", 201000);
-		process.env.CURSOR_API_KEY = "test-key-123";
+		expect(statSync(cachePath).ino).not.toBe(previousInode);
+		expect(statSync(cachePath).mode & 0o777).toBe(0o600);
+		process.env["CURSOR_API_KEY"] = "test-key-123";
 		mockedList.mockResolvedValueOnce([
 			{
 				id: "composer-2",
@@ -539,7 +544,7 @@ describe("discoverModels", () => {
 			},
 		]);
 
-		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
+		const models = await discoverModels({ apiKey: process.env["CURSOR_API_KEY"] });
 
 		expect(models.map((model) => [model.id, model.contextWindow])).toEqual([
 			["composer-2", 201000],
@@ -553,7 +558,7 @@ describe("discoverModels", () => {
 			join(tmpAgentDir, "cursor-sdk-context-windows.json"),
 			JSON.stringify({ contextWindows: { "composer-2": "201000" } }),
 		);
-		process.env.CURSOR_API_KEY = "test-key-123";
+		process.env["CURSOR_API_KEY"] = "test-key-123";
 		mockedList.mockResolvedValueOnce([
 			{
 				id: "composer-2",
@@ -562,13 +567,13 @@ describe("discoverModels", () => {
 			},
 		]);
 
-		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
+		const models = await discoverModels({ apiKey: process.env["CURSOR_API_KEY"] });
 
 		expect(models.find((model) => model.id === "composer-2")?.contextWindow).toBe(200000);
 	});
 
 	it("maps Cursor reasoning values to pi thinking levels", async () => {
-		process.env.CURSOR_API_KEY = "test-key-123";
+		process.env["CURSOR_API_KEY"] = "test-key-123";
 		mockedList.mockResolvedValueOnce([
 			{
 				id: "gpt-5.4",
@@ -596,7 +601,7 @@ describe("discoverModels", () => {
 				],
 			},
 		]);
-		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
+		const models = await discoverModels({ apiKey: process.env["CURSOR_API_KEY"] });
 		expect(models[0]?.thinkingLevelMap).toEqual({
 			off: "none",
 			minimal: "minimal",
@@ -609,7 +614,7 @@ describe("discoverModels", () => {
 	});
 
 	it("maps boolean Cursor thinking values to off and high with explicit unsupported nulls", async () => {
-		process.env.CURSOR_API_KEY = "test-key-123";
+		process.env["CURSOR_API_KEY"] = "test-key-123";
 		mockedList.mockResolvedValueOnce([
 			{
 				id: "claude-haiku-4-5",
@@ -630,7 +635,7 @@ describe("discoverModels", () => {
 				],
 			},
 		]);
-		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
+		const models = await discoverModels({ apiKey: process.env["CURSOR_API_KEY"] });
 		expect(models[0]?.thinkingLevelMap).toEqual({
 			off: "false",
 			minimal: null,
@@ -643,7 +648,7 @@ describe("discoverModels", () => {
 	});
 
 	it("maps reasoning off to unsupported null when Cursor exposes no none or off value", async () => {
-		process.env.CURSOR_API_KEY = "test-key-123";
+		process.env["CURSOR_API_KEY"] = "test-key-123";
 		mockedList.mockResolvedValueOnce([
 			{
 				id: "reasoning-only",
@@ -659,7 +664,7 @@ describe("discoverModels", () => {
 			},
 		]);
 
-		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
+		const models = await discoverModels({ apiKey: process.env["CURSOR_API_KEY"] });
 
 		expect(models[0]?.thinkingLevelMap).toEqual({
 			off: null,
@@ -679,7 +684,7 @@ describe("discoverModels", () => {
 	it.each(["effort", "reasoning_effort"])(
 		"maps boolean thinking plus %s to enabled effort levels and off without effort",
 		async (effortId) => {
-			process.env.CURSOR_API_KEY = "test-key-123";
+			process.env["CURSOR_API_KEY"] = "test-key-123";
 			mockedList.mockResolvedValueOnce([
 				{
 					id: "claude-like",
@@ -714,7 +719,7 @@ describe("discoverModels", () => {
 				},
 			]);
 
-			const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
+			const models = await discoverModels({ apiKey: process.env["CURSOR_API_KEY"] });
 
 			expect(models.map((model) => [model.id, model.contextWindow])).toEqual([
 				["claude-like@300k", 300000],
@@ -758,16 +763,16 @@ describe("discoverModels", () => {
 	);
 
 	it("uses id as name when displayName is missing", async () => {
-		process.env.CURSOR_API_KEY = "test-key-123";
+		process.env["CURSOR_API_KEY"] = "test-key-123";
 		mockedList.mockResolvedValueOnce([
 			{ id: "raw-id", variants: [{ params: [], displayName: "raw-id", isDefault: true }] },
 		]);
-		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
+		const models = await discoverModels({ apiKey: process.env["CURSOR_API_KEY"] });
 		expect(models[0]?.name).toBe("raw-id");
 	});
 
 	it("uses first variant when no isDefault is marked", async () => {
-		process.env.CURSOR_API_KEY = "test-key-123";
+		process.env["CURSOR_API_KEY"] = "test-key-123";
 		mockedList.mockResolvedValueOnce([
 			{
 				id: "test-model",
@@ -779,7 +784,7 @@ describe("discoverModels", () => {
 				],
 			},
 		]);
-		const models = await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
+		const models = await discoverModels({ apiKey: process.env["CURSOR_API_KEY"] });
 		expect(models[0]?.id).toBe("test-model");
 		expect(buildCursorModelSelection("test-model", "off")).toEqual({
 			id: "test-model",

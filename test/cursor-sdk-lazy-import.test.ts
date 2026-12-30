@@ -830,12 +830,12 @@ describe("Cursor SDK lazy runtime imports", () => {
 			}
 			const evidence: Record<string, unknown> = Object.fromEntries(Object.entries(rawEvidence));
 			expect(evidence).toMatchObject({ created: true, disposed: true, denied: denyLazyImport });
-			expect(evidence.cleanupError).toBeUndefined();
-			expect(evidence.sent).toBe(!denyLazyImport);
-			expect(evidence.nativeAddons).toEqual(
+			expect(evidence["cleanupError"]).toBeUndefined();
+			expect(evidence["sent"]).toBe(!denyLazyImport);
+			expect(evidence["nativeAddons"]).toEqual(
 				denyLazyImport ? [] : ["tree-sitter/binding.node", "tree-sitter-bash/binding.node"],
 			);
-			expect(evidence.blocked).toEqual(
+			expect(evidence["blocked"]).toEqual(
 				denyLazyImport
 					? []
 					: [
@@ -847,12 +847,12 @@ describe("Cursor SDK lazy runtime imports", () => {
 						],
 			);
 			const failureMatches = denyLazyImport
-				? isErrorWithMessage(evidence.failure, "SDK_CONTRACT_LAZY_MODULE_MISSING")
-				: evidence.failure === undefined;
-			expect(failureMatches, JSON.stringify(evidence.failure)).toBe(true);
-			const outcomeError = readOutcomeErrorMessage(evidence.outcome);
+				? isErrorWithMessage(evidence["failure"], "SDK_CONTRACT_LAZY_MODULE_MISSING")
+				: evidence["failure"] === undefined;
+			expect(failureMatches, JSON.stringify(evidence["failure"])).toBe(true);
+			const outcomeError = readOutcomeErrorMessage(evidence["outcome"]);
 			const outcomeMatches = denyLazyImport || outcomeError?.includes("SDK_CONTRACT_NETWORK_BLOCKED") === true;
-			expect(outcomeMatches, JSON.stringify(evidence.outcome)).toBe(true);
+			expect(outcomeMatches, JSON.stringify(evidence["outcome"])).toBe(true);
 		},
 		20_000,
 	);

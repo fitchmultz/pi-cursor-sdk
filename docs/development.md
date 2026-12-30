@@ -15,13 +15,19 @@ Run `npm ci` to install the locked development tools and build the extension. If
 - `npm run format:check` checks the repository with Oxfmt. To fix selected files, use `npx oxfmt --write <paths>`.
 - `npm run lint` uses the locked `tsrs-lint` backend and treats warnings and unused directives as errors.
 - `npm run lint:shell` checks Bash syntax and runs ShellCheck. `npm run lint:workflows` checks the workflows and their embedded shell commands. Both commands verify tool versions.
-- `npm run typecheck` checks TypeScript, JavaScript, replay tests, and handwritten declarations. See the [adoption record](./code-quality.md) for compiler coverage and the SDK declaration exception.
+- `npm run check:actions` verifies workflow action pinning (full commit SHAs for external actions; `@main` only for first-party `fitchmultz/.github` reusable workflows).
+- `npm run check:size` runs `tools/check-size.sh` to enforce raw-byte and physical-line caps across maintained sources.
+- `npm run check:waivers` validates [`.fitchhub/standards-record.json`](../.fitchhub/standards-record.json) and probes standing waivers for staleness.
+- `npm run check:c23` runs `tools/check-c23.sh` (formatting, strict C23 warnings, standalone headers, banned-call and VLA checks, Clang Static Analyzer, and fatal ASan+UBSan).
+- `npm run typecheck` checks TypeScript, JavaScript, replay tests, and handwritten declarations; `npm run check:packed-consumer` verifies the packed tarball's declarations in an isolated consumer. See [`.fitchhub/standards-record.json`](../.fitchhub/standards-record.json) for pinned standards and standing waivers, and [code quality](./code-quality.md) for compiler and verification context.
 
-`npm run verify` combines these checks with platform smoke syntax checks and Vitest. The live smoke helpers retain diagnostic artifacts in the directories they print. To choose their locations, set `ISOLATED` or `SMOKE_DIR`. The isolated helper removes copied authentication on exit.
+`npm run verify` runs formatting, Oxlint, shell and workflow lint, size limits, waiver probes, action pin checks, platform smoke syntax checks, `typecheck`, and Vitest; `npm run check:c23` and `npm run check:packed-consumer` run the C23 and packed-consumer checks (all run in Linux CI). The live smoke helpers retain diagnostic artifacts in the directories they print. To choose their locations, set `ISOLATED` or `SMOKE_DIR`. The isolated helper removes copied authentication on exit.
 
 ## Dependency cooldown
 
 `.npmrc` sets `min-release-age=2` (2-day cooldown on fresh third-party installs; `@earendil-works/*`, `@fitchmultz/*`, and `pi-cursor-sdk` are exempt by package name only). `npm ci` and in-sync lockfile installs are unaffected. Wait out the 2-day window by default; for urgent security fixes, use a reviewed `min-release-age-exclude[]` entry or one-off `--min-release-age=0` rather than removing `.npmrc`.
+
+`.npmrc` intentionally omits `ignore-scripts=true` so git-installed `pi install git:...` and `scripts/ci-compatibility.mjs` `prepare` builds continue to work. CI installs pass `--ignore-scripts`, and `package.json#allowScripts` scopes native `node-pty`.
 
 ## Zod peer and bridge packaging
 

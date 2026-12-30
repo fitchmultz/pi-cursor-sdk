@@ -40,42 +40,41 @@ SELF_TEST_TEMP_DIR=""
 seeded_auth=""
 
 print_help() {
-	cat <<'EOF'
-Isolated /tmp install smoke for pi-cursor-sdk (native replay + plan-strip resync).
-
-Usage:
-  ./scripts/isolated-cursor-smoke.sh
-  SKIP_LIVE=1 ./scripts/isolated-cursor-smoke.sh
-  PI_LIVE_TIMEOUT=90 ./scripts/isolated-cursor-smoke.sh
-
-Environment:
-  REPO                          Repo under test (default: script parent directory).
-  ISOLATED                      Artifact root (default: temporary directory created with mktemp -d).
-  REAL_HOME                     Base for auth.json and the secrets helper (default: $HOME).
-  AUTH_JSON                     Path to pi auth.json to seed isolated HOME (default: ~/.pi/agent/auth.json).
-  PI_LIVE_TIMEOUT               Per live pi check timeout in seconds (default: 45).
-  PI_BIN                        Optional pi command/path to resolve from the parent PATH (default: pi).
-  SKIP_LIVE=1                   Run unit tests + pack only; skip live Cursor calls.
-  SKIP_UNIT=1                   Skip repo unit tests (live checks only).
-  CURSOR_API_KEY                Optional fallback when auth.json lacks cursor provider;
-                                read from $REAL_HOME/.local/bin/secrets if empty or unset.
-  SECRETS_FILE                  Optional shell fixture. If it exists, source it instead of calling the helper.
-
-Prerequisites:
-  SKIP_LIVE=1: node, npm, env, tar on PATH; pi is not required.
-  Live checks: pi, rg, python3, and ~/.pi/agent/auth.json with cursor provider OR CURSOR_API_KEY.
-  Resolved node/npm/env paths from the parent shell are reused for pack-only work; live checks then resolve pi/rg.
-  Pi and npm shims run with the resolved node directory first on PATH.
-  Child pi runs clear Cursor SDK event-debug env. Live provider checks force PI_CURSOR_SETTING_SOURCES=none; install/list checks explicitly unset it.
-
-Options:
-  -h, --help                    Show this help.
-  --self-test                   Run sealed PATH/env probes without live Cursor auth.
-
-Exit codes:
-  0  all requested checks passed
-  1  prerequisite, unit, pack, live smoke, or JSONL replay validation failure
-EOF
+	printf '%s\n' \
+		'Isolated /tmp install smoke for pi-cursor-sdk (native replay + plan-strip resync).' \
+		'' \
+		'Usage:' \
+		'  ./scripts/isolated-cursor-smoke.sh' \
+		'  SKIP_LIVE=1 ./scripts/isolated-cursor-smoke.sh' \
+		'  PI_LIVE_TIMEOUT=90 ./scripts/isolated-cursor-smoke.sh' \
+		'' \
+		'Environment:' \
+		'  REPO                          Repo under test (default: script parent directory).' \
+		'  ISOLATED                      Artifact root (default: temporary directory created with mktemp -d).' \
+		"  REAL_HOME                     Base for auth.json and the secrets helper (default: \$HOME)." \
+		'  AUTH_JSON                     Path to pi auth.json to seed isolated HOME (default: ~/.pi/agent/auth.json).' \
+		'  PI_LIVE_TIMEOUT               Per live pi check timeout in seconds (default: 45).' \
+		'  PI_BIN                        Optional pi command/path to resolve from the parent PATH (default: pi).' \
+		'  SKIP_LIVE=1                   Run unit tests + pack only; skip live Cursor calls.' \
+		'  SKIP_UNIT=1                   Skip repo unit tests (live checks only).' \
+		'  CURSOR_API_KEY                Optional fallback when auth.json lacks cursor provider;' \
+		"                                read from \$REAL_HOME/.local/bin/secrets if empty or unset." \
+		'  SECRETS_FILE                  Optional shell fixture. If it exists, source it instead of calling the helper.' \
+		'' \
+		'Prerequisites:' \
+		'  SKIP_LIVE=1: node, npm, env, tar on PATH; pi is not required.' \
+		'  Live checks: pi, rg, python3, and ~/.pi/agent/auth.json with cursor provider OR CURSOR_API_KEY.' \
+		'  Resolved node/npm/env paths from the parent shell are reused for pack-only work; live checks then resolve pi/rg.' \
+		'  Pi and npm shims run with the resolved node directory first on PATH.' \
+		'  Child pi runs clear Cursor SDK event-debug env. Live provider checks force PI_CURSOR_SETTING_SOURCES=none; install/list checks explicitly unset it.' \
+		'' \
+		'Options:' \
+		'  -h, --help                    Show this help.' \
+		'  --self-test                   Run sealed PATH/env probes without live Cursor auth.' \
+		'' \
+		'Exit codes:' \
+		'  0  all requested checks passed' \
+		'  1  prerequisite, unit, pack, live smoke, or JSONL replay validation failure'
 }
 
 log() { smoke_log "$@"; }
@@ -85,13 +84,18 @@ has_auth_provider() { smoke_has_auth_provider "$1" "$HOME_DIR/.pi/agent/auth.jso
 run_with_timeout() { smoke_run_with_timeout_or_fail "$@"; }
 
 cleanup_smoke() {
+	local exit_code=$?
+	set +e
+	trap - EXIT
 	smoke_stop_children
 	if [[ -n "${seeded_auth:-}" ]]; then
-		rm -f -- "$seeded_auth"
+		rm -f -- "$seeded_auth" || true
 	fi
-	if [[ -n "$SELF_TEST_TEMP_DIR" ]]; then
-		rm -rf -- "$SELF_TEST_TEMP_DIR"
+	if [[ -n "${SELF_TEST_TEMP_DIR:-}" ]]; then
+		rm -rf -- "$SELF_TEST_TEMP_DIR" || true
 	fi
+	trap - EXIT INT TERM
+	return "$exit_code"
 }
 trap cleanup_smoke EXIT
 trap 'exit 130' INT
@@ -155,14 +159,18 @@ run_self_test() {
 	fake_node="$bin_dir/node"
 	fake_node_marker="$temp_dir/fake-node-used"
 	env_capture="$temp_dir/fake-pi.env"
-	cat >"$fake_pi" <<EOF_SELFTEST_PI
+	cat >"$fake_pi" <<'EOF_SELFTEST_PI'
 #!/usr/bin/env node
 import { writeFileSync } from "node:fs";
-writeFileSync("$env_capture", Object.entries(process.env).map(([key, value]) => key + "=" + (value ?? "")).join("\\n") + "\\n", "utf8");
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+const envCapture = join(dirname(fileURLToPath(import.meta.url)), "..", "fake-pi.env");
+writeFileSync(envCapture, Object.entries(process.env).map(([key, value]) => `${key}=${value ?? ""}`).join("\n") + "\n", "utf8");
 EOF_SELFTEST_PI
-	cat >"$fake_node" <<EOF_SELFTEST_NODE
+	cat >"$fake_node" <<'EOF_SELFTEST_NODE'
 #!/usr/bin/env bash
-echo fake-node-used > "$fake_node_marker"
+set -euo pipefail
+printf 'fake-node-used\n' >"$(cd "$(dirname "$0")/.." && pwd)/fake-node-used"
 exit 99
 EOF_SELFTEST_NODE
 	chmod +x "$fake_pi" "$fake_node"
@@ -251,36 +259,10 @@ EOF_SELFTEST_NODE
 	no_pi_isolated="$temp_dir/no-pi-isolated"
 	mkdir -p "$no_pi_bin" "$no_pi_repo"
 	ln -s "$NODE_BIN" "$no_pi_bin/node"
-	cat >"$fake_npm" <<EOF_SELFTEST_NPM
-#!/usr/bin/env bash
-set -euo pipefail
-if [[ "\${1:-}" != "pack" ]]; then
-	printf 'fake npm only supports pack, got: %s\\n' "\$*" >&2
-	exit 64
-fi
-destination=""
-shift
-while (( \$# )); do
-	case "\$1" in
-		--pack-destination)
-			destination="\${2:-}"
-			shift 2
-			;;
-		*)
-			shift
-			;;
-	esac
-done
-[[ -n "\$destination" ]] || { printf 'missing --pack-destination\\n' >&2; exit 64; }
-mkdir -p "\$destination/.fake/package"
-printf '{"name":"fake-package","version":"1.0.0"}\\n' > "\$destination/.fake/package/package.json"
-tar -czf "\$destination/fake-package-1.0.0.tgz" -C "\$destination/.fake" package
-printf 'pack\\n' > "$fake_npm_marker"
-EOF_SELFTEST_NPM
-	chmod +x "$fake_npm"
+	ln -s "$ROOT/scripts/lib/selftest-fake-npm.sh" "$fake_npm"
 	no_pi_path="$no_pi_bin:/usr/bin:/bin"
 	no_pi_output_file="$temp_dir/no-pi-output.txt"
-	if ! env -i PATH="$no_pi_path" REAL_HOME="$temp_dir/no-auth" PI_BIN=pi-must-not-exist REPO="$no_pi_repo" ISOLATED="$no_pi_isolated" SKIP_LIVE=1 SKIP_UNIT=1 "$SHELL_BIN" "$ROOT/scripts/isolated-cursor-smoke.sh" >"$no_pi_output_file" 2>&1; then
+	if ! env -i PATH="$no_pi_path" REAL_HOME="$temp_dir/no-auth" PI_BIN=pi-must-not-exist REPO="$no_pi_repo" ISOLATED="$no_pi_isolated" FAKE_NPM_MARKER="$fake_npm_marker" SKIP_LIVE=1 SKIP_UNIT=1 "$SHELL_BIN" "$ROOT/scripts/isolated-cursor-smoke.sh" >"$no_pi_output_file" 2>&1; then
 		cat "$no_pi_output_file" >&2 || true
 		fail "self-test failed: SKIP_LIVE=1 required pi or another live-only prerequisite"
 	fi

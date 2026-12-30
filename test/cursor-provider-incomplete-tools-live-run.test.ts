@@ -33,7 +33,7 @@ describe("streamCursor incomplete native replay tools", () => {
 	])(
 		"surfaces incomplete $incompleteTool on abort (completed tool queued: $completedToolQueued)",
 		async ({ completedToolQueued, incompleteTool }) => {
-			process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+			process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 			const registeredTools: RegisteredTool[] = [];
 			await registerNativeToolDisplayForTest(registeredTools);
 
@@ -100,7 +100,7 @@ describe("streamCursor incomplete native replay tools", () => {
 	);
 
 	it("replays incomplete external Cursor tools as neutral cursor activity cards before final text", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -173,7 +173,7 @@ describe("streamCursor incomplete native replay tools", () => {
 	});
 
 	it("does not replay a stale incomplete edit after the completed edit used a different delta id", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -259,7 +259,7 @@ describe("streamCursor incomplete native replay tools", () => {
 	});
 
 	it("suppresses incomplete fast local Cursor glob tools when the run finishes with text", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -308,7 +308,7 @@ describe("streamCursor incomplete native replay tools", () => {
 	});
 
 	it("surfaces incomplete fast local Cursor glob tools when the run finishes without text", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 

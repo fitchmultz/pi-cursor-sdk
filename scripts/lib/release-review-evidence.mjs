@@ -91,8 +91,8 @@ export function catalogIdentity(root) {
 		source: commit(root, "HEAD"),
 		catalogSha256: hash(join(root, "src/cursor-fallback-models.generated.ts")),
 		generatorSha256: hash(join(root, "scripts/refresh-cursor-model-snapshots.mjs")),
-		runId: process.env.GITHUB_RUN_ID,
-		runAttempt: process.env.GITHUB_RUN_ATTEMPT,
+		runId: process.env["GITHUB_RUN_ID"],
+		runAttempt: process.env["GITHUB_RUN_ATTEMPT"],
 	};
 }
 
@@ -168,27 +168,27 @@ export async function captureReleaseScope(root, options, directory) {
 	const artifact = resolve(options.artifact);
 	const candidateManifest = join(artifact, "release.json");
 	const candidate = parseCandidateManifest(candidateManifest);
-	const repository = process.env.GITHUB_REPOSITORY ?? "";
+	const repository = process.env["GITHUB_REPOSITORY"] ?? "";
 	assert.ok(repository.length > 0, "Missing GITHUB_REPOSITORY");
-	assertStringEqual(candidate.repository, repository, "Candidate repository differs from this run");
-	assertStringEqual(candidate.source, source, "Candidate source differs from the checkout");
+	assertStringEqual(candidate["repository"], repository, "Candidate repository differs from this run");
+	assertStringEqual(candidate["source"], source, "Candidate source differs from the checkout");
 	assertStringEqual(
-		candidate.releaseSource ?? candidate.source,
+		candidate["releaseSource"] ?? candidate["source"],
 		releaseSource,
 		"Candidate covers a different original merge",
 	);
 	const candidateFilename = requireString(candidate, "filename", "candidate manifest");
 	assertStringEqual(basename(candidateFilename), candidateFilename, "Candidate filename is not local to its artifact");
 	const tarball = join(artifact, candidateFilename);
-	assert.equal(hash(tarball), candidate.sha256, "Candidate tarball SHA-256 differs");
+	assert.equal(hash(tarball), candidate["sha256"], "Candidate tarball SHA-256 differs");
 	assert.equal(
 		`sha512-${hash(tarball, "sha512", "base64")}`,
-		candidate.integrity,
+		candidate["integrity"],
 		"Candidate tarball integrity differs",
 	);
 	const manifest = parsePackageManifest(git(root, "show", `${source}:package.json`), "head package.json");
-	assertStringEqual(candidate.name, manifest.name);
-	assertStringEqual(candidate.version, manifest.version);
+	assertStringEqual(candidate["name"], manifest.name);
+	assertStringEqual(candidate["version"], manifest.version);
 	const notes = join(artifact, "release-notes.md");
 	const candidateNotes = requireString(candidate, "notes", "candidate manifest");
 	assertStringEqual(
@@ -199,17 +199,17 @@ export async function captureReleaseScope(root, options, directory) {
 	const catalogReceipt = resolve(options.catalogReceipt);
 	const catalogOutput = `${catalogReceipt}.log`;
 	const catalog = parseJsonRecord(readFileSync(catalogReceipt, "utf8"), "catalog receipt");
-	const catalogStatus = typeof catalog.status === "string" ? catalog.status : "";
+	const catalogStatus = typeof catalog["status"] === "string" ? catalog["status"] : "";
 	assert.ok(ACCEPTED_CATALOG_STATUSES.has(catalogStatus), "Catalog check did not pass or report drift");
 	assert.deepEqual(
 		catalog,
 		{ ...catalogIdentity(root), status: catalogStatus, outputSha256: hash(catalogOutput) },
 		"Catalog check did not cover this source, run, and output",
 	);
-	assert.match(process.env.GITHUB_RUN_ID ?? "", /^\d+$/, "Missing GitHub run ID");
-	assert.match(process.env.GITHUB_RUN_ATTEMPT ?? "", /^\d+$/, "Missing GitHub run attempt");
+	assert.match(process.env["GITHUB_RUN_ID"] ?? "", /^\d+$/, "Missing GitHub run ID");
+	assert.match(process.env["GITHUB_RUN_ATTEMPT"] ?? "", /^\d+$/, "Missing GitHub run attempt");
 
-	const release = await latestPublishedRelease(repository, process.env.GH_TOKEN);
+	const release = await latestPublishedRelease(repository, process.env["GH_TOKEN"]);
 	assert.ok(!release.draft && !release.prerelease, "The previous GitHub release is not published and stable");
 	const base = commit(root, `refs/tags/${release.tag_name}`);
 	const previousManifest = parsePackageManifest(git(root, "show", `${base}:package.json`), "previous package.json");

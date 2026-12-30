@@ -261,7 +261,7 @@ function parseContextWindowsFile(path) {
 	if (!isRecord(parsed)) {
 		fail(`could not read ${path}: expected a JSON object`);
 	}
-	const source = isRecord(parsed.contextWindows) ? parsed.contextWindows : parsed;
+	const source = isRecord(parsed["contextWindows"]) ? parsed["contextWindows"] : parsed;
 	/** @type {Map<string, number>} */
 	const windows = new Map();
 	for (const [modelId, contextWindow] of Object.entries(source)) {
@@ -318,7 +318,10 @@ function formatContextWindows(models, checkpointWindows, fallbackContextWindow) 
 		}
 		return a.localeCompare(b);
 	});
-	const lines = sorted.map(([modelId, contextWindow]) => `\t${JSON.stringify(modelId)}: ${contextWindow},`);
+	const lines = sorted.map(([modelId, contextWindow]) => {
+		const key = /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(modelId) ? modelId : JSON.stringify(modelId);
+		return `\t${key}: ${contextWindow},`;
+	});
 	return `// Generated from Cursor SDK checkpoint tokenDetails.maxTokens on ${date}.\n// Refresh with: npm run refresh:cursor-snapshots -- --write --context-windows ~/.pi/agent/cursor-sdk-context-windows.json\n// Keys are recorded model IDs. Current-catalog normalization drops IDs absent\n// from that catalog. Equivalent default :fast/:slow selections collapse to one\n// key; stale and ambiguous aliases are omitted. Values are observed or\n// conservative default/non-Max-mode limits and may override a catalog context\n// label when the completed SDK checkpoint reports a different effective limit.\nexport const BUNDLED_CONTEXT_WINDOWS = {\n${lines.join("\n")}\n} as const satisfies Record<string, number>;\n`;
 }
 
@@ -328,7 +331,7 @@ function formatContextWindows(models, checkpointWindows, fallbackContextWindow) 
 function readSdkVersion() {
 	/** @type {unknown} */
 	const parsed = JSON.parse(readFileSync(new URL("../node_modules/@cursor/sdk/package.json", import.meta.url), "utf8"));
-	return isRecord(parsed) && typeof parsed.version === "string" ? parsed.version : "unknown";
+	return isRecord(parsed) && typeof parsed["version"] === "string" ? parsed["version"] : "unknown";
 }
 
 const args = parseRefreshArgs(process.argv.slice(2));

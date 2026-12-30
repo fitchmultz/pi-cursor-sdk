@@ -128,10 +128,11 @@ export function assertJSONLToolCalls(jsonlPath, expectedTools) {
 		id: "jsonl-tool-calls",
 		fn: () => {
 			const events = parseJSONL(jsonlPath);
-			const toolCalls = events.filter(isRecord).filter((e) => e.type === "tool_use" || Boolean(e.toolCall));
+			const toolCalls = events.filter(isRecord).filter((e) => e["type"] === "tool_use" || Boolean(e["toolCall"]));
 			for (const expected of expectedTools) {
 				const found = toolCalls.some((tc) => {
-					const name = (isRecord(tc.toolCall) ? tc.toolCall.name : undefined) ?? tc.name ?? tc.tool_name ?? "";
+					const name =
+						(isRecord(tc["toolCall"]) ? tc["toolCall"]["name"] : undefined) ?? tc["name"] ?? tc["tool_name"] ?? "";
 					return name === expected.name;
 				});
 				if (!found) {

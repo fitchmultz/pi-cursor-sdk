@@ -53,6 +53,6 @@ export function applyPiShellToCursorProcess(shellPath: string | undefined, env: 
 	}
 	const next = cursorShellEnvValue(resolvePiShell(shellPath) ?? "");
 	if (next !== undefined && next.length > 0) {
-		env.SHELL = next;
+		env["SHELL"] = next;
 	}
 }

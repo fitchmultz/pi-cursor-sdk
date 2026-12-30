@@ -30,10 +30,14 @@ function isRecord(value) {
  * @returns {string}
  */
 function readAgentId(metadata) {
-	if (!isRecord(metadata.run) || typeof metadata.run.agentId !== "string" || metadata.run.agentId === "") {
+	if (
+		!isRecord(metadata["run"]) ||
+		typeof metadata["run"]["agentId"] !== "string" ||
+		metadata["run"]["agentId"] === ""
+	) {
 		fail("turn metadata missing run.agentId", JSON.stringify(metadata, null, 2));
 	}
-	return metadata.run.agentId;
+	return metadata["run"]["agentId"];
 }
 
 /**
@@ -66,15 +70,15 @@ function readStringArray(value, label) {
  */
 function assertDryRunCleanupEntry(latestCleanup, oldAgentId) {
 	if (
-		latestCleanup?.action !== "dry-run" ||
-		!isEmptyOrMissingList(latestCleanup.deletedAgentIds) ||
-		!isEmptyOrMissingList(latestCleanup.failedAgentIds)
+		latestCleanup?.["action"] !== "dry-run" ||
+		!isEmptyOrMissingList(latestCleanup["deletedAgentIds"]) ||
+		!isEmptyOrMissingList(latestCleanup["failedAgentIds"])
 	) {
 		fail("cleanup dry-run did not record a pure dry-run", JSON.stringify(latestCleanup, null, 2));
 	}
 	assertExactStringArray(
 		"cleanup dry-run candidates",
-		readStringArray(latestCleanup.candidateAgentIds, "cleanup dry-run candidates"),
+		readStringArray(latestCleanup["candidateAgentIds"], "cleanup dry-run candidates"),
 		[oldAgentId],
 	);
 }
@@ -87,36 +91,36 @@ function assertDryRunCleanupEntry(latestCleanup, oldAgentId) {
 function assertDeleteCleanupEntries(deleteEntries, oldAgentId) {
 	const intentEntry = deleteEntries.at(-2);
 	const resultEntry = deleteEntries.at(-1);
-	const intent = isRecord(intentEntry?.data) ? intentEntry.data : undefined;
-	const latestCleanup = isRecord(resultEntry?.data) ? resultEntry.data : undefined;
+	const intent = isRecord(intentEntry?.["data"]) ? intentEntry["data"] : undefined;
+	const latestCleanup = isRecord(resultEntry?.["data"]) ? resultEntry["data"] : undefined;
 	if (
-		intent?.action !== "delete" ||
-		intent.phase !== "intent" ||
-		!isEmptyOrMissingList(intent.deletedAgentIds) ||
-		!isEmptyOrMissingList(intent.failedAgentIds)
+		intent?.["action"] !== "delete" ||
+		intent["phase"] !== "intent" ||
+		!isEmptyOrMissingList(intent["deletedAgentIds"]) ||
+		!isEmptyOrMissingList(intent["failedAgentIds"])
 	) {
 		fail("cleanup delete did not record intent before its result", JSON.stringify(intent, null, 2));
 	}
 	assertExactStringArray(
 		"cleanup intent candidates",
-		readStringArray(intent.candidateAgentIds, "cleanup intent candidates"),
+		readStringArray(intent["candidateAgentIds"], "cleanup intent candidates"),
 		[oldAgentId],
 	);
 	if (
-		latestCleanup?.action !== "delete" ||
-		latestCleanup.phase !== "result" ||
-		!isEmptyOrMissingList(latestCleanup.failedAgentIds)
+		latestCleanup?.["action"] !== "delete" ||
+		latestCleanup["phase"] !== "result" ||
+		!isEmptyOrMissingList(latestCleanup["failedAgentIds"])
 	) {
 		fail("cleanup delete did not record a clean result", JSON.stringify(latestCleanup, null, 2));
 	}
 	assertExactStringArray(
 		"cleanup result candidates",
-		readStringArray(latestCleanup.candidateAgentIds, "cleanup result candidates"),
+		readStringArray(latestCleanup["candidateAgentIds"], "cleanup result candidates"),
 		[oldAgentId],
 	);
 	assertExactStringArray(
 		"cleanup deleted agents",
-		readStringArray(latestCleanup.deletedAgentIds, "cleanup deleted agents"),
+		readStringArray(latestCleanup["deletedAgentIds"], "cleanup deleted agents"),
 		[oldAgentId],
 	);
 }
@@ -152,17 +156,17 @@ export async function runCleanupSmoke() {
 			assertTurnMetadata("cleanup baseline", baseline, { resumedAgent: false });
 			oldAgentId = readAgentId(baseline.metadata);
 			const baselineHandle = resumeEntries(await getEntries(rpc)).at(-1);
-			if (typeof baselineHandle?.id !== "string" || baselineHandle.id === "") {
+			if (typeof baselineHandle?.["id"] !== "string" || baselineHandle["id"] === "") {
 				fail("cleanup baseline did not persist a resume entry");
 			}
-			oldResumeEntryId = baselineHandle.id;
-			const baselineData = isRecord(baselineHandle.data) ? baselineHandle.data : undefined;
-			oldStoreIdentity = baselineData?.storeIdentity;
-			const stateRoot = isRecord(oldStoreIdentity) ? oldStoreIdentity.stateRoot : undefined;
-			if (baselineData?.version !== 2 || typeof stateRoot !== "string" || !stateRoot.includes("pi-sessions")) {
+			oldResumeEntryId = baselineHandle["id"];
+			const baselineData = isRecord(baselineHandle["data"]) ? baselineHandle["data"] : undefined;
+			oldStoreIdentity = baselineData?.["storeIdentity"];
+			const stateRoot = isRecord(oldStoreIdentity) ? oldStoreIdentity["stateRoot"] : undefined;
+			if (baselineData?.["version"] !== 2 || typeof stateRoot !== "string" || !stateRoot.includes("pi-sessions")) {
 				fail(
 					"cleanup baseline did not persist a per-session store identity",
-					JSON.stringify(baselineHandle.data, null, 2),
+					JSON.stringify(baselineHandle["data"], null, 2),
 				);
 			}
 		});
@@ -182,13 +186,13 @@ export async function runCleanupSmoke() {
 				newAgentId = readAgentId(changedSurface.metadata);
 				const changedHandle = latestResumeEntry(await getEntries(rpc));
 				const cleanupCandidates =
-					isRecord(changedHandle) && Array.isArray(changedHandle.cleanupCandidates)
-						? changedHandle.cleanupCandidates.filter(isRecord)
+					isRecord(changedHandle) && Array.isArray(changedHandle["cleanupCandidates"])
+						? changedHandle["cleanupCandidates"].filter(isRecord)
 						: [];
-				const cleanupCandidate = cleanupCandidates.find((candidate) => candidate.agentId === oldAgentId);
+				const cleanupCandidate = cleanupCandidates.find((candidate) => candidate["agentId"] === oldAgentId);
 				if (
 					cleanupCandidate === undefined ||
-					JSON.stringify(cleanupCandidate.storeIdentity) !== JSON.stringify(oldStoreIdentity)
+					JSON.stringify(cleanupCandidate["storeIdentity"]) !== JSON.stringify(oldStoreIdentity)
 				) {
 					fail(
 						"changed tool surface did not record old agent cleanup candidate with its store identity",
@@ -198,7 +202,7 @@ export async function runCleanupSmoke() {
 
 				await rpcData(rpc, "prompt", { message: "/cursor-local-resume-cleanup --dry-run" }, timeoutMs);
 				const dryRunEntry = (await waitForCleanupEntryCount(rpc, 1, timeoutMs)).at(-1);
-				assertDryRunCleanupEntry(isRecord(dryRunEntry?.data) ? dryRunEntry.data : undefined, oldAgentId);
+				assertDryRunCleanupEntry(isRecord(dryRunEntry?.["data"]) ? dryRunEntry["data"] : undefined, oldAgentId);
 
 				await rpcData(rpc, "prompt", { message: "/cursor-local-resume-cleanup --yes" }, timeoutMs);
 				const deleteEntries = await waitForCleanupEntryCount(rpc, 3, timeoutMs);

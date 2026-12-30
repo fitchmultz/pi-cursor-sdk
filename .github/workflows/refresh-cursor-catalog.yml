@@ -61,7 +61,7 @@ jobs:
             echo "Bundled Cursor fallback catalog already matches live Cursor models."
             exit 0
           fi
-          header_line="$(grep -m1 '^// Generated with ' src/cursor-fallback-models.generated.ts || true)"
+          header_line="$(grep -m1 '^// Generated with ' src/cursor-fallback-models.generated.ts)"
           printf 'header=%s\n' "$header_line" >> "$GITHUB_OUTPUT"
           echo "changed=true" >> "$GITHUB_OUTPUT"
       - name: Open or update catalog refresh PR

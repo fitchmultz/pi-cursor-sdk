@@ -155,9 +155,9 @@ describe("installed SDK background rules/skills lifecycle contract", () => {
 			const rules = requireRecord(
 				Reflect.construct(rawLocalRules, [{}, {}, "/unused", false, () => true, watcher, {}]),
 			);
-			const pendingRules = rules._rules;
+			const pendingRules = rules["_rules"];
 			if (
-				typeof rules.dispose !== "function" ||
+				typeof rules["dispose"] !== "function" ||
 				typeof pendingRules !== "object" ||
 				pendingRules === null ||
 				!("then" in pendingRules) ||
@@ -167,12 +167,12 @@ describe("installed SDK background rules/skills lifecycle contract", () => {
 			}
 			expect(subscribed).toBe(1);
 			releaseTurn();
-			Reflect.apply(rules.dispose, rules, []);
+			Reflect.apply(rules["dispose"], rules, []);
 			expect(unsubscribed).toBe(1);
 			expect(output.stdout).toEqual([]);
 			expect(completed).toEqual([]);
 			resolveLoad([]);
-			await rules._rules; // actual installed callback emits after turn/disposal
+			await rules["_rules"]; // actual installed callback emits after turn/disposal
 			expect(completed).toEqual(["LocalCursorRulesService load completed"]);
 			expect(output.stdout).toEqual([]);
 		} finally {

@@ -38,7 +38,7 @@ function parseCardInventory(raw) {
 await test("rendered xterm cards survive ANSI redraw and reject prompt-only or missing-render evidence", async () => {
 	const root = mkdtempSync(join(tmpdir(), "platform-rendered-cards-"));
 	const scenario = getScenario("cursor-bridge-visual-matrix");
-	const spec = scenario?.visualEvidence?.find((item) => item.id === "bridge-shell-success");
+	const spec = scenario?.visualEvidence?.find((item) => item["id"] === "bridge-shell-success");
 	if (!spec) {
 		throw new Error("Expected bridge-shell-success visual evidence spec");
 	}

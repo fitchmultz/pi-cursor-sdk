@@ -91,13 +91,13 @@ describe("streamCursor incomplete tools", () => {
 					},
 				]),
 			);
-			if (typeof accumulator.apply !== "function") {
+			if (typeof accumulator["apply"] !== "function") {
 				throw new Error("Expected apply method on installed accumulator");
 			}
 			// These are schema-checked test inputs to the real installed producer,
 			// not a service capture or evidence of an alias-changing start/completion.
-			await Promise.resolve(Reflect.apply(accumulator.apply, accumulator, [started]));
-			await Promise.resolve(Reflect.apply(accumulator.apply, accumulator, [completed]));
+			await Promise.resolve(Reflect.apply(accumulator["apply"], accumulator, [started]));
+			await Promise.resolve(Reflect.apply(accumulator["apply"], accumulator, [completed]));
 			return asMockCursorRun({
 				id: "run-shell-contract",
 				agentId: "agent-1",
@@ -234,8 +234,8 @@ describe("streamCursor incomplete tools", () => {
 
 	it("suppresses incomplete missing-file reads with final error text while keeping debug evidence", async () => {
 		const artifactDir = mkdtempSync(join(tmpdir(), "pi-cursor-sdk-provider-missing-read-debug-"));
-		process.env.PI_CURSOR_SDK_EVENT_DEBUG = "1";
-		process.env.PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR = artifactDir;
+		process.env["PI_CURSOR_SDK_EVENT_DEBUG"] = "1";
+		process.env["PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"] = artifactDir;
 		const mockSend = vi
 			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
 			.mockImplementation(async (_msg, opts) => {
@@ -280,8 +280,8 @@ describe("streamCursor incomplete tools", () => {
 			expect(displayDecisions).toContain('"action":"skip-incomplete-fast-local"');
 			expect(displayDecisions).toContain('"toolName":"read"');
 		} finally {
-			delete process.env.PI_CURSOR_SDK_EVENT_DEBUG;
-			delete process.env.PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR;
+			delete process.env["PI_CURSOR_SDK_EVENT_DEBUG"];
+			delete process.env["PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"];
 			rmSync(artifactDir, { recursive: true, force: true });
 		}
 	});

@@ -90,14 +90,14 @@ export interface CursorSdkEventDebugRunMeta {
 
 function eventType(value: unknown): string {
 	const record = asRecord(value);
-	if (typeof record?.type === "string") {
-		return record.type;
+	if (typeof record?.["type"] === "string") {
+		return record["type"];
 	}
-	if (typeof record?.event === "string") {
-		return record.event;
+	if (typeof record?.["event"] === "string") {
+		return record["event"];
 	}
-	if (typeof record?.kind === "string") {
-		return record.kind;
+	if (typeof record?.["kind"] === "string") {
+		return record["kind"];
 	}
 	return "unknown";
 }
@@ -107,7 +107,7 @@ function resolveCursorSdkEventDebugStderrEnabled(env: Record<string, string | un
 }
 
 function isNodeErrorWithCode(error: unknown, code: string): boolean {
-	return asRecord(error)?.code === code;
+	return asRecord(error)?.["code"] === code;
 }
 
 function snapshotCursorSdkEventDebugRecord(record: unknown): unknown {
@@ -389,7 +389,7 @@ export class CursorSdkEventDebugSink {
 
 	recordBridgeDiagnostic(event: CursorPiToolBridgeDiagnosticEvent): void {
 		const serialized = serializeCursorPiToolBridgeDiagnostic(event);
-		this.appendJsonl(ARTIFACTS.bridgeEvents, "event", serialized, this.counts.bridge, String(serialized.event));
+		this.appendJsonl(ARTIFACTS.bridgeEvents, "event", serialized, this.counts.bridge, String(serialized["event"]));
 	}
 
 	recordBridgeRaw(payload: {

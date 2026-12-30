@@ -50,7 +50,7 @@ export function getHarnessRegisteredTool(tools: readonly RegisteredTool[], name:
 
 /** HTTP MCP URL for a bridge run's `pi_tools` server (narrows SDK union config). */
 export function getCursorPiBridgeMcpUrl(run: { mcpServers?: Record<string, unknown> }): string {
-	const piTools = run.mcpServers?.pi_tools;
+	const piTools = run.mcpServers?.["pi_tools"];
 	if (
 		piTools === null ||
 		piTools === undefined ||

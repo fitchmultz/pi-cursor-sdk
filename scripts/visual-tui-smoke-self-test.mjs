@@ -1,3 +1,4 @@
+/** @import { VisualSmokeCommandResult, VisualSmokeLaunchOptions, VisualSmokeLaunchPlan, VisualSmokeMode } from "./lib/cursor-visual-cli.mjs" */
 import {
 	chmodSync,
 	existsSync,
@@ -13,51 +14,8 @@ import { delimiter, dirname, join } from "node:path";
 
 /**
  * @typedef {{
- *   status: number | null;
- *   stdout: Buffer | string | null;
- *   stderr: Buffer | string | null;
- * }} CommandRunResult
- */
-
-/**
- * @typedef {{
- *   ext: string;
- *   cwd: string;
- *   mode: "agent" | "plan";
- *   model: string;
- *   label?: string | undefined;
- *   prompt?: string | undefined;
- *   outDir: string;
- *   safeLabel: string;
- *   sessionDir: string;
- *   sessionId?: string | undefined;
- *   agentDir?: string | undefined;
- *   settingSources: string;
- *   bridge: boolean;
- *   exposeBuiltinTools: boolean;
- *   eventDebug: boolean;
- *   startupMs?: number | undefined;
- *   waitMs?: number | undefined;
- *   width?: number | undefined;
- *   height?: number | undefined;
- *   historyLines?: number | undefined;
- * }} SelfTestRunOptions
- */
-
-/**
- * @typedef {{
- *   command: string;
- *   clearEnvNames: readonly string[];
- *   envAssignments: readonly (readonly [string, string])[];
- *   script: string;
- *   shell: string;
- * }} SelfTestLaunchPlan
- */
-
-/**
- * @typedef {{
  *   ROOT: string;
- *   DEFAULT_MODE: "agent" | "plan";
+ *   DEFAULT_MODE: VisualSmokeMode;
  *   DEFAULT_MODEL: string;
  *   DEFAULT_SETTING_SOURCES: string;
  *   DEBUG_ENV_NAMES: readonly string[];
@@ -70,12 +28,12 @@ import { delimiter, dirname, join } from "node:path";
  *   requireNode: () => string;
  *   requireCommand: (command: string, options?: { envPath?: string; env?: NodeJS.ProcessEnv }) => string;
  *   buildLaunchPlan: (
- *     options: SelfTestRunOptions,
+ *     options: VisualSmokeLaunchOptions,
  *     commands: { pi: string; node: string; sealedPath: string },
  *     shell: string,
- *   ) => SelfTestLaunchPlan;
- *   run: (command: string, args: readonly string[], options?: { env?: NodeJS.ProcessEnv; input?: Buffer }) => CommandRunResult;
- *   runVisualSmoke: (options: SelfTestRunOptions & { prompt: string; startupMs: number; waitMs: number; width: number; height: number; historyLines: number }) => Promise<unknown>;
+ *   ) => VisualSmokeLaunchPlan;
+ *   run: (command: string, args: readonly string[], options?: { env?: NodeJS.ProcessEnv; input?: Buffer }) => VisualSmokeCommandResult;
+ *   runVisualSmoke: (options: VisualSmokeLaunchOptions & { prompt: string; startupMs: number; waitMs: number; width: number; height: number; historyLines: number }) => Promise<unknown>;
  * }} VisualSmokeSelfTestDeps
  */
 
@@ -128,15 +86,15 @@ function parseEnvCapture(path) {
  * @returns {Promise<void>}
  */
 async function withPath(path, fn) {
-	const originalPath = process.env.PATH;
-	process.env.PATH = path;
+	const originalPath = process.env["PATH"];
+	process.env["PATH"] = path;
 	try {
 		await fn();
 	} finally {
 		if (originalPath === undefined) {
-			delete process.env.PATH;
+			delete process.env["PATH"];
 		} else {
-			process.env.PATH = originalPath;
+			process.env["PATH"] = originalPath;
 		}
 	}
 }
@@ -150,7 +108,7 @@ async function withPath(path, fn) {
  *   envCapture: string;
  *   hostilePath: string;
  *   sealedHostilePath: string;
- *   baseOptions: SelfTestRunOptions;
+ *   baseOptions: VisualSmokeLaunchOptions;
  * }} ctx
  * @returns {void}
  */
@@ -267,7 +225,7 @@ function verifyLaunchIsolation(deps, ctx) {
  * @param {string} tempDir
  * @param {string} binDir
  * @param {string} hostilePath
- * @param {SelfTestRunOptions} baseOptions
+ * @param {VisualSmokeLaunchOptions} baseOptions
  * @returns {Promise<void>}
  */
 async function verifyTmuxFailurePaths(deps, tempDir, binDir, hostilePath, baseOptions) {
@@ -348,20 +306,23 @@ esac
 		const manifest = JSON.parse(readFileSync(noJsonlManifest, "utf8"));
 		assertSelfTest(
 			isRecord(manifest) &&
-				isRecord(manifest.failure) &&
-				typeof manifest.failure.message === "string" &&
-				manifest.failure.message.includes("no current-run persisted .jsonl"),
+				isRecord(manifest["failure"]) &&
+				typeof manifest["failure"]["message"] === "string" &&
+				manifest["failure"]["message"].includes("no current-run persisted .jsonl"),
 			"failure manifest should record the missing JSONL reason",
 		);
 		assertSelfTest(
 			isRecord(manifest) &&
-				isRecord(manifest.paths) &&
-				typeof manifest.paths.html === "string" &&
-				manifest.paths.html.endsWith("self-test-jsonl-missing.html"),
+				isRecord(manifest["paths"]) &&
+				typeof manifest["paths"]["html"] === "string" &&
+				manifest["paths"]["html"].endsWith("self-test-jsonl-missing.html"),
 			"failure manifest should point at partial HTML evidence",
 		);
 		assertSelfTest(
-			isRecord(manifest) && isRecord(manifest.pi) && manifest.pi.kind === "running" && manifest.pi.pid === 4242,
+			isRecord(manifest) &&
+				isRecord(manifest["pi"]) &&
+				manifest["pi"]["kind"] === "running" &&
+				manifest["pi"]["pid"] === 4242,
 			"failure manifest should record pi's pane state at capture",
 		);
 	});
@@ -416,11 +377,14 @@ esac
 		/** @type {unknown} */
 		const manifest = JSON.parse(readFileSync(join(tempDir, "self-test-pi-exited.manifest.json"), "utf8"));
 		assertSelfTest(
-			isRecord(manifest) && isRecord(manifest.pi) && manifest.pi.kind === "exited" && manifest.pi.status === 3,
+			isRecord(manifest) &&
+				isRecord(manifest["pi"]) &&
+				manifest["pi"]["kind"] === "exited" &&
+				manifest["pi"]["status"] === 3,
 			"failure manifest should record pi's exit status",
 		);
 		assertSelfTest(
-			isRecord(manifest) && isRecord(manifest.failure) && manifest.failure.message === piExitError,
+			isRecord(manifest) && isRecord(manifest["failure"]) && manifest["failure"]["message"] === piExitError,
 			"failure manifest should carry the pi exit failure",
 		);
 	});
@@ -501,7 +465,7 @@ export async function runVisualSmokeSelfTest(deps) {
 			!sealedNodePath(process.execPath, "").includes(delimiter),
 			"empty inherited PATH must not leave an empty PATH segment",
 		);
-		const hostilePath = `${binDir}${delimiter}${process.env.PATH ?? ""}`;
+		const hostilePath = `${binDir}${delimiter}${process.env["PATH"] ?? ""}`;
 		const sealedHostilePath = sealedNodePath(process.execPath, hostilePath);
 		assertSelfTest(resolveCommand("pi", hostilePath) === fakePi, "direct PATH resolver did not prefer fake PATH head");
 		assertSelfTest(requireNode() === process.execPath, "node resolver must use process.execPath");
@@ -511,7 +475,7 @@ export async function runVisualSmokeSelfTest(deps) {
 		);
 		assertSelfTest(!existsSync(fakeNodeMarker), "pi prereq should not use hostile fake node");
 
-		/** @type {SelfTestRunOptions} */
+		/** @type {VisualSmokeLaunchOptions} */
 		const baseOptions = {
 			ext: ROOT,
 			cwd: ROOT,

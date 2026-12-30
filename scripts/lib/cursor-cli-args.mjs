@@ -264,7 +264,7 @@ export function defaultSettingSourcesFromEnv(env = process.env) {
  * @returns {string | undefined}
  */
 export function defaultApiKeyFromEnv(env = process.env) {
-	const trimmed = env.CURSOR_API_KEY?.trim();
+	const trimmed = env["CURSOR_API_KEY"]?.trim();
 	return trimmed !== undefined && trimmed.length > 0 ? trimmed : undefined;
 }
 

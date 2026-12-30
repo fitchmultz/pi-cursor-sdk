@@ -48,7 +48,7 @@ describe("streamCursor native replay live run: usage accounting", () => {
 		"keeps replay occupancy bounded and charges usage once (late aggregate: %s)",
 		async (lateAggregate) => {
 			const model = { ...makeModel(), cost: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0.5 } };
-			process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+			process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 			const registeredTools: RegisteredTool[] = [];
 			await registerNativeToolDisplayForTest(registeredTools);
 
@@ -122,7 +122,7 @@ describe("streamCursor native replay live run: usage accounting", () => {
 	);
 
 	it("waits for delayed turn-ended usage before emitting a native toolUse turn", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -215,7 +215,7 @@ describe("streamCursor native replay live run: usage accounting", () => {
 	it.each(["step ID", "matched start", "shared object without start"] as const)(
 		"attributes model usage across tool completions using %s",
 		async (identity) => {
-			process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+			process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 			const registeredTools: RegisteredTool[] = [];
 			await registerNativeToolDisplayForTest(registeredTools);
 
@@ -302,7 +302,7 @@ describe("streamCursor native replay live run: usage accounting", () => {
 	it.each([false, true])(
 		"prices each call in a native replay batch at its own tier (aggregate first: %s)",
 		async (aggregateFirst) => {
-			process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+			process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 			await registerNativeToolDisplayForTest([]);
 			const model = {
 				...makeModel(),
@@ -447,7 +447,7 @@ describe("streamCursor native replay live run: usage accounting", () => {
 	it("ignores late oversized SDK usage for replay occupancy but persists it once on the original origin", async () => {
 		const root = mkdtempSync(join(tmpdir(), "cursor-late-usage-"));
 		try {
-			process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+			process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 			const registeredTools: RegisteredTool[] = [];
 			await registerNativeToolDisplayForTest(registeredTools);
 			const manager = SessionManager.create(root, join(root, "sessions"));
@@ -579,7 +579,7 @@ describe("streamCursor native replay live run: usage accounting", () => {
 			expect(view.records.filter((record) => record.kind === "terminal")).toMatchObject([
 				{ turnId: start.turnId, origin: start.origin, status: "success" },
 			]);
-			const evidence = process.env.PI_CURSOR_TEST_EVIDENCE_DIR;
+			const evidence = process.env["PI_CURSOR_TEST_EVIDENCE_DIR"];
 			if (evidence !== undefined && evidence.length > 0) {
 				writeRawTestEvidence(evidence, "late-raw.jsonl", readFileSync(required(reopened.getSessionFile())));
 				writeRawTestEvidence(
@@ -605,7 +605,7 @@ describe("streamCursor native replay live run: usage accounting", () => {
 	});
 
 	it("keeps delayed usage for inactive-only replay and applies it to the emitted final turn", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -668,7 +668,7 @@ describe("streamCursor native replay live run: usage accounting", () => {
 
 	it("preserves trailing model-call cache splits on post-tool stop turns", async () => {
 		const model = { ...makeModel(), cost: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0.5 } };
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -749,7 +749,7 @@ describe("streamCursor native replay live run: usage accounting", () => {
 	});
 
 	it("preserves stop occupancy when both tool and final-answer model calls finish before Pi drains the tool turn", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 

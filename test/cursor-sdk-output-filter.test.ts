@@ -70,11 +70,11 @@ describe("Cursor SDK presentation boundary", () => {
 		mkdirSync(join(root, "outside-é"));
 		symlinkSync(join(root, "outside-é"), join(home, ".cursor/plugins/local/outside"));
 		let restore: (() => void) | undefined;
-		const previousTerm = process.env.TERM;
-		process.env.TERM = "dumb"; // adversarial ambient input must not defeat either selected color mode
+		const previousTerm = process.env["TERM"];
+		process.env["TERM"] = "dumb"; // adversarial ambient input must not defeat either selected color mode
 		try {
 			const sdk = await installedBootstrapEmitters(colors); // bind before interception
-			expect(process.env.TERM).toBe("dumb");
+			expect(process.env["TERM"]).toBe("dumb");
 			await sdk.inventory();
 			expect(Array.from(asIterable(await sdk.plugins(home)))).toEqual([]);
 			expect(sdk.readerCalls()).toBe(0);
@@ -107,7 +107,7 @@ describe("Cursor SDK presentation boundary", () => {
 				}
 				expect(completionBytes.toString()).toContain(sdk.completions[i]);
 			}
-			const proof = process.env.PI_CURSOR_BOOTSTRAP_PROOF_DIR;
+			const proof = process.env["PI_CURSOR_BOOTSTRAP_PROOF_DIR"];
 			if (proof !== undefined && proof.length > 0) {
 				writeRawTestEvidence(
 					proof,
@@ -198,9 +198,9 @@ describe("Cursor SDK presentation boundary", () => {
 			expect(Buffer.concat(output.stdout).toString()).toContain("managed_skills.startup_inventory");
 		} finally {
 			if (previousTerm === undefined) {
-				delete process.env.TERM;
+				delete process.env["TERM"];
 			} else {
-				process.env.TERM = previousTerm;
+				process.env["TERM"] = previousTerm;
 			}
 			restore?.();
 			output.restore();

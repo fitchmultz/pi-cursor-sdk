@@ -47,13 +47,13 @@ function isStringArray(value: unknown): value is string[] {
 
 function isMcpInputSchema(value: unknown): value is CursorPiMcpInputSchema {
 	const record = asRecord(value);
-	if (record?.type !== "object") {
+	if (record?.["type"] !== "object") {
 		return false;
 	}
-	if (record.properties !== undefined && !isMcpSchemaProperties(record.properties)) {
+	if (record["properties"] !== undefined && !isMcpSchemaProperties(record["properties"])) {
 		return false;
 	}
-	if (record.required !== undefined && !isStringArray(record.required)) {
+	if (record["required"] !== undefined && !isStringArray(record["required"])) {
 		return false;
 	}
 	return true;
@@ -132,20 +132,20 @@ export function convertPiContentToMcpContent(content: unknown): CallToolResult["
 	const mcpContent: CallToolResult["content"] = [];
 	for (const block of content) {
 		const record = asRecord(block);
-		if (record?.type === "text" && typeof record.text === "string") {
-			mcpContent.push({ type: "text", text: record.text });
+		if (record?.["type"] === "text" && typeof record["text"] === "string") {
+			mcpContent.push({ type: "text", text: record["text"] });
 			continue;
 		}
-		if (record?.type === "image" && typeof record.data === "string" && typeof record.mimeType === "string") {
-			mcpContent.push({ type: "image", data: record.data, mimeType: record.mimeType });
+		if (record?.["type"] === "image" && typeof record["data"] === "string" && typeof record["mimeType"] === "string") {
+			mcpContent.push({ type: "image", data: record["data"], mimeType: record["mimeType"] });
 			continue;
 		}
-		if (typeof record?.type === "string" && isNonImageMediaType(record.type)) {
+		if (typeof record?.["type"] === "string" && isNonImageMediaType(record["type"])) {
 			const metadata = ["mimeType", "filename", "note"]
 				.map((key) => getString(record, key))
 				.filter(Boolean)
 				.join(", ");
-			mcpContent.push({ type: "text", text: `[${record.type} omitted${metadata !== "" ? `: ${metadata}` : ""}]` });
+			mcpContent.push({ type: "text", text: `[${record["type"]} omitted${metadata !== "" ? `: ${metadata}` : ""}]` });
 			continue;
 		}
 		mcpContent.push({ type: "text", text: stringifyUnknown(block) });

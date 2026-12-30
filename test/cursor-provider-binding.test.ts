@@ -1010,8 +1010,8 @@ describe("provider header receipts and operation membership", () => {
 		it.each(["live", "cache"] as const)(
 			"keeps a published %s catalog when an unstarted provider is refreshed offline without a key",
 			async (source) => {
-				const previousKey = process.env.CURSOR_API_KEY;
-				delete process.env.CURSOR_API_KEY;
+				const previousKey = process.env["CURSOR_API_KEY"];
+				delete process.env["CURSOR_API_KEY"];
 				const { keyFingerprint } = liveCatalog;
 				const discover = vi.fn<typeof Discovery.discoverModels>(async (options = {}) => {
 					await options.publish?.(
@@ -1063,9 +1063,9 @@ describe("provider header receipts and operation membership", () => {
 				} finally {
 					vi.unstubAllEnvs();
 					if (previousKey === undefined) {
-						delete process.env.CURSOR_API_KEY;
+						delete process.env["CURSOR_API_KEY"];
 					} else {
-						process.env.CURSOR_API_KEY = previousKey;
+						process.env["CURSOR_API_KEY"] = previousKey;
 					}
 					vi.doUnmock("../src/model-discovery.js");
 					vi.resetModules();

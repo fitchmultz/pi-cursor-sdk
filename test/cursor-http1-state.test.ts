@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelListItem } from "@cursor/sdk";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import { CURSOR_HTTP1_ENV, getCursorSdkUserConfigPath } from "../src/cursor-config.js";
+import { getCursorSdkUserConfigPath } from "../src/cursor-config-file.js";
+import { CURSOR_HTTP1_ENV } from "../src/cursor-config.js";
 import { CURSOR_HTTP1_ENTRY_TYPE, getStoredCursorHttp1Enabled } from "../src/cursor-http1.js";
 import { __testUtils, registerCursorRuntimeControls } from "../src/cursor-state.js";
 import { __testUtils as modelDiscoveryTestUtils } from "../src/model-discovery.js";
@@ -76,11 +77,11 @@ function createHarness(branch: SessionEntry[] = []) {
 
 describe("Cursor HTTP/1.1 state", () => {
 	let agentDir: string;
-	const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
+	const originalAgentDir = process.env["PI_CODING_AGENT_DIR"];
 
 	beforeEach(() => {
 		agentDir = mkdtempSync(join(tmpdir(), "pi-cursor-http1-state-"));
-		process.env.PI_CODING_AGENT_DIR = agentDir;
+		process.env["PI_CODING_AGENT_DIR"] = agentDir;
 		delete process.env[CURSOR_HTTP1_ENV];
 		__testUtils.resetCursorModeStateForTests();
 		modelDiscoveryTestUtils.registerModelItems([modelItem]);
@@ -88,9 +89,9 @@ describe("Cursor HTTP/1.1 state", () => {
 
 	afterEach(() => {
 		if (originalAgentDir === undefined) {
-			delete process.env.PI_CODING_AGENT_DIR;
+			delete process.env["PI_CODING_AGENT_DIR"];
 		} else {
-			process.env.PI_CODING_AGENT_DIR = originalAgentDir;
+			process.env["PI_CODING_AGENT_DIR"] = originalAgentDir;
 		}
 		delete process.env[CURSOR_HTTP1_ENV];
 		rmSync(agentDir, { recursive: true, force: true });
@@ -162,7 +163,7 @@ describe("Cursor HTTP/1.1 state", () => {
 	it("keeps the session preference when cursor-sdk.json cannot be saved", async () => {
 		const blockedAgentDir = join(agentDir, "not-a-directory");
 		writeFileSync(blockedAgentDir, "x");
-		process.env.PI_CODING_AGENT_DIR = blockedAgentDir;
+		process.env["PI_CODING_AGENT_DIR"] = blockedAgentDir;
 		const { pi, ctx, commandCtx, commands } = createHarness([
 			customEntry("http-on", CURSOR_HTTP1_ENTRY_TYPE, { enabled: true }),
 		]);

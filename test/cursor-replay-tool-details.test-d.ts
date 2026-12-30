@@ -1,3 +1,4 @@
+import { expectTypeOf } from "vitest";
 import {
 	assembleCursorReplayActivityDetails,
 	assembleCursorReplayGenerateImageDetails,
@@ -9,20 +10,15 @@ import {
 	type CursorReplayNativeWriteDetails,
 } from "../src/cursor-replay-tool-details.js";
 
-type Expect<T extends true> = T;
-// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- QX-001: Conditional type equality check requires separate generic callbacks.
-type Equal<X, Y> = (<T>() => T extends X ? 1 : 2) extends <T>() => T extends Y ? 1 : 2 ? true : false;
-type NotExtends<A, B> = A extends B ? false : true;
-
-export type _variantNativeEdit = Expect<Equal<CursorReplayNativeEditDetails["variant"], "nativeEdit">>;
-export type _variantNativeWrite = Expect<Equal<CursorReplayNativeWriteDetails["variant"], "nativeWrite">>;
-export type _variantGenerateImage = Expect<Equal<CursorReplayGenerateImageDetails["variant"], "generateImage">>;
-export type _variantActivity = Expect<Equal<CursorReplayActivityDetails["variant"], "activity">>;
-export type _variantGenericFallback = Expect<Equal<CursorReplayGenericFallbackDetails["variant"], "genericFallback">>;
-export type _generateImageNotActivity = Expect<NotExtends<"generateImage", CursorReplayActivitySourceToolName>>;
-export type _mcpIsActivity = Expect<Equal<"mcp" extends CursorReplayActivitySourceToolName ? true : false, true>>;
-export type _editIsActivity = Expect<Equal<"edit" extends CursorReplayActivitySourceToolName ? true : false, true>>;
-export type _writeIsActivity = Expect<Equal<"write" extends CursorReplayActivitySourceToolName ? true : false, true>>;
+expectTypeOf<CursorReplayNativeEditDetails["variant"]>().toEqualTypeOf<"nativeEdit">();
+expectTypeOf<CursorReplayNativeWriteDetails["variant"]>().toEqualTypeOf<"nativeWrite">();
+expectTypeOf<CursorReplayGenerateImageDetails["variant"]>().toEqualTypeOf<"generateImage">();
+expectTypeOf<CursorReplayActivityDetails["variant"]>().toEqualTypeOf<"activity">();
+expectTypeOf<CursorReplayGenericFallbackDetails["variant"]>().toEqualTypeOf<"genericFallback">();
+expectTypeOf<"generateImage">().not.toExtend<CursorReplayActivitySourceToolName>();
+expectTypeOf<"mcp">().toExtend<CursorReplayActivitySourceToolName>();
+expectTypeOf<"edit">().toExtend<CursorReplayActivitySourceToolName>();
+expectTypeOf<"write">().toExtend<CursorReplayActivitySourceToolName>();
 
 // Compile-time regression: generateImage must use the dedicated generateImage variant.
 const _rejectGenerateImageOnActivity: CursorReplayActivityDetails = {

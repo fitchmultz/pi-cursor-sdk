@@ -17,7 +17,7 @@ export function resolveCursorApiKey(apiKey?: string): string | undefined {
 	return (
 		normalizeCursorApiKey(apiKey) ??
 		(apiKey !== undefined && CURSOR_API_KEY_PLACEHOLDERS.has(apiKey.trim())
-			? normalizeCursorApiKey(process.env.CURSOR_API_KEY)
+			? normalizeCursorApiKey(process.env["CURSOR_API_KEY"])
 			: undefined)
 	);
 }
@@ -36,7 +36,7 @@ export async function resolveCursorCredentialApiKey(
 ): Promise<string | undefined> {
 	return (
 		normalizeCursorApiKey(credential?.key) ??
-		normalizeCursorApiKey(credential?.env?.CURSOR_API_KEY) ??
+		normalizeCursorApiKey(credential?.env?.["CURSOR_API_KEY"]) ??
 		normalizeCursorApiKey(await environment())
 	);
 }
@@ -63,7 +63,7 @@ export function cursorApiKeyAuth(): ApiKeyAuth {
 					source: credential ? "stored credential" : CURSOR_API_KEY_ENV_VAR,
 				};
 			}
-			if (!parseEnvBoolean(process.env.PI_CURSOR_HIDE_MODELS_WHEN_LOGGED_OUT, false)) {
+			if (!parseEnvBoolean(process.env["PI_CURSOR_HIDE_MODELS_WHEN_LOGGED_OUT"], false)) {
 				return { auth: { apiKey: CURSOR_API_KEY_CONFIG_VALUE }, source: "fallback" };
 			}
 			return;

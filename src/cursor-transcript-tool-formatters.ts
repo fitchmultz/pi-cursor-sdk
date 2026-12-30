@@ -51,7 +51,7 @@ export function formatRead(
 	options: TranscriptOptions,
 	localPreview: string | undefined,
 ): string {
-	const rawPath = typeof args.path === "string" ? args.path : undefined;
+	const rawPath = typeof args["path"] === "string" ? args["path"] : undefined;
 	const path = rawPath !== undefined && rawPath.length > 0 ? formatDisplayPath(rawPath, options.cwd) : "unknown";
 	if (result.status === "error") {
 		return joinSections(`read ${path}`, formatError(result.error));
@@ -77,7 +77,7 @@ export function buildReadDisplayArgs(
 }
 
 function buildPathDisplayArgs(args: Record<string, unknown>, options: TranscriptOptions): Record<string, unknown> {
-	const rawPath = typeof args.path === "string" ? args.path : undefined;
+	const rawPath = typeof args["path"] === "string" ? args["path"] : undefined;
 	return rawPath !== undefined && rawPath.length > 0
 		? { ...args, path: formatDisplayPath(rawPath, options.cwd) }
 		: args;
@@ -246,11 +246,11 @@ export function getShellOutput(
 }
 
 export function buildShellDisplayArgs(args: Record<string, unknown>): Record<string, unknown> {
-	const command = typeof args.command === "string" ? args.command : undefined;
+	const command = typeof args["command"] === "string" ? args["command"] : undefined;
 	const timeoutMs = getNumber(args, "timeout");
 	const displayArgs: Record<string, unknown> = command !== undefined && command.length > 0 ? { command } : { ...args };
 	if (timeoutMs !== undefined) {
-		displayArgs.timeout = timeoutMs / 1000;
+		displayArgs["timeout"] = timeoutMs / 1000;
 	}
 	return displayArgs;
 }
@@ -260,7 +260,7 @@ export function formatShell(
 	result: NormalizedResult,
 	options: TranscriptOptions,
 ): string {
-	const command = typeof args.command === "string" ? args.command : stringifyUnknown(args).trim();
+	const command = typeof args["command"] === "string" ? args["command"] : stringifyUnknown(args).trim();
 	const label = command.length > 0 ? command : "shell";
 	if (result.status === "error") {
 		return joinSections(`$ ${label}`, formatError(result.error));
@@ -294,7 +294,7 @@ function renderTreeNode(node: unknown, depth = 0, lines: string[] = []): string[
 
 export function getLsBody(result: NormalizedResult, options: TranscriptOptions): string {
 	const value = asRecord(result.value);
-	const root = value?.directoryTreeRoot ?? result.value;
+	const root = value?.["directoryTreeRoot"] ?? result.value;
 	const treeLines = renderTreeNode(root);
 	const body = treeLines.length > 0 ? treeLines.join("\n") : stringifyUnknown(result.value);
 	return limitText(body, options);
@@ -383,11 +383,11 @@ function appendSearchOutputLines(outputValue: unknown, lines: string[]): boolean
 function collectSearchResults(value: unknown): string[] {
 	const record = asRecord(value);
 	const outputs: unknown[] = [];
-	const activeEditorResult = record?.activeEditorResult;
+	const activeEditorResult = record?.["activeEditorResult"];
 	if (activeEditorResult !== undefined && activeEditorResult !== null) {
 		outputs.push(activeEditorResult);
 	}
-	const workspaceResults = asRecord(record?.workspaceResults);
+	const workspaceResults = asRecord(record?.["workspaceResults"]);
 	if (workspaceResults) {
 		outputs.push(...Object.values(workspaceResults));
 	}
@@ -414,9 +414,9 @@ function collectSearchResults(value: unknown): string[] {
 }
 
 function synthesizeGrepBashCommand(args: Record<string, unknown>, options: TranscriptOptions): string {
-	const pattern = typeof args.pattern === "string" ? args.pattern : "";
-	const path = typeof args.path === "string" ? formatDisplayPath(args.path, options.cwd) : undefined;
-	const glob = typeof args.glob === "string" ? args.glob : undefined;
+	const pattern = typeof args["pattern"] === "string" ? args["pattern"] : "";
+	const path = typeof args["path"] === "string" ? formatDisplayPath(args["path"], options.cwd) : undefined;
+	const glob = typeof args["glob"] === "string" ? args["glob"] : undefined;
 	return ["grep", pattern.length > 0 ? JSON.stringify(pattern) : "", path ?? glob].filter(Boolean).join(" ");
 }
 
@@ -425,46 +425,46 @@ export function buildGrepDisplayArgs(
 	options: TranscriptOptions,
 ): Record<string, unknown> {
 	const displayArgs: Record<string, unknown> = {};
-	const pattern = typeof args.pattern === "string" ? args.pattern : undefined;
-	const path = typeof args.path === "string" ? formatDisplayPath(args.path, options.cwd) : undefined;
-	const glob = typeof args.glob === "string" ? args.glob : undefined;
+	const pattern = typeof args["pattern"] === "string" ? args["pattern"] : undefined;
+	const path = typeof args["path"] === "string" ? formatDisplayPath(args["path"], options.cwd) : undefined;
+	const glob = typeof args["glob"] === "string" ? args["glob"] : undefined;
 	const ignoreCase = getBoolean(args, "caseInsensitive");
 	const context = getNumber(args, "context") ?? getNumber(args, "contextBefore") ?? getNumber(args, "contextAfter");
 	const limit = getNumber(args, "headLimit");
 	if (pattern !== undefined) {
-		displayArgs.pattern = pattern;
+		displayArgs["pattern"] = pattern;
 	}
 	if (path !== undefined) {
-		displayArgs.path = path;
+		displayArgs["path"] = path;
 	}
 	if (glob !== undefined) {
-		displayArgs.glob = glob;
+		displayArgs["glob"] = glob;
 	}
 	if (ignoreCase !== undefined) {
-		displayArgs.ignoreCase = ignoreCase;
+		displayArgs["ignoreCase"] = ignoreCase;
 	}
 	if (context !== undefined) {
-		displayArgs.context = context;
+		displayArgs["context"] = context;
 	}
 	if (limit !== undefined) {
-		displayArgs.limit = limit;
+		displayArgs["limit"] = limit;
 	}
 	return Object.keys(displayArgs).length > 0 ? displayArgs : args;
 }
 
 function getGlobPattern(args: Record<string, unknown>): string {
-	if (typeof args.globPattern === "string") {
-		return args.globPattern;
+	if (typeof args["globPattern"] === "string") {
+		return args["globPattern"];
 	}
-	return typeof args.pattern === "string" ? args.pattern : "*";
+	return typeof args["pattern"] === "string" ? args["pattern"] : "*";
 }
 
 function getGlobTargetDirectory(args: Record<string, unknown>, options: TranscriptOptions): string | undefined {
 	let rawPath: string | undefined;
-	if (typeof args.targetDirectory === "string") {
-		rawPath = args.targetDirectory;
-	} else if (typeof args.path === "string") {
-		rawPath = args.path;
+	if (typeof args["targetDirectory"] === "string") {
+		rawPath = args["targetDirectory"];
+	} else if (typeof args["path"] === "string") {
+		rawPath = args["path"];
 	}
 	return rawPath !== undefined && rawPath.length > 0 ? formatDisplayPath(rawPath, options.cwd) : undefined;
 }
@@ -485,10 +485,10 @@ export function buildFindDisplayArgs(
 	const targetDirectory = getGlobTargetDirectory(args, options);
 	const limit = getNumber(args, "limit") ?? getNumber(args, "headLimit");
 	if (targetDirectory !== undefined) {
-		displayArgs.path = targetDirectory;
+		displayArgs["path"] = targetDirectory;
 	}
 	if (limit !== undefined) {
-		displayArgs.limit = limit;
+		displayArgs["limit"] = limit;
 	}
 	return displayArgs;
 }
@@ -704,7 +704,7 @@ export function formatGenerateImage(
 	}
 	const value = asRecord(result.value);
 	const displayPath = getGenerateImageDisplayPath(args, result, options);
-	const hasImageData = typeof value?.imageData === "string" && value.imageData.length > 0;
+	const hasImageData = typeof value?.["imageData"] === "string" && value["imageData"].length > 0;
 	const lines = [
 		displayPath !== undefined && displayPath.length > 0 ? `Saved image: ${displayPath}` : undefined,
 		hasImageData ? "Image data returned by Cursor SDK." : undefined,
@@ -839,7 +839,7 @@ export function formatWebFetch(
 }
 
 export function formatMcp(args: Record<string, unknown>, result: NormalizedResult, options: TranscriptOptions): string {
-	const toolName = typeof args.toolName === "string" ? args.toolName : "mcp";
+	const toolName = typeof args["toolName"] === "string" ? args["toolName"] : "mcp";
 	if (result.status === "error") {
 		return joinSections(toolName, formatError(result.error));
 	}

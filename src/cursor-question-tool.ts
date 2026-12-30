@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
-import { Type } from "typebox";
+import { Type, type Static } from "typebox";
 import { arePiToolsDisabled } from "./cursor-active-tools.js";
 import { parseEnvBoolean } from "./cursor-env-boolean.js";
 import { isCursorModel } from "./cursor-model.js";
@@ -62,19 +62,6 @@ interface CursorQuestionToolExtensionApi
 		Pick<ExtensionAPI, "getActiveTools" | "registerTool" | "setActiveTools" | "events">,
 		CursorModelLifecycleExtensionApi {}
 
-type RawQuestionOption = string | { label?: string; value?: string; description?: string };
-
-type RawQuestion = {
-	id?: string;
-	question?: string;
-	options?: RawQuestionOption[];
-	allowCustom?: boolean;
-};
-
-type CursorAskQuestionParams = RawQuestion & {
-	questions?: RawQuestion[];
-};
-
 const QuestionOptionSchema = Type.Union([
 	Type.String(),
 	Type.Object(
@@ -110,6 +97,11 @@ const CursorAskQuestionParamsSchema = Type.Object(
 	},
 	{ additionalProperties: false },
 );
+
+// The call renderer can see incomplete streaming arguments.
+type RawQuestionOption = Partial<Static<typeof QuestionOptionSchema>>;
+type RawQuestion = Static<typeof QuestionSchema>;
+type CursorAskQuestionParams = Static<typeof CursorAskQuestionParamsSchema>;
 
 function normalizeOption(option: RawQuestionOption, index: number): CursorQuestionOption | undefined {
 	if (typeof option === "string") {
@@ -284,7 +276,7 @@ export function registerCursorQuestionTool(pi: CursorQuestionToolExtensionApi): 
 		return;
 	}
 
-	pi.registerTool({
+	pi.registerTool<typeof CursorAskQuestionParamsSchema, CursorQuestionDetails>({
 		name: CURSOR_ASK_QUESTION_TOOL_NAME,
 		label: "Cursor question",
 		description:
@@ -297,7 +289,7 @@ export function registerCursorQuestionTool(pi: CursorQuestionToolExtensionApi): 
 			"If this tool is available, prefer a reasonable default and state the assumption instead of blocking on a questionnaire.",
 		],
 		async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-			const questions = normalizeQuestions(params as CursorAskQuestionParams);
+			const questions = normalizeQuestions(params);
 			if (questions.length === 0) {
 				throw new Error("No valid question was provided.");
 			}
@@ -329,7 +321,7 @@ export function registerCursorQuestionTool(pi: CursorQuestionToolExtensionApi): 
 			}
 		},
 		renderCall(args, theme) {
-			const questions = normalizeQuestions(args as CursorAskQuestionParams);
+			const questions = normalizeQuestions(args);
 			const label = questions[0]?.question ?? "Ask the user";
 			return new Text(theme.fg("toolTitle", theme.bold("cursor question ")) + theme.fg("muted", label), 0, 0);
 		},

@@ -53,49 +53,51 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isObservedUiRequest(value: Record<string, unknown>): value is ObservedUiRequest {
-	if (typeof value.id !== "string" || typeof value.method !== "string") {
+	if (typeof value["id"] !== "string" || typeof value["method"] !== "string") {
 		return false;
 	}
-	if (value.method === "select") {
+	if (value["method"] === "select") {
 		return (
-			typeof value.title === "string" &&
-			Array.isArray(value.options) &&
-			value.options.every((option) => typeof option === "string")
+			typeof value["title"] === "string" &&
+			Array.isArray(value["options"]) &&
+			value["options"].every((option) => typeof option === "string")
 		);
 	}
-	if (value.method === "input") {
+	if (value["method"] === "input") {
 		return (
-			typeof value.title === "string" && (value.placeholder === undefined || typeof value.placeholder === "string")
+			typeof value["title"] === "string" &&
+			(value["placeholder"] === undefined || typeof value["placeholder"] === "string")
 		);
 	}
-	if (value.method === "setStatus") {
+	if (value["method"] === "setStatus") {
 		return (
-			typeof value.statusKey === "string" && (value.statusText === undefined || typeof value.statusText === "string")
+			typeof value["statusKey"] === "string" &&
+			(value["statusText"] === undefined || typeof value["statusText"] === "string")
 		);
 	}
 	return false;
 }
 
 function isRpcOutput(value: unknown): value is RpcOutput {
-	if (!isRecord(value) || typeof value.type !== "string") {
+	if (!isRecord(value) || typeof value["type"] !== "string") {
 		return false;
 	}
-	if (value.type === "response") {
+	if (value["type"] === "response") {
 		return (
-			typeof value.command === "string" &&
-			typeof value.success === "boolean" &&
-			(value.id === undefined || typeof value.id === "string") &&
-			(value.error === undefined || typeof value.error === "string")
+			typeof value["command"] === "string" &&
+			typeof value["success"] === "boolean" &&
+			(value["id"] === undefined || typeof value["id"] === "string") &&
+			(value["error"] === undefined || typeof value["error"] === "string")
 		);
 	}
-	if (value.type === "extension_ui_request") {
+	if (value["type"] === "extension_ui_request") {
 		return isObservedUiRequest(value);
 	}
-	if (value.type === "tool_execution_end") {
+	if (value["type"] === "tool_execution_end") {
 		return (
-			typeof value.toolCallId === "string" &&
-			typeof value.toolName === "string" &&
-			typeof value.isError === "boolean" &&
+			typeof value["toolCallId"] === "string" &&
+			typeof value["toolName"] === "string" &&
+			typeof value["isError"] === "boolean" &&
 			"result" in value
 		);
 	}

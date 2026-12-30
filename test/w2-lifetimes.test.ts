@@ -66,7 +66,7 @@ function environment(dir: string) {
 	return {
 		HOME: dir,
 		TMPDIR: dir,
-		PATH: `${dir}:${process.env.PATH ?? ""}`,
+		PATH: `${dir}:${process.env["PATH"] ?? ""}`,
 		USER: "test",
 		PLATFORM_SMOKE_CRABBOX: join(dir, "crabbox"),
 		SKIP_UNIT: "1",
@@ -306,27 +306,33 @@ describe.skipIf(process.platform === "win32")("owned command lifetimes", () => {
 		readonly fault: string;
 		readonly label: string;
 		readonly extraFlags: readonly string[];
+		readonly status: number;
 	}[] = [
-		{ fault: "truncate", label: "native", extraFlags: [] },
-		{ fault: "swap", label: "native", extraFlags: [] },
-		{ fault: "truncate", label: "fallback", extraFlags: ["-DCOMPAT_C23_FORCE_FALLBACK"] },
+		{ fault: "truncate", label: "native", extraFlags: [], status: 3 },
+		{ fault: "swap", label: "native", extraFlags: [], status: 4 },
+		{ fault: "truncate", label: "fallback", extraFlags: ["-DCOMPAT_C23_FORCE_FALLBACK"], status: 3 },
+		{ fault: "close", label: "native", extraFlags: [], status: 5 },
 	];
 
 	it.each(nativeFaultCases)(
 		"rejects a native $fault during extraction under sanitizers ($label)",
-		({ fault, extraFlags }) => {
+		({ fault, extraFlags, status }) => {
 			const dir = workspace();
 			const binary = join(dir, "extract");
-			const sanitizerArgs = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"];
+			const sanitizerArgs = [
+				"-fsanitize=address,undefined,vptr,float-divide-by-zero",
+				"-fno-sanitize-recover=all",
+				"-fno-omit-frame-pointer",
+			];
 			const selected = selectArtifactCompiler();
 			if (!selected) {
 				throw new Error("Artifact extraction requires an ISO C23 compiler on PATH");
 			}
-			if (selected.isClang) {
+			if (selected.supportsFunctionSanitizer) {
 				sanitizerArgs.push("-fsanitize=function");
 			}
 			const built = compileArtifactExtractor(
-				[...sanitizerArgs, ...extraFlags, "test/fixtures/artifact-verification.c", "-o", binary],
+				["-O2", "-DNDEBUG", ...sanitizerArgs, ...extraFlags, "test/fixtures/artifact-verification.c", "-o", binary],
 				selected,
 			);
 			expect(built?.status, built?.stderr).toBe(0);
@@ -341,9 +347,12 @@ describe.skipIf(process.platform === "win32")("owned command lifetimes", () => {
 				encoding: "utf8",
 				input: Buffer.concat([header, path, Buffer.from("x")]),
 			});
-			expect(result.status, result.stderr).toBe(fault === "swap" ? 4 : 3);
+			expect(result.status, result.stderr).toBe(status);
 			expect(result.stdout).toBe(fault === "swap" ? "swapped\n" : "wrote\n");
-			expect(existsSync(join(dir, "parent/file"))).toBe(false);
+			expect(result.stderr).toMatch(fault === "close" ? /^close rollback parent descriptor:/u : /^$/u);
+			const output = join(dir, "parent/file");
+			const content = existsSync(output) ? readFileSync(output, "utf8") : undefined;
+			expect(content).toBe(fault === "close" ? "x" : undefined);
 		},
 		20_000,
 	);

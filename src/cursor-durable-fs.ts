@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { isErrnoException } from "./cursor-record-utils.js";
 import {
 	closeSync,
@@ -6,9 +7,12 @@ import {
 	fstatSync,
 	fsyncSync,
 	lstatSync,
+	mkdirSync,
 	openSync,
 	readSync,
+	renameSync,
 	type BigIntStats,
+	unlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { dirname } from "node:path";
@@ -279,6 +283,34 @@ export function fsyncDirectoryIfSupported(path: string): void {
 	} finally {
 		closeSync(fd);
 	}
+}
+
+/** Replaces a file only after its new content and permissions are durable. */
+export function replaceDurableFile(path: string, content: string, mode?: number): void {
+	const parent = dirname(path);
+	mkdirSync(parent, { recursive: true });
+	const tempPath = `${path}.${process.pid}.${randomUUID()}.tmp`;
+	const fd = openSync(tempPath, "wx", mode);
+	try {
+		try {
+			writeFileSync(fd, content);
+			if (mode !== undefined) {
+				fchmodSync(fd, mode);
+			}
+			fsyncSync(fd);
+		} finally {
+			closeSync(fd);
+		}
+		renameSync(tempPath, path);
+	} catch (error) {
+		try {
+			unlinkSync(tempPath);
+		} catch {
+			// Preserve the replacement error.
+		}
+		throw error;
+	}
+	fsyncDirectoryIfSupported(parent);
 }
 
 interface FrameWrite {

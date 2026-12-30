@@ -56,8 +56,8 @@ describe("cursor-sdk-agent-lineage SessionManager persistence contract", () => {
 	});
 
 	it("persists failed-send lineage to JSONL under PI_CURSOR_LOCAL_RESUME=0 and survives SessionManager reopen", async () => {
-		const previousResume = process.env.PI_CURSOR_LOCAL_RESUME;
-		process.env.PI_CURSOR_LOCAL_RESUME = "0";
+		const previousResume = process.env["PI_CURSOR_LOCAL_RESUME"];
+		process.env["PI_CURSOR_LOCAL_RESUME"] = "0";
 		try {
 			const sessionId = "lineage-persist-contract";
 			const manager = SessionManager.create(tempDir, tempDir, { id: sessionId });
@@ -127,12 +127,12 @@ describe("cursor-sdk-agent-lineage SessionManager persistence contract", () => {
 				sessionId,
 				runtime: "local",
 			});
-			expect(process.env.PI_CURSOR_LOCAL_RESUME).toBe("0");
+			expect(process.env["PI_CURSOR_LOCAL_RESUME"]).toBe("0");
 		} finally {
 			if (previousResume === undefined) {
-				delete process.env.PI_CURSOR_LOCAL_RESUME;
+				delete process.env["PI_CURSOR_LOCAL_RESUME"];
 			} else {
-				process.env.PI_CURSOR_LOCAL_RESUME = previousResume;
+				process.env["PI_CURSOR_LOCAL_RESUME"] = previousResume;
 			}
 		}
 	});

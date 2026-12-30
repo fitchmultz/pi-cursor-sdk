@@ -1,8 +1,8 @@
 import { closeSync, constants, fsyncSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { fuzzyFilter, type AutocompleteItem } from "@earendil-works/pi-tui";
-import { createRegularFileExclusive } from "./cursor-durable-fs.js";
+import { createRegularFileExclusive, fsyncDirectoryIfSupported } from "./cursor-durable-fs.js";
 import { fetchCursorSdkAgentUsage } from "./cursor-sdk-billed-usage.js";
 import { resolveCursorApiKey } from "./cursor-api-key.js";
 import { cursorTeamOptions } from "./cursor-config.js";
@@ -113,6 +113,13 @@ export function registerCursorUsageCommand(pi: Pick<ExtensionAPI, "appendEntry" 
 						fsyncSync(fd);
 					} finally {
 						closeSync(fd);
+					}
+					try {
+						fsyncDirectoryIfSupported(dirname(path));
+					} catch (error) {
+						if (!(error instanceof Error) || !("code" in error) || error.code !== "EACCES") {
+							throw error;
+						}
 					}
 					show(`Cursor usage exported to ${path}.`);
 					return;

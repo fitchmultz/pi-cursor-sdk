@@ -389,7 +389,13 @@ while (true) {
 		mkdirSync(parent);
 		const parentIdentity = lstatSync(parent);
 		const executable = join(tempDir("platform-moved-parent-helper-"), "extract");
-		const compiled = compileArtifactExtractor(["-O2", "-o", executable, "test/fixtures/artifact-moved-parent.c"]);
+		const compiled = compileArtifactExtractor([
+			"-O2",
+			"-DNDEBUG",
+			"-o",
+			executable,
+			"test/fixtures/artifact-moved-parent.c",
+		]);
 		expect(compiled?.status, compiled?.stderr).toBe(0);
 
 		const path = Buffer.from("parent/payload.txt");

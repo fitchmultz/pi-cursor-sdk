@@ -337,16 +337,20 @@ function packExtension(logDir, artifactDir, packDir) {
 function prepareSharedPackedInstall(prepDir, logDir, artifactDir, packageName) {
 	const readyPath = join(prepDir, "ready.json");
 	const ready = loadJsonRecord(readyPath);
-	if (ready?.packageName === packageName && typeof ready.packagePath === "string" && existsSync(ready.packagePath)) {
+	if (
+		ready?.["packageName"] === packageName &&
+		typeof ready["packagePath"] === "string" &&
+		existsSync(ready["packagePath"])
+	) {
 		writeSkippedLog(logDir, "shared-prep", "reusing target shared packed install", {
 			prepDir,
-			packagePath: ready.packagePath,
+			packagePath: ready["packagePath"],
 		});
 		writeFileSync(
 			join(artifactDir, "packed-tarball.txt"),
-			`${typeof ready.tarball === "string" ? ready.tarball : ""}\n`,
+			`${typeof ready["tarball"] === "string" ? ready["tarball"] : ""}\n`,
 		);
-		return { ...ready, packagePath: ready.packagePath };
+		return { ...ready, packagePath: ready["packagePath"] };
 	}
 
 	rmSync(prepDir, { recursive: true, force: true });

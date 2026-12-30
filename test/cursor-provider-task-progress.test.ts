@@ -27,7 +27,7 @@ describe("streamCursor Cursor task progress", () => {
 	installCursorProviderVirtualTime();
 
 	it("surfaces SDK task descriptions as thinking progress before completion in native replay", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -109,8 +109,8 @@ describe("streamCursor Cursor task progress", () => {
 	});
 
 	it("can preserve SDK task wording through the experiment opt-out", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "0";
-		process.env.PI_CURSOR_TASK_PRESENTATION = "task";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "0";
+		process.env["PI_CURSOR_TASK_PRESENTATION"] = "task";
 		const mockSend = vi
 			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
 			.mockImplementation(async (_msg, opts) => {
@@ -154,7 +154,7 @@ describe("streamCursor Cursor task progress", () => {
 	});
 
 	it("does not emit task progress for normal read or bash starts", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "0";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "0";
 		const mockSend = vi
 			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
 			.mockImplementation(async (_msg, opts) => {
@@ -216,7 +216,7 @@ describe("streamCursor Cursor task progress", () => {
 	});
 
 	it("deduplicates repeated partial and started updates for the same task call ID", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "0";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "0";
 		const mockSend = vi
 			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
 			.mockImplementation(async (_msg, opts) => {
@@ -276,7 +276,7 @@ describe("streamCursor Cursor task progress", () => {
 	});
 
 	it("scrubs and bounds task progress labels", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "0";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "0";
 		const secretKey = "cursor-task-secret-key-123";
 		const longDescription = `Bearer ${secretKey} ${"x".repeat(300)}`;
 		const mockSend = vi
@@ -326,7 +326,7 @@ describe("streamCursor Cursor task progress", () => {
 	});
 
 	it("does not emit Cursor subagent progress for MCP envelope starts", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "0";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "0";
 		const mockSend = vi
 			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
 			.mockImplementation(async (_msg, opts) => {

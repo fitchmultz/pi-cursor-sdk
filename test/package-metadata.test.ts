@@ -81,40 +81,40 @@ function readJsonRecord(filePath: string): Record<string, unknown> {
 
 function readPackageJson(): PackageJsonShape {
 	const raw = readJsonRecord(join(process.cwd(), "package.json"));
-	if (typeof raw.version !== "string") {
+	if (typeof raw["version"] !== "string") {
 		throw new Error("Expected package.json version string");
 	}
 	return {
-		version: raw.version,
-		files: asStringArray(raw.files, "package.json files"),
-		dependencies: asStringRecord(raw.dependencies, "package.json dependencies"),
-		devDependencies: asStringRecord(raw.devDependencies, "package.json devDependencies"),
-		peerDependencies: asStringRecord(raw.peerDependencies, "package.json peerDependencies"),
-		...(raw.bundledDependencies !== undefined
-			? { bundledDependencies: asStringArray(raw.bundledDependencies, "package.json bundledDependencies") }
+		version: raw["version"],
+		files: asStringArray(raw["files"], "package.json files"),
+		dependencies: asStringRecord(raw["dependencies"], "package.json dependencies"),
+		devDependencies: asStringRecord(raw["devDependencies"], "package.json devDependencies"),
+		peerDependencies: asStringRecord(raw["peerDependencies"], "package.json peerDependencies"),
+		...(raw["bundledDependencies"] !== undefined
+			? { bundledDependencies: asStringArray(raw["bundledDependencies"], "package.json bundledDependencies") }
 			: {}),
 	};
 }
 
 function readPackageLock(): PackageLockShape {
 	const raw = readJsonRecord(join(process.cwd(), "package-lock.json"));
-	if (typeof raw.version !== "string" || !isRecord(raw.packages)) {
+	if (typeof raw["version"] !== "string" || !isRecord(raw["packages"])) {
 		throw new Error("Expected package-lock.json version and packages");
 	}
 	const packages: Record<string, PackageLockEntry> = {};
-	for (const [key, entry] of Object.entries(raw.packages)) {
+	for (const [key, entry] of Object.entries(raw["packages"])) {
 		if (!isRecord(entry)) {
 			continue;
 		}
-		const dependencies = asOptionalStringRecord(entry.dependencies, `package-lock ${key}.dependencies`);
+		const dependencies = asOptionalStringRecord(entry["dependencies"], `package-lock ${key}.dependencies`);
 		packages[key] = {
-			...(typeof entry.version === "string" ? { version: entry.version } : {}),
-			resolved: entry.resolved,
-			...(typeof entry.dev === "boolean" ? { dev: entry.dev } : {}),
+			...(typeof entry["version"] === "string" ? { version: entry["version"] } : {}),
+			resolved: entry["resolved"],
+			...(typeof entry["dev"] === "boolean" ? { dev: entry["dev"] } : {}),
 			...(dependencies !== undefined ? { dependencies } : {}),
 		};
 	}
-	return { version: raw.version, packages };
+	return { version: raw["version"], packages };
 }
 
 const require = createRequire(import.meta.url);
@@ -154,7 +154,7 @@ function packageIdentitiesFromTarListing(listing: string): Set<string> {
 }
 
 function npmPack(args: string[], cwd: string): string {
-	const npmCli = process.env.npm_execpath;
+	const npmCli = process.env["npm_execpath"];
 	return npmCli !== undefined && npmCli.length > 0
 		? execFileSync(process.execPath, [npmCli, ...args], {
 				cwd,
@@ -177,8 +177,8 @@ function auditWorkflowInvocation(
 	if (!isRecord(invocation)) {
 		return;
 	}
-	const uses = typeof invocation.uses === "string" ? invocation.uses : undefined;
-	const withBlock = isRecord(invocation.with) ? invocation.with : undefined;
+	const uses = typeof invocation["uses"] === "string" ? invocation["uses"] : undefined;
+	const withBlock = isRecord(invocation["with"]) ? invocation["with"] : undefined;
 	if (uses !== undefined && uses.startsWith("fitchmultz/.github/")) {
 		counts.sharedCalls += 1;
 		if (uses.split("@")[1] !== "main") {
@@ -193,9 +193,9 @@ function auditWorkflowInvocation(
 			violations.push(`${file}: invalid automation-ref ${JSON.stringify(automationRef)}`);
 		}
 	}
-	if (withBlock?.repository === "fitchmultz/.github") {
+	if (withBlock?.["repository"] === "fitchmultz/.github") {
 		counts.automationCheckouts += 1;
-		const ref = withBlock.ref;
+		const ref = withBlock["ref"];
 		if (
 			typeof ref !== "string" ||
 			!/^\$\{\{\s*(needs\.(resolve|plan)\.outputs|inputs)\.automation-ref\s*\}\}$/.test(ref)
@@ -206,19 +206,19 @@ function auditWorkflowInvocation(
 }
 
 function safeParseIssueCodes(schema: unknown, input: unknown): { success: boolean; codes?: string[] } {
-	if (!isRecord(schema) || typeof schema.safeParse !== "function") {
+	if (!isRecord(schema) || typeof schema["safeParse"] !== "function") {
 		throw new Error("Expected schema with safeParse method");
 	}
-	const result: unknown = Reflect.apply(schema.safeParse, schema, [input]);
-	if (!isRecord(result) || typeof result.success !== "boolean") {
+	const result: unknown = Reflect.apply(schema["safeParse"], schema, [input]);
+	if (!isRecord(result) || typeof result["success"] !== "boolean") {
 		throw new Error("Expected safeParse result object");
 	}
-	if (result.success) {
+	if (result["success"]) {
 		return { success: true };
 	}
-	const error = isRecord(result.error) ? result.error : undefined;
-	const issues: unknown[] = Array.isArray(error?.issues) ? error.issues : [];
-	const codes = issues.map((issue) => (isRecord(issue) && typeof issue.code === "string" ? issue.code : ""));
+	const error = isRecord(result["error"]) ? result["error"] : undefined;
+	const issues: unknown[] = Array.isArray(error?.["issues"]) ? error["issues"] : [];
+	const codes = issues.map((issue) => (isRecord(issue) && typeof issue["code"] === "string" ? issue["code"] : ""));
 	return { success: false, codes };
 }
 
@@ -239,15 +239,15 @@ describe("package metadata cutover baselines", () => {
 		const violations: string[] = [];
 		for (const file of readdirSync(workflowDir).filter((entry) => /\.ya?ml$/.test(entry))) {
 			const parsed: unknown = parse(readFileSync(join(workflowDir, file), "utf8"));
-			if (!isRecord(parsed) || !isRecord(parsed.jobs) || Array.isArray(parsed.jobs)) {
+			if (!isRecord(parsed) || !isRecord(parsed["jobs"]) || Array.isArray(parsed["jobs"])) {
 				throw new Error(`Expected workflow jobs mapping in ${file}`);
 			}
-			const jobs = parsed.jobs;
+			const jobs = parsed["jobs"];
 			for (const jobValue of Object.values(jobs)) {
 				if (!isRecord(jobValue)) {
 					continue;
 				}
-				const steps: unknown[] = Array.isArray(jobValue.steps) ? jobValue.steps : [];
+				const steps: unknown[] = Array.isArray(jobValue["steps"]) ? jobValue["steps"] : [];
 				auditWorkflowInvocation(file, jobValue, counts, violations);
 				for (const step of steps) {
 					auditWorkflowInvocation(file, step, counts, violations);
@@ -275,22 +275,22 @@ describe("package metadata cutover baselines", () => {
 			expect(packageJson.devDependencies[packageName]).toBe(baseline);
 			expect(lockPackageVersion(packageName)).toBe(baseline);
 		}
-		expect(packageJson.devDependencies.typebox).toMatch(/^\d+\.\d+\.\d+$/);
-		expect(lockPackageVersion("typebox")).toBe(packageJson.devDependencies.typebox);
+		expect(packageJson.devDependencies["typebox"]).toMatch(/^\d+\.\d+\.\d+$/);
+		expect(lockPackageVersion("typebox")).toBe(packageJson.devDependencies["typebox"]);
 	});
 
 	it("supplies the SDK's required Zod peer without peer auto-installation", () => {
 		const sdkRoot = resolveInstalledPackageRoot("@cursor/sdk");
 		const sdk = readJsonRecord(join(sdkRoot, "package.json"));
-		const peerDeps = isRecord(sdk.peerDependencies) ? sdk.peerDependencies : undefined;
-		const peerDepsMeta = isRecord(sdk.peerDependenciesMeta) ? sdk.peerDependenciesMeta : undefined;
-		const zodMeta = isRecord(peerDepsMeta?.zod) ? peerDepsMeta.zod : undefined;
-		expect(peerDeps?.zod).toBe("^3.25.0 || ^4.0.0");
-		expect(zodMeta?.optional).not.toBe(true);
+		const peerDeps = isRecord(sdk["peerDependencies"]) ? sdk["peerDependencies"] : undefined;
+		const peerDepsMeta = isRecord(sdk["peerDependenciesMeta"]) ? sdk["peerDependenciesMeta"] : undefined;
+		const zodMeta = isRecord(peerDepsMeta?.["zod"]) ? peerDepsMeta["zod"] : undefined;
+		expect(peerDeps?.["zod"]).toBe("^3.25.0 || ^4.0.0");
+		expect(zodMeta?.["optional"]).not.toBe(true);
 		// The patched SDK peer must stay external to the bridge's newer bundle.
-		expect(packageJson.dependencies.zod).toBe("4.6.6");
-		expect(packageLock.packages[""]?.dependencies?.zod).toBe(packageJson.dependencies.zod);
-		expect(lockPackageVersion("zod")).toBe(packageJson.dependencies.zod);
+		expect(packageJson.dependencies["zod"]).toBe("4.6.6");
+		expect(packageLock.packages[""]?.dependencies?.["zod"]).toBe(packageJson.dependencies["zod"]);
+		expect(lockPackageVersion("zod")).toBe(packageJson.dependencies["zod"]);
 		const sdkRequire = createRequire(join(sdkRoot, "package.json"));
 		for (const specifier of ["zod", "zod/v3", "zod/v4", "zod/v4-mini"]) {
 			expect(sdkRequire.resolve(specifier)).toBe(require.resolve(specifier));
@@ -309,19 +309,19 @@ describe("package metadata cutover baselines", () => {
 		const mod: unknown = await import(pathToFileURL(zodEntry).href);
 		if (
 			!isRecord(mod) ||
-			typeof mod.array !== "function" ||
-			typeof mod.number !== "function" ||
-			typeof mod.maxLength !== "function"
+			typeof mod["array"] !== "function" ||
+			typeof mod["number"] !== "function" ||
+			typeof mod["maxLength"] !== "function"
 		) {
 			throw new Error(`Expected zod array/number/maxLength exports from ${specifier}`);
 		}
-		const numberSchema: unknown = Reflect.apply(mod.number, mod, []);
-		const unbounded: unknown = Reflect.apply(mod.array, mod, [numberSchema]);
-		const maxLengthCheck: unknown = Reflect.apply(mod.maxLength, mod, [2]);
-		if (!isRecord(unbounded) || typeof unbounded.check !== "function") {
+		const numberSchema: unknown = Reflect.apply(mod["number"], mod, []);
+		const unbounded: unknown = Reflect.apply(mod["array"], mod, [numberSchema]);
+		const maxLengthCheck: unknown = Reflect.apply(mod["maxLength"], mod, [2]);
+		if (!isRecord(unbounded) || typeof unbounded["check"] !== "function") {
 			throw new Error(`Expected array schema with check() from ${specifier}`);
 		}
-		const bounded: unknown = Reflect.apply(unbounded.check, unbounded, [maxLengthCheck]);
+		const bounded: unknown = Reflect.apply(unbounded["check"], unbounded, [maxLengthCheck]);
 		expect(safeParseIssueCodes(bounded, [1, "a", "b", "c"]).codes).toEqual(["too_big"]);
 		expect(safeParseIssueCodes(bounded, [1, 2]).success).toBe(true);
 		expect(safeParseIssueCodes(bounded, [1, "a"]).codes).toEqual(["invalid_type"]);
@@ -413,9 +413,9 @@ describe("package metadata cutover baselines", () => {
 			// pi silently drops manifest entries whose file is missing; assert the
 			// manifest target exists inside the actual published tarball.
 			const manifest = readJsonRecord(join(packageDir, "package.json"));
-			const piSection = isRecord(manifest.pi) ? manifest.pi : undefined;
+			const piSection = isRecord(manifest["pi"]) ? manifest["pi"] : undefined;
 			const manifestExtensions =
-				piSection?.extensions === undefined ? [] : asStringArray(piSection.extensions, "manifest pi.extensions");
+				piSection?.["extensions"] === undefined ? [] : asStringArray(piSection["extensions"], "manifest pi.extensions");
 			for (const entry of manifestExtensions) {
 				expect(paths.has(entry.replace(/^\.\//, "")), `pi.extensions entry missing from package: ${entry}`).toBe(true);
 			}
@@ -461,9 +461,9 @@ describe("package metadata cutover baselines", () => {
 			}
 
 			const packedPackageJson = readJsonRecord(join(packageDir, "package.json"));
-			const packedDeps = asOptionalStringRecord(packedPackageJson.dependencies, "packed dependencies");
-			expect(packedPackageJson.name).toBe("pi-cursor-sdk");
-			expect(packedPackageJson.bundledDependencies).toEqual([...BUNDLED_MCP_HONO_CLOSURE]);
+			const packedDeps = asOptionalStringRecord(packedPackageJson["dependencies"], "packed dependencies");
+			expect(packedPackageJson["name"]).toBe("pi-cursor-sdk");
+			expect(packedPackageJson["bundledDependencies"]).toEqual([...BUNDLED_MCP_HONO_CLOSURE]);
 			for (const packageName of BUNDLED_MCP_HONO_CLOSURE) {
 				expect(packedDeps?.[packageName]).toBe(packageJson.dependencies[packageName]);
 			}
@@ -482,7 +482,7 @@ describe("package metadata cutover baselines", () => {
 			const hostileHonoRoot = realpathSync(join(hostNodeModules, "@hono", "node-server"));
 			expect(isPathWithin(bundledHonoRoot, resolvedHonoEntry)).toBe(true);
 			expect(isPathWithin(hostileHonoRoot, resolvedHonoEntry)).toBe(false);
-			const resolvedVersion = readJsonRecord(join(bundledHonoRoot, "package.json")).version;
+			const resolvedVersion = readJsonRecord(join(bundledHonoRoot, "package.json"))["version"];
 			expect(resolvedVersion).toBe(packageJson.dependencies["@hono/node-server"]);
 		} finally {
 			rmSync(tempRoot, { recursive: true, force: true });

@@ -1,7 +1,7 @@
 import type { LocalAgentStore } from "@cursor/sdk";
 import type { ExtensionAPI, ExtensionCommandContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { fuzzyFilter, type AutocompleteItem } from "@earendil-works/pi-tui";
-import { tryResolveCursorTeam } from "./cursor-config.js";
+import { tryResolveCursorTeam } from "./cursor-config-file.js";
 import { asRecord, getString } from "./cursor-record-utils.js";
 import { fsyncExistingRegularFile } from "./cursor-durable-fs.js";
 import { scrubSensitiveText } from "./cursor-sensitive-text.js";
@@ -145,14 +145,14 @@ function parseCleanupFailures(
 	}
 	return value.flatMap((item): CursorSessionAgentCleanupFailure[] => {
 		const failure = asRecord(item);
-		if (!isCursorLocalAgentId(failure?.agentId) || typeof failure.error !== "string") {
+		if (!isCursorLocalAgentId(failure?.["agentId"]) || typeof failure["error"] !== "string") {
 			return [];
 		}
 		return [
 			{
-				agentId: failure.agentId,
-				error: failure.error,
-				...(failure.retryable === false ? { retryable: false } : {}),
+				agentId: failure["agentId"],
+				error: failure["error"],
+				...(failure["retryable"] === false ? { retryable: false } : {}),
 			},
 		];
 	});
@@ -175,22 +175,22 @@ function isValidCleanupPhase(
 
 function parseCleanupEntryData(value: unknown): CursorSessionAgentCleanupEntryData | undefined {
 	const record = asRecord(value);
-	if (!record || (record.action !== "dry-run" && record.action !== "delete") || record.runtime !== "local") {
+	if (!record || (record["action"] !== "dry-run" && record["action"] !== "delete") || record["runtime"] !== "local") {
 		return undefined;
 	}
-	if (typeof record.timestamp !== "string" || !isValidCleanupPhase(record.action, record.phase)) {
+	if (typeof record["timestamp"] !== "string" || !isValidCleanupPhase(record["action"], record["phase"])) {
 		return undefined;
 	}
-	const candidateAgentIds = parseStringArray(record.candidateAgentIds) ?? [];
-	const protectedAgentIds = parseOptionalAgentIdList(record.protectedAgentIds);
-	const deletedAgentIds = parseOptionalAgentIdList(record.deletedAgentIds);
+	const candidateAgentIds = parseStringArray(record["candidateAgentIds"]) ?? [];
+	const protectedAgentIds = parseOptionalAgentIdList(record["protectedAgentIds"]);
+	const deletedAgentIds = parseOptionalAgentIdList(record["deletedAgentIds"]);
 	// Only a recorded result can change retry eligibility. Deletions are always final.
-	const failedAgentIds = parseCleanupFailures(record.phase, record.failedAgentIds);
+	const failedAgentIds = parseCleanupFailures(record["phase"], record["failedAgentIds"]);
 	return {
-		action: record.action,
-		...(record.phase !== undefined ? { phase: record.phase } : {}),
+		action: record["action"],
+		...(record["phase"] !== undefined ? { phase: record["phase"] } : {}),
 		runtime: "local",
-		timestamp: record.timestamp,
+		timestamp: record["timestamp"],
 		candidateAgentIds: uniqueSorted(candidateAgentIds.filter(isCursorLocalAgentId)),
 		...(protectedAgentIds !== undefined ? { protectedAgentIds } : {}),
 		...(deletedAgentIds !== undefined ? { deletedAgentIds } : {}),

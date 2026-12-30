@@ -20,11 +20,11 @@ function mergeCursorToolCalls(startedToolCall: unknown, completedToolCall: unkno
 	return {
 		...started,
 		...completed,
-		name: completed.name ?? started.name,
-		type: completed.type ?? started.type,
-		args: completed.args ?? started.args,
-		input: completed.input ?? started.input,
-		result: completed.result ?? started.result,
+		name: completed["name"] ?? started["name"],
+		type: completed["type"] ?? started["type"],
+		args: completed["args"] ?? started["args"],
+		input: completed["input"] ?? started["input"],
+		result: completed["result"] ?? started["result"],
 	};
 }
 

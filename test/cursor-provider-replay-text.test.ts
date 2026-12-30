@@ -30,7 +30,7 @@ describe("streamCursor native replay text and usage", () => {
 	installCursorProviderVirtualTime();
 
 	it("replays Cursor createPlan as a neutral cursor card before final plan text", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -108,7 +108,7 @@ describe("streamCursor native replay text and usage", () => {
 	});
 
 	it("prefers distinct Cursor final result text after pre-plan native replay text", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -190,7 +190,7 @@ describe("streamCursor native replay text and usage", () => {
 	});
 
 	it("emits distinct final result text even after post-replay text deltas", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -288,7 +288,7 @@ describe("streamCursor native replay text and usage", () => {
 	});
 
 	it("surfaces incomplete Cursor tool starts during native replay before final text", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -390,7 +390,7 @@ describe("streamCursor native replay text and usage", () => {
 	});
 
 	it("counts thinking plus tool-call replay turns as nonzero assistant activity", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 
@@ -463,7 +463,7 @@ describe("streamCursor native replay text and usage", () => {
 	});
 
 	it("gives empty final replay turns turn-local input without recounting the original prompt", async () => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];
 		await registerNativeToolDisplayForTest(registeredTools);
 

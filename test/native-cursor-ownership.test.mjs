@@ -80,9 +80,9 @@ function lastRecordedSend() {
 function isAssistantMessage(message) {
 	return (
 		isRecord(message) &&
-		message.role === "assistant" &&
-		typeof message.stopReason === "string" &&
-		(message.errorMessage === undefined || typeof message.errorMessage === "string")
+		message["role"] === "assistant" &&
+		typeof message["stopReason"] === "string" &&
+		(message["errorMessage"] === undefined || typeof message["errorMessage"] === "string")
 	);
 }
 
@@ -108,7 +108,7 @@ function isUserMessageEntry(entry) {
 	}
 	/** @type {unknown} */
 	const message = entry.message;
-	return isRecord(message) && message.role === "user";
+	return isRecord(message) && message["role"] === "user";
 }
 
 /**
@@ -121,7 +121,7 @@ function isAssistantMessageEntry(entry) {
 	}
 	/** @type {unknown} */
 	const message = entry.message;
-	return isRecord(message) && message.role === "assistant";
+	return isRecord(message) && message["role"] === "assistant";
 }
 
 /**
@@ -134,7 +134,7 @@ function isToolResultEntry(entry) {
 	}
 	/** @type {unknown} */
 	const message = entry.message;
-	return isRecord(message) && message.role === "toolResult";
+	return isRecord(message) && message["role"] === "toolResult";
 }
 
 /**
@@ -147,7 +147,7 @@ function isBridgeToolResultEntry(entry) {
 	}
 	/** @type {unknown} */
 	const message = entry.message;
-	return isRecord(message) && message.toolName === "fixture_bridge";
+	return isRecord(message) && message["toolName"] === "fixture_bridge";
 }
 
 /**
@@ -175,7 +175,7 @@ function readUserMessage(entry) {
 	}
 	/** @type {unknown} */
 	const message = entry.message;
-	if (!isRecord(message) || message.role !== "user") {
+	if (!isRecord(message) || message["role"] !== "user") {
 		throw new Error("Expected user message role");
 	}
 	return message;
@@ -201,7 +201,7 @@ function readToolResultMessage(entry) {
 	}
 	/** @type {unknown} */
 	const message = entry.message;
-	if (!isRecord(message) || message.role !== "toolResult") {
+	if (!isRecord(message) || message["role"] !== "toolResult") {
 		throw new Error("Expected toolResult message role");
 	}
 	return message;
@@ -217,20 +217,20 @@ function readResumeHandle(entry) {
 	const data = entry.data;
 	if (
 		!isRecord(data) ||
-		typeof data.agentId !== "string" ||
-		typeof data.scopeKey !== "string" ||
-		typeof data.poolKey !== "string" ||
-		!isRecord(data.storeIdentity) ||
-		typeof data.storeIdentity.stateRoot !== "string"
+		typeof data["agentId"] !== "string" ||
+		typeof data["scopeKey"] !== "string" ||
+		typeof data["poolKey"] !== "string" ||
+		!isRecord(data["storeIdentity"]) ||
+		typeof data["storeIdentity"]["stateRoot"] !== "string"
 	) {
 		throw new Error("Malformed cursor-sdk-agent-resume entry data");
 	}
 	return {
-		agentId: data.agentId,
-		scopeKey: data.scopeKey,
-		poolKey: data.poolKey,
-		compactionGeneration: data.compactionGeneration,
-		storeIdentity: { ...data.storeIdentity, stateRoot: data.storeIdentity.stateRoot },
+		agentId: data["agentId"],
+		scopeKey: data["scopeKey"],
+		poolKey: data["poolKey"],
+		compactionGeneration: data["compactionGeneration"],
+		storeIdentity: { ...data["storeIdentity"], stateRoot: data["storeIdentity"]["stateRoot"] },
 	};
 }
 
@@ -242,10 +242,10 @@ function readLineageData(entry) {
 		throw new Error(`Expected cursor-sdk-agent-lineage entry, got ${entry.type}`);
 	}
 	const data = entry.data;
-	if (!isRecord(data) || typeof data.scopeKey !== "string" || typeof data.cwd !== "string") {
+	if (!isRecord(data) || typeof data["scopeKey"] !== "string" || typeof data["cwd"] !== "string") {
 		throw new Error("Malformed cursor-sdk-agent-lineage entry data");
 	}
-	return { scopeKey: data.scopeKey, cwd: data.cwd };
+	return { scopeKey: data["scopeKey"], cwd: data["cwd"] };
 }
 
 /**
@@ -262,16 +262,16 @@ function lastResumeHandle(manager) {
  * @returns {unknown}
  */
 function modelParamValue(agent, id) {
-	if (!isRecord(agent) || !isRecord(agent.options) || !isRecord(agent.options.model)) {
+	if (!isRecord(agent) || !isRecord(agent["options"]) || !isRecord(agent["options"]["model"])) {
 		throw new Error("Expected agent.options.model object");
 	}
-	const params = agent.options.model.params;
+	const params = agent["options"]["model"]["params"];
 	if (!Array.isArray(params)) {
 		throw new Error("Expected model.params array");
 	}
 	/** @type {unknown} */
-	const param = params.find((entry) => isRecord(entry) && entry.id === id);
-	return isRecord(param) ? param.value : undefined;
+	const param = params.find((entry) => isRecord(entry) && entry["id"] === id);
+	return isRecord(param) ? param["value"] : undefined;
 }
 
 /**
@@ -294,23 +294,23 @@ function getCursorStreamSimpleRef(session) {
  * @returns {{ persistenceStatus: unknown; runIds: string[] }}
  */
 function readUsageViewSummary(value) {
-	if (!isRecord(value) || !Array.isArray(value.records)) {
+	if (!isRecord(value) || !Array.isArray(value["records"])) {
 		throw new Error("Expected cursor usage view with records array");
 	}
 	/** @type {string[]} */
 	const runIds = [];
-	for (const record of value.records) {
+	for (const record of value["records"]) {
 		if (!isRecord(record)) {
 			throw new Error("Expected object record in cursor usage view");
 		}
-		if (record.kind === "run") {
-			if (typeof record.runId !== "string") {
+		if (record["kind"] === "run") {
+			if (typeof record["runId"] !== "string") {
 				throw new Error("Expected string runId on run usage record");
 			}
-			runIds.push(record.runId);
+			runIds.push(record["runId"]);
 		}
 	}
-	return { persistenceStatus: value.persistenceStatus, runIds };
+	return { persistenceStatus: value["persistenceStatus"], runIds };
 }
 
 /**
@@ -357,7 +357,7 @@ registeredTests.push(
 				assert.equal(lastRecordedSend().agentId, agentId);
 				const persisted = SessionManager.open(sessionFile).getBranch();
 				const user = requireDefined(persisted.findLast(isUserMessageEntry), "persisted user message");
-				assert.match(JSON.stringify(readUserMessage(user).content), /owner continues after sibling shutdown/);
+				assert.match(JSON.stringify(readUserMessage(user)["content"]), /owner continues after sibling shutdown/);
 				const assistant = requireDefined(persisted.findLast(isAssistantMessageEntry), "persisted assistant message");
 				assert.equal(readAssistantMessage(assistant).stopReason, "stop");
 				const before = state.sends.length;
@@ -382,8 +382,8 @@ registeredTests.push(
 		{ timeout: 60000 },
 		async (t) => {
 			await concurrentFixture(t, async ({ create, copyExtension }) => {
-				process.env.PI_CURSOR_LOCAL_RESUME = "1";
-				process.env.PI_CURSOR_HTTP_1_1 = "1";
+				process.env["PI_CURSOR_LOCAL_RESUME"] = "1";
+				process.env["PI_CURSOR_HTTP_1_1"] = "1";
 				const { runtime, model, provider } = await sessionlessHost(create, copyExtension);
 				const a = await create("shared-graph-A", {
 					runtime,
@@ -612,8 +612,8 @@ registeredTests.push(
 					"persisted bridge tool result",
 				);
 				const toolResult = readToolResultMessage(result);
-				assert.equal(toolResult.isError, false);
-				assert.match(JSON.stringify(toolResult.content), /surviving owned bridge/);
+				assert.equal(toolResult["isError"], false);
+				assert.match(JSON.stringify(toolResult["content"]), /surviving owned bridge/);
 				await a.session.prompt("survivor keeps its live agent");
 				assert.equal(lastRecordedSend().agentId, agentId);
 				assert.equal(lastAssistantMessage(a.session).stopReason, "stop");
@@ -629,7 +629,7 @@ registeredTests.push(
 		{ timeout: 60000 },
 		async (t) => {
 			await concurrentFixture(t, async ({ create }) => {
-				process.env.PI_CURSOR_LOCAL_RESUME = "1";
+				process.env["PI_CURSOR_LOCAL_RESUME"] = "1";
 				const a = await create("resume-file-A");
 				await a.session.prompt("record durable handle");
 				const handle = lastResumeHandle(a.manager);
@@ -699,7 +699,7 @@ for (const { delivery, prompt, lastMessageRole } of [
 			{ timeout: 60000 },
 			async (t) => {
 				await concurrentFixture(t, async ({ create }) => {
-					process.env.PI_CURSOR_LOCAL_RESUME = "1";
+					process.env["PI_CURSOR_LOCAL_RESUME"] = "1";
 					const name = `replay-resume-${lastMessageRole}`;
 					const a = await create(name);
 					await a.session.prompt(prompt);
@@ -739,7 +739,7 @@ registeredTests.push(
 		{ timeout: 60000 },
 		async (t) => {
 			await concurrentFixture(t, async ({ create }) => {
-				process.env.PI_CURSOR_LOCAL_RESUME = "1";
+				process.env["PI_CURSOR_LOCAL_RESUME"] = "1";
 				const a = await create("replay-compaction", {
 					compaction: { enabled: true, reserveTokens: 16384, keepRecentTokens: 1 },
 				});
@@ -804,7 +804,7 @@ registeredTests.push(
 		{ timeout: 60000 },
 		async (t) => {
 			await concurrentFixture(t, async ({ create }) => {
-				process.env.PI_CURSOR_LOCAL_RESUME = "1";
+				process.env["PI_CURSOR_LOCAL_RESUME"] = "1";
 				const a = await create("replay-abort-tree");
 				await a.session.prompt("first request");
 				/** @type {Promise<void> | undefined} */
@@ -830,7 +830,7 @@ registeredTests.push(
 								e.type === "custom" &&
 								e.customType === "cursor-sdk-agent-resume" &&
 								isRecord(e.data) &&
-								e.data.agentId === interrupted.agentId,
+								e.data["agentId"] === interrupted.agentId,
 						),
 					[],
 				);
@@ -865,7 +865,7 @@ registeredTests.push(
 		{ timeout: 60000 },
 		async (t) => {
 			await concurrentFixture(t, async ({ create }) => {
-				process.env.PI_CURSOR_LOCAL_RESUME = "1";
+				process.env["PI_CURSOR_LOCAL_RESUME"] = "1";
 				const a = await create("replay-abort-kept-tree");
 				await a.session.prompt("first request");
 				/** @type {Promise<void> | undefined} */
@@ -911,7 +911,7 @@ registeredTests.push(
 		{ timeout: 60000 },
 		async (t) => {
 			await concurrentFixture(t, async ({ create }) => {
-				process.env.PI_CURSOR_LOCAL_RESUME = "1";
+				process.env["PI_CURSOR_LOCAL_RESUME"] = "1";
 				const a = await create("bridge-delivered-kept-tree");
 				await a.session.prompt("first request");
 				const firstUser = requireDefined(a.manager.getEntries().find(isUserMessageEntry), "first user entry");
@@ -961,7 +961,7 @@ registeredTests.push(
 								e.type === "custom" &&
 								e.customType === "cursor-sdk-agent-resume" &&
 								isRecord(e.data) &&
-								e.data.agentId === interrupted.agentId,
+								e.data["agentId"] === interrupted.agentId,
 						),
 					[],
 				);
@@ -1030,7 +1030,7 @@ registeredTests.push(
 		{ timeout: 60000 },
 		async (t) => {
 			await concurrentFixture(t, async ({ root, create }) => {
-				process.env.PI_CURSOR_NATIVE_TOOLS = "0";
+				process.env["PI_CURSOR_NATIVE_TOOLS"] = "0";
 				const blocker = join(root, "block-fixture.mjs");
 				await writeFile(
 					blocker,
@@ -1061,15 +1061,15 @@ registeredTests.push(
 				if (!isRecord(lastBridgeResult)) {
 					throw new Error("Expected bridge result record");
 				}
-				assert.equal(lastBridgeResult.isError, true);
-				assert.match(JSON.stringify(lastBridgeResult.content), /NATIVE_MCP_POLICY_DENIED/);
+				assert.equal(lastBridgeResult["isError"], true);
+				assert.match(JSON.stringify(lastBridgeResult["content"]), /NATIVE_MCP_POLICY_DENIED/);
 				const result = requireDefined(
 					SessionManager.open(requireSessionFile(fixture.manager)).getBranch().findLast(isBridgeToolResultEntry),
 					"blocked bridge tool result",
 				);
 				const toolResult = readToolResultMessage(result);
-				assert.equal(toolResult.isError, true);
-				assert.match(JSON.stringify(toolResult.content), /NATIVE_MCP_POLICY_DENIED/);
+				assert.equal(toolResult["isError"], true);
+				assert.match(JSON.stringify(toolResult["content"]), /NATIVE_MCP_POLICY_DENIED/);
 				// Summary agents are intentionally independent of the ordinary MCP-only policy.
 				const beforeAgents = state.created.length;
 				const compacted = await fixture.session.compact();
@@ -1081,7 +1081,7 @@ registeredTests.push(
 					"ordinary agent after compaction",
 				);
 				assert.deepEqual(ordinary.options.tools, ["mcp"]);
-				assert.ok(ordinary.options.mcpServers?.pi_tools);
+				assert.ok(ordinary.options.mcpServers?.["pi_tools"]);
 				await retainNativeEvidence("native-mcp-policy-blocked", fixture.manager, fixture.cwd);
 			});
 		},
@@ -1095,7 +1095,7 @@ for (const nativeToolsEnabled of [true, false]) {
 			{ timeout: 60000 },
 			async (t) => {
 				await concurrentFixture(t, async ({ root, create }) => {
-					process.env.PI_CURSOR_NATIVE_TOOLS = nativeToolsEnabled ? "1" : "0";
+					process.env["PI_CURSOR_NATIVE_TOOLS"] = nativeToolsEnabled ? "1" : "0";
 					const switcher = join(root, "switch-policy.mjs");
 					await writeFile(
 						switcher,
@@ -1170,7 +1170,7 @@ for (const nativeToolsEnabled of [true, false]) {
 					);
 					assert.equal(state.disposed.includes(restorableRun.agentId), false);
 					await retainNativeEvidence(`native-policy-mismatch-${nativeToolsEnabled}`, owner.manager, owner.cwd);
-					process.env.PI_CURSOR_NATIVE_TOOLS = nativeToolsEnabled ? "1" : "0";
+					process.env["PI_CURSOR_NATIVE_TOOLS"] = nativeToolsEnabled ? "1" : "0";
 					await owner.session.prompt("restore the prior native policy and continue");
 					assert.equal(lastAssistantMessage(owner.session).stopReason, "stop");
 					assert.equal(lastRecordedSend().agentId, restorableRun.agentId, "restoration keeps the original agent");
@@ -1279,7 +1279,7 @@ for (const nativeToolsEnabled of [true, false]) {
 					);
 					assert.equal(state.cancelled.includes(siblingRunId), false);
 					assert.equal(siblingAborted, false, "owner release must not abort the sibling's pending Pi execution");
-					process.env.PI_CURSOR_NATIVE_TOOLS = nativeToolsEnabled ? "1" : "0";
+					process.env["PI_CURSOR_NATIVE_TOOLS"] = nativeToolsEnabled ? "1" : "0";
 					siblingRelease.resolve();
 					await siblingPrompt;
 					assert.equal(lastAssistantMessage(sibling.session).stopReason, "stop");
@@ -1305,7 +1305,7 @@ for (const nativeToolsEnabled of [true, false]) {
 			{ timeout: 60000 },
 			async (t) => {
 				await concurrentFixture(t, async ({ root, create }) => {
-					process.env.PI_CURSOR_NATIVE_TOOLS = nativeToolsEnabled ? "1" : "0";
+					process.env["PI_CURSOR_NATIVE_TOOLS"] = nativeToolsEnabled ? "1" : "0";
 					const aborter = join(root, "abort-before-prepare.mjs");
 					await writeFile(
 						aborter,
@@ -1401,7 +1401,7 @@ registeredTests.push(
 				const bTurn = await runOwnedTurn(b, "BRIDGE_FIXTURE B owns the registration", false);
 				const aTurn = await runOwnedTurn(a, "BRIDGE_FIXTURE while B is active", true);
 				assert.deepEqual(
-					state.bridgeResults.map((result) => (isRecord(result) ? result.content : undefined)),
+					state.bridgeResults.map((result) => (isRecord(result) ? result["content"] : undefined)),
 					[[{ type: "text", text: "shared-B" }], [{ type: "text", text: "shared-A" }]],
 				);
 				await b.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });

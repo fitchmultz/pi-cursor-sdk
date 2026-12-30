@@ -192,7 +192,7 @@ describe("installed Pi provider context boundary", () => {
 	});
 
 	it("keeps the empty request snapshot distinct from the bridge's registry-owned surface", async () => {
-		process.env.PI_CURSOR_TOOL_MANIFEST = "1";
+		process.env["PI_CURSOR_TOOL_MANIFEST"] = "1";
 		const sdkSend = mockSend();
 		registerBridgeForProviderTest({ active: [tool.name], tools: [createTestToolInfo(tool.name, tool.parameters)] });
 		const { received, send } = await boundary();
@@ -201,7 +201,7 @@ describe("installed Pi provider context boundary", () => {
 		expect(getActiveContextToolNames(received[0])).toEqual(new Set());
 		// The bridge intentionally uses pi.getActiveTools/getAllTools, not the
 		// provider replay allowlist (the established stock-Pi contract).
-		expect(getCreatedAgentOptions().mcpServers?.pi_tools).toBeDefined();
+		expect(getCreatedAgentOptions().mcpServers?.["pi_tools"]).toBeDefined();
 		const text = sdkUserMessageText(sdkSend.mock.calls[0]?.[0]) ?? "";
 		expect(text).toContain("For exposed pi bridge tools");
 		expect(text).toContain(
@@ -214,7 +214,7 @@ describe("installed Pi provider context boundary", () => {
 
 	it("preserves bridge filters and the callable manifest at the provider boundary", async () => {
 		await registerNativeToolDisplayForTest([]);
-		process.env.PI_CURSOR_TOOL_MANIFEST = "1";
+		process.env["PI_CURSOR_TOOL_MANIFEST"] = "1";
 		const sdkSend = mockSend();
 		const { pi } = registerBridgeForProviderTest({
 			active: [tool.name, "read", "cursor"],
@@ -255,10 +255,10 @@ describe("installed Pi provider context boundary", () => {
 	});
 
 	it.each(["fresh", "bootstrap"] as const)("preserves cloud instructions with %s history policy", async (policy) => {
-		process.env.PI_CURSOR_RUNTIME = "cloud";
-		process.env.PI_CURSOR_CLOUD_ACK = "1";
-		process.env.PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE = "1";
-		process.env.PI_CURSOR_CLOUD_CONTEXT = policy;
+		process.env["PI_CURSOR_RUNTIME"] = "cloud";
+		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
+		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
+		process.env["PI_CURSOR_CLOUD_CONTEXT"] = policy;
 		const sdkSend = mockSend("bc-11111111-1111-4111-8111-111111111111");
 		const { send } = await boundary();
 		const result = await send({
@@ -345,7 +345,7 @@ describe("installed Pi provider context boundary", () => {
 	});
 
 	it.each([true, false])("routes native replay against request tools (active=%s)", async (active) => {
-		process.env.PI_CURSOR_NATIVE_TOOL_DISPLAY = "1";
+		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		await registerNativeToolDisplayForTest([]);
 		const sdkSend = vi
 			.fn<(_message: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()

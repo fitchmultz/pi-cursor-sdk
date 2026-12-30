@@ -34,11 +34,11 @@ describe("discoverModels model-list cache", () => {
 
 	beforeEach(() => {
 		process.env = { ...originalEnv };
-		delete process.env.CURSOR_API_KEY;
-		delete process.env.PI_CURSOR_SDK_DISABLE_MODEL_CACHE;
-		delete process.env.PI_CURSOR_SDK_MODEL_CACHE_TTL_MS;
+		delete process.env["CURSOR_API_KEY"];
+		delete process.env["PI_CURSOR_SDK_DISABLE_MODEL_CACHE"];
+		delete process.env["PI_CURSOR_SDK_MODEL_CACHE_TTL_MS"];
 		tmpAgentDir = mkdtempSync(join(tmpdir(), "pi-cursor-discovery-cache-"));
-		process.env.PI_CODING_AGENT_DIR = tmpAgentDir;
+		process.env["PI_CODING_AGENT_DIR"] = tmpAgentDir;
 		process.argv = ["node", "vitest"];
 	});
 
@@ -66,7 +66,7 @@ describe("discoverModels model-list cache", () => {
 	});
 
 	it("preserves variant-only default params without exposing them as known controls", async () => {
-		process.env.CURSOR_API_KEY = "test-key-123";
+		process.env["CURSOR_API_KEY"] = "test-key-123";
 		mockedList.mockResolvedValueOnce([
 			{
 				id: "claude-opus-4-8",
@@ -88,7 +88,7 @@ describe("discoverModels model-list cache", () => {
 				],
 			},
 		]);
-		await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
+		await discoverModels({ apiKey: process.env["CURSOR_API_KEY"] });
 		expect(getCursorModelMetadata("claude-opus-4-8")?.parameterIds).toEqual({
 			context: false,
 			reasoning: false,
@@ -108,16 +108,16 @@ describe("discoverModels model-list cache", () => {
 	});
 
 	it("serves a warm catalog from cache without a second network call and labels it cached", async () => {
-		process.env.CURSOR_API_KEY = "cache-key";
+		process.env["CURSOR_API_KEY"] = "cache-key";
 		mockedList.mockResolvedValueOnce([MODEL]);
 		const catalogs: CursorModelCatalogProvenance[] = [];
 
 		const first = await discoverModels({
-			apiKey: process.env.CURSOR_API_KEY,
+			apiKey: process.env["CURSOR_API_KEY"],
 			onCatalog: (catalog) => catalogs.push(catalog),
 		});
 		const second = await discoverModels({
-			apiKey: process.env.CURSOR_API_KEY,
+			apiKey: process.env["CURSOR_API_KEY"],
 			onCatalog: (catalog) => catalogs.push(catalog),
 		});
 
@@ -132,12 +132,12 @@ describe("discoverModels model-list cache", () => {
 	});
 
 	it("does not read the cache when disabled via env", async () => {
-		process.env.PI_CURSOR_SDK_DISABLE_MODEL_CACHE = "1";
-		process.env.CURSOR_API_KEY = "cache-key";
+		process.env["PI_CURSOR_SDK_DISABLE_MODEL_CACHE"] = "1";
+		process.env["CURSOR_API_KEY"] = "cache-key";
 		mockedList.mockResolvedValue([MODEL]);
 
-		await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
-		await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
+		await discoverModels({ apiKey: process.env["CURSOR_API_KEY"] });
+		await discoverModels({ apiKey: process.env["CURSOR_API_KEY"] });
 
 		expect(mockedList).toHaveBeenCalledTimes(2);
 	});
@@ -145,13 +145,13 @@ describe("discoverModels model-list cache", () => {
 	it("keeps successful live discovery when cache persistence fails", async () => {
 		const badAgentDir = join(tmpAgentDir, "not-a-directory");
 		writeFileSync(badAgentDir, "file");
-		process.env.PI_CODING_AGENT_DIR = badAgentDir;
-		process.env.CURSOR_API_KEY = "cache-key";
+		process.env["PI_CODING_AGENT_DIR"] = badAgentDir;
+		process.env["CURSOR_API_KEY"] = "cache-key";
 		mockedList.mockResolvedValueOnce([MODEL]);
 		const issues: CursorModelFallbackIssue[] = [];
 
 		const models = await discoverModels({
-			apiKey: process.env.CURSOR_API_KEY,
+			apiKey: process.env["CURSOR_API_KEY"],
 			onCatalog: ({ issue }) => {
 				if (issue) {
 					issues.push(issue);
@@ -164,14 +164,14 @@ describe("discoverModels model-list cache", () => {
 	});
 
 	it("falls back to the cached catalog with a warning when a forced refresh fails", async () => {
-		process.env.CURSOR_API_KEY = "cache-key";
+		process.env["CURSOR_API_KEY"] = "cache-key";
 		mockedList.mockResolvedValueOnce([MODEL]);
-		await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
+		await discoverModels({ apiKey: process.env["CURSOR_API_KEY"] });
 
 		mockedList.mockRejectedValueOnce(new Error("network down"));
 		const issues: CursorModelFallbackIssue[] = [];
 		const refreshed = await discoverModels({
-			apiKey: process.env.CURSOR_API_KEY,
+			apiKey: process.env["CURSOR_API_KEY"],
 			forceRefresh: true,
 			onCatalog: ({ issue }) => {
 				if (issue) {
@@ -189,14 +189,14 @@ describe("discoverModels model-list cache", () => {
 	});
 
 	it("reports absent cached-catalog error details without blaming credentials", async () => {
-		process.env.CURSOR_API_KEY = "cache-key";
+		process.env["CURSOR_API_KEY"] = "cache-key";
 		mockedList.mockResolvedValueOnce([MODEL]);
-		await discoverModels({ apiKey: process.env.CURSOR_API_KEY });
+		await discoverModels({ apiKey: process.env["CURSOR_API_KEY"] });
 
 		mockedList.mockRejectedValueOnce({});
 		const issues: CursorModelFallbackIssue[] = [];
 		await discoverModels({
-			apiKey: process.env.CURSOR_API_KEY,
+			apiKey: process.env["CURSOR_API_KEY"],
 			forceRefresh: true,
 			onCatalog: ({ issue }) => {
 				if (issue) {

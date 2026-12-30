@@ -78,15 +78,15 @@ export function writeVisualManifest(path, options, artifacts, failure) {
 			paths[key] = existing;
 		}
 	};
-	addPath("ansi", artifacts.ansiPath);
-	addPath("text", artifacts.textPath);
-	addPath("html", artifacts.htmlPath);
-	if (artifacts.pngWritten === true) {
-		addPath("png", artifacts.pngPath);
+	addPath("ansi", artifacts["ansiPath"]);
+	addPath("text", artifacts["textPath"]);
+	addPath("html", artifacts["htmlPath"]);
+	if (artifacts["pngWritten"] === true) {
+		addPath("png", artifacts["pngPath"]);
 	}
-	addPath("jsonlPathFile", artifacts.jsonlPathFile);
-	addPath("jsonl", artifacts.jsonlPath);
-	const prompt = options.prompt;
+	addPath("jsonlPathFile", artifacts["jsonlPathFile"]);
+	addPath("jsonl", artifacts["jsonlPath"]);
+	const prompt = options["prompt"];
 	if (typeof prompt !== "string") {
 		throw new TypeError("options.prompt must be a string");
 	}
@@ -96,25 +96,25 @@ export function writeVisualManifest(path, options, artifacts, failure) {
 			{
 				schemaVersion: 1,
 				kind: "visual-tui-smoke-manifest",
-				label: options.label,
-				safeLabel: options.safeLabel,
+				label: options["label"],
+				safeLabel: options["safeLabel"],
 				promptLength: prompt.length,
 				promptSha256: promptDigest(prompt),
-				width: options.width,
-				height: options.height,
-				model: options.model,
-				mode: options.mode,
-				cwd: options.cwd,
-				ext: options.ext,
-				outDir: options.outDir,
-				sessionDir: options.sessionDir,
-				sessionId: options.sessionId,
-				waitMs: options.waitMs,
-				startupMs: options.startupMs,
-				screenshot: options.screenshot,
+				width: options["width"],
+				height: options["height"],
+				model: options["model"],
+				mode: options["mode"],
+				cwd: options["cwd"],
+				ext: options["ext"],
+				outDir: options["outDir"],
+				sessionDir: options["sessionDir"],
+				sessionId: options["sessionId"],
+				waitMs: options["waitMs"],
+				startupMs: options["startupMs"],
+				screenshot: options["screenshot"],
 				paths,
 				// pi's pane state when it was read; cleanup's tmux hangup is not proof that pi exited.
-				...(artifacts.pi !== undefined && artifacts.pi !== null ? { pi: artifacts.pi } : {}),
+				...(artifacts["pi"] !== undefined && artifacts["pi"] !== null ? { pi: artifacts["pi"] } : {}),
 				command: {
 					argv: redactedArgv(process.argv.slice(2)),
 					cwd: process.cwd(),

@@ -43,7 +43,7 @@ describe("Cursor local force consumption", () => {
 	});
 
 	it("consumes environment local force on one actual Agent.send", async () => {
-		process.env.PI_CURSOR_LOCAL_FORCE = "1";
+		process.env["PI_CURSOR_LOCAL_FORCE"] = "1";
 		const mockSend = vi.fn<SDKAgent["send"]>().mockResolvedValue(finishedRun());
 		mockCreatedAgent({ send: mockSend });
 
@@ -79,7 +79,7 @@ describe("Cursor local force consumption", () => {
 	});
 
 	it("preserves environment local force after pre-send failure", async () => {
-		process.env.PI_CURSOR_LOCAL_FORCE = "1";
+		process.env["PI_CURSOR_LOCAL_FORCE"] = "1";
 		mockedCreate.mockRejectedValueOnce(new Error("pre-send create failed"));
 		const mockSend = vi.fn<SDKAgent["send"]>().mockResolvedValue(finishedRun());
 
@@ -94,7 +94,7 @@ describe("Cursor local force consumption", () => {
 	});
 
 	it("preserves environment local force when aborted after Agent.create but before send", async () => {
-		process.env.PI_CURSOR_LOCAL_FORCE = "1";
+		process.env["PI_CURSOR_LOCAL_FORCE"] = "1";
 		const abortController = new AbortController();
 		const mockSend = vi.fn<SDKAgent["send"]>().mockResolvedValue(finishedRun());
 		mockedCreate.mockImplementationOnce(async () => {
@@ -114,7 +114,7 @@ describe("Cursor local force consumption", () => {
 
 	it.each(["environment", "cli"] as const)("keeps %s local force consumed when Agent.send rejects", async (source) => {
 		if (source === "environment") {
-			process.env.PI_CURSOR_LOCAL_FORCE = "1";
+			process.env["PI_CURSOR_LOCAL_FORCE"] = "1";
 		} else {
 			const pi = createPiHarness({ flagValues: { "cursor-local-force": true } });
 			registerCursorSessionScope(pi);
@@ -136,7 +136,7 @@ describe("Cursor local force consumption", () => {
 	});
 
 	it("consumes CLI and environment local force as independent one-shots", async () => {
-		process.env.PI_CURSOR_LOCAL_FORCE = "1";
+		process.env["PI_CURSOR_LOCAL_FORCE"] = "1";
 		const pi = createPiHarness({ flagValues: { "cursor-local-force": true } });
 		registerCursorSessionScope(pi);
 		registerCursorRuntimeControls(pi);

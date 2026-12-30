@@ -234,7 +234,7 @@ export const Cursor = {
 /** @param {string} cwd */
 export const getDefaultSdkStateRoot = (cwd) => {
 	state.defaultRootCwds.push(cwd);
-	const agentDir = process.env.PI_CODING_AGENT_DIR;
+	const agentDir = process.env["PI_CODING_AGENT_DIR"];
 	if (agentDir === undefined || agentDir === "") {
 		throw new Error("PI_CODING_AGENT_DIR must be set for native cursor fixture");
 	}
@@ -435,7 +435,7 @@ export const Agent = {
 				setTimeout(() => {
 					(async () => {
 						if (options.tools?.length !== 0 && request.includes("BRIDGE_FIXTURE")) {
-							const mcpUrl = options.mcpServers?.pi_tools?.url;
+							const mcpUrl = options.mcpServers?.["pi_tools"]?.url;
 							if (mcpUrl === undefined || mcpUrl === "") {
 								throw new Error("offline fixture missing pi_tools MCP URL");
 							}

@@ -7,7 +7,6 @@ import { acquireSessionCursorAgent, disposeSessionCursorAgent } from "../src/cur
 import { buildCursorSessionStateRoot as sessionRoot } from "../src/cursor-session-store.js";
 import {
 	agentId,
-	checkMalformedIdentityInChild,
 	denyFirstMigrationRename,
 	expectDeletedHistory,
 	fileHashes,
@@ -15,6 +14,7 @@ import {
 	malformedIdentities,
 	migrationTest as it,
 	recordCleanupCandidate,
+	withCheckedStoreInspections,
 } from "./helpers/cursor-session-store-migration-fixture.js";
 
 describe("persisted cleanup ownership during default migration", () => {
@@ -76,35 +76,27 @@ describe("persisted cleanup ownership during default migration", () => {
 		},
 	);
 
-	it("durably rejects malformed recorded paths without walking above the prefix", async ({ migration }) => {
-		const { cwd, home, legacyRoot, currentRoot, session, seed, expectHistory } = migration;
+	it("durably rejects malformed recorded paths without walking above the prefix", async ({
+		expect: check,
+		migration,
+	}) => {
+		const { home, legacyRoot, currentRoot, session, seed, cleanup, expectHistory } = migration;
 		const prefix = dirname(currentRoot);
-		const variants = [0, 1].map(() => session());
-		for (const [index, { manager, scopeKey }] of variants.entries()) {
+		const variants = [0, 1].map((index) => {
+			const { manager, file, scopeKey } = session();
 			const old = sessionRoot(legacyRoot, scopeKey);
-			await seed(old);
 			const [doubleSlash, alternateSeparators] = malformedIdentities(old, prefix);
 			recordCleanupCandidate(manager, index === 0 ? doubleSlash : alternateSeparators);
+			return { file, scopeKey, old };
+		});
+		for (const { old } of variants) {
+			await seed(old);
 		}
-		checkMalformedIdentityInChild(
-			home,
-			prefix,
-			`
-			const { SessionManager } = await import("@earendil-works/pi-coding-agent");
-			const { runCursorSessionAgentCleanupCommand } = await import(${JSON.stringify(new URL("../src/cursor-session-agent-cleanup.ts", import.meta.url).href)});
-			for (const file of ${JSON.stringify(variants.map(({ file }) => file))}) {
-				const manager = SessionManager.open(file);
-				await runCursorSessionAgentCleanupCommand({
-					appendEntry: (type, data) => manager.appendCustomEntry(type, data),
-				}, "--yes", { cwd: ${JSON.stringify(cwd)}, sessionManager: manager, ui: { notify() {} } });
-				const result = SessionManager.open(file).getEntries().at(-1).data;
-				assert.deepEqual(result.deletedAgentIds, []);
-				assert.equal(result.failedAgentIds[0].agentId, ${JSON.stringify(agentId)});
-				assert.equal(result.failedAgentIds[0].retryable, false);
-			}
-		`,
-		);
-		for (const { scopeKey } of variants) {
+		for (const { file, scopeKey } of variants) {
+			const reopened = await withCheckedStoreInspections(home, prefix, () => cleanup(file));
+			check(reopened.getEntries().at(-1)).toMatchObject({
+				data: { phase: "result", deletedAgentIds: [], failedAgentIds: [{ agentId, retryable: false }] },
+			});
 			await expectHistory(sessionRoot(currentRoot, scopeKey));
 		}
 	});

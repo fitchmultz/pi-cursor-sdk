@@ -8,12 +8,12 @@ import {
 } from "../src/cursor-session-store.js";
 import {
 	agentId,
-	checkMalformedIdentityInChild,
 	denyFirstMigrationRename,
 	fileHashes,
 	identity,
 	malformedIdentities,
 	migrationTest as it,
+	withCheckedStoreInspections,
 } from "./helpers/cursor-session-store-migration-fixture.js";
 
 const scope = "session-a";
@@ -171,33 +171,23 @@ describe("installed SDK default store migration", () => {
 		},
 	);
 
-	it("falls back from malformed recorded paths without walking above the owned prefix", async ({ migration }) => {
-		const { cwd, home, legacyRoot, currentRoot, seed, expectHistory } = migration;
+	it("falls back from malformed recorded paths without walking above the owned prefix", async ({
+		expect: check,
+		migration,
+	}) => {
+		const { home, legacyRoot, currentRoot, seed, select, expectHistory } = migration;
 		const prefix = dirname(currentRoot);
 		const current = sessionRoot(currentRoot, scope);
 		await seed(current);
-		const requests = malformedIdentities(sessionRoot(legacyRoot, scope), prefix).map((root) => ({
-			cwd,
-			scopeKey: scope,
-			persistent: true,
-			resume: { identity: identity(root), agentId },
-		}));
-		checkMalformedIdentityInChild(
-			home,
-			prefix,
-			`
-			const { openCursorSessionStoreForScope } = await import(${JSON.stringify(new URL("../src/cursor-session-store.ts", import.meta.url).href)});
-			for (const request of ${JSON.stringify(requests)}) {
-				const selection = await openCursorSessionStoreForScope(request);
-				try {
-					assert.equal(selection.resumeAttemptAllowed, false);
-					assert.equal(selection.resumeFallback, true);
-				} finally {
-					await selection.sessionStore.dispose();
-				}
-			}
-		`,
-		);
+		for (const recorded of malformedIdentities(sessionRoot(legacyRoot, scope), prefix)) {
+			const selection = await withCheckedStoreInspections(home, prefix, () => select(scope, recorded));
+			check(selection).toMatchObject({
+				resumeAttemptAllowed: false,
+				resumeFallback: true,
+				sessionStore: { identity: identity(current) },
+			});
+			await selection.sessionStore.dispose();
+		}
 		await expectHistory(current);
 	});
 

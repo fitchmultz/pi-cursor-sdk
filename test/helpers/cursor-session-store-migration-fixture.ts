@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs, { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import http from "node:http";
@@ -199,10 +198,9 @@ export function recordCleanupCandidate(
 		sendState: { bootstrapped: true, contextFingerprint: "saved", incrementalSendCount: 2 },
 		createdAt: new Date().toISOString(),
 		storeIdentity: identity(activeRoot),
-		cleanupCandidates: [agentId, "agent-active"].map((id) => ({
-			agentId: id,
-			...(candidateRoot === null ? {} : { storeIdentity: identity(candidateRoot) }),
-		})),
+		cleanupCandidates: [agentId, "agent-active"].map((id) =>
+			candidateRoot === null ? { agentId: id } : { agentId: id, storeIdentity: identity(candidateRoot) },
+		),
 	};
 	manager.appendCustomEntry(CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE, data);
 	return data;
@@ -214,53 +212,22 @@ export async function expectDeletedHistory(store: LocalAgentStore): Promise<void
 	expect((await store.runEvents.list({ runId: `run-${agentId}` })).items).toEqual([]);
 }
 
-// A broken synchronous path walk must time out in the child rather than hang the runner.
-export function checkMalformedIdentityInChild(home: string, prefix: string, body: string): void {
-	const hook = `data:text/javascript,${encodeURIComponent(`
-		import { existsSync } from "node:fs";
-		import { registerHooks } from "node:module";
-		registerHooks({ resolve(specifier, context, next) {
-			if (specifier.endsWith(".js") && context.parentURL?.startsWith("file:")) {
-				const source = new URL(specifier.slice(0, -3) + ".ts", context.parentURL);
-				if (existsSync(source)) return next(source.href, context);
-			}
-			return next(specifier, context);
-		} });
-	`)}`;
-	const child = spawnSync(
-		process.execPath,
-		[
-			"--import",
-			hook,
-			"--input-type=module",
-			"-e",
-			`
-			import assert from "node:assert/strict";
-			import fs from "node:fs";
-			import { syncBuiltinESMExports } from "node:module";
-			const prefix = ${JSON.stringify(prefix)};
-			const checks = [];
-			const lstat = fs.lstatSync;
-			fs.lstatSync = (path, ...args) => {
-				const name = String(path);
-				if (name.startsWith(${JSON.stringify(join(home, ".cursor"))})) {
-					checks.push(name);
-				}
-				return lstat(path, ...args);
-			};
-			syncBuiltinESMExports();
-			${body}
-			assert(checks.every(name => name === prefix || name.startsWith(prefix + ${JSON.stringify(sep)})), checks.join("\\n"));`,
-		],
-		{
-			encoding: "utf8",
-			timeout: 10_000,
-			killSignal: "SIGKILL",
-			env: { HOME: home, CURSOR_CONFIG_DIR: join(home, "config"), PATH: dirname(process.execPath) },
-		},
-	);
-	expect(child.error).toBeUndefined();
-	expect(child.status, child.stderr).toBe(0);
+export async function withCheckedStoreInspections<T>(home: string, prefix: string, run: () => Promise<T>): Promise<T> {
+	const lstat = vi.spyOn(fs, "lstatSync");
+	syncBuiltinESMExports();
+	try {
+		const result = await run();
+		const cursorRoot = join(home, ".cursor");
+		const inspected = lstat.mock.calls
+			.map(([path]) => String(path))
+			.filter((path) => path === cursorRoot || path.startsWith(`${cursorRoot}${sep}`));
+		expect(inspected).toContain(prefix);
+		expect(inspected.filter((path) => path !== prefix && !path.startsWith(`${prefix}${sep}`))).toEqual([]);
+		return result;
+	} finally {
+		lstat.mockRestore();
+		syncBuiltinESMExports();
+	}
 }
 
 export function malformedIdentities(root: string, prefix: string): [string, string] {

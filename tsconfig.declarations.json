@@ -1,6 +1,5 @@
 {
 	"extends": "./tsconfig.json",
 	"compilerOptions": { "skipLibCheck": false },
-	"include": ["scripts/**/*.d.mts", "shared/**/*.d.mts", "test/**/*.d.mts"],
-	"exclude": ["shared/cursor-model-selection-identities.d.mts"]
+	"include": ["scripts/**/*.d.mts", "shared/**/*.d.mts", "test/**/*.d.mts"]
 }

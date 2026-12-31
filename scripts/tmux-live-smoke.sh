@@ -239,13 +239,10 @@ run_tmux() {
 	command="$(quote_command "$@")"
 	rm -f "$marker" "$stdout" "$stderr"
 
-	# Embedded shell script expands $code inside tmux.
-	# shellcheck disable=SC2016
 	printf -v script 'export PATH=%q
 cd %q || exit 97
 %s> %q 2> %q
-code=$?
-printf '\''%%s\n'\'' "$code" > %q
+printf "%%s\\n" "$?" > %q
 ' "$SEALED_PATH" "$ROOT" "$command" "$stdout" "$stderr" "$marker"
 	"$TMUX_BIN" new-session -d -s "$session" -- "$SHELL_BIN" -lc "$script"
 	TMUX_SESSIONS+=("$session")

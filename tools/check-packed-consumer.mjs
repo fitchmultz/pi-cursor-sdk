@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
+import metadata from "../package.json" with { type: "json" };
 
 const root = resolve(import.meta.dirname, "..");
 const tsc = join(root, "node_modules", "typescript", "bin", "tsc");
@@ -12,54 +14,29 @@ if (!existsSync(join(root, "dist", "index.js"))) {
 }
 
 /**
+ * @param {string} cwd
  * @param {readonly string[]} args
  * @returns {void}
  */
-function runNpm(args) {
+function runNpm(cwd, args) {
 	const npmExecPath = process.env["npm_execpath"];
 	if (npmExecPath !== undefined && npmExecPath.endsWith(".js")) {
 		execFileSync(process.execPath, [npmExecPath, ...args], {
-			cwd: root,
+			cwd,
 			stdio: ["ignore", "ignore", "inherit"],
 		});
 		return;
 	}
 	const command = process.platform === "win32" ? "npm.cmd" : "npm";
 	execFileSync(command, [...args], {
-		cwd: root,
+		cwd,
 		stdio: ["ignore", "ignore", "inherit"],
 	});
 }
 
-/**
- * @param {string} consumer
- * @param {string} entry
- * @param {string} source
- * @param {boolean} skipLibCheck
- * @returns {void}
- */
-function checkConsumer(consumer, entry, source, skipLibCheck) {
-	writeFileSync(join(consumer, entry), source);
-	writeFileSync(
-		join(consumer, "tsconfig.json"),
-		JSON.stringify({
-			compilerOptions: {
-				target: "ES2024",
-				module: "NodeNext",
-				strict: true,
-				exactOptionalPropertyTypes: true,
-				skipLibCheck,
-				types: skipLibCheck ? ["node"] : [],
-			},
-			files: [entry],
-		}),
-	);
-	execFileSync(process.execPath, [tsc, "--noEmit"], { cwd: consumer, stdio: "inherit" });
-}
-
 const tempRoot = mkdtempSync(join(tmpdir(), "pi-cursor-sdk-packed-consumer-"));
 try {
-	runNpm(["pack", "--ignore-scripts", "--offline", "--pack-destination", tempRoot]);
+	runNpm(root, ["pack", "--ignore-scripts", "--offline", "--pack-destination", tempRoot]);
 	const archives = readdirSync(tempRoot).filter((name) => name.endsWith(".tgz"));
 	const [archive] = archives;
 	if (archive === undefined || archives.length !== 1) {
@@ -67,42 +44,63 @@ try {
 	}
 
 	const consumer = join(tempRoot, "consumer");
-	const modules = join(consumer, "node_modules");
-	const extension = join(modules, "pi-cursor-sdk");
-	mkdirSync(extension, { recursive: true });
-	execFileSync("tar", ["-xzf", join(tempRoot, archive), "-C", extension, "--strip-components=1"], {
-		stdio: "inherit",
-	});
+	mkdirSync(consumer);
+	writeFileSync(join(consumer, "package.json"), JSON.stringify({ private: true }));
+	const hostTypes = Object.entries(metadata.devDependencies)
+		.filter(([name]) => name === "@types/node" || Object.hasOwn(metadata.peerDependencies, name))
+		.map(([name, version]) => `${name}@${version}`);
+	runNpm(consumer, [
+		"install",
+		"--ignore-scripts",
+		"--prefer-offline",
+		"--no-audit",
+		"--no-fund",
+		"--no-package-lock",
+		join(tempRoot, archive),
+		...hostTypes,
+	]);
 
-	checkConsumer(
-		consumer,
-		"standalone.mts",
-		`import { scrubSensitiveText } from "pi-cursor-sdk/shared/cursor-sensitive-text.mjs";
-export const scrubbed: string = scrubSensitiveText("packed consumer");
-`,
-		false,
-	);
-	console.log("Packed standalone declarations passed with skipLibCheck: false.");
-
-	for (const dependency of ["@earendil-works", "@cursor", "typebox", "@types", "zod"]) {
-		symlinkSync(join(root, "node_modules", dependency), join(modules, dependency), "junction");
+	const extension = join("node_modules", metadata.name);
+	const declarations = globSync("**/*.d.{ts,mts,cts}", {
+		cwd: join(consumer, extension),
+		exclude: ["node_modules/**"],
+	})
+		.sort((a, b) => a.localeCompare(b))
+		.map((file) => join(extension, file));
+	for (const file of globSync("shared/**/*.d.mts", { cwd: root })) {
+		if (!declarations.includes(join(extension, file))) {
+			throw new Error(`Installed pi-cursor-sdk tarball is missing ${file}`);
+		}
 	}
 
-	// The SDK declarations still fail TS2420; see ts-skip-lib-check in the standards record.
-	checkConsumer(
-		consumer,
-		"extension.mts",
-		`import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import registerCursorSdkProvider from "pi-cursor-sdk/dist/index.js";
-import { getCursorModelSelectionIdentities } from "pi-cursor-sdk/shared/cursor-model-selection-identities.mjs";
+	writeFileSync(
+		join(consumer, "consumer.mts"),
+		`import { getCursorModelSelectionIdentities } from "pi-cursor-sdk/shared/cursor-model-selection-identities.mjs";
+import { scrubSensitiveText } from "pi-cursor-sdk/shared/cursor-sensitive-text.mjs";
 
-declare const pi: ExtensionAPI;
-export const registration: Promise<void> = registerCursorSdkProvider(pi);
-export const modelIds: string[] = getCursorModelSelectionIdentities([]).map((identity) => identity.selectionModelId);
+const identities = getCursorModelSelectionIdentities([{ id: "example", displayName: "Example" }]);
+export const modelIds: string[] = identities.map((identity) => identity.selectionModelId);
+export const scrubbed: string = scrubSensitiveText("packed consumer");
 `,
-		true,
 	);
-	console.log("Packed extension declarations passed in a strict external consumer.");
+	writeFileSync(
+		join(consumer, "tsconfig.json"),
+		JSON.stringify({
+			compilerOptions: {
+				target: "ES2024",
+				module: "NodeNext",
+				lib: ["ES2025", "ESNext.Disposable"],
+				strict: true,
+				exactOptionalPropertyTypes: true,
+				skipLibCheck: false,
+				types: ["node"],
+				noEmit: true,
+			},
+			files: ["consumer.mts", ...declarations],
+		}),
+	);
+	execFileSync(process.execPath, [tsc, "--pretty", "false"], { cwd: consumer, stdio: "inherit" });
+	console.log(`Checked ${declarations.length} packed declaration files in a strict external consumer.`);
 } finally {
 	rmSync(tempRoot, { recursive: true, force: true });
 }

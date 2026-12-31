@@ -336,6 +336,7 @@ function runQualificationMode(modeName, manager, context) {
 	let installed;
 	if (manager !== null) {
 		mkdirSync(env.PI_CODING_AGENT_DIR, { recursive: true });
+		// Exercise Pi's actual package-manager command with that manager's default install policy.
 		writeJson(join(env.PI_CODING_AGENT_DIR, "settings.json"), { npmCommand: [manager] });
 		run(context.pi, ["install", "-l", "--approve", `npm:${context.receipt.name}@file:${context.scope.tarball}`], {
 			cwd: root,
@@ -347,6 +348,7 @@ function runQualificationMode(modeName, manager, context) {
 		writeJson(join(root, "package.json"), { name: "cursor-release-consumer", private: true });
 		const args = [
 			"install",
+			"--ignore-scripts",
 			"--no-audit",
 			"--no-fund",
 			...(modeName === "npm-omit-peer" ? ["--omit=peer"] : []),

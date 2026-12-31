@@ -27,11 +27,12 @@ static ssize_t write_payload(int fd, const void *buffer, size_t length);
 static bool swap_directory;
 static bool swapped;
 static bool fail_journal_close;
+static bool directory_observed;
 static int journal_parent = -1;
 
 static int clone_parent(int fd) {
     const int clone = dup(fd);
-    if (fail_journal_close && entries_created && journal_parent < 0) {
+    if (fail_journal_close && directory_observed && journal_parent < 0) {
         journal_parent = clone;
     }
     return clone;
@@ -50,6 +51,7 @@ static int close_parent(int fd) {
 static int stat_directory(int parent, const char *name, struct stat *result, int flags) {
     if (fstatat(parent, name, result, flags) != 0)
         return -1;
+    directory_observed = S_ISDIR(result->st_mode);
     // Substitute a real directory between mkdir verification and reopening it.
     if (swap_directory && !swapped && S_ISDIR(result->st_mode)) {
         if (renameat(parent, name, parent, "moved") || mkdirat(parent, name, 0700))

@@ -277,8 +277,10 @@ export function buildPlatformBuildCommand(packageName = "pi-cursor-sdk", nodeVal
 	lines.push(...posixSection("NODE_VERSION_STDOUT", 'cat "$PACK_DIR/node-version.txt"'));
 	lines.push(...posixSection("NPM_VERSION_STDOUT", 'cat "$PACK_DIR/npm-version.txt"'));
 	lines.push("");
-	lines.push('echo "=== npm ci ==="');
-	lines.push('npm ci >"$PACK_DIR/npm-ci.stdout.txt" 2>"$PACK_DIR/npm-ci.stderr.txt"');
+	lines.push('echo "=== npm ci and build ==="');
+	lines.push(
+		'(npm ci --ignore-scripts && npm run build) >"$PACK_DIR/npm-ci.stdout.txt" 2>"$PACK_DIR/npm-ci.stderr.txt"',
+	);
 	lines.push("CI_EXIT=$?");
 	lines.push('echo "PLATFORM_NPM_CI_EXIT=$CI_EXIT"');
 	lines.push(...posixSection("NPM_CI_STDOUT", 'cat "$PACK_DIR/npm-ci.stdout.txt" 2>/dev/null || true'));
@@ -319,7 +321,7 @@ export function buildPlatformBuildCommand(packageName = "pi-cursor-sdk", nodeVal
 	lines.push("");
 	lines.push('echo "=== npm pack ==="');
 	lines.push(
-		'PACK_TARBALL=$(npm pack --silent >"$PACK_DIR/npm-pack.stdout.txt" 2>"$PACK_DIR/npm-pack.stderr.txt" && cat "$PACK_DIR/npm-pack.stdout.txt")',
+		'PACK_TARBALL=$(npm pack --ignore-scripts --silent >"$PACK_DIR/npm-pack.stdout.txt" 2>"$PACK_DIR/npm-pack.stderr.txt" && cat "$PACK_DIR/npm-pack.stdout.txt")',
 	);
 	lines.push("PACK_EXIT=$?");
 	lines.push('echo "PLATFORM_NPM_PACK_EXIT=$PACK_EXIT"');
@@ -347,7 +349,7 @@ export function buildPlatformBuildCommand(packageName = "pi-cursor-sdk", nodeVal
 	lines.push('if [ ! -x "$PI_CLI" ]; then PI_CLI="$(command -v pi || true)"; fi');
 	lines.push('echo "PLATFORM_PI_CLI=$PI_CLI"');
 	lines.push(
-		'if [ -n "$PACK_TARBALL" ] && [ -n "$PI_CLI" ] && [ -f "$PACK_DIR/$PACK_TARBALL" ]; then (cd "$PI_PROJECT" && npm init -y >"$PACK_DIR/packed-node-install.stdout.txt" 2>"$PACK_DIR/packed-node-install.stderr.txt" && npm install --no-save "$PACK_DIR/$PACK_TARBALL" >>"$PACK_DIR/packed-node-install.stdout.txt" 2>>"$PACK_DIR/packed-node-install.stderr.txt"); PACKED_NODE_INSTALL_EXIT=$?; else echo "missing pi cli or tarball" >"$PACK_DIR/packed-node-install.stderr.txt"; PACKED_NODE_INSTALL_EXIT=1; fi',
+		'if [ -n "$PACK_TARBALL" ] && [ -n "$PI_CLI" ] && [ -f "$PACK_DIR/$PACK_TARBALL" ]; then (cd "$PI_PROJECT" && npm init -y >"$PACK_DIR/packed-node-install.stdout.txt" 2>"$PACK_DIR/packed-node-install.stderr.txt" && npm install --ignore-scripts --no-save "$PACK_DIR/$PACK_TARBALL" >>"$PACK_DIR/packed-node-install.stdout.txt" 2>>"$PACK_DIR/packed-node-install.stderr.txt"); PACKED_NODE_INSTALL_EXIT=$?; else echo "missing pi cli or tarball" >"$PACK_DIR/packed-node-install.stderr.txt"; PACKED_NODE_INSTALL_EXIT=1; fi',
 	);
 	lines.push('echo "PLATFORM_PACKED_NODE_INSTALL_EXIT=$PACKED_NODE_INSTALL_EXIT"');
 	lines.push(

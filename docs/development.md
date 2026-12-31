@@ -10,24 +10,24 @@ Start with [README](../README.md) for installation and [docs/reference.md](./ref
 
 ## Static checks
 
-Run `npm ci` to install the locked development tools and build the extension. If you installed with `--ignore-scripts`, run `npm run build` before checking native test imports. Install [ShellCheck 0.12.0](https://github.com/koalaman/shellcheck/releases/tag/v0.12.0) and [actionlint 1.7.12](https://github.com/rhysd/actionlint/releases/tag/v1.7.12) on your `PATH`. The Linux compatibility job verifies both downloads against pinned SHA-256 hashes.
+Run `npm ci --ignore-scripts` followed by `npm run build` before checking native test imports. Install [ShellCheck 0.12.0](https://github.com/koalaman/shellcheck/releases/tag/v0.12.0) and [actionlint 1.7.12](https://github.com/rhysd/actionlint/releases/tag/v1.7.12) on your `PATH`. The Linux compatibility job verifies both downloads against pinned SHA-256 hashes. Native checks need Clang, clang-format, and upstream LLVM with libFuzzer. On macOS the fuzzer uses Homebrew LLVM; set `FUZZ_CC` to select another upstream Clang.
 
 - `npm run format:check` checks the repository with Oxfmt. To fix selected files, use `npx oxfmt --write <paths>`.
 - `npm run lint` uses the locked `tsrs-lint` backend and treats warnings and unused directives as errors.
 - `npm run lint:shell` checks Bash syntax and runs ShellCheck. `npm run lint:workflows` checks the workflows and their embedded shell commands. Both commands verify tool versions.
-- `npm run check:actions` verifies workflow action pinning (full commit SHAs for external actions; `@main` only for first-party `fitchmultz/.github` reusable workflows).
+- `npm run check:actions` requires full commit SHAs for external calls. Update all `fitchmultz/.github` calls together to one reviewed revision, including versioning, host resolution, release planning, qualification, and publication.
 - `npm run check:size` runs `tools/check-size.sh` to enforce raw-byte and physical-line caps across maintained sources.
 - `npm run check:waivers` validates [`.fitchhub/standards-record.json`](../.fitchhub/standards-record.json) and probes standing waivers for staleness.
-- `npm run check:c23` runs `tools/check-c23.sh` (formatting, strict C23 warnings, standalone headers, banned-call and VLA checks, Clang Static Analyzer, and fatal ASan+UBSan).
+- `npm run check:c23` runs `tools/check-c23.sh` (formatting, strict C23 warnings, standalone headers, banned-call and VLA checks, Clang Static Analyzer, fatal ASan+UBSan, and seeded artifact parser fuzzing).
 - `npm run typecheck` checks TypeScript, JavaScript, replay tests, and handwritten declarations; `npm run check:packed-consumer` verifies the packed tarball's declarations in an isolated consumer. See [`.fitchhub/standards-record.json`](../.fitchhub/standards-record.json) for pinned standards and standing waivers, and [code quality](./code-quality.md) for compiler and verification context.
 
 `npm run verify` runs formatting, Oxlint, shell and workflow lint, size limits, waiver probes, action pin checks, platform smoke syntax checks, `typecheck`, and Vitest; `npm run check:c23` and `npm run check:packed-consumer` run the C23 and packed-consumer checks (all run in Linux CI). The live smoke helpers retain diagnostic artifacts in the directories they print. To choose their locations, set `ISOLATED` or `SMOKE_DIR`. The isolated helper removes copied authentication on exit.
 
 ## Dependency cooldown
 
-`.npmrc` sets `min-release-age=2` (2-day cooldown on fresh third-party installs; `@earendil-works/*`, `@fitchmultz/*`, and `pi-cursor-sdk` are exempt by package name only). `npm ci` and in-sync lockfile installs are unaffected. Wait out the 2-day window by default; for urgent security fixes, use a reviewed `min-release-age-exclude[]` entry or one-off `--min-release-age=0` rather than removing `.npmrc`.
+`.npmrc` sets a two-day cooldown on fresh installs. Only the named official Pi host packages need same-day resolution. Release comparison fetches the exact previous version without a cooldown and verifies its integrity. `npm ci` and in-sync lockfile installs are unaffected.
 
-`.npmrc` intentionally omits `ignore-scripts=true` so git-installed `pi install git:...` and `scripts/ci-compatibility.mjs` `prepare` builds continue to work. CI installs pass `--ignore-scripts`, and `package.json#allowScripts` scopes native `node-pty`.
+Pi's Git installs depend on the root `prepare` hook: setting `ignore-scripts=true` in `.npmrc` leaves both `npm ci` and `npm install` without `dist/index.js`. npm 12 denies dependency scripts by default. Development and CI installs disable scripts explicitly, except when testing the real Git installation. The live Linux PTY runner builds only the allowlisted `node-pty` version because it has no Linux prebuild. Release qualification verifies the Bun and pnpm executable archives directly.
 
 ## Zod peer and bridge packaging
 

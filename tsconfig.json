@@ -5,6 +5,7 @@
 		"moduleResolution": "NodeNext",
 		"strict": true,
 		"noCheck": false,
+		// Host-only dependency conflicts; strict maintained and packed programs: docs/code-quality.md.
 		"skipLibCheck": true,
 		"allowJs": true,
 		"checkJs": true,

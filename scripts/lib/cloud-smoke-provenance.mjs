@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, matchesGlob, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 
@@ -146,10 +146,23 @@ export function listCloudSmokePackageSourcePaths(options = {}) {
 		}
 	};
 
+	// Walk the literal directory before matching patterns so every parent still
+	// passes the same symlink and regular-file checks as a plain files entry.
 	for (const seed of seeds) {
-		visit(seed);
+		const wildcard = seed.indexOf("*");
+		if (wildcard < 0) {
+			visit(seed);
+			continue;
+		}
+		const prefix = seed.slice(0, seed.lastIndexOf("/", wildcard) + 1);
+		if (prefix.length === 0) {
+			fail(`published package glob needs a directory: ${seed}`);
+		}
+		visit(normalizeRelativePath(prefix));
 	}
-	return [...paths].sort((left, right) => left.localeCompare(right));
+	return [...paths]
+		.filter((path) => seeds.some((seed) => path.startsWith(`${seed}/`) || matchesGlob(path, seed)))
+		.sort((left, right) => left.localeCompare(right));
 }
 
 /**

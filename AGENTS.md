@@ -1,6 +1,6 @@
 # pi-cursor-sdk
 
-Follow the [agent baseline](https://fitchhub.com/standards/agent-baseline.md), [Oxlint and Oxfmt standard](https://fitchhub.com/standards/oxlint-oxfmt.md), and [ISO C23 standard](https://fitchhub.com/standards/c23.md). Pinned standard versions (`v1.8`, `v6.4`, `v1.4`) and standing waivers live in [`.fitchhub/standards-record.json`](.fitchhub/standards-record.json); see [code quality](docs/code-quality.md) for scope and verification context.
+Follow the [agent baseline](https://fitchhub.com/standards/agent-baseline.md), [Oxlint and Oxfmt standard](https://fitchhub.com/standards/oxlint-oxfmt.md), and [ISO C23 standard](https://fitchhub.com/standards/c23.md). Pinned versions and any standing waivers live in [`.fitchhub/standards-record.json`](.fitchhub/standards-record.json); see [code quality](docs/code-quality.md) for scope and verification context.
 
 ## Overview
 
@@ -37,7 +37,7 @@ Install with `pi install npm:pi-cursor-sdk`. Pi loads `dist/index.js` on officia
 ## Verification
 
 - **Formatting and static checks:** `npm run format:check` covers maintained docs, JSON, YAML, and code. Run `npm run lint` for type-aware Oxlint, `npm run lint:shell` for Bash and ShellCheck, `npm run lint:workflows` for actionlint with ShellCheck, `npm run check:actions` for workflow pin verification, `npm run check:size` for byte and line limits, `npm run check:waivers` for `.fitchhub/standards-record.json` validation, and `npm run check:c23` for ISO C23 checks. Use the [pinned tools](docs/development.md#static-checks).
-- **Types and packed consumer:** build before `npm run typecheck` so the native tests resolve the compiled package's declarations, and run `npm run check:packed-consumer` to verify the packed tarball's declarations in an isolated consumer. Keep same-stem `.d.mts` globs out of `tsconfig.check.json`; TypeScript otherwise skips the `.mjs` implementations. Keep negative tests in `*.test-d.ts` or `*.spec-d.ts`.
+- **Types and packed consumer:** build before `npm run typecheck` so the native tests resolve internal declarations. `npm run check:packed-consumer` installs the tarball and real peers in an isolated consumer (registry access may be needed). Keep same-stem `.d.mts` globs out of `tsconfig.check.json`; TypeScript otherwise skips the `.mjs` implementations. Keep negative tests in `*.test-d.ts` or `*.spec-d.ts`.
 - **Docs and metadata:** `npm run verify` and `npm pack --dry-run` are offline checks. No paid Cursor runs.
 - **Release qualification:** [release CI](docs/development.md#release-qualification) checks the live Cursor catalog and runs `scripts/qualify-zod-installers.mjs` against the retained candidate.
 - **Runtime:** `npm run check:compat` builds, runs the offline suite and checks native compatibility. Start with focused tests via `npm test -- <file>`. Reuse valid proof for unchanged inputs.

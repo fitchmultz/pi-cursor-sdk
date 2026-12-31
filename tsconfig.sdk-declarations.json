@@ -1,9 +1,0 @@
-{
-	"extends": "./tsconfig.json",
-	"compilerOptions": {
-		"skipLibCheck": false,
-		// See waiver sdk-exact-optional-properties in .fitchhub/standards-record.json.
-		"exactOptionalPropertyTypes": false
-	},
-	"include": ["shared/cursor-model-selection-identities.d.mts"]
-}

@@ -19,7 +19,7 @@ jobs:
     permissions:
       contents: write
     if: vars.NPM_RELEASE_ENABLED == 'true' && github.ref == 'refs/heads/main' && github.repository_owner == 'fitchmultz'
-    uses: fitchmultz/.github/.github/workflows/npm-release-plan.yml@main
+    uses: fitchmultz/.github/.github/workflows/npm-release-plan.yml@63f87eb29a342d2751a7579a45035077687bc426
 
   coverage:
     needs: plan
@@ -28,7 +28,7 @@ jobs:
       actions: read
       contents: read
       pull-requests: read
-    uses: fitchmultz/.github/.github/workflows/npm-release-coverage.yml@main
+    uses: fitchmultz/.github/.github/workflows/npm-release-coverage.yml@63f87eb29a342d2751a7579a45035077687bc426
     with:
       automation-ref: ${{ needs.plan.outputs.automation-ref }}
       source-ref: ${{ needs.plan.outputs.source }}
@@ -56,8 +56,9 @@ jobs:
     if: needs.plan.outputs.release == 'true'
     permissions:
       contents: write
-    uses: fitchmultz/.github/.github/workflows/npm-release-prepare.yml@main
+    uses: fitchmultz/.github/.github/workflows/npm-release-prepare.yml@63f87eb29a342d2751a7579a45035077687bc426
     with:
+      automation-ref: ${{ needs.plan.outputs.automation-ref }}
       source-ref: ${{ needs.plan.outputs.source }}
       release-source: ${{ needs.plan.outputs.release-source }}
       official-version: ${{ needs.plan.outputs.official-version }}
@@ -135,8 +136,9 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: fitchmultz/.github/.github/workflows/npm-release-qualified.yml@main
+    uses: fitchmultz/.github/.github/workflows/npm-release-qualified.yml@63f87eb29a342d2751a7579a45035077687bc426
     with:
+      automation-ref: ${{ needs.plan.outputs.automation-ref }}
       source-ref: ${{ needs.plan.outputs.source }}
       release-source: ${{ needs.plan.outputs.release-source }}
       official-version: ${{ needs.plan.outputs.official-version }}

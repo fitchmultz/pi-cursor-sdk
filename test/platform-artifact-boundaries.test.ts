@@ -11,7 +11,7 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { compileArtifactExtractor } from "../scripts/platform-smoke/artifact-anchored-extract.mjs";
+import { buildArtifactFixture } from "./helpers/artifact-fixture.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -389,14 +389,7 @@ while (true) {
 		mkdirSync(parent);
 		const parentIdentity = lstatSync(parent);
 		const executable = join(tempDir("platform-moved-parent-helper-"), "extract");
-		const compiled = compileArtifactExtractor([
-			"-O2",
-			"-DNDEBUG",
-			"-o",
-			executable,
-			"test/fixtures/artifact-moved-parent.c",
-		]);
-		expect(compiled?.status, compiled?.stderr).toBe(0);
+		buildArtifactFixture("test/fixtures/artifact-moved-parent.c", executable, ["-O2", "-DNDEBUG"]);
 
 		const path = Buffer.from("parent/payload.txt");
 		const content = Buffer.from("safe");

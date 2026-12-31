@@ -114,7 +114,7 @@
       (defined(_ISOC23_SOURCE) || defined(_GNU_SOURCE) ||                                      \
        (defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 202311L)))) ||                       \
      (defined(__BIONIC__) && defined(__ANDROID_API__) && (__ANDROID_API__ >= 34)) ||           \
-     (defined(__FreeBSD_version) && (__FreeBSD_version >= 1500028) &&                          \
+     (defined(__FreeBSD_version) && (__FreeBSD_version >= 1500068) &&                          \
       ((defined(__BSD_VISIBLE) && (__BSD_VISIBLE != 0)) ||                                     \
        (defined(__ISO_C_VISIBLE) && (__ISO_C_VISIBLE >= 2023)))))
 #define COMPAT_C23_USE_MEMSET_EXPLICIT 1
@@ -151,9 +151,8 @@
       (defined(_ISOC23_SOURCE) || defined(_GNU_SOURCE) ||                                      \
        (defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 202311L)))) ||                       \
      (defined(__BIONIC__) && defined(__ANDROID_API__) && (__ANDROID_API__ >= 37)) ||           \
-     (defined(__FreeBSD_version) && (__FreeBSD_version >= 1500028) &&                          \
-      ((defined(__BSD_VISIBLE) && (__BSD_VISIBLE != 0)) ||                                     \
-       (defined(__ISO_C_VISIBLE) && (__ISO_C_VISIBLE >= 2023)))))
+     (defined(__FreeBSD_version) && (__FreeBSD_version >= 1502000) &&                          \
+      (defined(__ISO_C_VISIBLE) && (__ISO_C_VISIBLE >= 2023))))
 #define COMPAT_C23_USE_FREE_ALIGNED_SIZED 1
 #else
 #define COMPAT_C23_USE_FREE_ALIGNED_SIZED 0

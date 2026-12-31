@@ -132,7 +132,7 @@ xargs -0 -n 64 sh -ec '
   for f do
     p="./$f"
     while [ "$p" != . ] && [ ! -L "$p" ]; do p=${p%/*}; done
-    if [ "$p" = . ] && [ -f "./$f" ] && [ -r "./$f" ]; then
+    if [ "$p" = . ] && [ -f "./$f" ]; then
       set -- "$@" "$f"
     fi
   done
@@ -146,7 +146,7 @@ xargs -0 -n 64 sh -ec '
     for _ in 1 2 3; do
       IFS= read -r attr
       case "${attr##*: }" in
-        set|true|TRUE|True|yes|YES|Yes|1|table|TABLE|Table)
+        [Ss][Ee][Tt]|[Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]|1|[Tt][Aa][Bb][Ll][Ee])
           exempt=1
           ;;
       esac
@@ -244,7 +244,7 @@ awk_prog='\''
     else if (f ~ /\.(c|cpp|cc|cxx|m|mm|metal)$/) kind = "csrc"
     else if (f ~ /\.(h|hpp|hh|hxx|metalh)$/) kind = "chdr"
     else if (f ~ /\.css$/) kind = "css"
-    else if (f ~ /\.(sh|bash)$/) kind = "sh"
+    else if (f ~ /\.(sh|bash|awk)$/) kind = "sh"
     else if (fl ~ /^#!/) {
       if (fl ~ /^#![[:space:]]*(\/usr\/bin\/env[[:space:]]+(-S[[:space:]]+)?)?([^[:space:]]*\/)?python(3(\.[0-9]+)?)?([[:space:]]|$)/) kind = "py"
       else if (fl ~ /^#![[:space:]]*(\/usr\/bin\/env[[:space:]]+(-S[[:space:]]+)?)?([^[:space:]]*\/)?node[0-9]*([[:space:]]|$)/) kind = "ts"
@@ -281,7 +281,7 @@ awk_prog='\''
       if (f ~ /(^|\/)(tests?|__tests__)\//) is_test = 1
       max_l = is_test ? 2000 : 1200
     } else if (kind == "sh") {
-      if (f ~ /(^|\/)tests?\// || f ~ /_test\.(sh|bash)$/) is_test = 1
+      if (f ~ /(^|\/)tests?\// || f ~ /_test\.(sh|bash|awk)$/) is_test = 1
       max_l = is_test ? 1200 : 600
     }
     max_b = is_test ? 81920 : 49152
@@ -379,7 +379,7 @@ while [ "$n" -gt 0 ]; do
     *.rs|*.py|*.pyi|*.cs|*.swift|\
     *.c|*.cpp|*.cc|*.cxx|*.m|*.mm|*.metal|\
     *.h|*.hpp|*.hh|*.hxx|*.metalh|\
-    *.css|*.sh|*.bash)
+    *.css|*.sh|*.bash|*.awk)
       ;;
     *.go)
       if is_go_generated "$f"; then
@@ -387,7 +387,8 @@ while [ "$n" -gt 0 ]; do
       fi
       ;;
     *)
-      IFS= read -r shebang < "./$f" || :
+      shebang=
+      { IFS= read -r shebang || :; } < "./$f" || exit 1
       case "$shebang" in
         "#!"*python*|"#!"*node*|"#!"*sh*)
           ;;

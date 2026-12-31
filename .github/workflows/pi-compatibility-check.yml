@@ -23,7 +23,7 @@ jobs:
   resolve:
     permissions:
       contents: read
-    uses: fitchmultz/.github/.github/workflows/resolve-hosts.yml@main
+    uses: fitchmultz/.github/.github/workflows/resolve-hosts.yml@63f87eb29a342d2751a7579a45035077687bc426
     with:
       automation-ref: ${{ inputs.automation-ref }}
       official-version: ${{ inputs.official-version }}
@@ -76,9 +76,10 @@ jobs:
       - name: Check shell scripts, workflows, and ISO C23 sources
         run: |
           set -euo pipefail
-          if ! command -v clang >/dev/null 2>&1 || ! command -v clang-format >/dev/null 2>&1; then
+          if ! command -v clang >/dev/null || ! command -v clang-format >/dev/null ||
+             ! compgen -G "$(clang -print-resource-dir)/lib/linux/libclang_rt.fuzzer-*.a" >/dev/null; then
             sudo apt-get update
-            sudo apt-get install -y --no-install-recommends clang clang-format
+            sudo apt-get install -y --no-install-recommends clang clang-format libclang-rt-dev
           fi
           tmp_dir="$(mktemp -d)"
           trap 'rm -rf -- "$tmp_dir"' EXIT

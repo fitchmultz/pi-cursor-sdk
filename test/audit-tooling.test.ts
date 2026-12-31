@@ -32,10 +32,12 @@ function runC23Banned(source: string) {
 }
 
 it.each([
-	["fitchmultz/.github", "main"],
-	["FitchMultz/.GitHub", "c".repeat(40)],
-	[" FitchMultz/.GitHub ", "c".repeat(40)],
-])("rejects a shared automation checkout of %s at %s", (repository, ref) => {
+	["fitchmultz/.github", "main", "repository", "ref", 1],
+	["FitchMultz/.GitHub", "c".repeat(40), "repository", "ref", 1],
+	[" FitchMultz/.GitHub ", "c".repeat(40), "repository", "ref", 1],
+	["FitchMultz/.GitHub", "c".repeat(40), "Repository", "Ref", 1],
+	["FitchMultz/.GitHub", "${{ needs.plan.outputs.automation-ref }}", "Repository", "Ref", 0],
+] as const)("checks a shared automation checkout of %s at %s", (repository, ref, repoKey, refKey, status) => {
 	const result = runActionPins(`jobs:
   plan:
     uses: fitchmultz/.github/.github/workflows/npm-release-plan.yml@${"a".repeat(40)}
@@ -43,11 +45,35 @@ it.each([
     steps:
       - uses: actions/checkout@${"b".repeat(40)}
         with:
-          repository: ${JSON.stringify(repository)}
-          ref: ${ref}
+          ${repoKey}: ${JSON.stringify(repository)}
+          ${refKey}: ${ref}
 `);
-	expect(result.status).toBe(1);
-	expect(result.stderr).toContain("requires a resolved automation-ref");
+	expect(result.status, result.stderr).toBe(status);
+	expect(result.stderr).toMatch(status === 0 ? /^$/u : /requires a resolved automation-ref/u);
+});
+
+const sharedWorkflows = "fitchmultz/.github/.github/workflows";
+const qualification = "./.github/workflows/release-qualification.yml";
+const planRef = "${{ needs.plan.outputs.automation-ref }}";
+const otherRef = "c".repeat(40);
+const commonSha = "a".repeat(40);
+
+it.each([
+	[qualification, planRef, 0],
+	[qualification, otherRef, 1],
+	[`${sharedWorkflows}/npm-release-plan.yml@${commonSha}`, otherRef, 1],
+	[`${sharedWorkflows}/npm-release-bump.yml@${commonSha}`, otherRef, 1],
+	[`${sharedWorkflows}/resolve-hosts.yml@${commonSha}`, planRef, 1],
+	["./.github/workflows/pi-compatibility-check.yml", planRef, 1],
+] as const)("checks mixed-case automation-ref on %s with %s", (uses, ref, status) => {
+	const result = runActionPins(`jobs:
+  caller:
+    uses: ${uses}
+    with:
+      AUTOMATION-REF: ${ref}
+`);
+	expect(result.status, result.stderr).toBe(status);
+	expect(result.stderr).toMatch(status === 0 ? /^$/u : /automation-ref/u);
 });
 
 describe("tools/check-action-pins.mjs cross-OS runs-on checks", () => {

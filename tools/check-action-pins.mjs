@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { parse } from "yaml";
+import { automationRefProblems } from "./workflow-automation.mjs";
 
 const repoRoot = resolve(import.meta.dirname, "..");
 const workflowDir = process.argv[2] !== undefined ? resolve(process.argv[2]) : join(repoRoot, ".github", "workflows");
@@ -298,32 +299,18 @@ function checkImage(reference, location) {
 	process.exitCode = 1;
 }
 
-/** @param {unknown} inputs @param {string} location */
-function checkAutomationCheckout(inputs, location) {
-	if (
-		!isRecord(inputs) ||
-		typeof inputs["repository"] !== "string" ||
-		inputs["repository"].trim().toLowerCase() !== "fitchmultz/.github"
-	) {
-		return;
-	}
-	const ref = inputs["ref"];
-	if (
-		typeof ref !== "string" ||
-		!/^\$\{\{\s*(?:needs\.(?:resolve|plan)\.outputs|inputs)\.automation-ref\s*\}\}$/u.test(ref)
-	) {
-		console.error(`${location}: shared automation checkout requires a resolved automation-ref`);
-		process.exitCode = 1;
-	}
-}
-
 /**
  * @param {Record<string, unknown>} job
+ * @param {string} file
  * @param {string} location
  * @param {Set<string>} sharedPins
  * @returns {void}
  */
-function checkJob(job, location, sharedPins) {
+function checkJob(job, file, location, sharedPins) {
+	for (const problem of automationRefProblems(job, file)) {
+		console.error(`${location}${problem}`);
+		process.exitCode = 1;
+	}
 	if ("runs-on" in job) {
 		checkRunsOn(job["runs-on"], job, `${location}.runs-on`);
 	}
@@ -347,9 +334,7 @@ function checkJob(job, location, sharedPins) {
 	if (Array.isArray(steps)) {
 		for (const [index, step] of steps.entries()) {
 			if (isRecord(step) && "uses" in step) {
-				const where = `${location}.steps[${index}]`;
-				checkUses(step["uses"], `${where}.uses`, sharedPins);
-				checkAutomationCheckout(step["with"], where);
+				checkUses(step["uses"], `${location}.steps[${index}].uses`, sharedPins);
 			}
 		}
 	}
@@ -372,7 +357,7 @@ for (const name of readdirSync(workflowDir).sort()) {
 		}
 		for (const [jobId, job] of Object.entries(workflow["jobs"])) {
 			if (isRecord(job)) {
-				checkJob(job, `${path}: jobs.${jobId}`, sharedPins);
+				checkJob(job, name, `${path}: jobs.${jobId}`, sharedPins);
 			}
 		}
 	} catch (error) {

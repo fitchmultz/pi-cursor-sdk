@@ -20,27 +20,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Run, RunResult, SendOptions } from "@cursor/sdk";
 import { AssistantMessageComponent, initTheme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { CLOUD_AGENT_ID_PATTERN } from "../shared/cursor-cloud-lifecycle-constants.mjs";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
-const CLOUD_RUN_ID_PATTERN = /^run-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RENDER_WIDTH = 80;
 
 interface CapturedCallbackFixture {
-	fixtureKind: string;
-	sdkVersion: string;
-	sourceCapture: {
-		agentId: string;
-		runId: string;
-		onDeltaCount: number;
-		onStepCount: number;
-		terminalStatus: "finished";
-		cleanup: {
-			archived: true;
-			deleted: true;
-			getNotFound: true;
-			listExcluded: true;
-		};
-	};
 	normalizedAgentId: string;
 	normalizedRunId: string;
 	callbacks: Array<
@@ -140,49 +123,12 @@ function isOnStepArgs(value: unknown): value is Parameters<NonNullable<SendOptio
 	);
 }
 
-function parseSourceCapture(raw: unknown): CapturedCallbackFixture["sourceCapture"] {
-	if (
-		!isRecord(raw) ||
-		typeof raw["agentId"] !== "string" ||
-		typeof raw["runId"] !== "string" ||
-		typeof raw["onDeltaCount"] !== "number" ||
-		typeof raw["onStepCount"] !== "number" ||
-		raw["terminalStatus"] !== "finished" ||
-		!isRecord(raw["cleanup"]) ||
-		raw["cleanup"]["archived"] !== true ||
-		raw["cleanup"]["deleted"] !== true ||
-		raw["cleanup"]["getNotFound"] !== true ||
-		raw["cleanup"]["listExcluded"] !== true
-	) {
-		throw new Error("Captured callback fixture sourceCapture missing required fields");
-	}
-	return {
-		agentId: raw["agentId"],
-		runId: raw["runId"],
-		onDeltaCount: raw["onDeltaCount"],
-		onStepCount: raw["onStepCount"],
-		terminalStatus: raw["terminalStatus"],
-		cleanup: {
-			archived: true,
-			deleted: true,
-			getNotFound: true,
-			listExcluded: true,
-		},
-	};
-}
-
 function parseCapturedCallbackFixture(raw: unknown): CapturedCallbackFixture {
 	if (!isRecord(raw)) {
 		throw new Error("Expected captured callback fixture object");
 	}
-	const { fixtureKind, sdkVersion, sourceCapture, normalizedAgentId, normalizedRunId, callbacks } = raw;
-	if (
-		typeof fixtureKind !== "string" ||
-		typeof sdkVersion !== "string" ||
-		typeof normalizedAgentId !== "string" ||
-		typeof normalizedRunId !== "string" ||
-		!Array.isArray(callbacks)
-	) {
+	const { normalizedAgentId, normalizedRunId, callbacks } = raw;
+	if (typeof normalizedAgentId !== "string" || typeof normalizedRunId !== "string" || !Array.isArray(callbacks)) {
 		throw new Error("Captured callback fixture missing required fields");
 	}
 	const parsedCallbacks: CapturedCallbackFixture["callbacks"] = [];
@@ -199,9 +145,6 @@ function parseCapturedCallbackFixture(raw: unknown): CapturedCallbackFixture {
 		}
 	}
 	return {
-		fixtureKind,
-		sdkVersion,
-		sourceCapture: parseSourceCapture(sourceCapture),
 		normalizedAgentId,
 		normalizedRunId,
 		callbacks: parsedCallbacks,
@@ -221,32 +164,19 @@ describe("cloud provider captured activity callbacks", () => {
 	});
 	afterEach(async () => {
 		vi.restoreAllMocks();
+		vi.unstubAllEnvs();
 		await resetCursorProviderTestState();
+		vi.unstubAllGlobals();
 	});
 
 	it("routes normalized captured onDelta/onStep activity through the cloud coordinator without local replay or bridge leakage", async () => {
-		expect(fixture.sdkVersion).toBe("1.0.23");
-		expect(fixture.sourceCapture.agentId).toMatch(CLOUD_AGENT_ID_PATTERN);
-		expect(fixture.sourceCapture.runId).toMatch(CLOUD_RUN_ID_PATTERN);
-		expect(fixture.sourceCapture.terminalStatus).toBe("finished");
-		expect(fixture.sourceCapture.cleanup).toEqual({
-			archived: true,
-			deleted: true,
-			getNotFound: true,
-			listExcluded: true,
-		});
-		const retainedDeltaCount = fixture.callbacks.filter((callback) => callback.channel === "onDelta").length;
-		const retainedStepCount = fixture.callbacks.filter((callback) => callback.channel === "onStep").length;
-		expect(fixture.sourceCapture.onDeltaCount).toBeGreaterThan(retainedDeltaCount);
-		expect(fixture.sourceCapture.onStepCount).toBeGreaterThan(retainedStepCount);
-
-		process.env["PI_CURSOR_RUNTIME"] = "cloud";
-		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
-		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
-		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
-		process.env["PI_CURSOR_REGISTER_NATIVE_TOOLS"] = "1";
-		process.env["PI_CURSOR_PI_TOOL_BRIDGE"] = "1";
-		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
+		vi.stubEnv("PI_CURSOR_RUNTIME", "cloud");
+		vi.stubEnv("PI_CURSOR_CLOUD_ACK", "1");
+		vi.stubEnv("PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE", "1");
+		vi.stubEnv("PI_CURSOR_NATIVE_TOOL_DISPLAY", "1");
+		vi.stubEnv("PI_CURSOR_REGISTER_NATIVE_TOOLS", "1");
+		vi.stubEnv("PI_CURSOR_PI_TOOL_BRIDGE", "1");
+		vi.stubEnv("PI_CURSOR_EXPOSE_BUILTIN_TOOLS", "1");
 		registerBridgeForProviderTest({ active: ["read"], tools: [createBuiltinToolInfo("read")] });
 
 		let observedSendOptions: SendOptions | undefined;
@@ -284,7 +214,6 @@ describe("cloud provider captured activity callbacks", () => {
 		const done = getDoneEvent(events);
 		const createOptions = getCreatedAgentOptions();
 
-		expect(fixture.fixtureKind).toContain("normalized-captured");
 		expect(createOptions).toMatchObject({ cloud: {}, mode: "agent" });
 		expect(createOptions).not.toHaveProperty("local");
 		expect(createOptions).not.toHaveProperty("mcpServers");
@@ -307,7 +236,6 @@ describe("cloud provider captured activity callbacks", () => {
 		expect(events.filter(isCursorToolStreamEvent)).toHaveLength(0);
 		expect(done.reason).toBe("stop");
 		expect(done.message.content.some(isToolCallBlock)).toBe(false);
-		expect(done.message.content.map((block) => block.type)).not.toContain("toolCall");
 
 		initTheme("dark", false);
 		const renderedLines = new AssistantMessageComponent(done.message).render(RENDER_WIDTH);

@@ -1,8 +1,7 @@
-import { deepStrictEqual } from "node:assert";
 import type { SDKAgent } from "@cursor/sdk";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, inject, describe, expect, it, vi } from "vitest";
+import { describe, vi } from "vitest";
 import { ProjectTrustStore } from "@earendil-works/pi-coding-agent";
 import {
 	collectEvents,
@@ -14,39 +13,16 @@ import {
 	mockedResume,
 	resetCursorProviderTestState,
 } from "./helpers/cursor-provider-harness.js";
-import { createTrustIsolatedRunRoot, inspectNativeTrust, makeRunPi } from "./helpers/project-trust-contract-fixture.js";
+import { inspectNativeTrust, trustModes } from "./helpers/project-trust-contract-fixture.js";
+import { trustTest as test } from "./helpers/project-trust-test-context.js";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 import { __testUtils as cursorSessionScopeTestUtils } from "../src/cursor-session-scope.js";
 
 describe("non-interactive project trust CLI/provider contract", () => {
-	const { fixtureRoot, packedPackageRoot, probeExtensionPath } = inject("trustFixture");
-	let runRoot: string;
-	let projectDir: string;
-	let agentDir: string;
-	let homeDir: string;
-	let markerPath: string;
-	let runPi: ReturnType<typeof makeRunPi>;
-
-	beforeEach(async () => {
-		await resetCursorProviderTestState();
-		({ runRoot, projectDir, agentDir, homeDir, markerPath } = createTrustIsolatedRunRoot(fixtureRoot));
-		runPi = makeRunPi(() => ({ runRoot, projectDir, agentDir, homeDir, markerPath, probeExtensionPath }));
-		// Standalone extension config is not a Pi trust resource. No ancestor skills
-		// or inherited trust decisions may silently change the scenario under test.
-		deepStrictEqual(inspectNativeTrust(projectDir, homeDir, agentDir), { requiresTrust: false, decision: null });
-	});
-
-	afterEach(() => {
-		rmSync(runRoot, { recursive: true, force: true });
-	});
-
-	it.each([
-		["print", false],
-		["json", false],
-		["rpc", true],
-	] as const)(
+	test.for(trustModes)(
 		"requires trust for ancestor Agent Skills even with --no-skills in %s mode",
-		async (mode, hasUI) => {
+		{ timeout: 90_000 },
+		async ([mode, hasUI], { expect, trustRun: { runRoot, projectDir, homeDir, agentDir, runPi } }) => {
 			// Reproduce the original contamination intentionally, inside this test's
 			// own ancestry. Disabling skill loading does not bypass Pi's trust gate.
 			mkdirSync(join(runRoot, ".agents", "skills"), { recursive: true });
@@ -65,21 +41,24 @@ describe("non-interactive project trust CLI/provider contract", () => {
 			expect(events.some((event) => event.event === "ui_confirm")).toBe(false);
 			expect(output).toContain("Cursor SDK runs require a Cursor SDK API key");
 		},
-		90_000,
 	);
 
-	it.each([
+	test.for([
 		[undefined, "local", "builtin"],
 		[true, "cloud", "project"],
 	] as const)(
 		"requires explicit --approve=%s for project-local package config",
-		async (trusted, runtime, runtimeSource) => {
+		{ timeout: 90_000 },
+		async (
+			[approved, runtime, runtimeSource],
+			{ expect, trustRun: { projectDir, agentDir, packedPackageRoot, runPi } },
+		) => {
 			writeFileSync(join(projectDir, ".pi", "settings.json"), JSON.stringify({ packages: [packedPackageRoot] }));
 			new ProjectTrustStore(agentDir).set(projectDir, true);
 
-			const { events } = await runPi("print", trusted, false, true);
+			const { events } = await runPi("print", { approved, projectLocalPackage: true });
 
-			expect(events).not.toEqual(expect.arrayContaining([expect.objectContaining({ event: "project_trust" })]));
+			expect(events.some((event) => event.event === "project_trust")).toBe(false);
 			expect(events).toContainEqual({ event: "session_start", mode: "print", hasUI: false, trusted: true });
 			expect(events).toContainEqual(
 				expect.objectContaining({
@@ -89,10 +68,15 @@ describe("non-interactive project trust CLI/provider contract", () => {
 				}),
 			);
 		},
-		90_000,
 	);
 
-	it("fails cloud preflight before SDK create or send when project acknowledgement is the only acknowledgement", async () => {
+	test("fails cloud preflight before SDK create or send when project acknowledgement is the only acknowledgement", async ({
+		expect,
+		onTestFinished,
+		trustRun: { projectDir, runRoot },
+	}) => {
+		await resetCursorProviderTestState();
+		onTestFinished(() => cursorSessionScopeTestUtils.reset());
 		writeFileSync(join(projectDir, ".pi", "settings.json"), "{}\n");
 		cursorSessionScopeTestUtils.set(projectDir, join(runRoot, "session.jsonl"), "contract-session", true);
 		const send = vi.fn<SDKAgent["send"]>();

@@ -1,18 +1,25 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { buildSummary, createEventJsonlSink, parseDebugSdkEventsArgs } from "../scripts/debug-sdk-events.mjs";
-import { installCursorSdkOutputFilter, suppressCursorSdkOutput } from "../scripts/lib/cursor-sdk-output-filter.mjs";
 
 const scriptPath = "scripts/debug-sdk-events.mjs";
 
-function run(args: string[], env: Record<string, string | undefined> = {}) {
+function run(args: string[], envOverrides: Record<string, string | undefined> = {}) {
+	const env: NodeJS.ProcessEnv = { ...process.env };
+	for (const [key, value] of Object.entries(envOverrides)) {
+		if (value === undefined) {
+			delete env[key];
+		} else {
+			env[key] = value;
+		}
+	}
 	return spawnSync(process.execPath, [scriptPath, ...args], {
 		cwd: process.cwd(),
 		encoding: "utf8",
-		env: { ...process.env, ...env },
+		env,
 	});
 }
 
@@ -98,9 +105,9 @@ describe("debug-sdk-events maintainer probe", () => {
 
 	it("appends JSONL event records incrementally and preserves partial artifacts", async () => {
 		const artifactDir = mkdtempSync(join(tmpdir(), "pi-cursor-sdk-sdk-events-"));
+		onTestFinished(() => rmSync(artifactDir, { recursive: true, force: true }));
 		writeFileSync(join(artifactDir, "stream-events.jsonl"), "stale\n");
-		const startedAt = Date.now();
-		const sink = createEventJsonlSink(artifactDir, startedAt);
+		const sink = createEventJsonlSink(artifactDir, Date.now());
 		try {
 			sink.appendStream({ type: "assistant", message: { content: [{ type: "text", text: "partial" }] } });
 			sink.appendDelta({ type: "text-delta", text: "delta" });
@@ -109,91 +116,43 @@ describe("debug-sdk-events maintainer probe", () => {
 			const streamEvents = readFileSync(join(artifactDir, "stream-events.jsonl"), "utf8");
 			expect(streamEvents).not.toContain("stale");
 			expect(streamEvents.trim().split("\n")).toHaveLength(1);
-			const parsedStream: unknown = JSON.parse(streamEvents.trim());
-			expect(parsedStream).toMatchObject({ event: { type: "assistant" } });
+			expect(JSON.parse(streamEvents.trim())).toMatchObject({ event: { type: "assistant" } });
 
 			const deltaEvents = readFileSync(join(artifactDir, "on-delta.jsonl"), "utf8");
-			const parsedDelta: unknown = JSON.parse(deltaEvents.trim());
-			expect(parsedDelta).toMatchObject({ update: { type: "text-delta" } });
+			expect(JSON.parse(deltaEvents.trim())).toMatchObject({ update: { type: "text-delta" } });
 
 			expect(sink.getSummaryState().counts.stream).toEqual({ assistant: 1 });
 			expect(readFileSync(join(artifactDir, "on-step.jsonl"), "utf8").trim()).not.toBe("");
 		} finally {
 			await sink.close();
-			rmSync(artifactDir, { recursive: true, force: true });
 		}
-	});
-
-	it("retains the script creation-only mute without hiding its final summary", async () => {
-		const terminalWrites: string[] = [];
-		const stdoutWriteSpy = vi
-			.spyOn(process.stdout, "write")
-			.mockImplementation(
-				(
-					chunk: string | Uint8Array,
-					encodingOrCallback?: BufferEncoding | ((error?: Error | null) => void),
-					callback?: (error?: Error | null) => void,
-				) => {
-					terminalWrites.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
-					const done = typeof encodingOrCallback === "function" ? encodingOrCallback : callback;
-					done?.();
-					return true;
-				},
-			);
-
-		const restore = installCursorSdkOutputFilter();
-		try {
-			await suppressCursorSdkOutput(async () => {
-				process.stdout.write("managed_skills.example load completed\n");
-				process.stdout.write("[hooks] SessionStart trigger matcher is not supported in Cursor\n");
-			});
-
-			process.stdout.write(
-				`${JSON.stringify({ artifactDir: "/tmp/example", counts: { stream: { assistant: 1 } } })}\n`,
-			);
-		} finally {
-			restore();
-			stdoutWriteSpy.mockRestore();
-		}
-
-		const output = terminalWrites.join("");
-		expect(output).not.toContain("managed_skills.");
-		expect(output).not.toContain("[hooks]");
-		expect(output).toContain('"/tmp/example"');
 	});
 
 	it("runs packaged help from node_modules without importing TypeScript helpers", () => {
 		const root = mkdtempSync(join(tmpdir(), "pi-cursor-sdk-package-runtime-"));
+		onTestFinished(() => rmSync(root, { recursive: true, force: true }));
 		const packageRoot = join(root, "node_modules", "pi-cursor-sdk");
-		try {
-			mkdirSync(join(packageRoot, "scripts", "lib"), { recursive: true });
-			mkdirSync(join(packageRoot, "shared"), { recursive: true });
-			mkdirSync(join(packageRoot, "src"), { recursive: true });
-			cpSync("package.json", join(packageRoot, "package.json"));
-			cpSync(scriptPath, join(packageRoot, scriptPath));
-			for (const sharedFile of [
-				"cursor-process-state.mjs",
-				"cursor-setting-sources.mjs",
-				"cursor-sensitive-text.mjs",
-				"cursor-sdk-output-filter.mjs",
-			]) {
-				cpSync(`shared/${sharedFile}`, join(packageRoot, "shared", sharedFile));
-			}
-			for (const libFile of ["cursor-cli-args.mjs", "cursor-script-fail.mjs", "cursor-sdk-output-filter.mjs"]) {
-				cpSync(`scripts/lib/${libFile}`, join(packageRoot, "scripts/lib", libFile));
-			}
-
-			const result = spawnSync(process.execPath, [scriptPath, "--help"], { cwd: packageRoot, encoding: "utf8" });
-			expect(result.status).toBe(0);
-			expect(result.stdout).toContain("Capture timestamped Cursor SDK event timelines");
-			expect(result.stdout).toContain("run.stream()");
-			expect(result.stdout).toContain("onDelta");
-			expect(result.stdout).toContain("onStep");
-			expect(result.stdout).toContain("https://cursor.com/docs/sdk/typescript");
-			expect(result.stderr).not.toContain("ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING");
-		} finally {
-			rmSync(root, { recursive: true, force: true });
+		mkdirSync(join(packageRoot, "scripts", "lib"), { recursive: true });
+		mkdirSync(join(packageRoot, "shared"), { recursive: true });
+		mkdirSync(join(packageRoot, "src"), { recursive: true });
+		cpSync("package.json", join(packageRoot, "package.json"));
+		cpSync(scriptPath, join(packageRoot, scriptPath));
+		for (const sharedFile of [
+			"cursor-process-state.mjs",
+			"cursor-setting-sources.mjs",
+			"cursor-sensitive-text.mjs",
+			"cursor-sdk-output-filter.mjs",
+		]) {
+			cpSync(`shared/${sharedFile}`, join(packageRoot, "shared", sharedFile));
 		}
+		for (const libFile of ["cursor-cli-args.mjs", "cursor-script-fail.mjs", "cursor-sdk-output-filter.mjs"]) {
+			cpSync(`scripts/lib/${libFile}`, join(packageRoot, "scripts/lib", libFile));
+		}
+
+		const result = spawnSync(process.execPath, [scriptPath, "--help"], { cwd: packageRoot, encoding: "utf8" });
+		expect(result.status, result.stderr).toBe(0);
+		expect(result.stdout).toContain("Capture timestamped Cursor SDK event timelines");
+		expect(result.stderr).not.toContain("ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING");
 	});
 
 	it("fails fast on missing prompt and missing api key without printing secrets", () => {

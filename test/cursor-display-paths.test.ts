@@ -8,7 +8,8 @@ const fileName = "a\\b.ts";
 const displayedName = process.platform === "win32" ? "a/b.ts" : fileName;
 
 describe("Cursor display paths", () => {
-	it.each([fileName, `${cwd}/${fileName}`])("uses the host's path separators in %s", (path) => {
+	it("makes paths under the working directory relative using the host's path separators", () => {
+		const path = `${cwd}/${fileName}`;
 		expect(formatDisplayPath(path, cwd)).toBe(displayedName);
 		expect(formatCursorCompactToolPath(path, { cwd })).toBe(displayedName);
 	});
@@ -26,15 +27,8 @@ describe("Cursor display paths", () => {
 		},
 	);
 
-	it.each([
-		"~",
-		"~/secret",
-		"~\\secret",
-		"..",
-		"../secret",
-		"..\\secret",
-		"\\\\server\\share",
-		"C:\\foo",
-		"/workspace/project-other/secret",
-	])("omits %s from compact summaries", (path) => expect(formatCursorCompactToolPath(path, { cwd })).toBeUndefined());
+	it.each(["~/secret", "../secret", "\\\\server\\share", "/workspace/project-other/secret"])(
+		"omits %s from compact summaries",
+		(path) => expect(formatCursorCompactToolPath(path, { cwd })).toBeUndefined(),
+	);
 });

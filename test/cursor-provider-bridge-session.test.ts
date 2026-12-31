@@ -16,7 +16,7 @@ import {
 	createBuiltinToolInfo,
 	createTestToolInfo,
 	type CursorDeltaHandler,
-	type CursorStepHandler,
+	deferredRunWait,
 	mockCreatedAgent,
 	asMockSdkAgent,
 	asMockCursorRun,
@@ -43,9 +43,6 @@ describe("streamCursor session agent", () => {
 				wait: vi
 					.fn<() => Promise<RunResult>>()
 					.mockResolvedValue({ id: "run-2", status: "finished", result: "Recovered" }),
-				cancel: vi.fn<() => Promise<void>>(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
 			});
 		});
 		mockedCreate.mockImplementation(async () =>
@@ -64,7 +61,6 @@ describe("streamCursor session agent", () => {
 		expect(getDoneEvent(recoveryEvents).reason).toBe("stop");
 		expect(mockedCreate).toHaveBeenCalledTimes(2);
 		expect(mockSend).toHaveBeenCalledTimes(2);
-		expect(mockDispose).toHaveBeenCalledTimes(1);
 	});
 
 	it("reuses the session agent and prefers current registry capabilities with real MCP catalog descriptions", async () => {
@@ -109,9 +105,6 @@ describe("streamCursor session agent", () => {
 				wait: vi
 					.fn<() => Promise<RunResult>>()
 					.mockResolvedValue({ id: "run-1", status: "finished", result: text ?? "" }),
-				cancel: vi.fn<() => Promise<void>>(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
 			});
 		});
 		mockCreatedAgent({
@@ -173,102 +166,45 @@ describe("streamCursor session agent", () => {
 		expect(firstPrompt).toContain("Cursor SDK tool boundary:");
 		expect(firstPrompt).toContain("User: Hello");
 		expect(firstPrompt).toContain("pi__agent_runs, pi__delegate");
+		expect(firstPrompt).toContain("Callable tool surfaces this run:");
+		expect(firstPrompt).toContain("Cursor host/MCP");
 		expect(secondPrompt).toContain("User: Follow up");
 		expect(secondPrompt).not.toContain("User: Hello");
 		expect(secondPrompt).toContain("prefer matching exposed pi__* tools");
 	});
 
-	it("recreates the session agent when context diverges and sends a full bootstrap prompt", async () => {
-		const mockDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
-		const mockSend = vi.fn<SDKAgent["send"]>().mockImplementation(async () =>
+	it.each(["edited", "rewound"] as const)("restarts with a full prompt when history is %s", async (change) => {
+		const dispose = vi.fn<SDKAgent[typeof Symbol.asyncDispose]>().mockResolvedValue(undefined);
+		const send = vi.fn<SDKAgent["send"]>().mockResolvedValue(
 			asMockCursorRun({
 				id: "run-1",
 				agentId: "agent-1",
 				status: "finished",
-				wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished", result: "ok" }),
-				cancel: vi.fn<() => Promise<void>>(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
+				wait: async () => ({ id: "run-1", status: "finished", result: "ok" }),
 			}),
 		);
 		mockedCreate.mockImplementation(async () =>
-			asMockSdkAgent({
-				agentId: `agent-${mockedCreate.mock.calls.length + 1}`,
-				send: mockSend,
-				[Symbol.asyncDispose]: mockDispose,
-			}),
+			asMockSdkAgent({ agentId: `agent-${mockedCreate.mock.calls.length}`, send, [Symbol.asyncDispose]: dispose }),
 		);
 
-		await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
-		expect(mockDispose).not.toHaveBeenCalled();
-
-		const divergentContext = makeContext();
-		divergentContext.messages = [{ role: "user", content: "Hello edited", timestamp: 1 }];
-		await collectEvents(streamCursor(makeModel(), divergentContext, { apiKey: "test-key" }));
-
+		const original = makeContext();
+		const model = makeModel();
+		const run = (context: ReturnType<typeof makeContext>) =>
+			collectEvents(streamCursor(model, context, { apiKey: "test-key" }));
+		const first = getDoneEvent(await run(original));
+		if (change === "rewound") {
+			await run(
+				makeContext([...original.messages, first.message, { role: "user", content: "A later branch", timestamp: 3 }]),
+			);
+		}
+		const finalContext =
+			change === "edited" ? makeContext([{ role: "user", content: "Hello edited", timestamp: 1 }]) : original;
+		expect(getDoneEvent(await run(finalContext)).reason).toBe("stop");
 		expect(mockedCreate).toHaveBeenCalledTimes(2);
-		expect(mockDispose).toHaveBeenCalledTimes(1);
-		const secondPrompt = sdkUserMessageText(mockSend.mock.calls[1]?.[0]);
-		expect(secondPrompt).toContain("Cursor SDK tool boundary:");
-		expect(secondPrompt).toContain("User: Hello edited");
-	});
-
-	it("recreates the session agent when branch-shrunk context diverges", async () => {
-		const mockDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
-		const mockSend = vi.fn<SDKAgent["send"]>().mockImplementation(async () =>
-			asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished", result: "ok" }),
-				cancel: vi.fn<() => Promise<void>>(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			}),
-		);
-		mockedCreate.mockImplementation(async () =>
-			asMockSdkAgent({
-				agentId: `agent-${mockedCreate.mock.calls.length + 1}`,
-				send: mockSend,
-				[Symbol.asyncDispose]: mockDispose,
-			}),
-		);
-
-		const firstContext = makeContext();
-		await collectEvents(streamCursor(makeModel(), firstContext, { apiKey: "test-key" }));
-
-		const followUpContext = makeContext();
-		followUpContext.messages = [
-			...firstContext.messages,
-			{
-				role: "assistant",
-				content: [{ type: "text", text: "Hi there." }],
-				api: "cursor-sdk",
-				provider: "cursor",
-				model: "test-model",
-				usage: {
-					input: 0,
-					output: 0,
-					cacheRead: 0,
-					cacheWrite: 0,
-					totalTokens: 0,
-					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-				},
-				stopReason: "stop",
-				timestamp: 2,
-			},
-			{ role: "user", content: "Follow up", timestamp: 3 },
-		];
-		await collectEvents(streamCursor(makeModel(), followUpContext, { apiKey: "test-key" }));
-
-		const shrunkContext = makeContext();
-		await collectEvents(streamCursor(makeModel(), shrunkContext, { apiKey: "test-key" }));
-
-		expect(mockedCreate).toHaveBeenCalledTimes(2);
-		expect(mockDispose).toHaveBeenCalledTimes(1);
-		const thirdPrompt = sdkUserMessageText(mockSend.mock.calls[2]?.[0]);
-		expect(thirdPrompt).toContain("Cursor SDK tool boundary:");
-		expect(thirdPrompt).toContain("User: Hello");
+		expect(dispose).toHaveBeenCalledOnce();
+		const finalPrompt = sdkUserMessageText(send.mock.lastCall?.[0]);
+		expect(finalPrompt).toContain("Cursor SDK tool boundary:");
+		expect(finalPrompt).toContain(change === "edited" ? "User: Hello edited" : "User: Hello");
 	});
 
 	it("recreates the session agent when the API key changes between turns", async () => {
@@ -278,9 +214,6 @@ describe("streamCursor session agent", () => {
 				agentId: "agent-1",
 				status: "finished",
 				wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished" }),
-				cancel: vi.fn<() => Promise<void>>(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
 			}),
 		);
 		mockCreatedAgent({
@@ -304,10 +237,10 @@ describe("streamCursor session agent", () => {
 		});
 
 		let turn2OnDelta: CursorDeltaHandler | undefined;
-		let resolveTurn2Run: (result: { id: string; status: "finished"; result: string }) => void = () => {};
+		const turn2 = deferredRunWait();
 		let sendCallCount = 0;
 		const mockSend = vi
-			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler; onStep: CursorStepHandler }) => Promise<Run>>()
+			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
 			.mockImplementation(async (_msg, opts) => {
 				sendCallCount += 1;
 				if (sendCallCount === 1) {
@@ -319,9 +252,6 @@ describe("streamCursor session agent", () => {
 						wait: vi
 							.fn<() => Promise<RunResult>>()
 							.mockResolvedValue({ id: "run-1", status: "finished", result: "Hello" }),
-						cancel: vi.fn<() => Promise<void>>(),
-						supports: () => true,
-						unsupportedReason: () => undefined,
 					});
 				}
 
@@ -330,15 +260,7 @@ describe("streamCursor session agent", () => {
 					id: "run-2",
 					agentId: "agent-1",
 					status: "running",
-					wait: vi.fn<() => Promise<RunResult>>(
-						() =>
-							new Promise<RunResult>((resolve) => {
-								resolveTurn2Run = resolve;
-							}),
-					),
-					cancel: vi.fn<() => Promise<void>>(),
-					supports: () => true,
-					unsupportedReason: () => undefined,
+					wait: turn2.wait,
 				});
 			});
 		mockCreatedAgent({
@@ -418,7 +340,7 @@ describe("streamCursor session agent", () => {
 				streamCursor(makeModel("composer-2"), replayContext, { apiKey: "test-key" }),
 			);
 			await expect(readCallPromise).resolves.toMatchObject({ content: [{ type: "text", text: "file contents" }] });
-			resolveTurn2Run({ id: "run-2", status: "finished", result: "Done reading." });
+			turn2.settle({ id: "run-2", status: "finished", result: "Done reading." });
 			const replayEvents = await replayEventsPromise;
 
 			expect(getDoneEvent(replayEvents).reason).toBe("stop");
@@ -426,34 +348,5 @@ describe("streamCursor session agent", () => {
 			await client.close().catch(() => undefined);
 			await transport.close().catch(() => undefined);
 		}
-	});
-
-	it("injects bootstrap callable-surface manifest into the first send when enabled", async () => {
-		process.env["PI_CURSOR_TOOL_MANIFEST"] = "1";
-		const mockSend = vi.fn<SDKAgent["send"]>().mockResolvedValue(
-			asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-1",
-				status: "finished",
-				wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished", result: "ok" }),
-				cancel: vi.fn<() => Promise<void>>(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			}),
-		);
-		mockCreatedAgent({
-			agentId: "agent-1",
-			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
-		});
-
-		await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
-
-		const firstPrompt = sdkUserMessageText(mockSend.mock.calls[0]?.[0]);
-		expect(firstPrompt).toContain("Callable tool surfaces this run:");
-		expect(firstPrompt).toContain("Cursor SDK tool boundary:");
-		expect(firstPrompt).toContain("See callable surfaces below.");
-		expect(firstPrompt).toContain("Cursor host/MCP");
-		expect(firstPrompt).not.toContain("pi__cursor_ask_question");
 	});
 });

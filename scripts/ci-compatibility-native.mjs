@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { NATIVE_COMPATIBILITY_TEST_FILES } from "./ci-compatibility-phases.mjs";
+import { NATIVE_COMPATIBILITY_TEST_GLOB } from "./ci-compatibility-phases.mjs";
 
-const result = spawnSync(process.execPath, ["--test", ...NATIVE_COMPATIBILITY_TEST_FILES, ...process.argv.slice(2)], {
+const result = spawnSync(process.execPath, ["--test", NATIVE_COMPATIBILITY_TEST_GLOB, ...process.argv.slice(2)], {
 	stdio: "inherit",
 });
 if (result.error) {

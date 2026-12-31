@@ -15,10 +15,10 @@ import {
 	resetCursorProviderTestState,
 } from "./helpers/cursor-provider-harness.js";
 import type { Run, RunResult } from "@cursor/sdk";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as CloudLocalStateModule from "../src/cursor-cloud-local-state.js";
 import { inspectCursorCloudLocalState } from "../src/cursor-cloud-local-state.js";
 import { registerCursorRuntimeControls } from "../src/cursor-state.js";
@@ -44,8 +44,14 @@ describe("streamCursor cloud request validation", () => {
 		mockedInspectCursorCloudLocalState.mockClear();
 	});
 
+	afterEach(() => {
+		cursorSessionScopeTestUtils.reset();
+		vi.unstubAllEnvs();
+		vi.unstubAllGlobals();
+	});
+
 	it("rejects an all-invalid PI_CURSOR_CLOUD_ENV request before SDK calls", async () => {
-		process.env["PI_CURSOR_CLOUD_ENV"] = "bad-name,CURSOR_SECRET,9INVALID";
+		vi.stubEnv("PI_CURSOR_CLOUD_ENV", "bad-name,CURSOR_SECRET,9INVALID");
 		const send = vi.fn<() => Promise<Run>>();
 		mockCreatedAgent({ send });
 
@@ -60,10 +66,10 @@ describe("streamCursor cloud request validation", () => {
 	});
 
 	it("rejects credential-bearing cloud repo URLs before Agent.create without echoing credentials", async () => {
-		process.env["PI_CURSOR_RUNTIME"] = "cloud";
-		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
-		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
-		process.env["PI_CURSOR_CLOUD_REPO"] = "https://repo-user:repo-secret@example.com/org/repo.git";
+		vi.stubEnv("PI_CURSOR_RUNTIME", "cloud");
+		vi.stubEnv("PI_CURSOR_CLOUD_ACK", "1");
+		vi.stubEnv("PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE", "1");
+		vi.stubEnv("PI_CURSOR_CLOUD_REPO", "https://repo-user:repo-secret@example.com/org/repo.git");
 
 		const events = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
 		const message = getErrorEvent(events).error.errorMessage;
@@ -75,47 +81,28 @@ describe("streamCursor cloud request validation", () => {
 	});
 
 	it("blocks cloud agent creation when the explicit repo does not match the local remote", async () => {
-		const root = mkdtempSync(join(tmpdir(), "pi-cursor-cloud-target-"));
-		const cleanHome = mkdtempSync(join(tmpdir(), "pi-cursor-cloud-target-home-"));
-		const cleanXdg = mkdtempSync(join(tmpdir(), "pi-cursor-cloud-target-xdg-"));
-		const previousHome = process.env["HOME"];
-		const previousXdg = process.env["XDG_CONFIG_HOME"];
-		process.env["HOME"] = cleanHome;
-		process.env["XDG_CONFIG_HOME"] = cleanXdg;
+		using workspace = mkdtempDisposableSync(join(tmpdir(), "pi-cursor-cloud-target-"));
+		const root = workspace.path;
+		vi.stubEnv("HOME", root);
+		vi.stubEnv("XDG_CONFIG_HOME", root);
 		initTrackedGitRepo(root, "https://github.com/example/local.git");
 		cursorSessionScopeTestUtils.set(root, join(root, "session.jsonl"), "test-session", true);
-		process.env["PI_CURSOR_RUNTIME"] = "cloud";
-		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
-		process.env["PI_CURSOR_CLOUD_REPO"] = "https://github.com/example/other.git";
-		process.env["PI_CURSOR_CLOUD_BRANCH"] = "main";
+		vi.stubEnv("PI_CURSOR_RUNTIME", "cloud");
+		vi.stubEnv("PI_CURSOR_CLOUD_ACK", "1");
+		vi.stubEnv("PI_CURSOR_CLOUD_REPO", "https://github.com/example/other.git");
+		vi.stubEnv("PI_CURSOR_CLOUD_BRANCH", "main");
 
-		try {
-			const events = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
+		const events = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
 
-			expect(mockedInspectCursorCloudLocalState).toHaveBeenCalledOnce();
-			expect(getErrorEvent(events).error.errorMessage).toContain("cloud target has no locally verified tracking ref");
-			expect(mockedCreate).not.toHaveBeenCalled();
-		} finally {
-			if (previousHome === undefined) {
-				delete process.env["HOME"];
-			} else {
-				process.env["HOME"] = previousHome;
-			}
-			if (previousXdg === undefined) {
-				delete process.env["XDG_CONFIG_HOME"];
-			} else {
-				process.env["XDG_CONFIG_HOME"] = previousXdg;
-			}
-			rmSync(root, { recursive: true, force: true });
-			rmSync(cleanHome, { recursive: true, force: true });
-			rmSync(cleanXdg, { recursive: true, force: true });
-		}
+		expect(getErrorEvent(events).error.errorMessage).toContain("cloud target has no locally verified tracking ref");
+		expect(mockedCreate).not.toHaveBeenCalled();
 	});
 
 	it.skipIf(process.platform === "win32")(
 		"aborts an in-flight cloud preflight Git probe without creating an agent",
 		async () => {
-			const root = mkdtempSync(join(tmpdir(), "pi-cursor-cloud-abort-"));
+			using workspace = mkdtempDisposableSync(join(tmpdir(), "pi-cursor-cloud-abort-"));
+			const root = workspace.path;
 			const marker = join(root, "git-started");
 			writeFileSync(
 				join(root, "git"),
@@ -124,8 +111,8 @@ describe("streamCursor cloud request validation", () => {
 			);
 			cursorSessionScopeTestUtils.set(root, join(root, "session.jsonl"), "test-session", true);
 			vi.stubEnv("PATH", `${root}${delimiter}${process.env["PATH"] ?? ""}`);
-			process.env["PI_CURSOR_RUNTIME"] = "cloud";
-			process.env["PI_CURSOR_CLOUD_ACK"] = "1";
+			vi.stubEnv("PI_CURSOR_RUNTIME", "cloud");
+			vi.stubEnv("PI_CURSOR_CLOUD_ACK", "1");
 			const controller = new AbortController();
 			const events = collectEvents(
 				streamCursor(makeModel("gpt-5.5@1m"), makeContext(), {
@@ -149,18 +136,17 @@ describe("streamCursor cloud request validation", () => {
 			} finally {
 				controller.abort();
 				await events;
-				vi.unstubAllEnvs();
-				rmSync(root, { recursive: true, force: true });
 			}
 		},
 	);
 
 	it("skips local Git inspection when the explicit local-state override is active", async () => {
-		const missingRoot = join(tmpdir(), `pi-cursor-cloud-missing-${Date.now()}`);
+		using workspace = mkdtempDisposableSync(join(tmpdir(), "pi-cursor-cloud-missing-"));
+		const missingRoot = join(workspace.path, "missing");
 		cursorSessionScopeTestUtils.set(missingRoot, join(missingRoot, "session.jsonl"), "test-session", true);
-		process.env["PI_CURSOR_RUNTIME"] = "cloud";
-		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
-		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
+		vi.stubEnv("PI_CURSOR_RUNTIME", "cloud");
+		vi.stubEnv("PI_CURSOR_CLOUD_ACK", "1");
+		vi.stubEnv("PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE", "1");
 		const send = vi.fn<() => Promise<Run>>().mockResolvedValue(
 			asMockCursorRun({
 				id: "run-1",
@@ -190,11 +176,11 @@ describe("streamCursor cloud request validation", () => {
 	});
 
 	it("rejects an invalid cloud branch before Agent.create", async () => {
-		process.env["PI_CURSOR_RUNTIME"] = "cloud";
-		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
-		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
-		process.env["PI_CURSOR_CLOUD_REPO"] = "https://github.com/example/repo.git";
-		process.env["PI_CURSOR_CLOUD_BRANCH"] = "foo..bar";
+		vi.stubEnv("PI_CURSOR_RUNTIME", "cloud");
+		vi.stubEnv("PI_CURSOR_CLOUD_ACK", "1");
+		vi.stubEnv("PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE", "1");
+		vi.stubEnv("PI_CURSOR_CLOUD_REPO", "https://github.com/example/repo.git");
+		vi.stubEnv("PI_CURSOR_CLOUD_BRANCH", "foo..bar");
 
 		const events = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
 
@@ -203,10 +189,10 @@ describe("streamCursor cloud request validation", () => {
 	});
 
 	it("keeps valid names from a mixed request for the existing forwarding preflight", async () => {
-		process.env["PI_CURSOR_RUNTIME"] = "cloud";
-		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
-		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
-		process.env["PI_CURSOR_CLOUD_ENV"] = "bad-name,NODE_ENV,CURSOR_SECRET";
+		vi.stubEnv("PI_CURSOR_RUNTIME", "cloud");
+		vi.stubEnv("PI_CURSOR_CLOUD_ACK", "1");
+		vi.stubEnv("PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE", "1");
+		vi.stubEnv("PI_CURSOR_CLOUD_ENV", "bad-name,NODE_ENV,CURSOR_SECRET");
 
 		const events = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
 

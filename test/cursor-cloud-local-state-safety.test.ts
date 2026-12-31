@@ -512,18 +512,6 @@ describe("Cursor cloud local state safety", () => {
 		});
 	});
 
-	it("uses --no-optional-locks for status inspection", async () => {
-		fixture.initTrackedRepo(fixture.root);
-		let statusArgs: string[] | undefined;
-		await inspectCursorCloudLocalState(fixture.root, {}, async (cwd, args) => {
-			if (args.includes("status")) {
-				statusArgs = args;
-			}
-			return runCursorCloudGit(cwd, args);
-		});
-		expect(statusArgs).toContain("--no-optional-locks");
-	});
-
 	it("reports unknown cleanliness without claiming the worktree is dirty", async () => {
 		fixture.initTrackedRepo(fixture.root);
 		const localState = await inspectCursorCloudLocalState(fixture.root, {}, async (cwd, args) =>

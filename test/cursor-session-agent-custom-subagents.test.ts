@@ -1,11 +1,13 @@
-import type { AgentOptions, SDKAgent } from "@cursor/sdk";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
-import { acquireSessionCursorAgent, __testUtils as pool } from "../src/cursor-session-agent.js";
-import { __testUtils as scope } from "../src/cursor-session-scope.js";
-import { __testUtils as resume } from "../src/cursor-session-agent-resume.js";
-import { installCursorSessionStoreMock } from "./helpers/cursor-session-store.js";
+import type { AgentOptions } from "@cursor/sdk";
+import { afterEach, assert, beforeEach, describe, expect, it } from "vitest";
+import { acquireSessionCursorAgent } from "../src/cursor-session-agent.js";
+import {
+	createSequentialAgentFactory,
+	makeAcquireParams,
+	resetSessionAgentTestState,
+	teardownSessionAgentTestState,
+} from "./helpers/cursor-session-agent-fixture.js";
 import { makeContext } from "./helpers/pi-harness.js";
-import { asMockSdkAgent } from "./helpers/sdk-fixtures.js";
 
 const agents = {
 	reviewer: {
@@ -22,37 +24,29 @@ const agents = {
 	helper: { description: "H", prompt: "help", model: "inherit" },
 } satisfies NonNullable<AgentOptions["agents"]>;
 
+function makeSubagentParams() {
+	const createAgent = createSequentialAgentFactory(() => ({ agentId: "agent-fixture" }));
+	return { ...makeAcquireParams({ modelSelection: { id: "fixture" }, createAgent }), createAgent };
+}
+
 describe("session custom subagent identity", () => {
-	beforeEach(async () => {
-		installCursorSessionStoreMock();
-		scope.reset();
-		resume.reset();
-		await pool.disposeAllSessionCursorAgents();
-		scope.set("/tmp/project", "/tmp/sessions/custom-subagents.jsonl");
+	beforeEach(() => {
+		resetSessionAgentTestState({ scopeKey: "/tmp/sessions/custom-subagents.jsonl" });
 	});
 
-	function params() {
-		return {
-			apiKey: "test-key",
-			cwd: "/tmp/project",
-			agentMode: "agent" as const,
-			modelSelection: { id: "fixture" },
-			createAgent: vi.fn<(options?: AgentOptions) => Promise<SDKAgent>>().mockImplementation(async () =>
-				asMockSdkAgent({
-					agentId: "agent-fixture",
-					[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
-				}),
-			),
-		};
-	}
+	afterEach(async () => {
+		await teardownSessionAgentTestState();
+	});
 
 	it("reuses reordered equivalent definitions and omits agents by default", async () => {
-		const base = params();
+		const base = makeSubagentParams();
 		const plain = await acquireSessionCursorAgent(base);
 		assert.isDefined(base.createAgent.mock.calls[0]);
 		expect(base.createAgent.mock.calls[0][0]).not.toHaveProperty("agents");
+
 		const configured = await acquireSessionCursorAgent({ ...base, agents });
 		expect(base.createAgent.mock.calls[1]?.[0]?.agents).toEqual(agents);
+
 		const reordered = {
 			helper: { prompt: "help", model: "inherit" as const, description: "H" },
 			reviewer: {
@@ -72,6 +66,7 @@ describe("session custom subagent identity", () => {
 		expect(reused.agent).toBe(configured.agent);
 		expect(reused.poolKey).not.toContain("private prompt");
 		expect(reused.poolKey).toMatch(/subagents:[a-f0-9]{64}$/);
+
 		const removed = await acquireSessionCursorAgent({ ...base, agents: {} });
 		expect(removed.poolKey).toBe(plain.poolKey);
 		const lastCreateCall = base.createAgent.mock.calls.at(-1);
@@ -96,7 +91,7 @@ describe("session custom subagent identity", () => {
 	] satisfies Array<[string, NonNullable<AgentOptions["agents"]>]>)(
 		"replaces and disposes on %s changes with fresh send state",
 		async (_change, changed) => {
-			const base = params();
+			const base = makeSubagentParams();
 			const first = await acquireSessionCursorAgent({ ...base, agents });
 			void first.commitSend(makeContext(), true);
 			const replacement = await acquireSessionCursorAgent({ ...base, agents: changed });

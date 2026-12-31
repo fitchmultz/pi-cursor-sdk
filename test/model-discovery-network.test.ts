@@ -1,70 +1,53 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { discoverModels, type CursorModelCatalogProvenance } from "../src/model-discovery.js";
 import { fingerprintApiKey, saveModelListCache } from "../src/model-list-cache.js";
 
-async function runDiscoveryNetworkCase(cached: boolean) {
+it.each([
+	{ source: "bundled", reason: "discovery-failed", hint: "/cursor-refresh-models" },
+	{ source: "cache", reason: "cached-after-error", hint: "using cached Cursor model catalog" },
+] as const)("uses the $source catalog after a real SDK transport failure", async ({ source, reason, hint }) => {
 	const root = mkdtempSync(join(tmpdir(), "cursor-discovery-network-"));
-	const apiKey = "synthetic-offline-key";
-	vi.stubEnv("PI_CODING_AGENT_DIR", root);
-	vi.stubEnv("PI_CURSOR_SDK_DISABLE_MODEL_CACHE", undefined);
-	vi.stubEnv("CURSOR_API_KEY", undefined);
-	const urls: string[] = [];
-	// Keep the real SDK error conversion; only fail its network transport.
-	vi.stubGlobal("fetch", (url: unknown) => {
-		urls.push(String(url));
-		return Promise.reject(
-			new TypeError("fetch failed", {
-				cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }),
-			}),
-		);
-	});
-	try {
-		const seeded = cached
-			? saveModelListCache(fingerprintApiKey(apiKey), [{ id: "cached-model", displayName: "Cached model" }])
-			: true;
-		const catalogs: CursorModelCatalogProvenance[] = [];
-		const models = await discoverModels({ apiKey, forceRefresh: true, onCatalog: (catalog) => catalogs.push(catalog) });
-		return { apiKey, seeded, urls, catalogs, models };
-	} finally {
+	onTestFinished(() => {
 		vi.unstubAllGlobals();
 		vi.unstubAllEnvs();
 		rmSync(root, { recursive: true, force: true });
+	});
+	const apiKey = "synthetic-offline-key";
+	vi.stubEnv("PI_CODING_AGENT_DIR", root);
+	vi.stubEnv("PI_CURSOR_SDK_DISABLE_MODEL_CACHE", undefined);
+	const cachedModel = { id: "cached-model", displayName: "Cached model" };
+	if (source === "cache" && !saveModelListCache(fingerprintApiKey(apiKey), [cachedModel])) {
+		throw new Error("Could not seed the model catalog cache");
 	}
-}
 
-it("does not promise an automatic discovery retry when uncached", async () => {
-	const { urls, catalogs, models } = await runDiscoveryNetworkCase(false);
+	// Keep the real SDK error conversion; only fail the network transport.
+	const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValue(
+		new TypeError("fetch failed", {
+			cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }),
+		}),
+	);
+	vi.stubGlobal("fetch", fetch);
+	let catalog: CursorModelCatalogProvenance | undefined;
+	const models = await discoverModels({
+		apiKey,
+		forceRefresh: true,
+		onCatalog: (published) => {
+			catalog = published;
+		},
+	});
+	const paths = fetch.mock.calls.map(([request]) => {
+		const url = typeof request === "string" || request instanceof URL ? request : request.url;
+		return new URL(url).pathname;
+	});
+	expect(paths).toContain("/v1/models");
+	expect(catalog?.source).toBe(source);
+	expect(catalog?.issue?.reason).toBe(reason);
+	expect(catalog?.issue?.errorMessage).toContain("Network error");
+	expect(catalog?.issue?.message).not.toMatch(/automatically|auto-retry|API key|\/login/);
+	expect(catalog?.issue?.message).toContain(hint);
 	expect(models.length).toBeGreaterThan(0);
-	expect(urls.filter((url) => url.endsWith("/v1/models"))).toHaveLength(1);
-	expect(catalogs).toHaveLength(1);
-	const catalog = catalogs[0];
-	if (!catalog) {
-		throw new Error("Expected catalog provenance");
-	}
-	expect(catalog.source).toBe("bundled");
-	expect(catalog.keyFingerprint).toBeUndefined();
-	expect(catalog.issue?.reason).toBe("discovery-failed");
-	expect(catalog.issue?.errorMessage).toContain("Network error");
-	expect(catalog.issue?.message).not.toMatch(/automatically|auto-retry/i);
-	expect(catalog.issue?.message).toContain("/cursor-refresh-models");
-});
-
-it("does not promise an automatic discovery retry when cached", async () => {
-	const { apiKey, seeded, urls, catalogs, models } = await runDiscoveryNetworkCase(true);
-	expect(seeded).toBe(true);
-	expect(models.map((model) => model.id)).toEqual(["cached-model"]);
-	expect(urls.filter((url) => url.endsWith("/v1/models"))).toHaveLength(1);
-	expect(catalogs).toHaveLength(1);
-	const catalog = catalogs[0];
-	if (!catalog) {
-		throw new Error("Expected catalog provenance");
-	}
-	expect(catalog.source).toBe("cache");
-	expect(catalog.keyFingerprint).toBe(fingerprintApiKey(apiKey));
-	expect(catalog.issue?.reason).toBe("cached-after-error");
-	expect(catalog.issue?.errorMessage).toContain("Network error");
-	expect(catalog.issue?.message).not.toMatch(/automatically|auto-retry/i);
+	expect(models.some(({ id }) => id === cachedModel.id)).toBe(source === "cache");
 });

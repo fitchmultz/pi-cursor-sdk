@@ -15,10 +15,10 @@ import {
 	recordCursorCloudLifecycleRun,
 	registerCursorCloudLifecycleLedger,
 } from "../src/cursor-cloud-lifecycle.js";
-import { collectCursorCloudRunReport } from "../src/cursor-cloud-reporting.js";
 import { createProviderTestTurnUsage } from "./helpers/cursor-provider-ownership.js";
 import { createPiHarness, makeAssistantMessage, makeModel } from "./helpers/pi-harness.js";
 import { asMockCursorRun, asMockSdkAgent } from "./helpers/sdk-fixtures.js";
+import type * as ContextWindowCacheModule from "../src/context-window-cache.js";
 
 const CLOUD_AGENT_ID = "bc-00000000-0000-0000-0000-000000000001";
 
@@ -38,19 +38,8 @@ vi.mock("../src/cursor-sdk-runtime.js", () => ({
 	})),
 }));
 
-vi.mock("../src/context-window-cache.js", () => ({
-	getCheckpointContextWindow: (checkpoint: unknown) => {
-		if (typeof checkpoint !== "object" || checkpoint === null || !("tokenDetails" in checkpoint)) {
-			return;
-		}
-		const details = checkpoint.tokenDetails;
-		return typeof details === "object" &&
-			details !== null &&
-			"maxTokens" in details &&
-			typeof details.maxTokens === "number"
-			? details.maxTokens
-			: undefined;
-	},
+vi.mock("../src/context-window-cache.js", async (importOriginal) => ({
+	...(await importOriginal<typeof ContextWindowCacheModule>()),
 	saveCachedContextWindow,
 }));
 
@@ -125,14 +114,18 @@ function makeCloudPrepared(pi: ReturnType<typeof createPiHarness>, agent: SDKAge
 describe("awaitFinalizeCursorRunOutcome", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		vi.stubGlobal(
+			"fetch",
+			vi.fn<typeof fetch>(async () => new Response("{}", { status: 200 })),
+		);
 		cloudLifecycleTestUtils.reset();
 		cloudLifecycleJournalTestUtils.reset();
 		cloudLifecycleJournalTestUtils.setDurableWriter(() => true);
 	});
 
 	afterEach(() => {
-		vi.useRealTimers();
 		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
 		for (const dir of debugTempDirs.splice(0)) {
 			rmSync(dir, { recursive: true, force: true });
 		}
@@ -142,12 +135,10 @@ describe("awaitFinalizeCursorRunOutcome", () => {
 		const apiKey = "secret-cursor-key";
 		const pi = createPiHarness();
 		registerCursorCloudLifecycleLedger(pi);
-		const listArtifacts = vi.fn<SDKAgent["listArtifacts"]>().mockResolvedValue([
-			{ path: "artifacts/report.txt", sizeBytes: -1, updatedAt: "now" },
-			{ path: "valid.txt", sizeBytes: 1, updatedAt: "now" },
-		]);
+		const listArtifacts = vi
+			.fn<SDKAgent["listArtifacts"]>()
+			.mockResolvedValue([{ path: "valid.txt", sizeBytes: 1, updatedAt: "now" }]);
 		const agent = asMockSdkAgent({ agentId: CLOUD_AGENT_ID, listArtifacts });
-		const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
 		const sdkEventDebug = createTestDebugSink();
 		const recordWaitResultSpy = vi.spyOn(sdkEventDebug, "recordWaitResult").mockImplementation(() => {
 			throw new Error(`Bearer ${apiKey}`);
@@ -158,63 +149,39 @@ describe("awaitFinalizeCursorRunOutcome", () => {
 		});
 		const recordErrorSpy = vi.spyOn(sdkEventDebug, "recordError").mockImplementation(() => {});
 
-		try {
-			const finalized = await awaitFinalizeCursorRunOutcome({
-				run: asMockCursorRun({
-					id: "run-1",
-					agentId: CLOUD_AGENT_ID,
-					status: "finished",
-					wait: vi.fn<Run["wait"]>(),
-				}),
-				prepared: makeCloudPrepared(pi, agent),
-				cursorAgentMessageOffset: undefined,
-				modelId: "composer-2.5",
-				waitResult: { id: "run-1", status: "finished", result: "cloud done" },
-				resolvedApiKey: apiKey,
-				sdkEventDebug,
-			});
+		const finalized = await awaitFinalizeCursorRunOutcome({
+			run: asMockCursorRun({
+				id: "run-1",
+				agentId: CLOUD_AGENT_ID,
+				status: "finished",
+				wait: vi.fn<Run["wait"]>(),
+			}),
+			prepared: makeCloudPrepared(pi, agent),
+			cursorAgentMessageOffset: undefined,
+			modelId: "composer-2.5",
+			waitResult: { id: "run-1", status: "finished", result: "cloud done" },
+			resolvedApiKey: apiKey,
+			sdkEventDebug,
+		});
 
-			expect(finalized.outcome.kind).toBe("finished");
-			expect(finalized.displayOnlyTraceBlock).toContain("valid.txt (1 byte");
-			expect(finalized.displayOnlyTraceBlock).not.toContain("artifacts/report.txt");
-			const boundaryReport = await collectCursorCloudRunReport({
-				agent: {
-					...asMockSdkAgent({ agentId: CLOUD_AGENT_ID }),
-					listArtifacts: vi.fn<() => Promise<unknown>>().mockResolvedValue([
-						{ path: "artifacts/report.txt", sizeBytes: { bad: true }, updatedAt: "now" },
-						{ path: "valid.txt", sizeBytes: 1, updatedAt: "now" },
-					]),
-				},
-				run: asMockCursorRun({ id: "run-1", agentId: CLOUD_AGENT_ID, status: "finished", wait: vi.fn<Run["wait"]>() }),
-				waitResult: { id: "run-1", status: "finished", result: "cloud done" },
-				apiKey,
-			});
-			expect(boundaryReport.artifacts).toEqual([{ path: "valid.txt", sizeBytes: 1, updatedAt: "now" }]);
-			expect(pi.appendEntry).toHaveBeenCalledTimes(1);
-			expect(pi.appendEntry).toHaveBeenCalledWith(
-				CLOUD_LIFECYCLE_ENTRY_TYPE,
-				expect.objectContaining({
-					agentId: CLOUD_AGENT_ID,
-					runId: "run-1",
-				}),
-			);
-			expect(pi.appendEntry.mock.invocationCallOrder[0]).toBeGreaterThan(
-				listArtifacts.mock.invocationCallOrder[0] ?? 0,
-			);
-			expect(pi.appendEntry.mock.invocationCallOrder[0]).toBeLessThan(
-				recordProviderEventSpy.mock.invocationCallOrder[0] ?? Infinity,
-			);
-			expect(pi.appendEntry.mock.invocationCallOrder[0]).toBeLessThan(
-				recordWaitResultSpy.mock.invocationCallOrder[0] ?? Infinity,
-			);
-			expect(recordErrorSpy).toHaveBeenCalledTimes(1);
-			const error = recordErrorSpy.mock.calls[0]?.[1];
-			assert.instanceOf(error, Error);
-			expect(error.message).toContain("Bearer [redacted]");
-			expect(error.message).not.toContain(apiKey);
-		} finally {
-			fetchSpy.mockRestore();
-		}
+		expect(finalized.outcome.kind).toBe("finished");
+		expect(finalized.displayOnlyTraceBlock).toContain("valid.txt (1 byte");
+		expect(pi.appendEntry).toHaveBeenCalledTimes(1);
+		expect(pi.appendEntry).toHaveBeenCalledWith(
+			CLOUD_LIFECYCLE_ENTRY_TYPE,
+			expect.objectContaining({
+				agentId: CLOUD_AGENT_ID,
+				runId: "run-1",
+			}),
+		);
+		expect(listArtifacts).toHaveBeenCalledBefore(pi.appendEntry);
+		expect(pi.appendEntry).toHaveBeenCalledBefore(recordProviderEventSpy);
+		expect(pi.appendEntry).toHaveBeenCalledBefore(recordWaitResultSpy);
+		expect(recordErrorSpy).toHaveBeenCalledTimes(1);
+		const error = recordErrorSpy.mock.calls[0]?.[1];
+		assert.instanceOf(error, Error);
+		expect(error.message).toContain("Bearer [redacted]");
+		expect(error.message).not.toContain(apiKey);
 	});
 
 	it("retains the send-phase lifecycle record when cloud wait throws", async () => {

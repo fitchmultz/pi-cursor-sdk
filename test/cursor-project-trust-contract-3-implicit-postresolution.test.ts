@@ -1,37 +1,14 @@
-import { deepStrictEqual } from "node:assert";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, inject, describe, expect, it } from "vitest";
-import { createTrustIsolatedRunRoot, inspectNativeTrust, makeRunPi } from "./helpers/project-trust-contract-fixture.js";
+import { describe } from "vitest";
+import { inspectNativeTrust, trustModes } from "./helpers/project-trust-contract-fixture.js";
+import { trustTest as test } from "./helpers/project-trust-test-context.js";
 
 describe("non-interactive project trust CLI/provider contract", () => {
-	const { fixtureRoot, probeExtensionPath } = inject("trustFixture");
-	let runRoot: string;
-	let projectDir: string;
-	let agentDir: string;
-	let homeDir: string;
-	let markerPath: string;
-	let runPi: ReturnType<typeof makeRunPi>;
-
-	beforeEach(() => {
-		({ runRoot, projectDir, agentDir, homeDir, markerPath } = createTrustIsolatedRunRoot(fixtureRoot));
-		runPi = makeRunPi(() => ({ runRoot, projectDir, agentDir, homeDir, markerPath, probeExtensionPath }));
-		// Standalone extension config is not a Pi trust resource. No ancestor skills
-		// or inherited trust decisions may silently change the scenario under test.
-		deepStrictEqual(inspectNativeTrust(projectDir, homeDir, agentDir), { requiresTrust: false, decision: null });
-	});
-
-	afterEach(() => {
-		rmSync(runRoot, { recursive: true, force: true });
-	});
-
-	it.each([
-		["print", false],
-		["json", false],
-		["rpc", true],
-	] as const)(
+	test.for(trustModes)(
 		"ignores standalone project cloud runtime without a trust decision in %s mode",
-		async (mode, hasUI) => {
+		{ timeout: 90_000 },
+		async ([mode, hasUI], { expect, trustRun: { agentDir, runPi } }) => {
 			writeFileSync(join(agentDir, "cursor-sdk.json"), JSON.stringify({ cloud: { acknowledged: true } }));
 			const { output, events } = await runPi(mode);
 
@@ -46,26 +23,21 @@ describe("non-interactive project trust CLI/provider contract", () => {
 				acknowledged: true,
 				acknowledgementSource: "user",
 			});
-			expect(events).not.toEqual(expect.arrayContaining([expect.objectContaining({ event: "ui_confirm" })]));
+			expect(events.some((event) => event.event === "ui_confirm")).toBe(false);
 			expect(output).toContain("Cursor SDK runs require a Cursor SDK API key");
 			expect(output).not.toContain("Cursor cloud runtime requires first-use acknowledgement");
 		},
-		90_000,
 	);
 
-	it.each([
-		["print", false],
-		["json", false],
-		["rpc", true],
-	] as const)(
+	test.for(trustModes)(
 		"ignores a trust resource added after Pi trust resolution in %s mode",
-		async (mode, hasUI) => {
+		{ timeout: 90_000 },
+		async ([mode, hasUI], { expect, trustRun: { projectDir, agentDir, homeDir, runPi } }) => {
 			writeFileSync(join(agentDir, "cursor-sdk.json"), JSON.stringify({ cloud: { acknowledged: true } }));
-			const { output, events } = await runPi(mode, undefined, true);
+			const { output, events } = await runPi(mode, { addTrustResourceAtSessionStart: true });
 
 			// The settings resource now requires trust, but it was created only inside
 			// session_start, after Pi resolved trust. It cannot grant event provenance.
-			expect(readFileSync(join(projectDir, ".pi", "settings.json"), "utf8")).toBe("{}\n");
 			expect(inspectNativeTrust(projectDir, homeDir, agentDir)).toEqual({ requiresTrust: true, decision: null });
 			expect(events.some((event) => event.event === "project_trust")).toBe(false);
 			expect(events).toContainEqual({ event: "session_start", mode, hasUI, trusted: true });
@@ -76,9 +48,8 @@ describe("non-interactive project trust CLI/provider contract", () => {
 				acknowledged: true,
 				acknowledgementSource: "user",
 			});
-			expect(events).not.toEqual(expect.arrayContaining([expect.objectContaining({ event: "ui_confirm" })]));
+			expect(events.some((event) => event.event === "ui_confirm")).toBe(false);
 			expect(output).toContain("Cursor SDK runs require a Cursor SDK API key");
 		},
-		90_000,
 	);
 });

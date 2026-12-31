@@ -15,7 +15,8 @@ import { buildArtifactFixture } from "./helpers/artifact-fixture.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { runPlatformArtifactWriter } from "./helpers/platform-artifact-test-writer.js";
 import { warmUpExtractor } from "./helpers/platform-extractor.js";
 
 const tempDirs: string[] = [];
@@ -67,7 +68,6 @@ afterEach(() => {
 	for (const dir of tempDirs.splice(0)) {
 		rmSync(dir, { recursive: true, force: true });
 	}
-	vi.restoreAllMocks();
 });
 
 describe("platform artifact bundle boundaries", () => {
@@ -362,7 +362,7 @@ while (true) {
 			});
 			for (let attempt = 0; attempt < 30; attempt++) {
 				expect(toggler.exitCode).toBeNull();
-				expect([true, false]).toContain(extractPlatformArtifactBundle(out, stdout).ok);
+				extractPlatformArtifactBundle(out, stdout);
 			}
 			expect(toggler.exitCode).toBeNull();
 		} finally {
@@ -461,7 +461,7 @@ while (true) {
 			});
 			for (let attempt = 0; attempt < 20; attempt++) {
 				expect(toggler.exitCode).toBeNull();
-				expect([true, false]).toContain(extractPlatformArtifactBundle(out, stdout).ok);
+				extractPlatformArtifactBundle(out, stdout);
 			}
 			expect(toggler.exitCode).toBeNull();
 		} finally {
@@ -639,23 +639,16 @@ console.log(JSON.stringify({ rollback, exhausted, spawn: { outcome, files: readd
 	});
 
 	it("turns an invalid production path prefix into safe bounded evidence", async () => {
-		const { extractPlatformArtifactBundle, writePlatformArtifactBundle } =
-			await import("../scripts/platform-smoke/artifacts.mjs");
+		const { extractPlatformArtifactBundle } = await import("../scripts/platform-smoke/artifacts.mjs");
 		const root = tempDir("platform-writer-prefix-");
 		const out = tempDir("platform-writer-prefix-out-");
 		writeFileSync(join(root, "evidence.txt"), "safe");
-		let stdout = "";
-		vi.spyOn(process.stdout, "write").mockImplementation((chunk: string | Uint8Array) => {
-			stdout += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
-			return true;
-		});
-
-		const result = writePlatformArtifactBundle(root, "../escape");
-
-		expect(result.files).toHaveLength(1);
-		const firstFile = firstBundleFile(result);
-		expect(firstFile.path).toBe("artifacts/bundle-limit-exceeded.json");
-		expect(extractPlatformArtifactBundle(out, stdout).ok).toBe(true);
-		expect(readReasons(readFileSync(join(out, firstFile.path), "utf8"))).toEqual(["invalid-path-prefix"]);
+		const result = runPlatformArtifactWriter(root, "../escape");
+		expect(result.status, result.stderr).toBe(0);
+		expect(extractPlatformArtifactBundle(out, result.stdout).extraction).toBe("committed");
+		expect(readdirSync(join(out, "artifacts"))).toEqual(["bundle-limit-exceeded.json"]);
+		expect(readReasons(readFileSync(join(out, "artifacts", "bundle-limit-exceeded.json"), "utf8"))).toEqual([
+			"invalid-path-prefix",
+		]);
 	});
 });

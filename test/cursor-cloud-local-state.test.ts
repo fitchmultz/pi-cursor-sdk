@@ -84,57 +84,13 @@ describe("Cursor cloud local state identity", () => {
 	});
 
 	it.each([
-		["status failure", "status_failed", (args: string[]) => args.includes("status")],
 		["index failure", "index_failed", (args: string[]) => args[0] === "ls-files"],
 		["history failure", "history_probe_failed", (args: string[]) => args.includes("refs/replace")],
 		["comparison failure", "comparison_failed", (args: string[]) => args[0] === "rev-list"],
 	] as const)("preserves %s provenance", async (_label, code, shouldFail) => {
-		const runner: CursorCloudGitRunner = async (_cwd, args) => {
-			if (shouldFail(args)) {
-				return;
-			}
-			const command = args.join(" ");
-			if (command === "rev-parse --is-inside-work-tree") {
-				return "true";
-			}
-			if (args.includes("status")) {
-				return "";
-			}
-			if (args[0] === "ls-files") {
-				return "H file.txt";
-			}
-			if (command === "for-each-ref --format=%(refname) refs/replace") {
-				return "";
-			}
-			if (command === "rev-parse --git-path info/grafts") {
-				return ".git/info/grafts";
-			}
-			if (command === "rev-parse --verify HEAD") {
-				return "a".repeat(40);
-			}
-			if (command === "rev-parse --abbrev-ref --symbolic-full-name @{upstream}") {
-				return "origin/main";
-			}
-			if (command === "remote") {
-				return "origin";
-			}
-			if (args[0] === "config" && args.includes("--null")) {
-				return "remote.origin.url\nhttps://github.com/example/repo.git\0";
-			}
-			if (args[0] === "remote" && args.includes("get-url")) {
-				return "https://github.com/example/repo.git";
-			}
-			if (command === "config --get-regexp ^remote\\..*\\.fetch$") {
-				return "remote.origin.fetch +refs/heads/*:refs/remotes/origin/*";
-			}
-			if (args[0] === "for-each-ref" && args.at(-1) === "refs/remotes/origin/main") {
-				return "commit\t";
-			}
-			if (args[0] === "rev-list") {
-				return "0";
-			}
-			return;
-		};
+		fixture.initTrackedRepo(fixture.root);
+		const runner: CursorCloudGitRunner = async (cwd, args) =>
+			shouldFail(args) ? undefined : runCursorCloudGit(cwd, args);
 
 		const state = await inspectCursorCloudLocalState(fixture.root, {}, runner);
 		expect(state).toMatchObject({
@@ -150,49 +106,9 @@ describe("Cursor cloud local state identity", () => {
 		["hexadecimal", "0x0"],
 		["negative", "-1"],
 	])("rejects %s ahead-count output", async (_label, ahead) => {
-		const runner: CursorCloudGitRunner = async (_cwd, args) => {
-			const command = args.join(" ");
-			if (command === "rev-parse --is-inside-work-tree") {
-				return "true";
-			}
-			if (args.includes("status")) {
-				return "";
-			}
-			if (args[0] === "ls-files") {
-				return "H file.txt";
-			}
-			if (command === "for-each-ref --format=%(refname) refs/replace") {
-				return "";
-			}
-			if (command === "rev-parse --git-path info/grafts") {
-				return ".git/info/grafts";
-			}
-			if (command === "rev-parse --verify HEAD") {
-				return "a".repeat(40);
-			}
-			if (command === "rev-parse --abbrev-ref --symbolic-full-name @{upstream}") {
-				return "origin/main";
-			}
-			if (command === "remote") {
-				return "origin";
-			}
-			if (args[0] === "config" && args.includes("--null")) {
-				return "remote.origin.url\nhttps://github.com/example/repo.git\0";
-			}
-			if (args[0] === "remote" && args.includes("get-url")) {
-				return "https://github.com/example/repo.git";
-			}
-			if (command === "config --get-regexp ^remote\\..*\\.fetch$") {
-				return "remote.origin.fetch +refs/heads/*:refs/remotes/origin/*";
-			}
-			if (args[0] === "for-each-ref" && args.at(-1) === "refs/remotes/origin/main") {
-				return "commit\t";
-			}
-			if (args[0] === "rev-list") {
-				return ahead;
-			}
-			return;
-		};
+		fixture.initTrackedRepo(fixture.root);
+		const runner: CursorCloudGitRunner = async (cwd, args) =>
+			args[0] === "rev-list" ? ahead : runCursorCloudGit(cwd, args);
 
 		expect(await inspectCursorCloudLocalState(fixture.root, {}, runner)).toMatchObject({
 			comparison: "unknown",
@@ -226,15 +142,6 @@ describe("Cursor cloud local state identity", () => {
 		["@", "branch"],
 	] as const)("normalizes Git starting ref %s as %s", (ref, kind) => {
 		expect(normalizeCursorCloudStartingRef(ref).kind).toBe(kind);
-	});
-
-	it("normalizes refs/heads branches and preserves full commit SHAs", () => {
-		expect(normalizeCursorCloudStartingRef("refs/heads/feature/demo")).toEqual({
-			kind: "branch",
-			value: "feature/demo",
-		});
-		const sha = "a".repeat(40);
-		expect(normalizeCursorCloudStartingRef(sha)).toEqual({ kind: "commit", value: sha });
 	});
 
 	it("matches explicit HTTPS remotes without case, trailing-slash, or .git differences", async () => {

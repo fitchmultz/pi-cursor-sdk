@@ -27,13 +27,7 @@ import { spawn } from "node:child_process";
  * }} CompatibilityCommandResult
  */
 
-export const NATIVE_COMPATIBILITY_TEST_FILES = Object.freeze([
-	"test/native-provider.test.mjs",
-	"test/native-cursor-flow.test.mjs",
-	"test/native-cursor-ownership.test.mjs",
-	"test/native-cursor-preferences.test.mjs",
-	"test/native-cursor-prompt.test.mjs",
-]);
+export const NATIVE_COMPATIBILITY_TEST_GLOB = "test/native-*.test.mjs";
 
 /**
  * Separate command watchdogs; a failed phase prevents every later phase.
@@ -44,7 +38,7 @@ export const NATIVE_COMPATIBILITY_TEST_FILES = Object.freeze([
 export async function qualifySelectedHost(run) {
 	await run("npm", ["run", "build"]);
 	await run("npm", ["run", "check:runtime:built"]);
-	await run(process.execPath, ["--test", ...NATIVE_COMPATIBILITY_TEST_FILES]);
+	await run(process.execPath, ["--test", NATIVE_COMPATIBILITY_TEST_GLOB]);
 }
 
 /**

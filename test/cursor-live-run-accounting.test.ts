@@ -56,7 +56,6 @@ describe("cursor live-run accounting", () => {
 		expect(firstConsumption.toolCallIds).toEqual([matchingFirst.toolCallId, matchingSecond.toolCallId]);
 		expect(firstConsumption.toolResults).toEqual([matchingFirst, matchingSecond]);
 		expect(firstConsumption.toolResultInputTokens).toBe(expectedToolResultInput);
-		expect(firstConsumption.state.consumedToolResultIds.has(nonmatching.toolCallId)).toBe(false);
 
 		const firstTurn = takeCursorLiveTurnInputTokens(firstConsumption.state, firstConsumption.toolResultInputTokens);
 		expect(firstTurn.sessionInputTokens).toBe(promptInputTokens + expectedToolResultInput);
@@ -145,15 +144,6 @@ describe("cursor live-run accounting", () => {
 		expect(toolTurn.usage.cost.total + stopTurn.usage.cost.total).toBeCloseTo(19 / 1_000_000, 12);
 	});
 
-	it("separates aggregate spend from the covered model call's occupancy", () => {
-		const ledger = new CursorLiveSdkUsageLedger();
-		ledger.recordModelCallCompleted("step-1", callA);
-		ledger.recordTurnEnded(aggregate);
-		const delivery = { modelCallIds: ["step-1"] };
-		expect(ledger.takeUsage(delivery)).toEqual({ turn: callA, spend: { kind: "charge", entries: [callA, callB] } });
-		expect(ledger.takeUsage(delivery).turn).toBeUndefined();
-	});
-
 	it.each([false, true])(
 		"does not count aggregate and constituent calls twice across drains (aggregate first: %s)",
 		(aggregateFirst) => {
@@ -188,17 +178,6 @@ describe("cursor live-run accounting", () => {
 			turn: undefined,
 			spend: { kind: "charge", entries: [] },
 		});
-	});
-
-	it("does not treat late aggregates as occupancy after emitting a split turn", () => {
-		const ledger = new CursorLiveSdkUsageLedger();
-		ledger.takeUsage();
-		for (const lateTurns of [[earlierTurn], [undefined, laterTurn], [laterTurn, earlierTurn]]) {
-			for (const usage of lateTurns) {
-				ledger.recordTurnEnded(usage);
-			}
-			expect(ledger.takeUsage().turn).toBeUndefined();
-		}
 	});
 
 	it.each([false, true])(

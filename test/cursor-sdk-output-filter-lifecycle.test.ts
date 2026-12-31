@@ -15,7 +15,7 @@ function ownWriteMethod(stream: NodeJS.WriteStream): unknown {
 	return Object.getOwnPropertyDescriptor(stream, "write")?.value;
 }
 describe("Cursor SDK process output filter lifetime", () => {
-	it.each([false, true])("shares published v1 leases and Bun cleanup across versions (mirrored=%s)", (mirrored) => {
+	it("shares published v1 leases and Bun cleanup across versions", () => {
 		const moduleUrl = new URL("../shared/cursor-sdk-output-filter.mjs", import.meta.url).href;
 		const result = spawnSync(
 			process.execPath,
@@ -26,8 +26,7 @@ describe("Cursor SDK process output filter lifetime", () => {
 			import assert from "node:assert/strict";
 			import { AsyncLocalStorage } from "node:async_hooks";
 			const key = Symbol.for("pi-cursor-sdk:output-filter:v1");
-			const v1 = process[key] = { suppression: new AsyncLocalStorage(), noticeOwner: new AsyncLocalStorage(), installs: 0 };
-			if (${mirrored}) globalThis[key] = v1;
+			const v1 = process[key] = globalThis[key] = { suppression: new AsyncLocalStorage(), noticeOwner: new AsyncLocalStorage(), installs: 0 };
 			process.versions.bun = "test";
 			const calls = [];
 			const log = console.log = console.warn = message => calls.push(message);

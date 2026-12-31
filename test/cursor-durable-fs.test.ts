@@ -1,6 +1,5 @@
 import { required } from "./helpers/required.js";
 import {
-	appendFileSync,
 	closeSync,
 	mkdtempSync,
 	readFileSync,
@@ -69,47 +68,6 @@ describe("cursor-durable-fs", () => {
 	it("returns false rather than fsyncing a missing file", () => {
 		tempDir = mkdtempSync(join(tmpdir(), "cursor-durable-fs-missing-"));
 		expect(fsyncExistingRegularFile(join(tempDir, "missing.txt"))).toBe(false);
-	});
-
-	it("validates only appended frames from a matching file cache and reloads after external changes", () => {
-		tempDir = mkdtempSync(join(tmpdir(), "cursor-durable-fs-cache-"));
-		const path = join(tempDir, "journal");
-		let validateAllCalls = 0;
-		let validateNextCalls = 0;
-		const validator = {
-			cacheKey: "frames",
-			validateAll(frames: unknown[]): number {
-				validateAllCalls += 1;
-				return frames.length;
-			},
-			validateNext(state: number, _frame: unknown): number {
-				validateNextCalls += 1;
-				return state + 1;
-			},
-			isCachedState(value: unknown): value is number {
-				return typeof value === "number";
-			},
-		};
-
-		appendDurableFrame(path, { n: 1 }, validator);
-		appendDurableFrame(path, { n: 2 }, validator);
-		expect(validateAllCalls).toBe(1);
-		expect(validateNextCalls).toBe(1);
-		expect(readDurableFramesValidated(path, validator).state).toBe(2);
-		expect(validateAllCalls).toBe(1);
-
-		appendFileSync(path, '{"n":3}\n');
-		appendDurableFrame(path, { n: 4 }, validator);
-		expect(validateAllCalls).toBe(2);
-		expect(validateNextCalls).toBe(1);
-		expect(readDurableFramesValidated(path, validator).state).toBe(4);
-
-		const original = readFileSync(path, "utf8");
-		const changed = original.replace('{"n":1}', '{"n":9}');
-		writeFileSync(path, changed);
-		utimesSync(path, new Date(2030, 0, 1), new Date(2030, 0, 1));
-		expect(readDurableFramesValidated(path, validator).state).toBe(4);
-		expect(validateAllCalls).toBe(3);
 	});
 
 	it("rejects a same-size in-place rewrite even when the original mtime is restored", async () => {

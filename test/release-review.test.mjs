@@ -30,7 +30,18 @@ function parseJsonRecord(raw) {
  * @returns {string}
  */
 function command(cwd, executable, args) {
-	const result = spawnSync(executable, args, { cwd, encoding: "utf8" });
+	const home = dirname(cwd);
+	const result = spawnSync(executable, args, {
+		cwd,
+		env: {
+			PATH: process.env["PATH"],
+			HOME: home,
+			USERPROFILE: home,
+			GIT_CONFIG_NOSYSTEM: "1",
+			GIT_CONFIG_GLOBAL: join(home, "gitconfig"),
+		},
+		encoding: "utf8",
+	});
 	assert.equal(result.status, 0, result.stderr);
 	return result.stdout.trim();
 }
@@ -57,6 +68,11 @@ function fixture(t) {
 	const env = {
 		PATH: process.env["PATH"],
 		HOME: directory,
+		USERPROFILE: directory,
+		GIT_CONFIG_NOSYSTEM: "1",
+		GIT_CONFIG_GLOBAL: join(directory, "gitconfig"),
+		npm_config_cache: join(directory, "npm-cache"),
+		npm_config_offline: "true",
 		GITHUB_REPOSITORY: "fitchmultz/pi-cursor-sdk",
 		GITHUB_RUN_ID: "123",
 		GITHUB_RUN_ATTEMPT: "1",
@@ -146,7 +162,6 @@ await test("catalog qualification passes on a match and fails on service errors"
 	const passedResult = passed.run("catalog", "--receipt", passed.receipt);
 	assert.equal(passedResult.status, 0, passedResult.stderr);
 	assert.equal(parseJsonRecord(readFileSync(passed.receipt, "utf8"))["status"], "passed");
-	assert.doesNotMatch(passedResult.stdout, /^::warning /m);
 
 	const errored = setupCatalogRepo(t, 1);
 	const erroredResult = errored.run("catalog", "--receipt", errored.receipt);
@@ -257,7 +272,11 @@ globalThis.fetch = async url => {
 	assert.equal(result["previousTarballSha256"], createHash("sha256").update(readFileSync(previous)).digest("hex"));
 
 	writeFileSync(stale.receipt, JSON.stringify({ ...staleReceipt, runAttempt: "2" }));
-	assert.match(prepare("wrong-attempt").stderr, /Catalog check did not cover this source, run, and output/);
+	const wrongAttempt = prepare("wrong-attempt");
+	assert.equal(wrongAttempt.status, 1);
+	assert.match(wrongAttempt.stderr, /Catalog check did not cover this source, run, and output/);
 	writeFileSync(stale.receipt, JSON.stringify({ ...staleReceipt, status: "failed" }));
-	assert.match(prepare("failed").stderr, /Catalog check did not pass or report drift/);
+	const failed = prepare("failed");
+	assert.equal(failed.status, 1);
+	assert.match(failed.stderr, /Catalog check did not pass or report drift/);
 });

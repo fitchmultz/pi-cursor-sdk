@@ -69,20 +69,18 @@ describe("wrapNativeCursorTool", () => {
 		expect((await execute()).content).toEqual(expectedResized.content);
 	});
 
-	it.skipIf(process.platform === "win32").each([false, true])(
-		"runs bridged bash with Pi's chosen shell and command prefix (tilde: %s)",
-		async (tilde) => {
+	it.skipIf(process.platform === "win32")(
+		"runs bridged bash with Pi's home-relative shell and command prefix",
+		async () => {
 			const cwd = await mkdtemp(join(tmpdir(), "cursor-bridge-shell-"));
 			onTestFinished(() => rm(cwd, { recursive: true, force: true }));
 			const shellPath = join(cwd, "configured-shell");
 			await writeFile(shellPath, '#!/bin/sh\nexport CURSOR_TEST_SHELL=chosen\nexec /bin/sh "$@"\n', { mode: 0o700 });
 			const pi = createPiHarness();
-			if (tilde) {
-				vi.stubEnv("HOME", cwd);
-			}
+			vi.stubEnv("HOME", cwd);
 			try {
 				pi.getSettings.mockReturnValue({
-					shellPath: tilde ? "~/configured-shell" : shellPath,
+					shellPath: "~/configured-shell",
 					shellCommandPrefix: "export CURSOR_TEST_PREFIX=applied;",
 				});
 				registerNativeCursorTool(pi, "bash", () => cwd, getCursorNativeToolDisplayState());
@@ -97,9 +95,7 @@ describe("wrapNativeCursorTool", () => {
 				);
 				expect(result.content).toEqual([{ type: "text", text: "chosen/applied" }]);
 			} finally {
-				if (tilde) {
-					vi.unstubAllEnvs();
-				}
+				vi.unstubAllEnvs();
 			}
 		},
 	);
@@ -141,6 +137,5 @@ describe("wrapNativeCursorTool", () => {
 		);
 
 		expect(rendered?.render(120).map(stripTerminalSequences).join("\n").trimEnd()).toBe("pi edit");
-		expect(delegateRenderResult).toHaveBeenCalledOnce();
 	});
 });

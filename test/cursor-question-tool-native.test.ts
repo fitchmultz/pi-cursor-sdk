@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { RpcCommand, RpcExtensionUIResponse } from "@earendil-works/pi-coding-agent";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { attachJsonlLineReader } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/rpc/jsonl.js";
 import { CURSOR_ASK_QUESTION_BLOCKED_EVENT, CURSOR_ASK_QUESTION_TOOL_NAME } from "../src/cursor-question-tool.js";
 import { isolatedPiEnv, piCli } from "./helpers/project-trust-contract-fixture.js";
@@ -113,7 +113,9 @@ it.each([
 	"dismisses a pending native RPC $dialog dialog and asks no later question on abort",
 	async ({ dialog, wasCustom }) => {
 		const root = mkdtempSync(join(tmpdir(), "cursor-question-rpc-"));
-		mkdirSync(join(root, "home"));
+		onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+		const home = join(root, "home");
+		mkdirSync(home);
 		const child = spawn(
 			process.execPath,
 			[
@@ -133,8 +135,19 @@ it.each([
 				"--model",
 				"cursor/question-proof",
 			],
-			{ cwd: root, env: { ...isolatedPiEnv(join(root, "home"), join(root, "agent")), PI_CURSOR_ASK_QUESTION: "1" } },
+			{ cwd: root, env: { ...isolatedPiEnv(home, join(root, "agent")), PI_CURSOR_ASK_QUESTION: "1" } },
 		);
+		onTestFinished(async () => {
+			child.stdin.end();
+			if (child.exitCode === null && child.signalCode === null && child.pid !== undefined) {
+				const kill = setTimeout(() => child.kill("SIGKILL"), 5_000);
+				try {
+					await once(child, "exit");
+				} finally {
+					clearTimeout(kill);
+				}
+			}
+		});
 		let stderr = "";
 		child.stderr.on("data", (chunk: Buffer | string) => {
 			stderr += String(chunk);
@@ -149,6 +162,7 @@ it.each([
 				lines.push(parsed);
 			}
 		});
+		onTestFinished(stopReading);
 		const send = (message: RpcCommand | RpcExtensionUIResponse) => child.stdin.write(`${JSON.stringify(message)}\n`);
 		const uiRequests = <Method extends ObservedUiRequest["method"]>(method: Method) =>
 			lines.filter((line): line is UiRequest<Method> => line.type === "extension_ui_request" && line.method === method);
@@ -163,66 +177,53 @@ it.each([
 				},
 				{ timeout, interval: 10 },
 			);
-		try {
-			send({
-				id: "prompt",
-				type: "prompt",
-				message: JSON.stringify({
-					questions: [
-						{ id: "first", question: "First?", options: ["A", "B"] },
-						{ id: "second", question: "Second?", options: ["C", "D"] },
-					],
-				}),
-			});
-			const select = await waitFor(() => uiRequests("select")[0], "Pi did not open the first question dialog", 15_000);
-			expect(select).toMatchObject({ title: "First?", options: ["A", "B", "Type a custom answer"] });
-			let inputDialog: UiRequest<"input"> | undefined;
-			if (dialog === "input") {
-				send({ type: "extension_ui_response", id: select.id, value: "Type a custom answer" });
-				inputDialog = await waitFor(() => uiRequests("input")[0], "Pi did not open the custom answer dialog", 15_000);
-			}
-			expect(inputDialog ? { title: inputDialog.title, placeholder: inputDialog.placeholder } : undefined).toEqual(
-				dialog === "input" ? { title: "First?", placeholder: "Type your answer" } : undefined,
-			);
-
-			send({ id: "abort", type: "abort" });
-			const abort = await waitFor(
-				() => lines.find((line) => line.type === "response" && line.id === "abort"),
-				`RPC abort stayed pending behind the open ${dialog} dialog`,
-				10_000,
-			);
-
-			expect(abort).toMatchObject({ command: "abort", success: true });
-			expect(uiRequests("select").map((request) => request.title)).toEqual(["First?"]);
-			expect(uiRequests("input").map((request) => request.title)).toEqual(dialog === "input" ? ["First?"] : []);
-			expect(
-				lines.find((line) => line.type === "tool_execution_end" && line.toolName === CURSOR_ASK_QUESTION_TOOL_NAME),
-			).toMatchObject({
-				isError: false,
-				result: {
-					content: [{ type: "text", text: "User cancelled the question." }],
-					details: {
-						uiAvailable: true,
-						cancelled: true,
-						answers: [{ id: "first", question: "First?", answer: null, wasCustom, cancelled: true }],
-					},
-				},
-			});
-			expect(
-				uiRequests("setStatus")
-					.filter((request) => request.statusKey === CURSOR_ASK_QUESTION_BLOCKED_EVENT)
-					.map((request) => request.statusText),
-			).toEqual(['{"active":true}', '{"active":false}']);
-		} finally {
-			stopReading();
-			child.stdin.end();
-			if (child.exitCode === null && child.signalCode === null) {
-				const kill = setTimeout(() => child.kill("SIGKILL"), 5_000);
-				await once(child, "exit");
-				clearTimeout(kill);
-			}
-			rmSync(root, { recursive: true, force: true });
+		send({
+			id: "prompt",
+			type: "prompt",
+			message: JSON.stringify({
+				questions: [
+					{ id: "first", question: "First?", options: ["A", "B"] },
+					{ id: "second", question: "Second?", options: ["C", "D"] },
+				],
+			}),
+		});
+		const select = await waitFor(() => uiRequests("select")[0], "Pi did not open the first question dialog", 15_000);
+		expect(select).toMatchObject({ title: "First?", options: ["A", "B", "Type a custom answer"] });
+		if (dialog === "input") {
+			send({ type: "extension_ui_response", id: select.id, value: "Type a custom answer" });
+			await waitFor(() => uiRequests("input")[0], "Pi did not open the custom answer dialog", 15_000);
 		}
+
+		send({ id: "abort", type: "abort" });
+		const abort = await waitFor(
+			() => lines.find((line) => line.type === "response" && line.id === "abort"),
+			`RPC abort stayed pending behind the open ${dialog} dialog`,
+			10_000,
+		);
+
+		expect(abort).toMatchObject({ command: "abort", success: true });
+		expect(uiRequests("select").map((request) => request.title)).toEqual(["First?"]);
+		expect(uiRequests("input").map(({ title, placeholder }) => ({ title, placeholder }))).toEqual(
+			dialog === "input" ? [{ title: "First?", placeholder: "Type your answer" }] : [],
+		);
+		expect(
+			lines.find((line) => line.type === "tool_execution_end" && line.toolName === CURSOR_ASK_QUESTION_TOOL_NAME),
+		).toMatchObject({
+			isError: false,
+			result: {
+				content: [{ type: "text", text: "User cancelled the question." }],
+				details: {
+					uiAvailable: true,
+					cancelled: true,
+					answers: [{ id: "first", question: "First?", answer: null, wasCustom, cancelled: true }],
+				},
+			},
+		});
+		expect(
+			uiRequests("setStatus")
+				.filter((request) => request.statusKey === CURSOR_ASK_QUESTION_BLOCKED_EVENT)
+				.map((request) => request.statusText),
+		).toEqual(['{"active":true}', '{"active":false}']);
 	},
 	60_000,
 );

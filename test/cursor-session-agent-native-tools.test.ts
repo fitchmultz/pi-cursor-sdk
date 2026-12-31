@@ -1,59 +1,60 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Agent, AgentOptions, SDKAgent } from "@cursor/sdk";
+import type { Agent } from "@cursor/sdk";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
-import { acquireSessionCursorAgent, __testUtils as pool } from "../src/cursor-session-agent.js";
-import { registerCursorSessionScope, __testUtils as scope } from "../src/cursor-session-scope.js";
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerCursorSessionAgentResume, __testUtils as resume } from "../src/cursor-session-agent-resume.js";
+import { acquireSessionCursorAgent, __testUtils as pool } from "../src/cursor-session-agent.js";
+import { registerCursorSessionScope } from "../src/cursor-session-scope.js";
+import {
+	createSequentialAgentFactory,
+	DEFAULT_AGENT_CWD,
+	makeAcquireParams,
+	resetSessionAgentTestState,
+	teardownSessionAgentTestState,
+} from "./helpers/cursor-session-agent-fixture.js";
 import { createPiHarness, makeAssistantMessage, makeContext } from "./helpers/pi-harness.js";
-import { installCursorSessionStoreMock } from "./helpers/cursor-session-store.js";
-import { asMockSdkAgent } from "./helpers/sdk-fixtures.js";
 import { required } from "./helpers/required.js";
+import { asMockSdkAgent } from "./helpers/sdk-fixtures.js";
 
-function agent(agentId: string): SDKAgent {
-	return asMockSdkAgent({ agentId, [Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined) });
-}
-function params(cwd = "/tmp/project") {
-	const createAgent = vi
-		.fn<(options?: AgentOptions) => Promise<SDKAgent>>()
-		.mockImplementation(async () => agent(`agent-created-${createAgent.mock.calls.length}`));
+function makeNativeToolsParams(cwd = DEFAULT_AGENT_CWD) {
+	const createAgent = createSequentialAgentFactory((index) => ({ agentId: `agent-created-${index}` }));
+	const resumeAgent = vi.fn<typeof Agent.resume>().mockImplementation(async (agentId) => asMockSdkAgent({ agentId }));
 	return {
-		apiKey: "test-key",
-		cwd,
-		agentMode: "agent" as const,
-		modelSelection: { id: "fixture" },
+		...makeAcquireParams({ cwd, modelSelection: { id: "fixture" }, createAgent, resumeAgent, localResume: true }),
 		createAgent,
-		resumeAgent: vi.fn<typeof Agent.resume>().mockImplementation(async (id) => agent(id)),
-		localResume: true,
+		resumeAgent,
 	};
 }
 
 describe("local conversation policy compatibility", () => {
-	beforeEach(async () => {
-		installCursorSessionStoreMock();
-		await pool.disposeAllSessionCursorAgents();
-		scope.reset();
-		resume.reset();
-		scope.set("/tmp/project", "/tmp/sessions/native-tools.jsonl");
+	beforeEach(() => {
+		resetSessionAgentTestState({ scopeKey: "/tmp/sessions/native-tools.jsonl" });
+	});
+
+	afterEach(async () => {
+		await teardownSessionAgentTestState();
 	});
 
 	it("keeps default bytes, replaces on policy switches, and reuses the same MCP-only policy", async () => {
-		const base = params();
+		const base = makeNativeToolsParams();
 		const plain = await acquireSessionCursorAgent(base);
 		const enabled = await acquireSessionCursorAgent({ ...base, nativeToolsEnabled: true });
 		expect(enabled.agent).toBe(plain.agent);
 		assert.isDefined(base.createAgent.mock.calls[0]);
 		expect(base.createAgent.mock.calls[0][0]).not.toHaveProperty("tools");
+
 		void plain.commitSend(makeContext(), true);
 		const restricted = await acquireSessionCursorAgent({ ...base, nativeToolsEnabled: false });
 		expect(plain.agent[Symbol.asyncDispose]).toHaveBeenCalledOnce();
 		expect(restricted.poolKey).toBe(`${plain.poolKey}\0tools:mcp-only`);
 		expect(restricted.sendState.bootstrapped).toBe(false);
 		expect(base.createAgent.mock.calls[1]?.[0]?.tools).toEqual(["mcp"]);
+
 		const reused = await acquireSessionCursorAgent({ ...base, nativeToolsEnabled: false });
 		expect(reused.agent).toBe(restricted.agent);
+
 		const restored = await acquireSessionCursorAgent(base);
 		expect(restricted.agent[Symbol.asyncDispose]).toHaveBeenCalledOnce();
 		expect(restored.poolKey).toBe(plain.poolKey);
@@ -69,7 +70,7 @@ describe("local conversation policy compatibility", () => {
 		"resumes matching tools=$nativeToolsEnabled sandbox=$sandboxEnabled from real JSONL, refusing a policy change",
 		async ({ nativeToolsEnabled, sandboxEnabled }) => {
 			const root = mkdtempSync(join(tmpdir(), "cursor-native-policy-"));
-			const base = params(root);
+			const base = makeNativeToolsParams(root);
 			const options = { ...base, nativeToolsEnabled, localSafety: { sandboxEnabled } };
 			try {
 				let manager = SessionManager.create(root, join(root, "sessions"));

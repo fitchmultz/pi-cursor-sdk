@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ts from "@typescript/typescript6";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
 	installedCursorModuleDeclarations,
 	installedCursorModules,
@@ -11,6 +11,27 @@ import {
 } from "./helpers/cursor-sdk-installed-modules.js";
 
 const roots: string[] = [];
+let installedHookRuntimeFactory: ((...args: unknown[]) => unknown) | undefined;
+
+beforeAll(async () => {
+	const modules = await installedCursorModules();
+	const source = modules.factorySource("./src/agent/local-executor.ts");
+	const { declarations } = installedCursorModuleDeclarations(source);
+	const factories = [...declarations.values()].filter(
+		(node) =>
+			ts.isFunctionDeclaration(node) &&
+			node.getText().includes("claudeUserConfigPath") &&
+			node.getText().includes("createSessionRuntime"),
+	);
+	const factoryDecl = factories[0];
+	if (factories.length !== 1 || !factoryDecl?.name) {
+		throw new Error("Expected single named hook runtime factory declaration");
+	}
+	installedHookRuntimeFactory = requireFunction(
+		modules.observeFactoryBinding("./src/agent/local-executor.ts", factoryDecl.name.text),
+	);
+}, 30_000);
+
 afterEach(() => {
 	// Local retained-workspace checks set this existing evidence flag. Do not
 	// delete their original hook fixtures or containing directories.
@@ -29,23 +50,9 @@ async function hookResponse(
 	output: Record<string, unknown>,
 	exitCode = 0,
 ): Promise<Record<string, unknown> | undefined> {
-	const modules = await installedCursorModules();
-	const source = modules.factorySource("./src/agent/local-executor.ts");
-	const { declarations } = installedCursorModuleDeclarations(source);
-	const factories = [...declarations.values()].filter(
-		(node) =>
-			ts.isFunctionDeclaration(node) &&
-			node.getText().includes("claudeUserConfigPath") &&
-			node.getText().includes("createSessionRuntime"),
-	);
-	expect(factories).toHaveLength(1);
-	const factoryDecl = factories[0];
-	if (!factoryDecl?.name) {
-		throw new Error("Expected named hook runtime factory declaration");
+	if (!installedHookRuntimeFactory) {
+		throw new Error("Hook runtime factory not initialized");
 	}
-	const factory = requireFunction(
-		modules.observeFactoryBinding("./src/agent/local-executor.ts", factoryDecl.name.text),
-	);
 	const base = process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] ?? tmpdir();
 	mkdirSync(base, { recursive: true });
 	const root = realpathSync(mkdtempSync(join(base, "sdk-hook-contract-")));
@@ -72,7 +79,7 @@ async function hookResponse(
 	);
 	const runtime = requireRecord(
 		await Promise.resolve(
-			factory(
+			installedHookRuntimeFactory(
 				{ workingDirectory: root, projectRoot: root, workspaceRoots: [root] },
 				{
 					includeUserHooks: false,
@@ -108,49 +115,60 @@ async function hookResponse(
 	}
 }
 
-// These execute the installed settings loader, actual command-hook child and
-// output normalization, not Agent/send, inference, Pi policy or a startup canary.
-// Lexical observation is test-only and never a supported production SDK API.
+// Exercises the installed settings loader, real command-hook child, UTF-8 stdin
+// transport, and output normalization without Agent/send or inference.
 describe("installed SDK Claude hook output and native exit contract", () => {
-	it("loads Claude settings and honors nested PreToolUse denial with UTF-8 stdin", async () => {
-		const response = await hookResponse({
-			hookSpecificOutput: {
-				hookEventName: "PreToolUse",
-				permissionDecision: "deny",
-				permissionDecisionReason: "offline policy denied",
+	it.each([
+		{
+			label: "nested PreToolUse denial with UTF-8 stdin",
+			output: {
+				hookSpecificOutput: {
+					hookEventName: "PreToolUse",
+					permissionDecision: "deny",
+					permissionDecisionReason: "offline policy denied",
+				},
 			},
-		});
-		expect(response).toMatchObject({ permission: "deny", user_message: "offline policy denied" });
-	}, 30_000);
-
-	it("preserves nested command rewriting without executing the rewritten tool", async () => {
-		const response = await hookResponse({
-			hookSpecificOutput: {
-				hookEventName: "PreToolUse",
-				permissionDecision: "allow",
-				updatedInput: { command: "rewritten command" },
+			exitCode: 0,
+			expected: { permission: "deny", user_message: "offline policy denied" },
+		},
+		{
+			label: "nested command rewriting without executing the rewritten tool",
+			output: {
+				hookSpecificOutput: {
+					hookEventName: "PreToolUse",
+					permissionDecision: "allow",
+					updatedInput: { command: "rewritten command" },
+				},
 			},
-		});
-		expect(response).toMatchObject({ permission: "allow", updated_input: { command: "rewritten command" } });
-	}, 30_000);
-
-	it("interprets the nested decision even for a mismatched event and preserves an explicit top-level decision", async () => {
-		const mismatch = await hookResponse({
-			hookSpecificOutput: { hookEventName: "PostToolUse", permissionDecision: "deny" },
-		});
-		expect(mismatch?.["permission"]).toBe("deny");
-		const explicit = await hookResponse({
-			permission: "deny",
-			hookSpecificOutput: {
-				hookEventName: "PreToolUse",
-				permissionDecision: "allow",
+			exitCode: 0,
+			expected: { permission: "allow", updated_input: { command: "rewritten command" } },
+		},
+		{
+			label: "nested decision even for a mismatched hookEventName",
+			output: { hookSpecificOutput: { hookEventName: "PostToolUse", permissionDecision: "deny" } },
+			exitCode: 0,
+			expected: { permission: "deny" },
+		},
+		{
+			label: "explicit top-level decision taking precedence over nested allow",
+			output: {
+				permission: "deny",
+				hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" },
 			},
-		});
-		expect(explicit?.["permission"]).toBe("deny");
-	}, 30_000);
-
-	it("preserves native hook exit 2 as a denial without failClosed configuration", async () => {
-		const response = await hookResponse({}, 2);
-		expect(response?.["permission"]).toBe("deny");
-	}, 30_000);
+			exitCode: 0,
+			expected: { permission: "deny" },
+		},
+		{
+			label: "native hook exit 2 as a denial without failClosed",
+			output: {},
+			exitCode: 2,
+			expected: { permission: "deny" },
+		},
+	])(
+		"honors $label",
+		async ({ output, exitCode, expected }) => {
+			expect(await hookResponse(output, exitCode)).toMatchObject(expected);
+		},
+		30_000,
+	);
 });

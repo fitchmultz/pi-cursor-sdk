@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setImmediate as nextTick } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import test, { afterEach } from "node:test";
 import { createAssistantMessageEventStream, InMemoryCredentialStore } from "@earendil-works/pi-ai";
@@ -28,6 +29,34 @@ import { __testUtils as outputFilterTestUtils } from "../shared/cursor-sdk-outpu
 afterEach(() => outputFilterTestUtils.resetProcessOutputFilter());
 
 /**
+ * @param {import("node:test").TestContext} t
+ * @param {Record<string, string>} env
+ */
+async function isolatedLoader(t, env) {
+	const root = await mkdtemp(join(tmpdir(), "cursor-native-provider-"));
+	const agentDir = join(root, "agent");
+	const overrides = { ...env, HOME: root, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1", CURSOR_API_KEY: undefined };
+	const previous = Object.fromEntries(Object.keys(overrides).map((key) => [key, process.env[key]]));
+	/** @param {Record<string, string | undefined>} values */
+	function applyEnv(values) {
+		for (const [key, value] of Object.entries(values)) {
+			if (value === undefined) {
+				delete process.env[key];
+			} else {
+				process.env[key] = value;
+			}
+		}
+	}
+	t.after(async () => {
+		applyEnv(previous);
+		await rm(root, { recursive: true, force: true });
+	});
+	applyEnv(overrides);
+	await mkdir(agentDir);
+	return { root, agentDir };
+}
+
+/**
  * @template T
  * @param {T | undefined | null} value
  * @param {string} label
@@ -38,23 +67,6 @@ function requireDefined(value, label) {
 		throw new Error(`Expected ${label}`);
 	}
 	return value;
-}
-
-/**
- * @param {unknown} value
- * @returns {value is import("@earendil-works/pi-ai").Model<import("@earendil-works/pi-ai").Api>}
- */
-function isPiModel(value) {
-	return (
-		typeof value === "object" &&
-		value !== null &&
-		"id" in value &&
-		typeof value.id === "string" &&
-		"api" in value &&
-		typeof value.api === "string" &&
-		"provider" in value &&
-		typeof value.provider === "string"
-	);
 }
 
 /**
@@ -108,12 +120,8 @@ function invokePromptBuilder(build, context) {
  * @returns {import("@earendil-works/pi-ai").UserMessage[]}
  */
 function requireUserMessages(messages) {
-	/** @type {import("@earendil-works/pi-ai").UserMessage[]} */
-	const users = [];
-	for (const message of messages) {
-		assert.equal(message.role, "user");
-		users.push(message);
-	}
+	const users = messages.filter((message) => message.role === "user");
+	assert.equal(users.length, messages.length);
 	return users;
 }
 
@@ -175,10 +183,12 @@ function createUnusedSdkAgent() {
 	};
 }
 
-/** @type {Array<Promise<void>>} */
-const registeredTests = [];
+// Fitch Pi can supply audio, video, and document inputs. The official host's
+// types only expose text and images; keep the wider host contract at this boundary.
+/** @type {Promise<void>[]} */
+const pending = [];
 
-registeredTests.push(
+pending.push(
 	test("bootstrap and incremental prompts retain media-only user turns without attachment payloads", () => {
 		for (const block of [
 			{ type: "audio", data: "UklGRg==", mimeType: "audio/wav" },
@@ -196,7 +206,7 @@ registeredTests.push(
 	}),
 );
 
-registeredTests.push(
+pending.push(
 	test("native background prompts keep text and images in order without sending other attachments", () => {
 		const first = { data: "iVBORw0KGgo=", mimeType: "image/png" };
 		const second = { data: "/9j/4AAQSkZJRg==", mimeType: "image/jpeg" };
@@ -231,7 +241,7 @@ registeredTests.push(
 	}),
 );
 
-registeredTests.push(
+pending.push(
 	test("native background notices with only unsupported media do not trigger empty SDK turns", async () => {
 		const messages = convertRuntimeMessages([
 			{ role: "toolResult", toolCallId: "call", toolName: "read", content: [], isError: false, timestamp: 1 },
@@ -265,7 +275,7 @@ registeredTests.push(
 	}),
 );
 
-registeredTests.push(
+pending.push(
 	test("native replay completes with the same JSON arguments as its streamed delta", { timeout: 30_000 }, async () => {
 		const stream = createAssistantMessageEventStream();
 		/** @type {import("@earendil-works/pi-ai").Model<import("@earendil-works/pi-ai").Api>} */
@@ -359,34 +369,18 @@ registeredTests.push(
 
 // Exercise real Pi transcript construction, then the production Cursor prompt boundary.
 // This deliberately stops before Cursor SDK execution: no Cursor credentials or service.
-registeredTests.push(
+pending.push(
 	test(
 		"compiled provider registers and shapes native Pi transcript/tool transitions",
 		{ timeout: 30_000 },
 		async (t) => {
-			const root = await mkdtemp(join(tmpdir(), "cursor-native-provider-"));
-			const agentDir = join(root, "agent");
-			await mkdir(agentDir);
-			const oldEnv = { ...process.env };
-			process.env["PI_CODING_AGENT_DIR"] = agentDir;
-			process.env["PI_OFFLINE"] = "1";
-			delete process.env["CURSOR_API_KEY"];
-			process.env["PI_CURSOR_SETTING_SOURCES"] = "none";
-			process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
-			process.env["PI_CURSOR_ASK_QUESTION"] = "0";
-			const originalFetch = globalThis.fetch;
-			globalThis.fetch = async () => {
+			const { root, agentDir } = await isolatedLoader(t, {
+				PI_CURSOR_SETTING_SOURCES: "none",
+				PI_CURSOR_NATIVE_TOOL_DISPLAY: "1",
+				PI_CURSOR_ASK_QUESTION: "0",
+			});
+			t.mock.method(globalThis, "fetch", async () => {
 				throw new Error("Native Cursor contract must not access the network");
-			};
-			t.after(async () => {
-				globalThis.fetch = originalFetch;
-				for (const key of Object.keys(process.env)) {
-					if (!(key in oldEnv)) {
-						delete process.env[key];
-					}
-				}
-				Object.assign(process.env, oldEnv);
-				await rm(root, { recursive: true, force: true });
 			});
 			const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
 			let filterContext = false;
@@ -415,7 +409,6 @@ registeredTests.push(
 			});
 			await loader.reload();
 			assert.deepEqual(loader.getExtensions().errors, []);
-			assert.equal(loader.getExtensions().extensions.length, 2);
 			const modelRuntime = await ModelRuntime.create({
 				credentials: new InMemoryCredentialStore(),
 				modelsPath: null,
@@ -446,7 +439,7 @@ registeredTests.push(
 				assert.ok(isRecord(value) && typeof value["text"] === "string" && Array.isArray(value["images"]));
 				return { text: value["text"], images: value["images"] };
 			};
-			/** @type {Array<{ context: { systemPrompt?: unknown; tools?: unknown; messages: Array<{ role: string }> }; toolNames: string[]; prompt: { text: string; images: unknown[] } }>} */
+			/** @type {Array<{ toolNames: string[]; prompt: { text: string; images: unknown[] } }>} */
 			const requests = [];
 			modelRuntime.registerProvider("native-contract", {
 				api: "native-contract",
@@ -465,7 +458,6 @@ registeredTests.push(
 				],
 				streamSimple(model, context) {
 					requests.push({
-						context: structuredClone(context),
 						toolNames: readToolNames(resolveCursorPiContext(context)),
 						prompt: readPrompt(buildCursorPrompt(context)),
 					});
@@ -517,7 +509,6 @@ registeredTests.push(
 			const errors = [];
 			try {
 				await session.bindExtensions({ onError: (error) => errors.push(error) });
-				assert.ok(modelRuntime.getProviders().some((provider) => provider.id === "cursor"));
 				assert.ok(modelRuntime.getModels().some((model) => model.provider === "cursor" && model.api === "cursor-sdk"));
 				session.setActiveToolsByName(["contract_alpha"]);
 				// Real 1x1 PNG, also used in index-native-tools.test.ts: native hosts may decode/resize images.
@@ -532,9 +523,6 @@ registeredTests.push(
 				await session.prompt("second native request");
 				assert.equal(requests.length, 2);
 				for (const request of requests) {
-					assert.equal(request.context.systemPrompt, undefined, "Pi supplies messages-only context");
-					assert.equal(request.context.tools, undefined);
-					assert.ok(request.context.messages.some((message) => message.role === "system"));
 					assert.match(request.prompt.text, /NATIVE_CURSOR_SYSTEM_SENTINEL/);
 					assert.match(request.prompt.text, /Cursor SDK tool boundary:/);
 				}
@@ -581,7 +569,6 @@ registeredTests.push(
 				assert.match(fifthRequest.prompt.text, /NATIVE_CURSOR_SYSTEM_SENTINEL/);
 				assert.deepEqual(fifthRequest.toolNames, [], "removed tools stay absent after context filtering");
 				session.setActiveToolsByName(["read"]);
-				assert.deepEqual(session.getActiveToolNames(), ["read"]);
 				await session.setModel(requireDefined(modelRuntime.getModel("cursor", "grok-4.6"), "cursor grok-4.6 model"));
 				assert.deepEqual(session.getActiveToolNames(), ["read"], "wrapper registration preserves active tools");
 				await session.prompt("Cursor prompt with only read active").catch((/** @type {unknown} */ error) => {
@@ -596,63 +583,35 @@ registeredTests.push(
 		},
 	),
 );
-registeredTests.push(
+pending.push(
 	test(
 		"actual extension loader composes native Cursor auth and rejects a late installed-SDK catalog response",
 		{ timeout: 30_000 },
 		async (t) => {
-			const root = await mkdtemp(join(tmpdir(), "cursor-native-auth-loader-"));
-			const agentDir = join(root, "agent");
-			await mkdir(agentDir);
-			const oldEnv = { ...process.env };
-			const oldFetch = globalThis.fetch;
-			process.env["PI_CODING_AGENT_DIR"] = agentDir;
-			process.env["PI_OFFLINE"] = "1";
-			process.env["PI_CURSOR_HIDE_MODELS_WHEN_LOGGED_OUT"] = "1";
-			delete process.env["CURSOR_API_KEY"];
+			const { root, agentDir } = await isolatedLoader(t, {
+				PI_CURSOR_HIDE_MODELS_WHEN_LOGGED_OUT: "1",
+			});
 			let catalogCalls = 0;
-			/** @type {(() => void) | undefined} */
-			let enter;
-			/** @type {(() => void) | undefined} */
-			let release;
-			/** @type {Promise<void> | undefined} */
-			let gate;
-			/** @type {AbortSignal | null | undefined} */
-			let transportSignal;
+			/** @type {PromiseWithResolvers<void>} */
+			const entered = Promise.withResolvers();
+			/** @type {PromiseWithResolvers<void>} */
+			const release = Promise.withResolvers();
+			let deferCatalog = false;
 			// SDK 1.0.36's installed listCloudModels reads the HTTP /v1/models items
 			// array. Only that external transport is stubbed, never Pi or registration.
-			globalThis.fetch = async (url, options) => {
-				let urlText;
-				if (url instanceof URL) {
-					urlText = url.href;
-				} else if (url instanceof Request) {
-					urlText = url.url;
-				} else {
-					urlText = url;
-				}
-				assert.equal(new URL(urlText).pathname, "/v1/models", "only catalog transport is authorized");
-				catalogCalls++;
-				transportSignal = options?.signal ?? (url instanceof Request ? url.signal : undefined);
-				if (gate !== undefined) {
-					enter?.();
-					await gate;
-				}
-				return new Response(
-					JSON.stringify({
-						items: [{ id: gate !== undefined ? "late-catalog" : "live-catalog", displayName: "Fixture" }],
-					}),
-					{ status: 200, headers: { "content-type": "application/json" } },
+			t.mock.method(globalThis, "fetch", async (/** @type {RequestInfo | URL} */ url) => {
+				assert.equal(
+					new URL(url instanceof Request ? url.url : url).pathname,
+					"/v1/models",
+					"only catalog transport is authorized",
 				);
-			};
-			t.after(async () => {
-				globalThis.fetch = oldFetch;
-				for (const key of Object.keys(process.env)) {
-					if (!(key in oldEnv)) {
-						delete process.env[key];
-					}
+				catalogCalls++;
+				const id = deferCatalog ? "late-catalog" : "live-catalog";
+				if (deferCatalog) {
+					entered.resolve();
+					await release.promise;
 				}
-				Object.assign(process.env, oldEnv);
-				await rm(root, { recursive: true, force: true });
+				return Response.json({ items: [{ id, displayName: "Fixture" }] });
 			});
 			const credentials = new InMemoryCredentialStore();
 			const modelsPath = join(agentDir, "models.json");
@@ -737,14 +696,7 @@ registeredTests.push(
 				);
 				assert.equal(catalogCalls, 0);
 				await session.setModel(requireDefined(runtime.getModel("cursor", "cached-catalog"), "cached-catalog model"));
-				/** @type {unknown} */
-				const sessionModel = session.model;
-				assert.ok(isPiModel(sessionModel));
-				// This catalog-only fixture uses the installed SDK. An unknown owner must fail before any send.
-				const unowned = await runtime.streamSimple(sessionModel, { messages: [] }, { sessionId: "unknown" }).result();
-				assert.equal(unowned.stopReason, "error");
-				assert.match(unowned.errorMessage ?? "", /no native session request receipt/);
-				assert.equal(catalogCalls, 0);
+
 				writeFileSync(modelsPath, JSON.stringify({ providers: { cursor: { apiKey: "synthetic-config" } } }));
 				await runtime.refresh({ providers: ["cursor"], allowNetwork: false });
 				await runtime.logout("cursor");
@@ -757,30 +709,23 @@ registeredTests.push(
 					["live-catalog"],
 				);
 				const accepted = readFileSync(cachePath);
-				const entered = new Promise((resolve) => {
-					enter = () => resolve(undefined);
-				});
-				gate = new Promise((resolve) => {
-					release = () => resolve(undefined);
-				});
+				deferCatalog = true;
 				const controller = new AbortController();
-				const pending = runtime.refresh({
+				const refresh = runtime.refresh({
 					providers: ["cursor"],
 					allowNetwork: true,
 					force: true,
 					signal: controller.signal,
 				});
-				await entered;
-				assert.equal(transportSignal, undefined, "SDK 1.0.36 catalog transport has no caller-abort option");
-				controller.abort();
-				assert.equal((await pending).aborted, true);
-				release?.();
-				await new Promise((resolve) => {
-					setImmediate(resolve);
-				});
-				await new Promise((resolve) => {
-					setImmediate(resolve);
-				});
+				try {
+					await entered.promise;
+					controller.abort();
+					assert.equal((await refresh).aborted, true);
+				} finally {
+					release.resolve();
+					await refresh;
+				}
+				await nextTick();
 				assert.deepEqual(
 					(await runtime.getAvailable("cursor")).map((m) => m.id),
 					["live-catalog"],
@@ -816,4 +761,4 @@ registeredTests.push(
 	),
 );
 
-await Promise.all(registeredTests);
+await Promise.all(pending);

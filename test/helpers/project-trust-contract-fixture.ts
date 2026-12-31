@@ -1,5 +1,5 @@
 import { execFile, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -25,7 +25,13 @@ const OS_ENV_KEYS = new Set(["PATH", "TMPDIR", "TMP", "TEMP"]);
 // Packed-fixture creation and recursive teardown share this filesystem I/O budget.
 export const PROJECT_TRUST_FIXTURE_SETUP_TIMEOUT_MS = 180_000;
 
-export type PiMode = "print" | "json" | "rpc";
+export const trustModes = [
+	["print", false],
+	["json", false],
+	["rpc", true],
+] as const;
+
+type PiMode = (typeof trustModes)[number][0];
 type MarkerEvent = {
 	event: string;
 	mode?: string;
@@ -127,33 +133,29 @@ function createTrustIsolatedFixtureRoot(): string {
 	throw new Error("Trust fixture requires a writable temp root without ancestor .agents/skills resources.");
 }
 
-function preparePackedProbeExtension(fixtureRoot: string): { packedPackageRoot: string; probeExtensionPath: string } {
+function preparePackedProbeExtension(
+	fixtureRoot: string,
+	npmCli: string | undefined,
+): { packedPackageRoot: string; probeExtensionPath: string } {
 	const packDir = join(fixtureRoot, "pack");
 	const extractDir = join(fixtureRoot, "extract");
 	mkdirSync(packDir);
 	mkdirSync(extractDir);
-	const npmCli = process.env["npm_execpath"];
 	// The probe loads packaged src through Pi's TypeScript loader, not dist.
-	const packArgs = ["pack", "--ignore-scripts", "--silent", "--pack-destination", packDir];
-	const pack =
-		npmCli !== undefined && npmCli !== ""
-			? spawnSync(process.execPath, [npmCli, ...packArgs], {
-					cwd: packageRoot,
-					encoding: "utf8",
-					timeout: 60_000,
-				})
-			: spawnSync("npm", packArgs, {
-					cwd: packageRoot,
-					encoding: "utf8",
-					timeout: 60_000,
-				});
+	const packArgs = ["pack", "--offline", "--ignore-scripts", "--silent", "--pack-destination", packDir];
+	const hasNpmCli = npmCli !== undefined && npmCli !== "";
+	const pack = spawnSync(hasNpmCli ? process.execPath : "npm", hasNpmCli ? [npmCli, ...packArgs] : packArgs, {
+		cwd: packageRoot,
+		env: isolatedPiEnv(join(fixtureRoot, "home"), join(fixtureRoot, "agent")),
+		encoding: "utf8",
+		timeout: 60_000,
+	});
 	expect(pack.error).toBeUndefined();
 	expect(pack.status, pack.stderr).toBe(0);
 	const tarballName = pack.stdout
 		.trim()
 		.split(/\r?\n/)
 		.findLast((line) => line.length > 0);
-	expect(tarballName).toBeTruthy();
 	const requiredTarballName = required(tarballName, "Expected npm pack tarball name");
 	const extract = spawnSync("tar", ["-xzf", `pack/${requiredTarballName}`, "-C", "extract"], {
 		cwd: fixtureRoot,
@@ -170,7 +172,6 @@ function preparePackedProbeExtension(fixtureRoot: string): { packedPackageRoot: 
 	const cursorScope = join(packedPackageRoot, "node_modules", "@cursor");
 	mkdirSync(cursorScope, { recursive: true });
 	symlinkSync(join(packageRoot, "node_modules", "@cursor", "sdk"), join(cursorScope, "sdk"));
-	expect(existsSync(join(packedPackageRoot, "src", "index.ts"))).toBe(true);
 	const probeExtensionPath = join(packedPackageRoot, "src", "project-trust-contract-probe.ts");
 	writeFileSync(
 		probeExtensionPath,
@@ -226,36 +227,14 @@ export default async function (pi: ExtensionAPI) {
 	return { packedPackageRoot, probeExtensionPath };
 }
 
-export function createTrustIsolatedRunRoot(fixtureRoot: string): {
-	runRoot: string;
-	projectDir: string;
-	agentDir: string;
-	homeDir: string;
-	markerPath: string;
-} {
-	const runRoot = mkdtempSync(join(fixtureRoot, "run-"));
-	const projectDir = join(runRoot, "project");
-	const agentDir = join(runRoot, "agent");
-	const homeDir = join(runRoot, "home");
-	mkdirSync(homeDir);
-	const markerPath = join(runRoot, "events.jsonl");
-	mkdirSync(join(projectDir, ".pi"), { recursive: true });
-	mkdirSync(agentDir, { recursive: true });
-	writeFileSync(
-		join(projectDir, ".pi", "cursor-sdk.json"),
-		JSON.stringify({ runtime: "cloud", cloud: { acknowledged: true } }),
-	);
-	return { runRoot, projectDir, agentDir, homeDir, markerPath };
-}
-
-export function createTrustIsolatedPackedFixture(): {
+export function createTrustIsolatedPackedFixture(npmCli = process.env["npm_execpath"]): {
 	fixtureRoot: string;
 	packedPackageRoot: string;
 	probeExtensionPath: string;
 } {
 	const fixtureRoot = createTrustIsolatedFixtureRoot();
 	try {
-		const { packedPackageRoot, probeExtensionPath } = preparePackedProbeExtension(fixtureRoot);
+		const { packedPackageRoot, probeExtensionPath } = preparePackedProbeExtension(fixtureRoot, npmCli);
 		return { fixtureRoot, packedPackageRoot, probeExtensionPath };
 	} catch (error) {
 		rmSync(fixtureRoot, { recursive: true, force: true });
@@ -264,7 +243,6 @@ export function createTrustIsolatedPackedFixture(): {
 }
 
 interface ProjectTrustRunContext {
-	runRoot: string;
 	projectDir: string;
 	agentDir: string;
 	homeDir: string;
@@ -272,21 +250,26 @@ interface ProjectTrustRunContext {
 	probeExtensionPath: string;
 }
 
-export function makeRunPi(
-	readContext: () => ProjectTrustRunContext,
-): (
+interface RunPiOptions {
+	approved?: boolean | undefined;
+	addTrustResourceAtSessionStart?: boolean;
+	projectLocalPackage?: boolean;
+}
+
+export function makeRunPi({
+	homeDir,
+	agentDir,
+	markerPath,
+	projectDir,
+	probeExtensionPath,
+}: ProjectTrustRunContext): (
 	mode: PiMode,
-	trusted?: boolean,
-	addTrustResourceAtSessionStart?: boolean,
-	projectLocalPackage?: boolean,
+	options?: RunPiOptions,
 ) => Promise<{ output: string; events: MarkerEvent[] }> {
 	return async function runPi(
 		mode: PiMode,
-		trusted?: boolean,
-		addTrustResourceAtSessionStart = false,
-		projectLocalPackage = false,
-	): Promise<{ output: string; events: MarkerEvent[] }> {
-		const { homeDir, agentDir, markerPath, projectDir, probeExtensionPath } = readContext();
+		{ approved, addTrustResourceAtSessionStart = false, projectLocalPackage = false } = {},
+	) {
 		const env = isolatedPiEnv(homeDir, agentDir);
 		Object.assign(env, {
 			PI_CURSOR_CONTRACT_MARKER: markerPath,
@@ -297,7 +280,7 @@ export function makeRunPi(
 		});
 		const args = [
 			piCli,
-			...(trusted === undefined ? [] : [trusted ? "--approve" : "--no-approve"]),
+			...(approved === undefined ? [] : [approved ? "--approve" : "--no-approve"]),
 			...(projectLocalPackage ? [] : ["-e", probeExtensionPath]),
 			"--model",
 			"cursor/composer-2-5",

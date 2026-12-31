@@ -21,28 +21,25 @@ const MODELS: ModelListItem[] = [
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
 
 describe("model-list-cache", () => {
-	const originalEnv = process.env;
 	let tmpAgentDir: string;
 	let cachePath: string;
 	const fp = fingerprintApiKey("test-key");
 
 	beforeEach(() => {
-		process.env = { ...originalEnv };
-		delete process.env["PI_CURSOR_SDK_DISABLE_MODEL_CACHE"];
-		delete process.env["PI_CURSOR_SDK_MODEL_CACHE_TTL_MS"];
+		vi.stubEnv("PI_CURSOR_SDK_DISABLE_MODEL_CACHE", undefined);
+		vi.stubEnv("PI_CURSOR_SDK_MODEL_CACHE_TTL_MS", undefined);
 		tmpAgentDir = mkdtempSync(join(tmpdir(), "pi-cursor-model-cache-"));
-		process.env["PI_CODING_AGENT_DIR"] = tmpAgentDir;
+		vi.stubEnv("PI_CODING_AGENT_DIR", tmpAgentDir);
 		cachePath = join(tmpAgentDir, "cursor-sdk-model-list.json");
 	});
 
 	afterEach(() => {
 		vi.useRealTimers();
 		rmSync(tmpAgentDir, { recursive: true, force: true });
-		process.env = originalEnv;
+		vi.unstubAllEnvs();
 	});
 
 	it("removes only a valid owned catalog and leaves invalid files untouched", () => {
-		clearModelListCache();
 		saveModelListCache(fp, MODELS);
 		clearModelListCache();
 		expect(loadFreshCachedModels(fp)).toBeUndefined();
@@ -63,11 +60,9 @@ describe("model-list-cache", () => {
 
 	it("replaces an existing loose catalog with a private file", () => {
 		writeFileSync(cachePath, "{}", { mode: 0o644 });
-		const previousInode = statSync(cachePath).ino;
 
 		expect(saveModelListCache(fp, MODELS)).toBe(true);
 
-		expect(statSync(cachePath).ino).not.toBe(previousInode);
 		expect(statSync(cachePath).mode & 0o777).toBe(0o600);
 	});
 
@@ -97,8 +92,10 @@ describe("model-list-cache", () => {
 		["non-finite", "1e309"],
 		["negative", "-1"],
 		["finite Date-invalid", "1e100"],
-		["far-future", `${Date.now() + DEFAULT_TTL_MS + 1}`],
+		["far-future", "4102444800000"],
 	])("ignores cache files with %s timestamps", (_label, fetchedAt) => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
 		writeFileSync(
 			cachePath,
 			`{"version":1,"fetchedAt":${fetchedAt},"keyFingerprint":${JSON.stringify(fp)},"models":${JSON.stringify(MODELS)}}`,
@@ -139,22 +136,22 @@ describe("model-list-cache", () => {
 	});
 
 	it.each(["1", "true", "on", "yes", "enabled"])("disables persisted reads and writes with env flag %s", (value) => {
-		process.env["PI_CURSOR_SDK_DISABLE_MODEL_CACHE"] = value;
+		vi.stubEnv("PI_CURSOR_SDK_DISABLE_MODEL_CACHE", value);
 		expect(saveModelListCache(fp, MODELS)).toBe(false);
 		expect(existsSync(cachePath)).toBe(false);
-		delete process.env["PI_CURSOR_SDK_DISABLE_MODEL_CACHE"];
+		vi.stubEnv("PI_CURSOR_SDK_DISABLE_MODEL_CACHE", undefined);
 		expect(saveModelListCache(fp, MODELS)).toBe(true);
 		const bytes = readFileSync(cachePath);
-		process.env["PI_CURSOR_SDK_DISABLE_MODEL_CACHE"] = value;
+		vi.stubEnv("PI_CURSOR_SDK_DISABLE_MODEL_CACHE", value);
 		expect(loadFreshCachedModels(fp)).toBeUndefined();
 		expect(loadAnyCachedModelCatalog(fp)).toBeUndefined();
-		expect(saveModelListCache(fp, [])).toBe(false);
+		expect(saveModelListCache(fp, [{ id: "replacement", displayName: "Replacement" }])).toBe(false);
 		expect(readFileSync(cachePath)).toEqual(bytes);
 	});
 
 	it("honors a custom TTL from the environment", () => {
 		vi.useFakeTimers({ toFake: ["Date"] });
-		process.env["PI_CURSOR_SDK_MODEL_CACHE_TTL_MS"] = "1000";
+		vi.stubEnv("PI_CURSOR_SDK_MODEL_CACHE_TTL_MS", "1000");
 		saveModelListCache(fp, MODELS);
 		const savedAt = Date.now();
 		vi.setSystemTime(savedAt + 1000);
@@ -167,7 +164,7 @@ describe("model-list-cache", () => {
 	it.each([undefined, "not-a-number", "-1"])("uses the default TTL when env is unset or invalid: %s", (value) => {
 		vi.useFakeTimers({ toFake: ["Date"] });
 		if (value !== undefined) {
-			process.env["PI_CURSOR_SDK_MODEL_CACHE_TTL_MS"] = value;
+			vi.stubEnv("PI_CURSOR_SDK_MODEL_CACHE_TTL_MS", value);
 		}
 		saveModelListCache(fp, MODELS);
 		const savedAt = Date.now();

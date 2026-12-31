@@ -4,14 +4,12 @@ import {
 	buildIncompleteCursorToolRunOutcome,
 	formatIncompleteCursorToolReasonText,
 	formatIncompleteCursorToolTrace,
-	getIncompleteCursorToolActivityTitle,
 } from "../src/cursor-incomplete-tool-visibility.js";
 import { DISCARDED_INCOMPLETE_TOOL_CALL_REASON } from "../src/cursor-sdk-event-debug.js";
 import { CURSOR_REPLAY_UNREGISTERED_ACTIVITY_TOOL_NAME } from "../src/cursor-replay-tool-details.js";
 
 describe("cursor incomplete tool visibility", () => {
 	it("labels ordinary native Cursor tools", () => {
-		expect(getIncompleteCursorToolActivityTitle({ name: "read", args: { path: "README.md" } })).toBe("Cursor read");
 		const display = buildIncompleteCursorToolDisplay(
 			{ name: "read", args: { path: "README.md" } },
 			DISCARDED_INCOMPLETE_TOOL_CALL_REASON,

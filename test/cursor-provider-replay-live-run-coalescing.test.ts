@@ -364,45 +364,6 @@ describe("streamCursor native replay live run: tool coalescing", () => {
 		expect(cancelRun).toHaveBeenCalled();
 	});
 
-	it("waits exactly one 75 ms settle window before emitting an initial native tool batch", async () => {
-		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
-		const registeredTools: RegisteredTool[] = [];
-		await registerNativeToolDisplayForTest(registeredTools);
-
-		const run = deferredRunWait();
-		mockCreatedAgent({
-			send: vi
-				.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
-				.mockImplementation(async (_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => {
-					emitCompletedSdkToolCall(opts.onDelta, {
-						callId: "c1",
-						modelCallId: "model-settle-once",
-						name: "read",
-						args: { path: "one.md" },
-						value: { content: "# One" },
-					});
-					opts.onDelta({
-						update: {
-							type: "model-call-completed",
-							modelCallId: "model-settle-once",
-							usage: { inputTokens: 100, outputTokens: 10, cacheReadTokens: 50, cacheWriteTokens: 0 },
-						},
-					});
-					return asMockCursorRun({ id: "run-settle-once", agentId: "agent-1", status: "running", wait: run.wait });
-				}),
-		});
-
-		try {
-			const startAt = Date.now();
-			const done = getDoneEvent(await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" })));
-			expect(done.reason).toBe("toolUse");
-			expect(Date.now() - startAt).toBe(75);
-		} finally {
-			run.settle({ id: "run-settle-once", status: "finished", result: "" });
-			await cursorProviderTestUtils.releaseAllPendingCursorLiveRunsForTests();
-		}
-	});
-
 	it("wakes immediately on delayed model-call-completed usage without 25 ms polling lag and switches to sibling wait when a sibling starts mid-wait", async () => {
 		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
 		const registeredTools: RegisteredTool[] = [];

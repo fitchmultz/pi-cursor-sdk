@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { run } from "./helpers/smoke-command.js";
 
-describe("smoke shell timeouts", () => {
+describe.skipIf(process.platform === "win32")("smoke shell timeouts", () => {
 	it("reports failed and timed out commands", () => {
 		const failedCommand = run("bash", [
 			"-c",

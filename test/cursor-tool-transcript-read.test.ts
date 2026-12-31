@@ -1,8 +1,7 @@
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
-import * as transcriptUtils from "../src/cursor-transcript-utils.js";
+import { describe, expect, it } from "vitest";
 import { CURSOR_REPLAY_ACTIVITY_TOOL_NAME } from "../src/cursor-tool-presentation-registry.js";
 import {
 	buildCursorPiToolDisplay,
@@ -12,24 +11,20 @@ import {
 } from "../src/cursor-tool-transcript.js";
 
 describe("formatCursorToolTranscript read and shell", () => {
-	it.each([
-		["README.md", undefined],
-		["/repo/README.md", "/repo"],
-	] as const)("formats Cursor read results as a pi-like read transcript (%s)", (path, cwd) => {
+	it("formats Cursor read results with a workspace-relative path", () => {
 		const transcript = formatCursorToolTranscript(
 			{
 				name: "read",
-				args: { path },
+				args: { path: "/repo/README.md" },
 				result: {
 					status: "success",
 					value: { content: "# pi-cursor-sdk\n\nA pi provider extension", totalLines: 3, fileSize: 42 },
 				},
 			},
-			cwd === undefined ? {} : { cwd },
+			{ cwd: "/repo" },
 		);
 
 		expect(transcript).toBe("read README.md\n\n# pi-cursor-sdk\n\nA pi provider extension\n");
-		expect(transcript).not.toContain("/repo/README.md");
 	});
 
 	it("formats Cursor createPlan args as visible plan text", () => {
@@ -86,9 +81,9 @@ describe("formatCursorToolTranscript read and shell", () => {
 		{ text: "unavailable\0binary", local: false },
 	])("distinguishes empty files from unavailable previews without retrying (local=$local)", ({ text, local }) => {
 		const cwd = mkdtempSync(join(tmpdir(), "cursor-tool-transcript-"));
-		const preview = vi.spyOn(transcriptUtils, "readFilePreview");
 		try {
-			writeFileSync(join(cwd, "notes.txt"), text);
+			const path = join(cwd, "notes.txt");
+			writeFileSync(path, text);
 			const { display, formatTranscript } = prepareCursorToolDisplay(
 				{
 					name: "read_file",
@@ -99,11 +94,9 @@ describe("formatCursorToolTranscript read and shell", () => {
 			);
 			expect(display.args["localReadPreview"]).toBe(local ? true : undefined);
 			expect(display.result.details).toEqual(local ? { localReadPreview: true } : undefined);
-			expect(display.result.content[0]?.text).toBe("{}");
+			writeFileSync(path, "available only after display preparation");
 			expect(formatTranscript()).toBe("read notes.txt\n\n{}\n");
-			expect(preview).toHaveBeenCalledTimes(1);
 		} finally {
-			preview.mockRestore();
 			rmSync(cwd, { recursive: true, force: true });
 		}
 	});
@@ -131,26 +124,22 @@ describe("formatCursorToolTranscript read and shell", () => {
 		}
 	});
 
-	it("never attempts a local preview for SDK content or errors", () => {
-		const preview = vi.spyOn(transcriptUtils, "readFilePreview");
+	it.each([
+		{ result: { status: "success", value: { content: "SDK text" } }, expected: "SDK text" },
+		{ result: { status: "error", error: "SDK failed" }, expected: "SDK failed" },
+	])("preserves $expected even when a local preview is available", ({ result, expected }) => {
+		const cwd = mkdtempSync(join(tmpdir(), "cursor-tool-transcript-"));
 		try {
-			for (const result of [
-				{ status: "success", value: { content: "SDK text" } },
-				{ status: "error", error: "failed" },
-			]) {
-				const { display, formatTranscript } = prepareCursorToolDisplay({
-					name: "read",
-					args: { path: "README.md" },
-					result,
-				});
-				const expected = result.status === "success" ? "SDK text" : "failed";
-				expect(display.result.content[0]?.text).toContain(expected);
-				expect(formatTranscript()).toContain(expected);
-				expect(display.args["localReadPreview"]).toBeUndefined();
-			}
-			expect(preview).not.toHaveBeenCalled();
+			writeFileSync(join(cwd, "notes.txt"), "local fallback");
+			const { display, formatTranscript } = prepareCursorToolDisplay(
+				{ name: "read", args: { path: "notes.txt" }, result },
+				{ cwd },
+			);
+			expect(display.result.content[0]?.text).toContain(expected);
+			expect(formatTranscript()).toContain(expected);
+			expect(display.args["localReadPreview"]).toBeUndefined();
 		} finally {
-			preview.mockRestore();
+			rmSync(cwd, { recursive: true, force: true });
 		}
 	});
 

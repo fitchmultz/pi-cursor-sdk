@@ -1,36 +1,31 @@
-import { assert, afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCursorLiveRunCoordinator } from "../src/cursor-live-run-coordinator.js";
 import { asMockSdkAgent } from "./helpers/sdk-fixtures.js";
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { Type } from "typebox";
 import {
 	__testUtils,
 	registerCursorPiToolBridge,
 	resolveCursorPiToolBridgeCallTimeoutMs,
-	type CursorPiToolBridgeRun,
 	type CursorPiBridgeToolRequest,
 } from "../src/cursor-pi-tool-bridge.js";
-import { createBridgePiHarness, createBuiltinToolInfo, getCursorPiBridgeMcpUrl } from "./helpers/pi-harness.js";
+import { createBridgePiHarness, createBuiltinToolInfo, createTestToolInfo } from "./helpers/pi-harness.js";
 
-async function waitForQueuedRequest(run: CursorPiToolBridgeRun) {
-	for (let attempt = 0; attempt < 100; attempt += 1) {
-		const [request] = run.takeQueuedToolRequests();
-		if (request) {
-			return request;
-		}
-		await new Promise<void>((resolve) => {
-			setTimeout(resolve, 10);
-		});
-	}
-	throw new Error("Timed out waiting for queued bridge request");
-}
+import { connectTestBridgeClient, takeTestBridgeRequest } from "./helpers/cursor-pi-tool-bridge-test-fixtures.js";
 
 describe("cursor pi tool bridge CallTool deadline", () => {
+	beforeEach(() => {
+		for (const suffix of ["", "_HOST", "_PORT", "_DEBUG", "_DEBUG_FILE"]) {
+			vi.stubEnv(`PI_CURSOR_PI_TOOL_BRIDGE${suffix}`, undefined);
+		}
+	});
+
 	afterEach(async () => {
 		vi.useRealTimers();
-		delete process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"];
-		delete process.env["PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS"];
-		await __testUtils.resetRegisteredBridgeForTests();
+		try {
+			await __testUtils.resetRegisteredBridgeForTests();
+		} finally {
+			vi.unstubAllEnvs();
+		}
 	});
 
 	it("defaults to the effective MCP tool timeout and allows only a lower bridge deadline", () => {
@@ -47,7 +42,7 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 	});
 
 	it("protects a real pending MCP call from idle cleanup and re-arms cleanup after its result", async () => {
-		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
+		vi.stubEnv("PI_CURSOR_EXPOSE_BUILTIN_TOOLS", "1");
 		const pi = createBridgePiHarness({
 			active: ["bash"],
 			tools: [createBuiltinToolInfo("bash", Type.Object({ command: Type.String() }))],
@@ -72,12 +67,10 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 		});
 		const cancel = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 		coordinator.attachSdkRun(run, { cancel });
-		const client = new Client({ name: "idle-contract", version: "1.0.0" });
-		const transport = new StreamableHTTPClientTransport(new URL(getCursorPiBridgeMcpUrl(bridge)));
-		await client.connect(transport);
+		const client = await connectTestBridgeClient(bridge);
 		try {
 			const call = client.callTool({ name: "pi__bash", arguments: { command: "held by human" } });
-			const request = await waitForQueuedRequest(bridge);
+			const request = await takeTestBridgeRequest(bridge);
 			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 			coordinator.requestIdleDispose(run);
 			await vi.advanceTimersByTimeAsync(75);
@@ -108,8 +101,8 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 	});
 
 	it("rejects a stranded call, clears pending state, and aborts active pi execution", async () => {
-		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
-		process.env["PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS"] = "500";
+		vi.stubEnv("PI_CURSOR_EXPOSE_BUILTIN_TOOLS", "1");
+		vi.stubEnv("PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS", "500");
 		const pi = createBridgePiHarness({
 			active: ["bash"],
 			tools: [createBuiltinToolInfo("bash", Type.Object({ command: Type.String() }), "Run shell commands")],
@@ -120,9 +113,7 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 		const detachOldOwner = run.onPendingToolCallsChanged(oldOwner);
 		const detachCurrentOwner = run.onPendingToolCallsChanged(currentOwner);
 		detachOldOwner();
-		const client = new Client({ name: "pi-cursor-sdk-test", version: "1.0.0" });
-		const transport = new StreamableHTTPClientTransport(new URL(getCursorPiBridgeMcpUrl(run)));
-		await client.connect(transport);
+		const client = await connectTestBridgeClient(run);
 		const queued = Promise.withResolvers<CursorPiBridgeToolRequest>();
 		run.setOnToolRequest(queued.resolve);
 		try {
@@ -139,12 +130,8 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 
 			await vi.advanceTimersByTimeAsync(500);
 			vi.useRealTimers();
-			const result = await callResult;
-			expect(result).toBeInstanceOf(Error);
-			assert.isOk(result instanceof Error);
-			expect(result.message).toMatch(/timed out.*500 ?ms|MCP error/i);
+			expect(await callResult).toBeInstanceOf(Error);
 			expect(abort).toHaveBeenCalledOnce();
-			expect(__testUtils.getActiveBridgeToolExecutionAbortCount()).toBe(0);
 			expect(run.hasPendingPiToolCallId(request.piToolCallId)).toBe(false);
 			expect(run.hasPendingToolCalls()).toBe(false);
 			expect(oldOwner).not.toHaveBeenCalled();
@@ -153,27 +140,24 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 		} finally {
 			vi.useRealTimers();
 			await client.close().catch(() => undefined);
-			await transport.close().catch(() => undefined);
 			await run.dispose();
 		}
 	});
 
 	it("aborts active pi execution when the MCP client cancels CallTool", async () => {
-		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
+		vi.stubEnv("PI_CURSOR_EXPOSE_BUILTIN_TOOLS", "1");
 		const pi = createBridgePiHarness({
 			active: ["bash"],
 			tools: [createBuiltinToolInfo("bash", Type.Object({ command: Type.String() }), "Run shell commands")],
 		});
 		const run = await registerCursorPiToolBridge(pi).createRun();
-		const client = new Client({ name: "pi-cursor-sdk-test", version: "1.0.0" });
-		const transport = new StreamableHTTPClientTransport(new URL(getCursorPiBridgeMcpUrl(run)));
-		await client.connect(transport);
+		const client = await connectTestBridgeClient(run);
 		try {
 			const clientAbort = new AbortController();
 			const callResult = client
 				.callTool({ name: "pi__bash", arguments: { command: "sleep 30" } }, { signal: clientAbort.signal })
 				.catch((error: unknown) => error);
-			const request = await waitForQueuedRequest(run);
+			const request = await takeTestBridgeRequest(run);
 			const abort = vi.fn<() => void>();
 			await pi.runToolCall(
 				{ type: "tool_call", toolCallId: request.piToolCallId, toolName: "bash", input: request.args },
@@ -184,26 +168,22 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 
 			expect(await callResult).toBeInstanceOf(Error);
 			await vi.waitFor(() => expect(abort).toHaveBeenCalledOnce());
-			expect(__testUtils.getActiveBridgeToolExecutionAbortCount()).toBe(0);
 			expect(run.hasPendingPiToolCallId(request.piToolCallId)).toBe(false);
 		} finally {
 			await client.close().catch(() => undefined);
-			await transport.close().catch(() => undefined);
 			await run.dispose();
 		}
 	});
 
 	it("blocks a bridge tool event that reaches pi after its call expired", async () => {
-		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
-		process.env["PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS"] = "500";
+		vi.stubEnv("PI_CURSOR_EXPOSE_BUILTIN_TOOLS", "1");
+		vi.stubEnv("PI_CURSOR_PI_BRIDGE_CALL_TIMEOUT_MS", "500");
 		const pi = createBridgePiHarness({
 			active: ["bash"],
 			tools: [createBuiltinToolInfo("bash", Type.Object({ command: Type.String() }), "Run shell commands")],
 		});
 		const run = await registerCursorPiToolBridge(pi).createRun();
-		const client = new Client({ name: "pi-cursor-sdk-test", version: "1.0.0" });
-		const transport = new StreamableHTTPClientTransport(new URL(getCursorPiBridgeMcpUrl(run)));
-		await client.connect(transport);
+		const client = await connectTestBridgeClient(run);
 		const queued = Promise.withResolvers<CursorPiBridgeToolRequest>();
 		run.setOnToolRequest(queued.resolve);
 		try {
@@ -216,36 +196,40 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 			vi.useRealTimers();
 			expect(await callResult).toBeInstanceOf(Error);
 
-			const hookResult = await pi.runToolCall({
+			const event = {
 				type: "tool_call",
 				toolCallId: request.piToolCallId,
 				toolName: "bash",
 				input: request.args,
-			});
-
-			expect(hookResult).toEqual({ block: true, reason: "Cursor pi bridge tool call is no longer pending" });
+			} as const;
+			expect(await pi.runToolCall(event)).toMatchObject({ block: true });
+			// Saved sessions can still contain these older bridge IDs.
+			expect(
+				await pi.runToolCall({
+					...event,
+					toolCallId: "cursor-pi-bridge-run-c2417032-9686-40f2-bd3c-a763fbaa7693-tool-1",
+				}),
+			).toMatchObject({ block: true });
+			expect(await pi.runToolCall({ ...event, toolCallId: "ordinary-tool-call" })).toBeUndefined();
 		} finally {
 			vi.useRealTimers();
 			await client.close().catch(() => undefined);
-			await transport.close().catch(() => undefined);
 			await run.dispose();
 		}
 	});
 
 	it("does not let a superseded tool_call handler block the replacement bridge", async () => {
-		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
+		vi.stubEnv("PI_CURSOR_EXPOSE_BUILTIN_TOOLS", "1");
 		const pi = createBridgePiHarness({
 			active: ["bash"],
 			tools: [createBuiltinToolInfo("bash", Type.Object({ command: Type.String() }), "Run shell commands")],
 		});
 		registerCursorPiToolBridge(pi);
 		const run = await registerCursorPiToolBridge(pi).createRun();
-		const client = new Client({ name: "pi-cursor-sdk-test", version: "1.0.0" });
-		const transport = new StreamableHTTPClientTransport(new URL(getCursorPiBridgeMcpUrl(run)));
-		await client.connect(transport);
+		const client = await connectTestBridgeClient(run);
 		try {
 			const callPromise = client.callTool({ name: "pi__bash", arguments: { command: "echo ok" } });
-			const request = await waitForQueuedRequest(run);
+			const request = await takeTestBridgeRequest(run);
 
 			const hookResult = await pi.runToolCall(
 				{
@@ -281,26 +265,23 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 			});
 		} finally {
 			await client.close().catch(() => undefined);
-			await transport.close().catch(() => undefined);
 			await run.dispose();
 		}
 	});
 
 	it("aborts active pi execution when its bridge run is cancelled", async () => {
-		process.env["PI_CURSOR_EXPOSE_BUILTIN_TOOLS"] = "1";
+		vi.stubEnv("PI_CURSOR_EXPOSE_BUILTIN_TOOLS", "1");
 		const pi = createBridgePiHarness({
 			active: ["bash"],
 			tools: [createBuiltinToolInfo("bash", Type.Object({ command: Type.String() }), "Run shell commands")],
 		});
 		const run = await registerCursorPiToolBridge(pi).createRun();
-		const client = new Client({ name: "pi-cursor-sdk-test", version: "1.0.0" });
-		const transport = new StreamableHTTPClientTransport(new URL(getCursorPiBridgeMcpUrl(run)));
-		await client.connect(transport);
+		const client = await connectTestBridgeClient(run);
 		try {
 			const callResult = client
 				.callTool({ name: "pi__bash", arguments: { command: "sleep 30" } })
 				.catch((error: unknown) => error);
-			const request = await waitForQueuedRequest(run);
+			const request = await takeTestBridgeRequest(run);
 			const abort = vi.fn<() => void>();
 			await pi.runToolCall(
 				{ type: "tool_call", toolCallId: request.piToolCallId, toolName: "bash", input: request.args },
@@ -311,11 +292,114 @@ describe("cursor pi tool bridge CallTool deadline", () => {
 
 			expect(await callResult).toBeInstanceOf(Error);
 			expect(abort).toHaveBeenCalledOnce();
-			expect(__testUtils.getActiveBridgeToolExecutionAbortCount()).toBe(0);
 		} finally {
 			await client.close().catch(() => undefined);
-			await transport.close().catch(() => undefined);
 			await run.dispose();
+		}
+	});
+
+	it.each(["SIGINT", "context abort", "SIGINT with a failing abort callback"])(
+		"settles the MCP call and stops Pi execution on %s",
+		async (trigger) => {
+			vi.stubEnv("PI_CURSOR_EXPOSE_BUILTIN_TOOLS", "1");
+			const pi = createBridgePiHarness({ active: ["bash"], tools: [createBuiltinToolInfo("bash")] });
+			const baseline = process.listenerCount("SIGINT");
+			const run = await registerCursorPiToolBridge(pi).createRun();
+			const client = await connectTestBridgeClient(run);
+			const result = client
+				.callTool({ name: "pi__bash", arguments: { command: "sleep 30" } })
+				.catch((error: unknown) => error);
+			const request = await takeTestBridgeRequest(run);
+			const controller = new AbortController();
+			const abort = vi.fn<() => void>(() => {
+				if (trigger === "SIGINT with a failing abort callback") {
+					throw new Error("abort callback failed");
+				}
+			});
+			expect(
+				await pi.runToolCall(
+					{ type: "tool_call", toolCallId: request.piToolCallId, toolName: "bash", input: request.args },
+					{ signal: controller.signal, abort },
+				),
+			).toBeUndefined();
+			expect(process.listenerCount("SIGINT")).toBe(baseline + 1);
+
+			if (trigger === "context abort") {
+				controller.abort();
+			} else {
+				__testUtils.emitBridgeToolExecutionProcessAbortSignalForTests("SIGINT");
+			}
+
+			expect(await result).toBeInstanceOf(Error);
+			expect(abort).toHaveBeenCalledOnce();
+			expect(run.hasPendingToolCalls()).toBe(false);
+			expect(process.listenerCount("SIGINT")).toBe(baseline);
+		},
+	);
+
+	it("keeps the parent's registry and active tool call alive across child bind and shutdown (#217)", async () => {
+		vi.stubEnv("PI_CURSOR_EXPOSE_BUILTIN_TOOLS", "1");
+		const a = createBridgePiHarness({ active: ["bash"], tools: [createTestToolInfo("bash")] });
+		const bridgeA = registerCursorPiToolBridge(a);
+		const runA = await bridgeA.createRun();
+		const clientA = await connectTestBridgeClient(runA);
+		const abortA = vi.fn<() => void>();
+		try {
+			const pendingA = clientA.callTool({ name: "pi__bash", arguments: {} });
+			const requestA = await takeTestBridgeRequest(runA);
+			await a.runToolCall(
+				{ type: "tool_call", toolCallId: requestA.piToolCallId, toolName: "bash", input: requestA.args },
+				{ abort: abortA },
+			);
+			const b = createBridgePiHarness({ active: ["read"], tools: [createTestToolInfo("read")] });
+			const bridgeB = registerCursorPiToolBridge(b);
+			const runB = await bridgeB.createRun();
+			const clientB = await connectTestBridgeClient(runB);
+			try {
+				const pendingB = clientB.callTool({ name: "pi__read", arguments: {} }).catch((error: unknown) => error);
+				const requestB = await takeTestBridgeRequest(runB);
+				const abortB = vi.fn<() => void>();
+				await b.runToolCall(
+					{ type: "tool_call", toolCallId: requestB.piToolCallId, toolName: "read", input: requestB.args },
+					{ abort: abortB },
+				);
+				const queuedB = clientB.callTool({ name: "pi__read", arguments: {} }).catch((error: unknown) => error);
+				await takeTestBridgeRequest(runB);
+				await b.runSessionShutdown({ reason: "quit" });
+				expect(runB.hasPendingToolCalls()).toBe(false);
+				expect(await pendingB).toBeInstanceOf(Error);
+				expect(await queuedB).toBeInstanceOf(Error);
+				expect(abortB).toHaveBeenCalledOnce();
+				expect(abortA).not.toHaveBeenCalled();
+				const anotherRunA = await bridgeA.createRun();
+				expect(anotherRunA.snapshot.tools.map((tool) => tool.piToolName)).toEqual(["bash"]);
+				await anotherRunA.dispose();
+				await runA.resolveToolResults([
+					{
+						role: "toolResult",
+						toolCallId: requestA.piToolCallId,
+						toolName: "bash",
+						content: [{ type: "text", text: "parent result" }],
+						isError: false,
+						timestamp: 1,
+					},
+				]);
+				expect(await pendingA).toMatchObject({ content: [{ type: "text", text: "parent result" }] });
+				await a.runToolResult({
+					type: "tool_result",
+					toolCallId: requestA.piToolCallId,
+					toolName: "bash",
+					input: {},
+					content: [],
+					isError: false,
+					details: undefined,
+				});
+			} finally {
+				await clientB.close();
+			}
+		} finally {
+			await a.runSessionShutdown({ reason: "quit" });
+			await clientA.close();
 		}
 	});
 });

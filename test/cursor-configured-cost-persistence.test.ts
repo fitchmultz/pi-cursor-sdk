@@ -1,5 +1,5 @@
 import type { Run } from "@cursor/sdk";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempDisposableSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,7 +27,6 @@ describe("configured Cursor cost through Pi composition and persistence", () => 
 
 	it.each([
 		{ name: "default zero rates", cost: undefined, expectedCost: 0 },
-		{ name: "configured rates", cost: { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 }, expectedCost: 0.0071 },
 		{
 			name: "native request-wide tier",
 			cost: {
@@ -40,7 +39,8 @@ describe("configured Cursor cost through Pi composition and persistence", () => 
 			expectedCost: 0.0071,
 		},
 	])("persists $name from the registered extension provider", async ({ cost, expectedCost }) => {
-		const cwd = mkdtempSync(join(tmpdir(), "cursor-cost-"));
+		using fixture = mkdtempDisposableSync(join(tmpdir(), "cursor-cost-"));
+		const cwd = fixture.path;
 		const agentDir = join(cwd, "agent");
 		mkdirSync(agentDir);
 		vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
@@ -95,7 +95,6 @@ describe("configured Cursor cost through Pi composition and persistence", () => 
 			});
 			await services.modelRuntime.setRuntimeApiKey("cursor", "offline-cost-fixture");
 			const model = services.modelRuntime.getModel("cursor", "grok-4.6");
-			expect(model).toBeDefined();
 			if (!model) {
 				throw new Error("Cursor extension did not register the model");
 			}
@@ -109,7 +108,6 @@ describe("configured Cursor cost through Pi composition and persistence", () => 
 			}));
 			await session.bindExtensions({ mode: "json" });
 			await session.prompt("Cost fixture");
-			expect(send, JSON.stringify(session.messages)).toHaveBeenCalledOnce();
 			const sessionFile = manager.getSessionFile();
 			if (sessionFile === undefined || sessionFile === "") {
 				throw new Error("Pi did not create a session journal");
@@ -139,9 +137,11 @@ describe("configured Cursor cost through Pi composition and persistence", () => 
 				cacheWrite: 1000,
 			});
 		} finally {
-			await session?.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-			await Promise.resolve(session?.dispose());
-			rmSync(cwd, { recursive: true, force: true });
+			try {
+				await session?.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+			} finally {
+				session?.dispose();
+			}
 		}
 	});
 });

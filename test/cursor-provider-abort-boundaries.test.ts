@@ -23,29 +23,22 @@ import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 import { __testUtils } from "../src/cursor-provider.js";
 import { cursorLiveRuns } from "../src/cursor-provider-live-run-drain.js";
 
-function gate() {
-	let resolve!: () => void;
-	const promise = new Promise<void>((done) => {
-		resolve = done;
-	});
-	return { promise, resolve };
-}
-
 describe("aborting a live Cursor turn", () => {
 	beforeEach(resetCursorProviderTestState);
 	afterEach(async () => {
 		vi.restoreAllMocks();
+		vi.unstubAllEnvs();
 		await __testUtils.releaseAllPendingCursorLiveRunsForTests();
 		await __testUtils.resetSessionCursorAgents();
 	});
 
 	it.each([false, true])("keeps cancellation connected until the SDK run settles (finished=%s)", async (finished) => {
-		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
+		vi.stubEnv("PI_CURSOR_NATIVE_TOOL_DISPLAY", "1");
 		await registerNativeToolDisplayForTest([]);
 		const controller = new AbortController();
-		const finishSdk = gate();
+		const finishSdk = Promise.withResolvers<undefined>();
 		const cancel = vi.fn<() => Promise<void>>(async () => {
-			finishSdk.resolve();
+			finishSdk.resolve(undefined);
 		});
 		const removeListener = vi.spyOn(controller.signal, "removeEventListener");
 		mockCreatedAgent({
@@ -85,7 +78,7 @@ describe("aborting a live Cursor turn", () => {
 			expect(__testUtils.pendingCursorNativeRunCount()).toBe(1);
 			if (finished) {
 				removeListener.mockClear();
-				finishSdk.resolve();
+				finishSdk.resolve(undefined);
 				await vi.waitFor(() => {
 					if (!removeListener.mock.calls.some(([eventName, fn]) => eventName === "abort" && typeof fn === "function")) {
 						throw new Error("Expected abort listener removal");
@@ -95,18 +88,17 @@ describe("aborting a live Cursor turn", () => {
 			controller.abort();
 			expect(cancel).toHaveBeenCalledTimes(finished ? 0 : 1);
 		} finally {
-			finishSdk.resolve();
+			finishSdk.resolve(undefined);
 		}
 	});
 
 	it.each(["text", "thinking"] as const)(
 		"closes initial %s output when abort immediately releases the run",
 		async (kind) => {
-			process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
+			vi.stubEnv("PI_CURSOR_NATIVE_TOOL_DISPLAY", "1");
 			await registerNativeToolDisplayForTest([]);
 			const controller = new AbortController();
-			const finishSdk = gate();
-			const waitForProgress = vi.spyOn(cursorLiveRuns, "waitForProgress");
+			const finishSdk = Promise.withResolvers<undefined>();
 			mockCreatedAgent({
 				send: vi.fn<(_message: unknown, options?: SendOptions) => Promise<Run>>(
 					async (_message: unknown, options: SendOptions = {}) => {
@@ -120,7 +112,7 @@ describe("aborting a live Cursor turn", () => {
 								return { id: "run-1", status: "cancelled" as const };
 							},
 							cancel: vi.fn<() => Promise<void>>(async () => {
-								finishSdk.resolve();
+								finishSdk.resolve(undefined);
 							}),
 						});
 					},
@@ -139,7 +131,6 @@ describe("aborting a live Cursor turn", () => {
 					if (!run) {
 						throw new Error("Expected active live run for scope");
 					}
-					expect(waitForProgress).toHaveBeenCalledTimes(2);
 					// /cursor-abort signals Pi and starts release without yielding between them.
 					controller.abort();
 					await cursorLiveRuns.release(run);
@@ -155,7 +146,7 @@ describe("aborting a live Cursor turn", () => {
 				expect(events.at(-2)).toMatchObject({ contentIndex: 0, content: "Working" });
 			} finally {
 				controller.abort();
-				finishSdk.resolve();
+				finishSdk.resolve(undefined);
 			}
 		},
 	);
@@ -165,18 +156,18 @@ describe("aborting a live Cursor turn", () => {
 		{ completed: false, next: "Next", expected: "WorkingNext" },
 		{ completed: true, next: "", expected: "Working" },
 	])("preserves same-partial output (completed=$completed, next='$next')", async ({ completed, next, expected }) => {
-		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
+		vi.stubEnv("PI_CURSOR_NATIVE_TOOL_DISPLAY", "1");
 		await registerNativeToolDisplayForTest([]);
 		const controller = new AbortController();
-		const settling = gate();
-		const resumeSettling = gate();
-		const workingEmitted = gate();
-		const finishSdk = gate();
+		const settling = Promise.withResolvers<undefined>();
+		const resumeSettling = Promise.withResolvers<undefined>();
+		const workingEmitted = Promise.withResolvers<undefined>();
+		const finishSdk = Promise.withResolvers<undefined>();
 		// The queue starts with text, so the initial pre-drain settle is a no-op.
 		// Hold the real tool-batch wait after Working/completion have been consumed;
 		// abort at that synchronization point, not after a guessed wall-clock delay.
 		vi.spyOn(scheduler, "wait").mockImplementation(async () => {
-			settling.resolve();
+			settling.resolve(undefined);
 			await resumeSettling.promise;
 		});
 		mockCreatedAgent({
@@ -233,7 +224,7 @@ describe("aborting a live Cursor turn", () => {
 			for await (const event of stream) {
 				events.push(event);
 				if (event.type === "text_delta" && event.delta === "Working") {
-					workingEmitted.resolve();
+					workingEmitted.resolve(undefined);
 				}
 			}
 		})();
@@ -242,8 +233,8 @@ describe("aborting a live Cursor turn", () => {
 			expect(collectTextDeltas(events)).toBe("Working");
 			expect(events.some((event) => event.type === "toolcall_start")).toBe(false);
 			controller.abort();
-			finishSdk.resolve();
-			resumeSettling.resolve();
+			finishSdk.resolve(undefined);
+			resumeSettling.resolve(undefined);
 			await consumed;
 
 			const error = getErrorEvent(events);
@@ -285,8 +276,8 @@ describe("aborting a live Cursor turn", () => {
 			}).toEqual({ streamed: expected, persistedText: expected, rpcText: expected, stopReason: "aborted" });
 		} finally {
 			controller.abort();
-			finishSdk.resolve();
-			resumeSettling.resolve();
+			finishSdk.resolve(undefined);
+			resumeSettling.resolve(undefined);
 			await consumed;
 			rmSync(root, { recursive: true, force: true });
 		}

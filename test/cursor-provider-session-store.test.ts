@@ -35,6 +35,8 @@ vi.mock("../src/cursor-provider-live-run-drain.js", async (importOriginal) => {
 			const result = await actual.drainExistingCursorLiveRunBeforeSend(options);
 			if (changeDuringDrain.root !== undefined) {
 				vi.stubEnv("PI_CURSOR_SDK_STATE_ROOT", changeDuringDrain.root);
+				vi.stubEnv("PI_CURSOR_NATIVE_TOOLS", "1");
+				vi.stubEnv("PI_CURSOR_TEAM_ID", "42");
 			}
 			return result;
 		},
@@ -53,15 +55,20 @@ describe("streamCursor session store", () => {
 		root = undefined;
 	});
 
-	it.each(["default", "custom"] as const)(
-		"threads the captured %s store through create, reads and checkpoints despite an env change during drain",
-		async (domain) => {
+	it.each([
+		{ domain: "default", teamId: undefined, tools: undefined },
+		{ domain: "custom", teamId: 41, tools: ["mcp"] },
+	])(
+		"uses the captured $domain store for SDK create, conversation reads, and checkpoints",
+		async ({ domain, teamId, tools }) => {
 			const storeMock = installCursorSessionStoreMock();
+			vi.stubEnv("PI_CURSOR_TEAM_ID", teamId?.toString());
 			let workspace = "/tmp/cursor-sdk-state/workspace";
 			if (domain === "custom") {
 				root = realpathSync(mkdtempSync(join(tmpdir(), "cursor-provider-custom-root-")));
 				const selected = join(root, "captured");
 				vi.stubEnv("PI_CURSOR_SDK_STATE_ROOT", selected);
+				vi.stubEnv("PI_CURSOR_NATIVE_TOOLS", "0");
 				changeDuringDrain.root = join(root, "changed");
 				workspace = join(selected, createHash("sha256").update(process.cwd()).digest("hex").slice(0, 32));
 			}
@@ -74,16 +81,16 @@ describe("streamCursor session store", () => {
 						agentId: "agent-1",
 						status: "finished",
 						wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-store", status: "finished" }),
-						cancel: vi.fn<() => Promise<void>>(),
-						supports: () => true,
-						unsupportedReason: () => undefined,
 					}),
 				),
 			});
 
 			await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
 
-			const store = getCreatedAgentOptions().local?.store;
+			const options = getCreatedAgentOptions();
+			const store = options.local?.store;
+			expect(options.teamId).toBe(teamId);
+			expect(options.tools).toEqual(tools);
 			expect(storeMock.openSqliteStore).toHaveBeenCalledWith({
 				workspaceRef: process.cwd(),
 				stateRoot: toNamespacedPath(buildCursorSessionStateRoot(workspace, scopeKey)),
@@ -159,7 +166,7 @@ describe("streamCursor session store", () => {
 		"disposes the isolated summary agent and ephemeral store before the $outcome summary result",
 		async ({ terminal, wait }) => {
 			vi.stubEnv("PI_CURSOR_TEAM_ID", "41");
-			process.env["PI_CURSOR_SANDBOX"] = "off";
+			vi.stubEnv("PI_CURSOR_SANDBOX", "off");
 			const storeMock = installCursorSessionStoreMock();
 			const agentDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 			mockCreatedAgent({
@@ -182,32 +189,14 @@ describe("streamCursor session store", () => {
 				{ ...captureProviderTestOwnership(model, context), request: { purpose: "compaction" } },
 			);
 			// Pi's summarization awaits this result, so the temporary agent and store must already be released.
-			const resultObserved = vi.fn<() => void>();
-			const resultObservedPromise = (async () => {
-				await stream.result();
-				resultObserved();
-			})();
-
-			const events = await collectEvents(stream);
-			await resultObservedPromise;
-
-			expect(events.at(-1)?.type).toBe(terminal);
+			await stream.result().then(() => {
+				assert.isDefined(storeMock.stores[0]);
+				expect(agentDispose).toHaveBeenCalledOnce();
+				expect(storeMock.stores[0].dispose).toHaveBeenCalledOnce();
+			});
+			expect((await collectEvents(stream)).at(-1)?.type).toBe(terminal);
 			expect(getCreatedAgentOptions().teamId).toBe(41);
 			expect(getCreatedAgentOptions().local?.sandboxOptions).toEqual({ enabled: false });
-			const openedStore = storeMock.stores[0];
-			if (!openedStore) {
-				throw new Error("Expected opened summary store");
-			}
-			const storeDispose = vi.mocked(openedStore.dispose);
-			expect(agentDispose).toHaveBeenCalledOnce();
-			expect(storeDispose).toHaveBeenCalledOnce();
-			expect(resultObserved).toHaveBeenCalledOnce();
-			const resultOrder = resultObserved.mock.invocationCallOrder[0];
-			if (resultOrder === undefined) {
-				throw new Error("Expected resultObserved call order");
-			}
-			expect(agentDispose.mock.invocationCallOrder[0]).toBeLessThan(resultOrder);
-			expect(storeDispose.mock.invocationCallOrder[0]).toBeLessThan(resultOrder);
 		},
 	);
 });

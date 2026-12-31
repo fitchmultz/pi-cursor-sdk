@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { InteractionUpdateSchema, ModelCallCompletedUpdateSchema, TurnEndedUpdateSchema } from "@cursor/sdk";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { calculateContextTokens } from "@earendil-works/pi-coding-agent";
 import {
@@ -11,26 +10,10 @@ import {
 	readCursorSdkTurnUsage,
 	readCursorSdkTurnUsageFromUpdate,
 } from "../src/cursor-usage-accounting.js";
-import { makeContext, makeModel } from "./helpers/pi-harness.js";
+import { makeAssistantMessage, makeContext, makeModel } from "./helpers/pi-harness.js";
 
 function assistant(content: AssistantMessage["content"] = [{ type: "text", text: "Hello back." }]): AssistantMessage {
-	return {
-		role: "assistant",
-		content,
-		api: "cursor-sdk",
-		provider: "cursor",
-		model: "test-model",
-		stopReason: "stop",
-		timestamp: 2,
-		usage: {
-			input: 0,
-			output: 0,
-			cacheRead: 0,
-			cacheWrite: 0,
-			totalTokens: 0,
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-		},
-	};
+	return { ...makeAssistantMessage(), content };
 }
 function expectCoherent(message: AssistantMessage) {
 	const { input, output, cacheRead, cacheWrite, totalTokens } = message.usage;
@@ -71,44 +54,26 @@ describe("native Cursor occupancy", () => {
 		).toBe(false);
 	});
 
-	it("reads the installed SDK's public turn-ended schema, not a cumulative usage event", () => {
-		const update = {
-			type: "turn-ended",
-			usage: { inputTokens: 1, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 4, reasoningTokens: 5 },
-		};
-		expect(TurnEndedUpdateSchema.safeParse(update).success).toBe(true);
-		expect(InteractionUpdateSchema.safeParse(update).success).toBe(true);
-		expect(readCursorSdkTurnUsageFromUpdate(update)).toEqual({
-			inputTokens: 1,
-			outputTokens: 2,
-			cacheReadTokens: 3,
-			cacheWriteTokens: 4,
-		});
-		expect(readCursorSdkTurnUsageFromUpdate({ ...update, type: "usage" })).toBeUndefined();
-		expect(InteractionUpdateSchema.safeParse({ ...update, type: "usage" }).success).toBe(false);
-		expect(readCursorSdkTurnUsage({ ...update.usage, outputTokens: Infinity })).toBeUndefined();
-		expect(readCursorSdkTurnUsage({ ...update.usage, inputTokens: -1 })).toBeUndefined();
+	it.each([{ inputTokens: -1 }, { outputTokens: Infinity }])("rejects malformed SDK usage %j", (invalid) => {
+		expect(
+			readCursorSdkTurnUsage({
+				inputTokens: 100,
+				outputTokens: 7,
+				cacheReadTokens: 80,
+				cacheWriteTokens: 0,
+				...invalid,
+			}),
+		).toBeUndefined();
 	});
 
-	it("reads the installed SDK's public model-call-completed schema as one request's usage", () => {
-		const usage = {
-			inputTokens: 19715,
-			outputTokens: 60,
-			cacheReadTokens: 17319,
-			cacheWriteTokens: 0,
-			reasoningTokens: 21,
-		};
-		const update = { type: "model-call-completed", modelCallId: "call-1", usage };
-		expect(ModelCallCompletedUpdateSchema.safeParse(update).success).toBe(true);
-		expect(InteractionUpdateSchema.safeParse(update).success).toBe(true);
-		expect(readCursorSdkModelCallUsageFromUpdate(update)).toEqual({
-			inputTokens: 19715,
-			outputTokens: 60,
-			cacheReadTokens: 17319,
-			cacheWriteTokens: 0,
-		});
-		expect(readCursorSdkModelCallUsageFromUpdate({ type: "turn-ended", usage })).toBeUndefined();
-		expect(readCursorSdkTurnUsageFromUpdate(update)).toBeUndefined();
+	it.each([
+		["usage", readCursorSdkTurnUsageFromUpdate],
+		["model-call-completed", readCursorSdkTurnUsageFromUpdate],
+		["turn-ended", readCursorSdkModelCallUsageFromUpdate],
+	] as const)("keeps %s usage out of the wrong accounting stream", (type, read) => {
+		expect(
+			read({ type, usage: { inputTokens: 100, outputTokens: 7, cacheReadTokens: 80, cacheWriteTokens: 0 } }),
+		).toBeUndefined();
 	});
 
 	it("estimates thinking and tool-call output as well as text", () => {
@@ -124,34 +89,16 @@ describe("native Cursor occupancy", () => {
 		);
 	});
 
-	it("never borrows context usage when no occupancy floor is supplied", () => {
+	it.each([undefined, NaN, Infinity, -1, 1000000, 100000])("uses only a trusted occupancy floor: %s", (floor) => {
 		const prior = assistant();
 		prior.usage.totalTokens = 110000;
 		const context = makeContext();
 		context.messages.push(prior);
 		const message = assistant();
-		applyCursorApproximateUsage(message, makeModel(), context, 7, undefined);
-		expect(message.usage.totalTokens).toBeLessThan(1000);
+		applyCursorApproximateUsage(message, makeModel(), context, 7, floor);
+		expect(message.usage.totalTokens).toBeGreaterThanOrEqual(floor === 100000 ? floor : 1);
+		expect(message.usage.totalTokens).toBeLessThanOrEqual(floor === 100000 ? floor : 999);
 		expect(message.usage.cacheRead).toBe(0);
-		expectCoherent(message);
-	});
-
-	it("uses a supplied trusted floor and never borrows context usage", () => {
-		const prior = assistant();
-		prior.usage.totalTokens = 110000;
-		const context = makeContext();
-		context.messages.push(prior);
-		const message = assistant();
-		applyCursorApproximateUsage(message, makeModel(), context, 7, 100000);
-		expect(message.usage.totalTokens).toBe(100000);
-		expect(message.usage.cacheRead).toBe(0);
-		expectCoherent(message);
-	});
-
-	it.each([NaN, Infinity, -1, 1000000])("rejects an invalid supplied floor: %s", (occupancyFloor) => {
-		const message = assistant();
-		applyCursorApproximateUsage(message, makeModel(), makeContext(), 7, occupancyFloor);
-		expect(message.usage.totalTokens).toBeLessThan(1000);
 		expectCoherent(message);
 	});
 

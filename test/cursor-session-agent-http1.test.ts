@@ -1,94 +1,67 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentOptions, CursorConfigureOptions, SDKAgent } from "@cursor/sdk";
-import { acquireSessionCursorAgent, __testUtils as sessionAgentTestUtils } from "../src/cursor-session-agent.js";
-import { __testUtils as cursorSessionScopeTestUtils } from "../src/cursor-session-scope.js";
-import { __testUtils as resumeTestUtils } from "../src/cursor-session-agent-resume.js";
+import type { CursorConfigureOptions } from "@cursor/sdk";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __testUtils as cursorHttp1TestUtils, configureCursorSdkHttp1 } from "../src/cursor-http1.js";
 import { registerCursorSessionAgentLifecycle } from "../src/cursor-session-agent-lifecycle.js";
+import { acquireSessionCursorAgent } from "../src/cursor-session-agent.js";
+import {
+	createBlockingGate,
+	createSequentialAgentFactory,
+	DEFAULT_AGENT_CWD,
+	DEFAULT_AGENT_SCOPE_KEY,
+	makeAcquireParams,
+	resetSessionAgentTestState,
+	teardownSessionAgentTestState,
+} from "./helpers/cursor-session-agent-fixture.js";
 import { createEventHarness } from "./helpers/pi-harness.js";
-import { installCursorSessionStoreMock } from "./helpers/cursor-session-store.js";
-import { asMockSdkAgent } from "./helpers/sdk-fixtures.js";
 
 describe("Cursor session agent HTTP/1.1 pooling", () => {
-	beforeEach(async () => {
-		installCursorSessionStoreMock();
-		cursorSessionScopeTestUtils.reset();
-		resumeTestUtils.reset();
-		await sessionAgentTestUtils.disposeAllSessionCursorAgents();
+	beforeEach(() => {
+		resetSessionAgentTestState();
 		cursorHttp1TestUtils.reset();
-		vi.clearAllMocks();
+	});
+
+	afterEach(async () => {
+		await teardownSessionAgentTestState();
+		cursorHttp1TestUtils.reset();
 	});
 
 	it("clears extension-owned SDK transport after agent disposal on reload", async () => {
 		const configure = vi.fn<(options: CursorConfigureOptions) => void>();
-		const enteredDispose = Promise.withResolvers<undefined>();
-		let finishDispose: (() => void) | undefined;
-		const dispose = vi.fn<() => Promise<void>>(
-			() =>
-				new Promise<void>((resolve) => {
-					finishDispose = resolve;
-					enteredDispose.resolve(undefined);
-				}),
-		);
-		const createAgent = vi.fn<(options?: AgentOptions) => Promise<SDKAgent>>().mockResolvedValue(
-			asMockSdkAgent({
-				agentId: "agent-http1-reload",
-				[Symbol.asyncDispose]: dispose,
-			}),
-		);
+		const disposeGate = createBlockingGate();
+		const dispose = vi.fn<() => Promise<void>>(disposeGate.wait);
+		const createAgent = createSequentialAgentFactory(() => ({
+			agentId: "agent-http1-reload",
+			[Symbol.asyncDispose]: dispose,
+		}));
 		const pi = createEventHarness();
 		registerCursorSessionAgentLifecycle(pi);
-		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
 		await pi.runSessionStart({
-			cwd: "/tmp/project",
-			sessionManager: { getSessionFile: () => "/tmp/sessions/test.jsonl" },
+			cwd: DEFAULT_AGENT_CWD,
+			sessionManager: { getSessionFile: () => DEFAULT_AGENT_SCOPE_KEY },
 		});
 		configureCursorSdkHttp1(
 			{ Cursor: { configure } },
 			{ value: true, source: "environment", trustLevel: "environment" },
 		);
-		await acquireSessionCursorAgent({
-			apiKey: "test-key",
-			agentMode: "agent",
-			cwd: "/tmp/project",
-			modelSelection: { id: "composer-2.5" },
-			useHttp1ForAgent: true,
-			createAgent,
-		});
+		await acquireSessionCursorAgent(makeAcquireParams({ useHttp1ForAgent: true, createAgent }));
 
 		const shutdown = pi.runSessionShutdown({ reason: "reload" });
-		await enteredDispose.promise;
+		await disposeGate.entered;
 		expect(dispose).toHaveBeenCalledTimes(1);
 		expect(configure).toHaveBeenCalledTimes(1);
-		finishDispose?.();
+		disposeGate.release();
 		await shutdown;
 
-		expect(configure).toHaveBeenNthCalledWith(1, {
-			local: { useHttp1ForAgent: true },
-		});
-		expect(configure).toHaveBeenNthCalledWith(2, {
-			local: { useHttp1ForAgent: null },
-		});
+		expect(configure).toHaveBeenNthCalledWith(1, { local: { useHttp1ForAgent: true } });
+		expect(configure).toHaveBeenNthCalledWith(2, { local: { useHttp1ForAgent: null } });
 		expect(dispose.mock.invocationCallOrder[0]).toBeLessThan(
 			configure.mock.invocationCallOrder[1] ?? Number.POSITIVE_INFINITY,
 		);
 	});
 
 	it("does not reuse an agent across default, HTTP/2, and HTTP/1.1 transport selections", async () => {
-		const createAgent = vi.fn<(options?: AgentOptions) => Promise<SDKAgent>>().mockImplementation(async () =>
-			asMockSdkAgent({
-				agentId: `agent-${createAgent.mock.calls.length}`,
-				[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
-			}),
-		);
-		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/transport.jsonl");
-		const params = {
-			apiKey: "test-key",
-			agentMode: "agent" as const,
-			cwd: "/tmp/project",
-			modelSelection: { id: "composer-2.5" },
-			createAgent,
-		};
+		const createAgent = createSequentialAgentFactory();
+		const params = makeAcquireParams({ createAgent });
 		const leases = [];
 		for (const useHttp1ForAgent of [undefined, false, true]) {
 			const lease = await acquireSessionCursorAgent({ ...params, useHttp1ForAgent });
@@ -101,40 +74,20 @@ describe("Cursor session agent HTTP/1.1 pooling", () => {
 	});
 
 	it("disposes the previous transport pool before creating its replacement", async () => {
-		const enteredDispose = Promise.withResolvers<undefined>();
-		let finishDispose: (() => void) | undefined;
-		const firstDispose = vi.fn<() => Promise<void>>(
-			() =>
-				new Promise<void>((resolve) => {
-					finishDispose = resolve;
-					enteredDispose.resolve(undefined);
-				}),
+		const disposeGate = createBlockingGate();
+		const firstDispose = vi.fn<() => Promise<void>>(disposeGate.wait);
+		const createAgent = createSequentialAgentFactory((index) =>
+			index === 1 ? { [Symbol.asyncDispose]: firstDispose } : {},
 		);
-		const createAgent = vi.fn<(options?: AgentOptions) => Promise<SDKAgent>>().mockImplementation(async () =>
-			asMockSdkAgent({
-				agentId: `agent-${createAgent.mock.calls.length}`,
-				[Symbol.asyncDispose]:
-					createAgent.mock.calls.length === 1
-						? firstDispose
-						: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
-			}),
-		);
-		cursorSessionScopeTestUtils.set("/tmp/project", "/tmp/sessions/test.jsonl");
-		const params = {
-			apiKey: "test-key",
-			agentMode: "agent" as const,
-			cwd: "/tmp/project",
-			modelSelection: { id: "composer-2.5" },
-			createAgent,
-		};
+		const params = makeAcquireParams({ createAgent });
 		await acquireSessionCursorAgent({ ...params, useHttp1ForAgent: true });
 
 		const replacement = acquireSessionCursorAgent({ ...params, useHttp1ForAgent: false });
-		await enteredDispose.promise;
+		await disposeGate.entered;
 		expect(firstDispose).toHaveBeenCalledTimes(1);
 		expect(createAgent).toHaveBeenCalledTimes(1);
 
-		finishDispose?.();
+		disposeGate.release();
 		await replacement;
 		expect(createAgent).toHaveBeenCalledTimes(2);
 	});

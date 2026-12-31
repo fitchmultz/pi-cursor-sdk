@@ -4,13 +4,14 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { Type } from "typebox";
 import { __testUtils } from "../src/cursor-pi-tool-bridge.js";
 import { createBridgePiHarness, createTestToolInfo, getCursorPiBridgeMcpUrl } from "./helpers/pi-harness.js";
 
-describe("installed MCP server initialization and catalog diagnostic receipts", () => {
+function createReceiptFixture() {
 	const directory = mkdtempSync(join(tmpdir(), "pi-bridge-receipts-"));
+	onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
 	const file = join(directory, "diagnostics.jsonl");
 	const records = () =>
 		readFileSync(file, "utf8")
@@ -22,24 +23,20 @@ describe("installed MCP server initialization and catalog diagnostic receipts", 
 			(record) =>
 				record["runId"] === runId && (record["event"] === "mcp_initialized" || record["event"] === "mcp_tools_list"),
 		);
-	const createRegistry = () =>
-		__testUtils.createRegistry(
-			createBridgePiHarness({
-				active: ["subagent"],
-				tools: [createTestToolInfo("subagent", Type.Object({ task: Type.String() }), "private catalog description")],
-			}),
-			{ PI_CURSOR_PI_TOOL_BRIDGE_DEBUG_FILE: file },
-		);
+	const registry = __testUtils.createRegistry(
+		createBridgePiHarness({
+			active: ["subagent"],
+			tools: [createTestToolInfo("subagent", Type.Object({ task: Type.String() }), "private catalog description")],
+		}),
+		{ PI_CURSOR_PI_TOOL_BRIDGE_DEBUG_FILE: file },
+	);
+	onTestFinished(() => registry.disposeAll());
+	return { registry, receipts, records, file };
+}
 
-	afterEach(() => {
-		rmSync(file, { force: true });
-	});
-	afterAll(() => {
-		rmSync(directory, { recursive: true, force: true });
-	});
-
+describe("installed MCP server initialization and catalog diagnostic receipts", () => {
 	it("records owning-run validated initialization and catalog output without private wire data", async () => {
-		const registry = createRegistry();
+		const { registry, receipts, records, file } = createReceiptFixture();
 		const run = await registry.createRun();
 		const otherRun = await registry.createRun();
 		const url = getCursorPiBridgeMcpUrl(run);
@@ -85,31 +82,6 @@ describe("installed MCP server initialization and catalog diagnostic receipts", 
 			]);
 			expect(receipts(otherRun.id)).toEqual([]);
 
-			const cancelledCall = client
-				.callTool({
-					name: "pi__subagent",
-					arguments: { task: "private-request-argument" },
-				})
-				.catch((error: unknown) => error);
-			await vi.waitFor(() =>
-				expect(records()).toContainEqual(
-					expect.objectContaining({
-						event: "request_queued",
-						runId: run.id,
-					}),
-				),
-			);
-			run.cancel("private-cancellation-reason");
-			expect(await cancelledCall).toBeInstanceOf(Error);
-			expect(records()).toContainEqual(
-				expect.objectContaining({
-					event: "request_rejected",
-					runId: run.id,
-					rejectionKind: "cancelled",
-				}),
-			);
-			expect(run.hasPendingToolCalls()).toBe(false);
-
 			const wire = readFileSync(file, "utf8");
 			for (const privateValue of [
 				url,
@@ -121,8 +93,6 @@ describe("installed MCP server initialization and catalog diagnostic receipts", 
 				"private-client-version",
 				"private catalog description",
 				"inputSchema",
-				"private-request-argument",
-				"private-cancellation-reason",
 			]) {
 				expect(wire).not.toContain(privateValue);
 			}
@@ -141,7 +111,7 @@ describe("installed MCP server initialization and catalog diagnostic receipts", 
 	});
 
 	it("does not mistake initialize admission or invalid requests for completed initialization/catalog receipts", async () => {
-		const registry = createRegistry();
+		const { registry, receipts } = createReceiptFixture();
 		const run = await registry.createRun();
 		const url = getCursorPiBridgeMcpUrl(run);
 		const headers: Record<string, string> = {

@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildCursorPiToolDisplayFromSpec } from "../src/cursor-transcript-tool-specs.js";
-import {
-	CURSOR_REPLAY_GENERATE_IMAGE_RESULT_TITLE,
-	parseCursorReplayToolDetails,
-} from "../src/cursor-replay-tool-details.js";
+import { parseCursorReplayToolDetails } from "../src/cursor-replay-tool-details.js";
 import { renderCursorReplayResult } from "../src/cursor-native-tool-display-replay.js";
 import { createRenderContext, createRenderTheme } from "./helpers/render-fixtures.js";
 
@@ -72,29 +69,15 @@ describe("cursor replay tool details contract", () => {
 		expect(write).not.toHaveProperty("title");
 	});
 
-	it("keeps genericFallback strict instead of repairing known source names in render parsing", () => {
-		const edit = parseCursorReplayToolDetails({
+	it.each([
+		{ sourceToolName: "edit", path: "src/a.ts", diffString: "@@ -1 +1 @@\n-old\n+new" },
+		{ sourceToolName: "write", path: "out.txt", linesCreated: 2 },
+		{ sourceToolName: "generateImage", imagePath: "/tmp/out.png" },
+	])("does not reinterpret saved generic $sourceToolName details as a specialized card", (fields) => {
+		expect(parseCursorReplayToolDetails({ ...fields, variant: "genericFallback" })).toMatchObject({
 			variant: "genericFallback",
-			sourceToolName: "edit",
-			path: "src/a.ts",
-			diffString: "--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-old\n+new",
-			linesAdded: 1,
+			sourceToolName: fields.sourceToolName,
 		});
-		const write = parseCursorReplayToolDetails({
-			variant: "genericFallback",
-			sourceToolName: "write",
-			path: "out.txt",
-			linesCreated: 2,
-		});
-		const image = parseCursorReplayToolDetails({
-			variant: "genericFallback",
-			sourceToolName: "generateImage",
-			imagePath: "/tmp/out.png",
-		});
-
-		expect(edit).toMatchObject({ variant: "genericFallback", sourceToolName: "edit" });
-		expect(write).toMatchObject({ variant: "genericFallback", sourceToolName: "write" });
-		expect(image).toMatchObject({ variant: "genericFallback", sourceToolName: "generateImage" });
 	});
 
 	it("renders generateImage producer details with the current visible title and path", () => {
@@ -109,8 +92,7 @@ describe("cursor replay tool details contract", () => {
 		const details = parseCursorReplayToolDetails(display.result.details);
 		expect(details).toMatchObject({ variant: "generateImage", imagePath: "/tmp/generated.png" });
 		expect(details).not.toHaveProperty("title");
-		expect(rendered).toContain(`${CURSOR_REPLAY_GENERATE_IMAGE_RESULT_TITLE} generated.png`);
-		expect(rendered).not.toContain("Cursor generateImage");
+		expect(rendered).toContain("Cursor image generation generated.png");
 	});
 
 	it.each([
@@ -163,20 +145,8 @@ describe("cursor replay tool details contract", () => {
 			result: { status: "error", value: undefined, error: "image generation failed" },
 			options: { cwd: "/tmp", maxChars: 4000 },
 		});
-		const rendered = renderCursorReplayResult(
-			{
-				content: display.result.content,
-				details: display.result.details,
-			},
-			{ expanded: false, isPartial: false },
-			theme,
-			createRenderContext({ isError: true, showImages: false }),
-			true,
-		)
-			.render(120)
-			.join("\n");
-		expect(rendered).toContain(CURSOR_REPLAY_GENERATE_IMAGE_RESULT_TITLE);
-		expect(rendered).not.toContain("Cursor generateImage");
+		const rendered = renderReplayResult(display.result.details, display.result.content[0]?.text ?? "", true);
+		expect(rendered).toContain("Cursor image generation");
 		expect(rendered).not.toMatch(/^image generation failed$/m);
 	});
 });

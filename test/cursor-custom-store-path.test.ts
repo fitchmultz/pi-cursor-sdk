@@ -28,6 +28,7 @@ describe("custom persistent store native filesystem boundary", () => {
 	beforeEach(() => {
 		home = mkdtempSync(join(tmpdir(), "pi-cursor-custom-path-"));
 		vi.stubEnv("HOME", home);
+		vi.stubEnv("CURSOR_CONFIG_DIR", join(home, "config"));
 	});
 	afterEach(() => {
 		storeTests.setSdkOperations(undefined);
@@ -37,7 +38,7 @@ describe("custom persistent store native filesystem boundary", () => {
 	});
 
 	it.each(["relative", "/", "~/root", "/tmp/../root", "/tmp/./root", "/tmp/null\0root"])(
-		"fails closed for invalid persistent root %s but ignores it for fileless storage",
+		"fails closed for invalid persistent root %s",
 		async (storeRoot) => {
 			const open = vi.fn<() => Promise<ReturnType<typeof makeLocalAgentStore>>>(async () => makeLocalAgentStore());
 			const getter = vi.fn<() => string>(() => join(home, "default"));
@@ -47,16 +48,23 @@ describe("custom persistent store native filesystem boundary", () => {
 			).rejects.toThrow("storeRoot");
 			expect(open).not.toHaveBeenCalled();
 			expect(getter).not.toHaveBeenCalled();
-			const temporary = await openCursorSessionStoreForScope({
-				cwd: home,
-				scopeKey: "temporary",
-				persistent: false,
-				storeRoot,
-			});
-			await temporary.sessionStore.dispose();
-			expect(getter).not.toHaveBeenCalled();
 		},
 	);
+
+	it("ignores an invalid persisted root for a fileless turn", async () => {
+		const temporary = await openCursorSessionStoreForScope({
+			cwd: home,
+			scopeKey: "temporary",
+			persistent: false,
+			storeRoot: "relative",
+		});
+		try {
+			expect(temporary.persistent).toBe(false);
+			expect(existsSync(temporary.sessionStore.identity.stateRoot)).toBe(true);
+		} finally {
+			await temporary.sessionStore.dispose();
+		}
+	});
 
 	it("rejects custom storage before creating directories when ownership cannot be checked", async () => {
 		const storeRoot = join(home, "custom");
@@ -238,8 +246,6 @@ describe("custom persistent store native filesystem boundary", () => {
 			const canonical = realpathSync(alias);
 			let selected: Awaited<ReturnType<typeof openCursorSessionStoreForScope>> | undefined;
 			try {
-				expect(alias.startsWith("/var/")).toBe(true);
-				expect(canonical.startsWith("/private/var/")).toBe(true);
 				selected = await openCursorSessionStoreForScope({
 					cwd: home,
 					scopeKey: "alias",

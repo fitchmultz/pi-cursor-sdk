@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
 	resetCursorProviderTestState,
 	makeModel,
@@ -21,14 +21,15 @@ import { streamCursor } from "./helpers/cursor-provider-ownership.js";
 
 describe("streamCursor stream events", () => {
 	beforeEach(resetCursorProviderTestState);
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		vi.restoreAllMocks();
+	});
 
 	it("serializes concurrent Cursor turns for one pi session across model selections", async () => {
 		let activeSends = 0;
 		let maxActiveSends = 0;
-		let releaseFirstSend!: () => void;
-		const firstSendReleased = new Promise<void>((resolve) => {
-			releaseFirstSend = resolve;
-		});
+		const firstSendReleased = Promise.withResolvers<undefined>();
 		let firstSendStarted = false;
 		const sendFor = (label: string) =>
 			vi
@@ -38,7 +39,7 @@ describe("streamCursor stream events", () => {
 					maxActiveSends = Math.max(maxActiveSends, activeSends);
 					if (label === "first") {
 						firstSendStarted = true;
-						await firstSendReleased;
+						await firstSendReleased.promise;
 					} else if (!firstSendStarted) {
 						throw new Error("Expected first send to start before second send");
 					}
@@ -68,10 +69,12 @@ describe("streamCursor stream events", () => {
 				reasoning: "medium",
 			}),
 		);
-		await vi.waitFor(() => expect(firstSend).toHaveBeenCalledTimes(1));
-		expect(secondSend).not.toHaveBeenCalled();
-
-		releaseFirstSend();
+		try {
+			await vi.waitFor(() => expect(firstSend).toHaveBeenCalledTimes(1));
+			expect(secondSend).not.toHaveBeenCalled();
+		} finally {
+			firstSendReleased.resolve(undefined);
+		}
 		const [firstEvents, secondEvents] = await Promise.all([firstEventsPromise, secondEventsPromise]);
 
 		expect(maxActiveSends).toBe(1);
@@ -85,7 +88,7 @@ describe("streamCursor stream events", () => {
 		// holds the turn lease, so its abort must leave that SDK run and agent alone; native
 		// replay/display setup enables that pending-live-run path, making the no-cancel/
 		// no-dispose assertions nonvacuous.
-		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
+		vi.stubEnv("PI_CURSOR_NATIVE_TOOL_DISPLAY", "1");
 		await registerNativeToolDisplayForTest([]);
 		const firstRunFinished = Promise.withResolvers<undefined>();
 		const firstWait = vi.fn<() => Promise<RunResult>>(async () => {
@@ -182,13 +185,10 @@ describe("streamCursor stream events", () => {
 						.fn<() => Promise<RunResult>>()
 						.mockResolvedValue({ id: "run-1", status: "finished", result: "Switching to plan mode.\n" }),
 					cancel: vi.fn<() => Promise<void>>(),
-					supports: () => true,
-					unsupportedReason: () => undefined,
 				});
 			});
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
@@ -215,20 +215,17 @@ describe("streamCursor stream events", () => {
 					status: "finished",
 					wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished" }),
 					cancel: vi.fn<() => Promise<void>>(),
-					supports: () => true,
-					unsupportedReason: () => undefined,
 				});
 			});
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const stream = streamCursor(makeModel(), makeContext(), { apiKey: "test-key" });
 		const events = await collectEvents(stream);
 
 		const thinkingDeltas = getEventsOfType(events, "thinking_delta");
-		expect(thinkingDeltas).toHaveLength(2);
+		expect(thinkingDeltas.map((event) => event.delta)).toEqual(["hmm", " let me think"]);
 
 		const thinkingEnd = events.find((event) => event.type === "thinking_end");
 		expect(thinkingEnd).toBeDefined();
@@ -247,13 +244,10 @@ describe("streamCursor stream events", () => {
 					status: "finished",
 					wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished" }),
 					cancel: vi.fn<() => Promise<void>>(),
-					supports: () => true,
-					unsupportedReason: () => undefined,
 				});
 			});
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const stream = streamCursor(makeModel(), makeContext(), { apiKey: "test-key" });

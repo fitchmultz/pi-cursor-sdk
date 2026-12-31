@@ -83,43 +83,38 @@ describe("streamCursor usage accounting", () => {
 		expect(dispose).toHaveBeenCalledOnce();
 	});
 
-	it.each(["finished", "error", "cancelled"] as const)(
-		"records the actual %s terminal on the captured origin",
-		async (status) => {
-			const model = makeModel();
-			const context = makeContext();
-			const pi = createPiHarness();
-			registerCursorNativeToolDisplayState(pi);
-			const ownership = captureProviderTestOwnership(model, context, undefined, pi);
-			mockCreatedAgent({
-				send: vi.fn<() => Promise<Run>>(async () => {
-					expect(pi.appendEntry).toHaveBeenCalledWith("pi-cursor-sdk:usage-origin-v1", expect.any(Object));
-					return asMockCursorRun({
-						id: "run-accounted",
-						agentId: "agent-1",
-						status,
-						wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-accounted", status, result: "done" }),
-					});
-				}),
-			});
-			await collectEvents(streamOwnedCursor(model, context, { apiKey: "test-key" }, ownership));
-			let expectedStatus: "success" | "abort" | "error" = "error";
-			if (status === "finished") {
-				expectedStatus = "success";
-			} else if (status === "cancelled") {
-				expectedStatus = "abort";
-			}
-			const terminalCalls = pi.appendEntry.mock.calls.filter(
-				([type, data]) => type === "pi-cursor-sdk:usage-v1" && readRecordField(data, "kind") === "terminal",
-			);
-			expect(terminalCalls).toHaveLength(1);
-			const terminalData = terminalCalls[0]?.[1];
-			expect(readRecordField(terminalData, "status")).toBe(expectedStatus);
-			const origin = readRecordField(terminalData, "origin");
-			expect(typeof origin === "object" && origin !== null && "sessionFile" in origin).toBe(true);
-			expect(readRecordField(origin, "sessionFile")).toBeUndefined();
-		},
-	);
+	it.each([
+		{ status: "finished", expectedStatus: "success" },
+		{ status: "error", expectedStatus: "error" },
+		{ status: "cancelled", expectedStatus: "abort" },
+	] as const)("records the actual $status terminal on the captured origin", async ({ status, expectedStatus }) => {
+		const model = makeModel();
+		const context = makeContext();
+		const pi = createPiHarness();
+		registerCursorNativeToolDisplayState(pi);
+		const ownership = captureProviderTestOwnership(model, context, undefined, pi);
+		mockCreatedAgent({
+			send: vi.fn<() => Promise<Run>>(async () => {
+				expect(pi.appendEntry).toHaveBeenCalledWith("pi-cursor-sdk:usage-origin-v1", expect.any(Object));
+				return asMockCursorRun({
+					id: "run-accounted",
+					agentId: "agent-1",
+					status,
+					wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-accounted", status, result: "done" }),
+				});
+			}),
+		});
+		await collectEvents(streamOwnedCursor(model, context, { apiKey: "test-key" }, ownership));
+		const terminalCalls = pi.appendEntry.mock.calls.filter(
+			([type, data]) => type === "pi-cursor-sdk:usage-v1" && readRecordField(data, "kind") === "terminal",
+		);
+		expect(terminalCalls).toHaveLength(1);
+		const terminalData = terminalCalls[0]?.[1];
+		expect(readRecordField(terminalData, "status")).toBe(expectedStatus);
+		const origin = readRecordField(terminalData, "origin");
+		expect(typeof origin === "object" && origin !== null && "sessionFile" in origin).toBe(true);
+		expect(readRecordField(origin, "sessionFile")).toBeUndefined();
+	});
 
 	it.each([
 		{ boundary: "abort during the origin claim", sends: 0, cancelled: false, terminal: "abort", reason: "aborted" },
@@ -222,7 +217,6 @@ describe("streamCursor usage accounting", () => {
 							.mockResolvedValue({ id: "run-1", status: "finished", result: "done", usage }),
 					}),
 				),
-				[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 			});
 			const done = getDoneEvent(await collectEvents(stream()));
 			expect(done.message.usage.cacheRead).toBe(0);
@@ -294,10 +288,8 @@ describe("streamCursor usage accounting", () => {
 						}),
 					}),
 				),
-				[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 			});
 			const events = await collectEvents(stream());
-			expect(events.filter((event) => event.type === "error")).toEqual([]);
 			expect(getDoneEvent(events).message.content).toMatchObject([{ type: "text", text: "done" }]);
 			expect(notify).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("accounting is incomplete"), "warning");
 			const sessionFile = manager.getSessionFile();
@@ -345,13 +337,10 @@ describe("streamCursor usage accounting", () => {
 						},
 					}),
 					cancel: vi.fn<() => Promise<void>>(),
-					supports: () => true,
-					unsupportedReason: () => undefined,
 				});
 			});
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const stream = streamCursor(makeModel(), makeContext(), { apiKey: "test-key" });
@@ -390,7 +379,6 @@ describe("streamCursor usage accounting", () => {
 			});
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const model = makeModel();
@@ -418,7 +406,6 @@ describe("streamCursor usage accounting", () => {
 		);
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const stream = streamCursor(makeModel(), makeContext(), { apiKey: "test-key" });

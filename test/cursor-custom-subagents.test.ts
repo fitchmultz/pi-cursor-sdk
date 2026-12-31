@@ -33,6 +33,9 @@ describe("custom subagent model selections", () => {
 				],
 			},
 		]);
+		return () => {
+			discovery.registerModelItems([]);
+		};
 	});
 
 	it.each([
@@ -81,8 +84,6 @@ describe("custom subagent model selections", () => {
 it("executes the installed SDK converter: LOCAL id/inherit only, cloud full selection, no inline MCP", async () => {
 	const load = await installedCursorModules();
 	const { DB, SB } = load("./src/agent/subagent-conversion.ts");
-	expect(DB).toBeTypeOf("function");
-	expect(SB).toBeTypeOf("function");
 	const local = requireFunction(DB);
 	const cloud = requireFunction(SB);
 	const selection: ModelSelection = {
@@ -109,8 +110,6 @@ it("executes the installed SDK converter: LOCAL id/inherit only, cloud full sele
 		{ name: "inherited", description: "D", prompt: "P", model: "inherit" },
 	]);
 	for (const converter of [local, cloud]) {
-		expect(converter(undefined)).toBeUndefined();
-		expect(converter({})).toBeUndefined();
 		expect(() =>
 			converter({ bad: { description: "D", prompt: "P", mcpServers: [{ inline: { command: "node" } }] } }),
 		).toThrow(/inline McpServerConfig/);

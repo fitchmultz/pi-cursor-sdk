@@ -1,22 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import { classifyCursorToolVisibility } from "../src/cursor-tool-visibility.js";
 
-describe("cursor tool visibility classification", () => {
-	it("classifies fast local discovery tools from the shared policy", () => {
-		for (const name of ["read", "grep", "glob", "ls"]) {
-			expect(classifyCursorToolVisibility({ name })).toMatchObject({
-				fastLocalDiscovery: true,
-				lifecycleEligible: false,
-			});
-		}
+it.each(["read", "grep", "glob", "ls"])("does not show a pending lifecycle label for quick %s calls", (name) => {
+	expect(classifyCursorToolVisibility({ name })).toMatchObject({
+		fastLocalDiscovery: true,
+		lifecycleEligible: false,
+	});
+});
 
-		expect(classifyCursorToolVisibility({ name: "shell" })).toMatchObject({
-			fastLocalDiscovery: false,
-			normalizedName: "shell",
-			activityTitle: "Cursor shell",
-			incompleteTitle: "Cursor shell",
-			lifecycleTitle: "Cursor shell",
-			lifecycleEligible: true,
-		});
+it.each(["shell", "task", "mcp", "generateImage"])("keeps %s eligible for lifecycle progress", (name) => {
+	expect(classifyCursorToolVisibility({ name })).toMatchObject({
+		fastLocalDiscovery: false,
+		lifecycleEligible: true,
 	});
 });

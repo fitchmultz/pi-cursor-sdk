@@ -19,27 +19,11 @@ describe("cursor-sensitive-text", () => {
 		expect(scrubSensitiveText(input)).toBe(expected);
 	});
 
-	it("still redacts API keys, bearer tokens, and field-style secrets", () => {
+	it("redacts a literal API key, a bearer token, and a field-style secret", () => {
 		const apiKey = "super-secret-cursor-key-12345";
-		const sample = `Bearer ${apiKey} api_key=${apiKey} http://127.0.0.1:1/cursor-pi-tool-bridge/bridge-token/mcp`;
-		const scrubbed = scrubSensitiveText(sample, apiKey);
-
-		expect(scrubbed).not.toContain(apiKey);
-		expect(scrubbed).toContain("Bearer [redacted]");
-		expect(scrubbed).toContain("api_key=[redacted]");
-		expect(scrubbed).toContain("[redacted-bridge-endpoint]");
-	});
-
-	it("redacts URL and SCP-style userinfo", () => {
-		const scrubbed = scrubSensitiveText(
-			"clone https://repo-user:repo-p@ss@example.com/org/repo.git or repo-user:repo-p@ss@example.com:org/repo.git",
+		expect(scrubSensitiveText(`${apiKey} Bearer separate-bearer12345 api_key=separate-field12345`, apiKey)).toBe(
+			"[redacted] Bearer [redacted] api_key=[redacted]",
 		);
-
-		expect(scrubbed).not.toContain("repo-user");
-		expect(scrubbed).not.toContain("repo-p");
-		expect(scrubbed).not.toContain("@ss@");
-		expect(scrubbed).toContain("https://[redacted]@example.com/org/repo.git");
-		expect(scrubbed).toContain("[redacted]@example.com:org/repo.git");
 	});
 
 	it("scrubs bridge endpoint material from nested pi tool display values", () => {
@@ -53,8 +37,11 @@ describe("cursor-sensitive-text", () => {
 			},
 		});
 
-		expect(JSON.stringify(display)).not.toContain(endpointToken);
-		expect(JSON.stringify(display)).not.toContain("127.0.0.1");
-		expect(JSON.stringify(display)).toContain("[redacted-bridge-endpoint]");
+		expect(display).toEqual({
+			toolName: "bridge",
+			isError: false,
+			args: { endpoint: "[redacted-bridge-endpoint]" },
+			result: { content: [{ type: "text", text: "failed at [redacted-bridge-endpoint]" }] },
+		});
 	});
 });

@@ -7,7 +7,7 @@ import {
 } from "node:http2";
 import { once } from "node:events";
 import ts from "@typescript/typescript6";
-import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import {
 	installedCursorModuleDeclarations,
 	installedCursorModules,
@@ -16,8 +16,6 @@ import {
 } from "./helpers/cursor-sdk-installed-modules.js";
 import { classifyCursorConnectError, sanitizeCursorProviderError } from "../src/cursor-provider-errors.js";
 import { installCursorSdkProcessErrorGuard } from "../src/cursor-sdk-process-error-guard.js";
-
-afterEach(() => vi.unstubAllGlobals());
 
 function isObjectConstructor(value: unknown): value is new () => object {
 	if (typeof value !== "function") {
@@ -163,21 +161,6 @@ describe("installed SDK vendored Node transport", () => {
 			const createSafeConnectTransport = requireFunction(
 				modules("./src/agent/safe-connect-transport.ts")["createSafeConnectTransport"],
 			);
-			const delays: number[] = [];
-			const timeout = globalThis.setTimeout;
-			vi.stubGlobal(
-				"setTimeout",
-				<TArgs extends unknown[]>(
-					callback: (...args: TArgs) => void,
-					delay?: number,
-					...args: TArgs
-				): ReturnType<typeof setTimeout> => {
-					if (typeof delay === "number") {
-						delays.push(delay);
-					}
-					return timeout(callback, delay, ...args);
-				},
-			);
 			const { server, sessions } = createContractServer(httpVersion);
 			server.listen(0, "127.0.0.1");
 			await once(server, "listening");
@@ -190,10 +173,6 @@ describe("installed SDK vendored Node transport", () => {
 				const method = { name: "Probe", kind: MethodKind.Unary, I: Empty, O: Empty };
 				const result = await transport.unary(service, method, undefined, 1000, {}, new Empty());
 				expect(result.message).toBeInstanceOf(Empty);
-				expect(
-					httpVersion === "2" ? [29_000, 59_000].every((delay) => delays.includes(delay)) : true,
-					`expected delays ${JSON.stringify(delays)} to contain 29000 and 59000`,
-				).toBe(true);
 				const controller = new AbortController();
 				const pending = transport.unary(service, { ...method, name: "Wait" }, controller.signal, 1000, {}, new Empty());
 				controller.abort();

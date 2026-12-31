@@ -2,8 +2,18 @@ import type { BeforeAgentStartEvent } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
 import { createEventHarness, createDefaultSystemPromptOptions } from "./pi-harness.js";
 
+function userStartEvent() {
+	return {
+		type: "before_agent_start",
+		messageType: "user",
+		prompt: "hello",
+		systemPrompt: "base",
+		systemPromptOptions: createDefaultSystemPromptOptions("/repo"),
+	} satisfies BeforeAgentStartEvent & { messageType: "user" };
+}
+
 describe("pi-harness before_agent_start results", () => {
-	it("chains systemPrompt edits across multiple handlers", async () => {
+	it("passes prompt edits to later handlers through both the event and context", async () => {
 		const pi = createEventHarness();
 		pi.on("before_agent_start", (event, ctx) => {
 			expect(ctx.getSystemPrompt()).toBe("base");
@@ -15,39 +25,16 @@ describe("pi-harness before_agent_start results", () => {
 			return { systemPrompt: `${event.systemPrompt}-second` };
 		});
 
-		const event = {
-			type: "before_agent_start",
-			messageType: "user",
-			prompt: "hello",
-			systemPrompt: "base",
-			systemPromptOptions: createDefaultSystemPromptOptions("/repo"),
-		} satisfies BeforeAgentStartEvent & { messageType: "user" };
-		const result = await pi.invokeEvent("before_agent_start", event);
-
-		expect(result?.systemPrompt).toBe("base-first-second");
+		expect(await pi.invokeEvent("before_agent_start", userStartEvent())).toEqual({
+			systemPrompt: "base-first-second",
+		});
 	});
 
-	it("returns undefined when no handler modifies the prompt", async () => {
-		const pi = createEventHarness();
-		pi.on("before_agent_start", () => undefined);
-
-		const event = {
-			type: "before_agent_start",
-			messageType: "user",
-			prompt: "hello",
-			systemPrompt: "base",
-			systemPromptOptions: createDefaultSystemPromptOptions("/repo"),
-		} satisfies BeforeAgentStartEvent & { messageType: "user" };
-		const result = await pi.invokeEvent("before_agent_start", event);
-
-		expect(result).toBeUndefined();
-	});
-
-	it("aggregates handler messages into plural messages on invoke", async () => {
+	it("collects messages from multiple handlers in order", async () => {
 		const pi = createEventHarness();
 		const firstMessage = {
 			customType: "notice",
-			content: [{ type: "text" as const, text: "first" }],
+			content: "first",
 			display: false,
 		};
 		const secondMessage = {
@@ -58,40 +45,25 @@ describe("pi-harness before_agent_start results", () => {
 		pi.on("before_agent_start", () => ({ message: firstMessage }));
 		pi.on("before_agent_start", () => ({ message: secondMessage }));
 
-		const event = {
-			type: "before_agent_start",
-			messageType: "user",
-			prompt: "hello",
-			systemPrompt: "base",
-			systemPromptOptions: createDefaultSystemPromptOptions("/repo"),
-		} satisfies BeforeAgentStartEvent & { messageType: "user" };
-		const result = await pi.invokeEvent("before_agent_start", event);
-
-		expect(result?.messages).toEqual([firstMessage, secondMessage]);
-		expect(result?.systemPrompt).toBeUndefined();
+		expect(await pi.invokeEvent("before_agent_start", userStartEvent())).toEqual({
+			messages: [firstMessage, secondMessage],
+		});
 	});
 });
 
 describe("pi-harness tool_call results", () => {
 	it("short-circuits later handlers when a handler returns block", async () => {
 		const pi = createEventHarness();
-		const secondHandler = vi.fn<() => { block: boolean; reason: string }>(() => ({
-			block: true,
-			reason: "blocked",
-		}));
+		const secondHandler = vi.fn<() => undefined>();
 		pi.on("tool_call", () => ({ block: true, reason: "blocked" }));
 		pi.on("tool_call", secondHandler);
 
-		const result = await pi.invokeEvent(
-			"tool_call",
-			{
-				type: "tool_call",
-				toolCallId: "call-1",
-				toolName: "bash",
-				input: { command: "echo hi" },
-			},
-			{},
-		);
+		const result = await pi.runToolCall({
+			type: "tool_call",
+			toolCallId: "call-1",
+			toolName: "bash",
+			input: { command: "echo hi" },
+		});
 
 		expect(result).toEqual({ block: true, reason: "blocked" });
 		expect(secondHandler).not.toHaveBeenCalled();

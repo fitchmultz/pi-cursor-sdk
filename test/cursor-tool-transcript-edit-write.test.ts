@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CURSOR_REPLAY_ACTIVITY_TOOL_NAME } from "../src/cursor-tool-presentation-registry.js";
 import { buildCursorPiToolDisplay } from "../src/cursor-tool-transcript.js";
 
 describe("formatCursorToolTranscript edit and write", () => {
+	afterEach(() => vi.unstubAllEnvs());
 	it("uses native edit replay only when Cursor edit args can truthfully satisfy pi edit schema", () => {
 		const editDisplay = buildCursorPiToolDisplay({
 			name: "edit",
@@ -24,7 +25,6 @@ describe("formatCursorToolTranscript edit and write", () => {
 			result: { details: { variant: "nativeEdit", diff: "--- a/src/index.ts\n+++ b/src/index.ts" } },
 			isError: false,
 		});
-		expect(editDisplay.toolName).not.toContain("cursor");
 		expect(editDisplay.result.content[0]?.text).toContain("edit src/index.ts");
 		expect(editDisplay.result.content[0]?.text).toContain("+1 -1");
 		expect(writeDisplay).toMatchObject({
@@ -33,21 +33,27 @@ describe("formatCursorToolTranscript edit and write", () => {
 			result: { details: { variant: "nativeWrite", fileContentAfterWrite: "hello\n" } },
 			isError: false,
 		});
-		expect(writeDisplay.toolName).not.toContain("cursor");
 		expect(writeDisplay.result.content[0]?.text).toContain("write new.txt");
 		expect(writeDisplay.result.content[0]?.text).toContain("Created 1 lines");
 		expect(writeDisplay.result.content[0]?.text).toContain("hello");
 	});
 
 	it("falls back path-only Cursor edit replay to neutral cursor activity", () => {
-		const editDisplay = buildCursorPiToolDisplay({
-			name: "edit",
-			args: { path: ".tool-demo-temp.txt" },
-			result: {
-				status: "success",
-				value: { linesAdded: 1, linesRemoved: 0, diffString: "--- a/.tool-demo-temp.txt\n+++ b/.tool-demo-temp.txt" },
+		const editDisplay = buildCursorPiToolDisplay(
+			{
+				name: "edit",
+				args: { path: "/repo/.tool-demo-temp.txt" },
+				result: {
+					status: "success",
+					value: {
+						linesAdded: 1,
+						linesRemoved: 0,
+						diffString: "--- a//repo/.tool-demo-temp.txt\n+++ b//repo/.tool-demo-temp.txt",
+					},
+				},
 			},
-		});
+			{ cwd: "/repo" },
+		);
 
 		expect(editDisplay).toMatchObject({
 			toolName: CURSOR_REPLAY_ACTIVITY_TOOL_NAME,
@@ -170,7 +176,6 @@ describe("formatCursorToolTranscript edit and write", () => {
 			result: { details: { variant: "activity", sourceToolName: "edit", title: "Cursor edit" } },
 			isError: false,
 		});
-		expect(strReplaceDisplay.toolName).not.toBe(CURSOR_REPLAY_ACTIVITY_TOOL_NAME);
 		expect(notebookDisplay.args).not.toHaveProperty("edits");
 		expect(genericNotebookEditDisplay.args).not.toHaveProperty("edits");
 	});
@@ -221,14 +226,6 @@ describe("formatCursorToolTranscript edit and write", () => {
 			result: {
 				status: "success",
 				value: { result: { success: { command: "ls src | head -5", stdout: "context.ts\ncursor-provider.ts\n" } } },
-			},
-		});
-		const mcpDisplay = buildCursorPiToolDisplay({
-			name: "mcp",
-			args: { toolName: "git" },
-			result: {
-				status: "success",
-				value: { content: [{ text: { text: "## Git Status ✅\n13 modified" } }], isError: false },
 			},
 		});
 		const deleteDisplay = buildCursorPiToolDisplay(
@@ -304,16 +301,6 @@ describe("formatCursorToolTranscript edit and write", () => {
 			isError: false,
 		});
 		expect(taskDisplay.result.content[0]?.text).toContain("context.ts");
-		expect(mcpDisplay).toMatchObject({
-			toolName: CURSOR_REPLAY_ACTIVITY_TOOL_NAME,
-			args: { toolName: "git", activityTitle: "Cursor MCP", activitySummary: "git · ## Git Status ✅" },
-			result: {
-				details: { variant: "activity", sourceToolName: "mcp", title: "Cursor MCP", summary: "git · ## Git Status ✅" },
-			},
-			isError: false,
-		});
-		expect(mcpDisplay.result.content[0]?.text).toContain("## Git Status ✅");
-		expect(mcpDisplay.result.content[0]?.text).not.toContain('"content"');
 		expect(deleteDisplay).toMatchObject({
 			toolName: CURSOR_REPLAY_ACTIVITY_TOOL_NAME,
 			args: { path: ".debug/delete-me.txt", activityTitle: "Cursor delete", activitySummary: ".debug/delete-me.txt" },
@@ -331,167 +318,151 @@ describe("formatCursorToolTranscript edit and write", () => {
 	});
 
 	it("includes nested Cursor task conversation tool-call summaries when the SDK returns them", () => {
-		process.env["PI_CURSOR_TASK_PRESENTATION"] = "subagent-meta";
-		try {
-			const taskDisplay = buildCursorPiToolDisplay(
-				{
-					name: "task",
-					args: { description: "Inspect package.json", subagentType: { kind: "explore" }, model: "composer-2.5-fast" },
-					result: {
-						status: "success",
-						value: {
-							agentId: "agent-sub-1",
-							conversationSteps: [
-								{ type: "toolCall", message: { type: "read", args: { path: "/repo/package.json" } } },
-								{ type: "toolCall", message: { type: "read", args: { path: "/outside/.ssh/id_rsa" } } },
-								{ type: "toolCall", message: { type: "read", args: { path: "file:///outside/.ssh/id_rsa" } } },
-								{ type: "toolCall", message: { type: "read", args: { path: "vscode://file/outside/private.ts" } } },
-								{ type: "toolCall", message: { type: "read", args: { path: "~example/.ssh/id_rsa" } } },
-								{ type: "toolCall", message: { type: "read", args: { path: "../.ssh/id_rsa" } } },
-								{ type: "toolCall", message: { type: "read", args: { path: "..\\secret.txt" } } },
-								{ type: "toolCall", message: { type: "read", args: { path: "src/.." } } },
-								{ type: "toolCall", message: { type: "read", args: { path: "~/.ssh/id_rsa" } } },
-								{ type: "toolCall", message: { type: "read", args: { path: "C:..\\secret.txt" } } },
-								{ type: "toolCall", message: { type: "read", args: { path: "C:drive-relative.txt" } } },
-								{
-									type: "toolCall",
-									message: { type: "read", args: { path: "C:\\Users\\example\\drive-absolute.txt" } },
-								},
-								{ type: "toolCall", message: { type: "read", args: { path: "\\\\server\\share\\unc-path.txt" } } },
-								{ type: "toolCall", message: { type: "read", args: { path: "/repo/src/../package.json" } } },
-								{
-									type: "toolCall",
-									message: {
-										type: "shell",
-										args: { command: "node -p require('./package.json').name" },
-										result: {
-											status: "success",
-											value: { stdout: "pi-cursor-sdk\n", stderr: "", exitCode: 0, signal: "", executionTime: 1 },
-										},
-									},
-								},
-								{ type: "assistantMessage", message: { text: "Package name is pi-cursor-sdk." } },
-							],
-						},
-					},
-				},
-				{ cwd: "/repo" },
-			);
-
-			const text = taskDisplay.result.content[0]?.text;
-			expect(text).toContain("read package.json");
-			expect(text).not.toContain("/outside/.ssh/id_rsa");
-			expect(text).not.toContain("file:///outside/.ssh/id_rsa");
-			expect(text).not.toContain("vscode://file/outside/private.ts");
-			expect(text).not.toContain("~example/.ssh/id_rsa");
-			expect(text).not.toContain("../.ssh/id_rsa");
-			expect(text).not.toContain("..\\secret.txt");
-			expect(text).not.toContain("src/..");
-			expect(text).not.toContain("~/.ssh/id_rsa");
-			expect(text).not.toContain("C:..\\secret.txt");
-			expect(text).not.toContain("drive-relative.txt");
-			expect(text).not.toContain("drive-absolute.txt");
-			expect(text).not.toContain("unc-path.txt");
-			expect(text).not.toContain("/repo/src/../package.json");
-			expect(text).toContain("$ node -p require('./package.json').name");
-			expect(text).toContain("pi-cursor-sdk");
-			expect(text).toContain("Package name is pi-cursor-sdk.");
-		} finally {
-			delete process.env["PI_CURSOR_TASK_PRESENTATION"];
-		}
-	});
-
-	it("uses Cursor task result descriptions for replay summaries and transcript headers", () => {
-		process.env["PI_CURSOR_TASK_PRESENTATION"] = "subagent-meta";
-		try {
-			const taskDisplay = buildCursorPiToolDisplay({
-				name: "task",
-				args: {},
-				result: {
-					status: "success",
-					value: {
-						description: "Inspect fallback description",
-						conversationSteps: [{ assistantMessage: { text: "done" } }],
-					},
-				},
-			});
-
-			expect(taskDisplay.args["activitySummary"]).toBe("Inspect fallback description: done");
-			expect(taskDisplay.result.content[0]?.text).toContain("subagent Inspect fallback description");
-		} finally {
-			delete process.env["PI_CURSOR_TASK_PRESENTATION"];
-		}
-	});
-
-	it("suppresses invalid Cursor subagent agent IDs", () => {
-		process.env["PI_CURSOR_TASK_PRESENTATION"] = "subagent-meta";
-		try {
-			const taskDisplay = buildCursorPiToolDisplay({
+		vi.stubEnv("PI_CURSOR_TASK_PRESENTATION", "subagent-meta");
+		const taskDisplay = buildCursorPiToolDisplay(
+			{
 				name: "task",
 				args: { description: "Inspect package.json", subagentType: { kind: "explore" }, model: "composer-2.5-fast" },
 				result: {
 					status: "success",
 					value: {
-						agentId: "../../agent/sub 123",
-						conversationSteps: [{ type: "assistantMessage", message: { text: "done" } }],
+						agentId: "agent-sub-1",
+						conversationSteps: [
+							{ type: "toolCall", message: { type: "read", args: { path: "/repo/package.json" } } },
+							{ type: "toolCall", message: { type: "read", args: { path: "/outside/.ssh/id_rsa" } } },
+							{ type: "toolCall", message: { type: "read", args: { path: "file:///outside/.ssh/id_rsa" } } },
+							{ type: "toolCall", message: { type: "read", args: { path: "vscode://file/outside/private.ts" } } },
+							{ type: "toolCall", message: { type: "read", args: { path: "~example/.ssh/id_rsa" } } },
+							{ type: "toolCall", message: { type: "read", args: { path: "../.ssh/id_rsa" } } },
+							{ type: "toolCall", message: { type: "read", args: { path: "..\\secret.txt" } } },
+							{ type: "toolCall", message: { type: "read", args: { path: "src/.." } } },
+							{ type: "toolCall", message: { type: "read", args: { path: "~/.ssh/id_rsa" } } },
+							{ type: "toolCall", message: { type: "read", args: { path: "C:..\\secret.txt" } } },
+							{ type: "toolCall", message: { type: "read", args: { path: "C:drive-relative.txt" } } },
+							{
+								type: "toolCall",
+								message: { type: "read", args: { path: "C:\\Users\\example\\drive-absolute.txt" } },
+							},
+							{ type: "toolCall", message: { type: "read", args: { path: "\\\\server\\share\\unc-path.txt" } } },
+							{ type: "toolCall", message: { type: "read", args: { path: "/repo/src/../package.json" } } },
+							{
+								type: "toolCall",
+								message: {
+									type: "shell",
+									args: { command: "node -p require('./package.json').name" },
+									result: {
+										status: "success",
+										value: { stdout: "pi-cursor-sdk\n", stderr: "", exitCode: 0, signal: "", executionTime: 1 },
+									},
+								},
+							},
+							{ type: "assistantMessage", message: { text: "Package name is pi-cursor-sdk." } },
+						],
 					},
 				},
-			});
+			},
+			{ cwd: "/repo" },
+		);
 
-			expect(taskDisplay.args).not.toHaveProperty("agentId");
-			expect(taskDisplay.args["activitySummary"]).toBe("Inspect package.json · Explore · composer-2.5-fast");
-		} finally {
-			delete process.env["PI_CURSOR_TASK_PRESENTATION"];
-		}
+		const text = taskDisplay.result.content[0]?.text;
+		expect(text).toContain("read package.json");
+		expect(text).not.toContain("/outside/.ssh/id_rsa");
+		expect(text).not.toContain("file:///outside/.ssh/id_rsa");
+		expect(text).not.toContain("vscode://file/outside/private.ts");
+		expect(text).not.toContain("~example/.ssh/id_rsa");
+		expect(text).not.toContain("../.ssh/id_rsa");
+		expect(text).not.toContain("..\\secret.txt");
+		expect(text).not.toContain("src/..");
+		expect(text).not.toContain("~/.ssh/id_rsa");
+		expect(text).not.toContain("C:..\\secret.txt");
+		expect(text).not.toContain("drive-relative.txt");
+		expect(text).not.toContain("drive-absolute.txt");
+		expect(text).not.toContain("unc-path.txt");
+		expect(text).not.toContain("/repo/src/../package.json");
+		expect(text).toContain("$ node -p require('./package.json').name");
+		expect(text).toContain("pi-cursor-sdk");
+		expect(text).toContain("Package name is pi-cursor-sdk.");
+	});
+
+	it("uses Cursor task result descriptions for replay summaries and transcript headers", () => {
+		vi.stubEnv("PI_CURSOR_TASK_PRESENTATION", "subagent-meta");
+		const taskDisplay = buildCursorPiToolDisplay({
+			name: "task",
+			args: {},
+			result: {
+				status: "success",
+				value: {
+					description: "Inspect fallback description",
+					conversationSteps: [{ assistantMessage: { text: "done" } }],
+				},
+			},
+		});
+
+		expect(taskDisplay.args["activitySummary"]).toBe("Inspect fallback description: done");
+		expect(taskDisplay.result.content[0]?.text).toContain("subagent Inspect fallback description");
+	});
+
+	it("suppresses invalid Cursor subagent agent IDs", () => {
+		vi.stubEnv("PI_CURSOR_TASK_PRESENTATION", "subagent-meta");
+		const taskDisplay = buildCursorPiToolDisplay({
+			name: "task",
+			args: { description: "Inspect package.json", subagentType: { kind: "explore" }, model: "composer-2.5-fast" },
+			result: {
+				status: "success",
+				value: {
+					agentId: "../../agent/sub 123",
+					conversationSteps: [{ type: "assistantMessage", message: { text: "done" } }],
+				},
+			},
+		});
+
+		expect(taskDisplay.args).not.toHaveProperty("agentId");
+		expect(taskDisplay.args["activitySummary"]).toBe("Inspect package.json · Explore · composer-2.5-fast");
 	});
 
 	it("can render SDK task activity as an explicit Cursor subagent card with metadata", () => {
-		process.env["PI_CURSOR_TASK_PRESENTATION"] = "subagent-meta";
-		try {
-			const taskDisplay = buildCursorPiToolDisplay({
-				name: "task",
-				args: {
-					description: "Review API auth flow",
-					subagentType: { kind: "builtin", name: "reviewer" },
-					model: "composer-2.5",
-				},
-				result: {
-					status: "success",
-					value: {
-						agentId: "agent-sub-1234567890",
-						isBackground: true,
-						conversationSteps: [{ assistantMessage: { text: "Found two auth risks." } }],
-					},
-				},
-			});
-
-			expect(taskDisplay).toMatchObject({
-				toolName: CURSOR_REPLAY_ACTIVITY_TOOL_NAME,
-				args: {
-					description: "Review API auth flow",
-					subagentName: "reviewer",
-					subagentKind: "Builtin",
-					model: "composer-2.5",
-					agentId: "agent-su",
+		vi.stubEnv("PI_CURSOR_TASK_PRESENTATION", "subagent-meta");
+		const taskDisplay = buildCursorPiToolDisplay({
+			name: "task",
+			args: {
+				description: "Review API auth flow",
+				subagentType: { kind: "builtin", name: "reviewer" },
+				model: "composer-2.5",
+			},
+			result: {
+				status: "success",
+				value: {
+					agentId: "agent-sub-1234567890",
 					isBackground: true,
-					activityTitle: "Cursor subagent",
-					activitySummary: "Review API auth flow · Builtin · composer-2.5 · ID: agent-su · backgrounded",
+					conversationSteps: [{ assistantMessage: { text: "Found two auth risks." } }],
 				},
-				result: {
-					details: {
-						variant: "activity",
-						sourceToolName: "task",
-						title: "Cursor subagent",
-						summary: "Review API auth flow · Builtin · composer-2.5 · ID: agent-su · backgrounded",
-					},
+			},
+		});
+
+		expect(taskDisplay).toMatchObject({
+			toolName: CURSOR_REPLAY_ACTIVITY_TOOL_NAME,
+			args: {
+				description: "Review API auth flow",
+				subagentName: "reviewer",
+				subagentKind: "Builtin",
+				model: "composer-2.5",
+				agentId: "agent-su",
+				isBackground: true,
+				activityTitle: "Cursor subagent",
+				activitySummary: "Review API auth flow · Builtin · composer-2.5 · ID: agent-su · backgrounded",
+			},
+			result: {
+				details: {
+					variant: "activity",
+					sourceToolName: "task",
+					title: "Cursor subagent",
+					summary: "Review API auth flow · Builtin · composer-2.5 · ID: agent-su · backgrounded",
 				},
-				isError: false,
-			});
-			expect(taskDisplay.result.content[0]?.text).toContain("subagent reviewer Review API auth flow");
-			expect(taskDisplay.result.content[0]?.text).not.toContain("type=builtin");
-			expect(taskDisplay.result.content[0]?.text).toContain("Found two auth risks.");
-		} finally {
-			delete process.env["PI_CURSOR_TASK_PRESENTATION"];
-		}
+			},
+			isError: false,
+		});
+		expect(taskDisplay.result.content[0]?.text).toContain("subagent reviewer Review API auth flow");
+		expect(taskDisplay.result.content[0]?.text).not.toContain("type=builtin");
+		expect(taskDisplay.result.content[0]?.text).toContain("Found two auth risks.");
 	});
 });

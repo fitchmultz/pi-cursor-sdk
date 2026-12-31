@@ -16,6 +16,22 @@ setupNativeCursorHarness();
 /** @type {Array<Promise<void>>} */
 const registeredTests = [];
 
+const GITHUB_SOFT_GUIDANCE = "Do not comment on GitHub issues or PRs unless the user asked.";
+
+/** @type {import("@earendil-works/pi-ai").ImageContent} */
+const FIRST_PNG_IMAGE = {
+	type: "image",
+	mimeType: "image/png",
+	data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+};
+
+/** @type {import("@earendil-works/pi-ai").ImageContent} */
+const SECOND_PNG_IMAGE = {
+	type: "image",
+	mimeType: "image/png",
+	data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEElEQVR4AQEFAPr/AFr/AH8E6QHZ96OSLAAAAABJRU5ErkJggg==",
+};
+
 /**
  * @template T
  * @param {T | undefined | null} value
@@ -37,6 +53,17 @@ function assertLastTurnStopped(session, label) {
 	const lastMessage = requireDefined(session.messages.at(-1), `${label} assistant message`);
 	assert.equal(lastMessage.role, "assistant", `${label} last message must be assistant`);
 	assert.equal(lastMessage.stopReason, "stop", `${label}: ${lastMessage.errorMessage ?? lastMessage.stopReason}`);
+}
+
+/**
+ * @param {string} filename
+ * @param {() => unknown} buildPayload
+ */
+function writeEvidenceJson(filename, buildPayload) {
+	const dir = process.env["PI_CURSOR_TEST_EVIDENCE_DIR"];
+	if (dir !== undefined && dir !== "") {
+		writeRawTestEvidence(dir, filename, JSON.stringify(buildPayload(), null, 2));
+	}
 }
 
 const sessionEntry = z.object({
@@ -113,44 +140,24 @@ registeredTests.push(
 				}
 				const initialModel = requireDefined(owner.session.model, "session model");
 				await owner.session.setModel({ ...initialModel, contextWindow: 4096, maxTokens: 1024 });
-				/** @type {import("@earendil-works/pi-ai").ImageContent} */
-				const image = {
-					type: "image",
-					mimeType: "image/png",
-					data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-				};
-				/** @type {import("@earendil-works/pi-ai").ImageContent} */
-				const latestImage = {
-					...image,
-					data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEElEQVR4AQEFAPr/AFr/AH8E6QHZ96OSLAAAAABJRU5ErkJggg==",
-				};
 				const start = state.sends.length;
-				await owner.session.prompt(`OLD_NATIVE_REQUEST ${"old history ".repeat(3000)}`, { images: [image] });
+				await owner.session.prompt(`OLD_NATIVE_REQUEST ${"old history ".repeat(3000)}`, {
+					images: [FIRST_PNG_IMAGE],
+				});
 				assertLastTurnStopped(owner.session, "first native prompt");
-				if (
-					process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] !== undefined &&
-					process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] !== ""
-				) {
+				writeEvidenceJson("native-input-first-send.json", () => {
 					const user = owner.manager.buildSessionProjection().messages.findLast((m) => m.role === "user");
 					assert.ok(user !== undefined && typeof user.content !== "string");
-					writeRawTestEvidence(
-						process.env["PI_CURSOR_TEST_EVIDENCE_DIR"],
-						"native-input-first-send.json",
-						JSON.stringify(
-							{
-								send: state.sends.at(-1),
-								boundary: boundaries.at(-1),
-								userImages: user.content.filter((b) => b.type === "image"),
-							},
-							null,
-							2,
-						),
-					);
-				}
+					return {
+						send: state.sends.at(-1),
+						boundary: boundaries.at(-1),
+						userImages: user.content.filter((b) => b.type === "image"),
+					};
+				});
 				const firstSend = requireDefined(state.sends.at(-1), "first send");
 				assert.deepEqual(
 					firstSend.message.images,
-					[{ data: image.data, mimeType: image.mimeType }],
+					[{ data: FIRST_PNG_IMAGE.data, mimeType: FIRST_PNG_IMAGE.mimeType }],
 					"actual user image must survive the host's trailing custom→user conversion",
 				);
 				const firstBoundary = requireDefined(boundaries[0], "first boundary");
@@ -162,7 +169,7 @@ registeredTests.push(
 				);
 				assert.ok(firstBoundary.customTypes.every((value) => value === null));
 				const originalAgent = firstSend.agentId;
-				await owner.session.prompt("LATEST_NATIVE_REQUEST", { images: [latestImage] });
+				await owner.session.prompt("LATEST_NATIVE_REQUEST", { images: [SECOND_PNG_IMAGE] });
 				assertLastTurnStopped(owner.session, "latest native prompt");
 				const send = requireDefined(state.sends.at(-1), "latest send");
 				assert.equal(send.agentId, originalAgent, "hidden notices must not force a new ordinary session agent");
@@ -174,7 +181,7 @@ registeredTests.push(
 					"actual native request precedes its pending notice in the SDK payload",
 				);
 				assert.doesNotMatch(send.message.text, /OLD_NATIVE_REQUEST/);
-				assert.deepEqual(send.message.images, [{ data: latestImage.data, mimeType: latestImage.mimeType }]);
+				assert.deepEqual(send.message.images, [{ data: SECOND_PNG_IMAGE.data, mimeType: SECOND_PNG_IMAGE.mimeType }]);
 				await owner.session.prompt("TEXT_ONLY_NATIVE_REQUEST");
 				assertLastTurnStopped(owner.session, "text-only native prompt");
 				const textOnlySend = requireDefined(state.sends.at(-1), "text-only send");
@@ -187,7 +194,7 @@ registeredTests.push(
 				await owner.session.reload();
 				const reloadedModel = requireDefined(owner.session.model, "reloaded session model");
 				await owner.session.setModel({ ...reloadedModel, contextWindow: 4096, maxTokens: 1024 });
-				await owner.session.prompt("BUDGETED_NATIVE_REQUEST", { images: [latestImage] });
+				await owner.session.prompt("BUDGETED_NATIVE_REQUEST", { images: [SECOND_PNG_IMAGE] });
 				assertLastTurnStopped(owner.session, "budgeted native prompt");
 				const sends = state.sends.slice(start);
 				const bootstrap = requireDefined(sends.at(-2), "bootstrap send");
@@ -195,25 +202,18 @@ registeredTests.push(
 				assert.match(bootstrap.message.text, /Earlier transcript omitted/);
 				assert.match(bootstrap.message.text, /User: BUDGETED_NATIVE_REQUEST/);
 				assert.match(bootstrap.message.text, /Background context: HIDDEN_NATIVE_NOTICE/);
-				assert.deepEqual(bootstrap.message.images, [{ data: latestImage.data, mimeType: latestImage.mimeType }]);
+				assert.deepEqual(bootstrap.message.images, [
+					{ data: SECOND_PNG_IMAGE.data, mimeType: SECOND_PNG_IMAGE.mimeType },
+				]);
 				const continuation = requireDefined(sends.at(-1), "continuation send");
 				assert.equal(continuation.agentId, bootstrap.agentId);
 				assert.match(continuation.message.text, /Background context: CUSTOM_ONLY_CONTINUATION/);
 				assert.doesNotMatch(continuation.message.text, /BUDGETED_NATIVE_REQUEST|HIDDEN_NATIVE_NOTICE/);
 				assert.equal(continuation.message.images, undefined, "no native user was submitted for this continuation");
-				await owner.session.prompt("RESET_ONLY_NATIVE_REQUEST", { images: [latestImage] });
+				await owner.session.prompt("RESET_ONLY_NATIVE_REQUEST", { images: [SECOND_PNG_IMAGE] });
 				assertLastTurnStopped(owner.session, "reset continuation native prompt");
 				await retainNativeEvidence("native-input", owner.manager, owner.cwd);
-				if (
-					process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] !== undefined &&
-					process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] !== ""
-				) {
-					writeRawTestEvidence(
-						process.env["PI_CURSOR_TEST_EVIDENCE_DIR"],
-						"native-input-payloads.json",
-						JSON.stringify({ sends: state.sends.slice(start), boundaries }, null, 2),
-					);
-				}
+				writeEvidenceJson("native-input-payloads.json", () => ({ sends: state.sends.slice(start), boundaries }));
 				const resetContinuation = requireDefined(state.sends.at(-1), "reset continuation send");
 				const previousResetSend = requireDefined(state.sends.at(-2), "previous reset send");
 				assert.notEqual(
@@ -273,7 +273,7 @@ registeredTests.push(
 				);
 				for (const sent of state.sends.slice(start)) {
 					assert.equal(
-						sent.message.text.match(/Do not comment on GitHub issues or PRs unless the user asked\./g)?.length,
+						sent.message.text.split(GITHUB_SOFT_GUIDANCE).length - 1,
 						1,
 						"GitHub soft guidance survives bootstrap, incremental and custom-only native input selection",
 					);
@@ -309,7 +309,7 @@ for (const [transform, messages] of Object.entries({
 				await owner.session.prompt("IDENTICAL_USER_AND_NOTICE");
 				assertLastTurnStopped(owner.session, `${transform} second prompt`);
 				const send = requireDefined(state.sends.at(-1), "second origin send");
-				assert.match(send.message.text, /Do not comment on GitHub issues or PRs unless the user asked\./);
+				assert.ok(send.message.text.includes(GITHUB_SOFT_GUIDANCE));
 				if (transform === "equivalent conversion") {
 					assert.equal(send.agentId, firstAgent, "public conversion does not change canonical native source identity");
 					assert.equal(send.message.text.match(/User: IDENTICAL_USER_AND_NOTICE/g)?.length, 1);
@@ -336,16 +336,7 @@ for (const [transform, messages] of Object.entries({
 				}
 				const label = `origin-${transform.replaceAll(" ", "-")}`;
 				await retainNativeEvidence(label, owner.manager, owner.cwd);
-				if (
-					process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] !== undefined &&
-					process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] !== ""
-				) {
-					writeRawTestEvidence(
-						process.env["PI_CURSOR_TEST_EVIDENCE_DIR"],
-						`${label}-payloads.json`,
-						JSON.stringify(state.sends.slice(start), null, 2),
-					);
-				}
+				writeEvidenceJson(`${label}-payloads.json`, () => state.sends.slice(start));
 			});
 		}),
 	);
@@ -383,34 +374,25 @@ registeredTests.push(
 						"cursor-cloud-allow-local-state": true,
 					},
 				});
-				/** @type {import("@earendil-works/pi-ai").ImageContent} */
-				const image = {
-					type: "image",
-					mimeType: "image/png",
-					data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-				};
-				/** @type {import("@earendil-works/pi-ai").ImageContent} */
-				const latestImage = {
-					...image,
-					data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEElEQVR4AQEFAPr/AFr/AH8E6QHZ96OSLAAAAABJRU5ErkJggg==",
-				};
 				const start = state.sends.length;
-				await owner.session.prompt("OLD_CLOUD_REQUEST", { images: [image] });
+				await owner.session.prompt("OLD_CLOUD_REQUEST", { images: [FIRST_PNG_IMAGE] });
 				assertLastTurnStopped(owner.session, "first cloud prompt");
 				assert.deepEqual(requireDefined(state.sends.at(-1), "first cloud send").message.images, [
-					{ data: image.data, mimeType: image.mimeType },
+					{ data: FIRST_PNG_IMAGE.data, mimeType: FIRST_PNG_IMAGE.mimeType },
 				]);
 				await owner.session.prompt("TEXT_ONLY_CLOUD_REQUEST");
 				assertLastTurnStopped(owner.session, "text-only cloud prompt");
 				const textOnlyCloudSend = requireDefined(state.sends.at(-1), "text-only cloud send");
 				assert.equal(textOnlyCloudSend.message.images, undefined);
 				assert.doesNotMatch(textOnlyCloudSend.message.text, /OLD_CLOUD_REQUEST/);
-				await owner.session.prompt("CURRENT_CLOUD_REQUEST", { images: [latestImage] });
+				await owner.session.prompt("CURRENT_CLOUD_REQUEST", { images: [SECOND_PNG_IMAGE] });
 				assertLastTurnStopped(owner.session, "current cloud prompt");
 				const current = requireDefined(state.sends.at(-2), "current cloud send");
 				assert.match(current.message.text, /User: CURRENT_CLOUD_REQUEST/);
 				assert.match(current.message.text, /Background context: CLOUD_BACKGROUND_NOTICE/);
-				assert.deepEqual(current.message.images, [{ data: latestImage.data, mimeType: latestImage.mimeType }]);
+				assert.deepEqual(current.message.images, [
+					{ data: SECOND_PNG_IMAGE.data, mimeType: SECOND_PNG_IMAGE.mimeType },
+				]);
 				const continuation = requireDefined(state.sends.at(-1), "cloud continuation send");
 				assert.match(continuation.message.text, /Background context: CLOUD_CUSTOM_ONLY_CONTINUATION/);
 				assert.match(continuation.message.text, /No new user request was submitted/);
@@ -430,24 +412,11 @@ registeredTests.push(
 					),
 				);
 				assert.ok(
-					state.sends
-						.slice(start)
-						.every((send) =>
-							send.message.text.includes("Do not comment on GitHub issues or PRs unless the user asked."),
-						),
+					state.sends.slice(start).every((send) => send.message.text.includes(GITHUB_SOFT_GUIDANCE)),
 					"offline Cloud fresh/custom-only payloads preserve the same GitHub soft guidance",
 				);
 				await retainNativeEvidence("cloud-native-input", owner.manager, owner.cwd);
-				if (
-					process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] !== undefined &&
-					process.env["PI_CURSOR_TEST_EVIDENCE_DIR"] !== ""
-				) {
-					writeRawTestEvidence(
-						process.env["PI_CURSOR_TEST_EVIDENCE_DIR"],
-						"cloud-native-input-payloads.json",
-						JSON.stringify(state.sends.slice(start), null, 2),
-					);
-				}
+				writeEvidenceJson("cloud-native-input-payloads.json", () => state.sends.slice(start));
 			});
 		},
 	),

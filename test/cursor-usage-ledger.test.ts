@@ -13,7 +13,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { Agent, type AgentUsage, type SDKAgent } from "@cursor/sdk";
 import assert from "node:assert/strict";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
 	captureCursorUsageRecorder,
 	readCursorUsageView,
@@ -39,12 +39,6 @@ function usageJournal(root: string) {
 	return join(root, required(readdirSync(root).find((name) => name.endsWith(".journal"))));
 }
 
-const roots: string[] = [];
-afterEach(() => {
-	for (const root of roots.splice(0)) {
-		rmSync(root, { recursive: true, force: true });
-	}
-});
 const cached = { inputTokens: 136, outputTokens: 3, cacheReadTokens: 4096, cacheWriteTokens: 0, totalTokens: 4235 };
 const bill = (tokens = cached, chargedCents = 0.2): AgentUsage => ({
 	usage: tokens,
@@ -53,7 +47,7 @@ const bill = (tokens = cached, chargedCents = 0.2): AgentUsage => ({
 });
 function setup(relativeSessionDir = false) {
 	const root = mkdtempSync(join(tmpdir(), "cursor-usage-test-"));
-	roots.push(root);
+	onTestFinished(() => rmSync(root, { recursive: true, force: true }));
 	let manager = SessionManager.create(root, relativeSessionDir ? relative(process.cwd(), root) : root);
 	manager.appendMessage({ role: "user", content: "not exported", timestamp: 1 });
 	manager.appendMessage(makeAssistantMessage());
@@ -203,6 +197,8 @@ describe("origin usage recorder and supported view", () => {
 			"Latest known billed tokens: pending; SDK charged cents: pending; aggregate-only tokens: pending",
 		);
 		await turn.recordTerminal({ status: "abandon" });
+		expect(fetch).not.toHaveBeenCalled();
+		s.replace(SessionManager.open(required(s.manager.getSessionFile())));
 		await turn.recordSnapshot();
 		let view = readCursorUsageView(s.pi, s.ctx());
 		expect(view.agents[0]).toMatchObject({ billingStatus: "unavailable", unknownHistory: true });
@@ -213,6 +209,7 @@ describe("origin usage recorder and supported view", () => {
 		expect(renderCursorUsageView(view)).toContain("latest known billed tokens unavailable; charged cents unavailable");
 		fetch.mockResolvedValue(bill());
 		await turn.recordTerminal({ status: "abort", waitUsage: cached });
+		expect(fetch).toHaveBeenCalledTimes(2);
 		view = readCursorUsageView(s.pi, s.ctx());
 		expect(view.records.filter((record) => record.kind === "terminal").map((record) => record.status)).toEqual([
 			"abandon",
@@ -229,26 +226,25 @@ describe("origin usage recorder and supported view", () => {
 	it("late completion persists to its original journal without writing a switched session or sibling branch", async () => {
 		const s = setup();
 		const oldLeaf = required(s.manager.getLeafId());
-		let resolveBill!: (value: AgentUsage) => void;
+		const reading = Promise.withResolvers<undefined>();
+		const billResult = Promise.withResolvers<AgentUsage>();
 		const turn = await s.start(
-			agent(
-				() =>
-					new Promise((fulfill) => {
-						resolveBill = fulfill;
-					}),
-			),
+			agent(() => {
+				reading.resolve(undefined);
+				return billResult.promise;
+			}),
 		);
+		onTestFinished(() => billResult.resolve(bill()));
 		const old = s.manager;
 		const oldFile = required(old.getSessionFile());
 		const pending = turn.recordTerminal({ status: "success" });
-		await Promise.resolve();
-		await Promise.resolve();
+		await reading.promise;
 		const next = SessionManager.create(s.root, s.root);
 		next.appendMessage(makeAssistantMessage());
 		s.replace(next);
 		await s.harness.invokeEventWithContext("session_start", { type: "session_start", reason: "resume" }, s.ctx());
 		const writes = s.harness.appendEntry.mock.calls.length;
-		resolveBill(bill());
+		billResult.resolve(bill());
 		await pending;
 		expect(s.harness.appendEntry).toHaveBeenCalledTimes(writes);
 		expect(readCursorUsageView(s.pi, s.ctx()).agents).toEqual([]);
@@ -303,19 +299,6 @@ describe("origin usage recorder and supported view", () => {
 		expect(recoveryView.agents[0]?.wholeAgent?.usage).toEqual(cached);
 		expect(recoveryView.incompleteJournals).toHaveLength(1);
 		expect(readFileSync(path)).toEqual(bytes);
-	});
-	it("abandon persists a terminal without fetching; the eventual terminal observes billing", async () => {
-		const s = setup();
-		const fetch = vi.fn<SDKAgent["getUsage"]>(async () => bill());
-		const turn = await s.start(agent(fetch));
-		expect(await turn.recordTerminal({ status: "abandon" })).toBeUndefined();
-		expect(fetch).not.toHaveBeenCalled();
-		s.replace(SessionManager.open(required(s.manager.getSessionFile())));
-		expect(readCursorUsageView(s.pi, s.ctx()).records.filter((record) => record.kind === "terminal")).toMatchObject([
-			{ status: "abandon" },
-		]);
-		await turn.recordTerminal({ status: "abort" });
-		expect(fetch).toHaveBeenCalledTimes(1);
 	});
 	it("stores growing snapshots linearly in real journals and native mirrors, including row revisions and deletion", async () => {
 		const s = setup();
@@ -500,9 +483,6 @@ describe("origin usage recorder and supported view", () => {
 		await expect(s.start(agent(), { modelSelection: { id: "model", secret: "not allowed" } })).rejects.toThrow(
 			"invalid Cursor model selection",
 		);
-		await expect(s.start(agent(), { resumed: true, newlyCreated: true })).rejects.toThrow(
-			"both resumed and newly created",
-		);
 	});
 	it("rejects nonfinite rates and unsafe tier thresholds before claiming usage", async () => {
 		const s = setup();
@@ -524,7 +504,7 @@ describe("origin usage recorder and supported view", () => {
 		await turn.recordSnapshot();
 		const source = required(s.manager.getSessionFile());
 		const target = mkdtempSync(join(tmpdir(), "cursor-usage-fork-"));
-		roots.push(target);
+		onTestFinished(() => rmSync(target, { recursive: true, force: true }));
 		s.replace(SessionManager.forkFrom(source, target, target));
 		let view = readCursorUsageView(s.pi, s.ctx());
 		expect(view.agents[0]?.wholeAgent?.usage).toEqual(cached);

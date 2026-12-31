@@ -78,12 +78,14 @@ const { packPublishedPackage } = await import(${JSON.stringify(moduleUrl)});
 const result = packPublishedPackage(${JSON.stringify(root)}, { name: "pi-cursor-sdk", version: "0.5.5" }, ${JSON.stringify(evidence)});
 console.log(JSON.stringify(result));
 `;
-	const result = spawnSync(process.execPath, ["--input-type=module", "-e", program], { encoding: "utf8" });
-	return { result, evidence };
+	return spawnSync(process.execPath, ["--input-type=module", "-e", program], {
+		encoding: "utf8",
+		env: { HOME: root, USERPROFILE: root, PATH: process.env["PATH"] },
+	});
 }
 
 await test("published npm pack receipt is bound to the downloaded archive", (t) => {
-	const { result } = runPack(t, "reviewed archive bytes\n");
+	const result = runPack(t, "reviewed archive bytes\n");
 	assert.equal(result.status, 0, result.stderr);
 	const receipt = parsePackOutput(result.stdout);
 	assert.equal(readFileSync(receipt.tarball, "utf8"), "reviewed archive bytes\n");
@@ -91,7 +93,7 @@ await test("published npm pack receipt is bound to the downloaded archive", (t) 
 });
 
 await test("published npm pack rejects an archive that does not match npm integrity", (t) => {
-	const { result } = runPack(t, "different archive bytes\n");
+	const result = runPack(t, "different archive bytes\n");
 	assert.equal(result.status, 1);
 	assert.match(result.stderr, /Previous npm tarball integrity differs/);
 });

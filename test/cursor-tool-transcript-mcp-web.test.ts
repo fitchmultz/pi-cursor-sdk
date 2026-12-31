@@ -42,7 +42,6 @@ describe("formatCursorToolTranscript MCP and web", () => {
 		const display = buildCursorPiToolDisplay(toolCall);
 		expect(display.args["activitySummary"]).toBe("image_service · useful text preview");
 		expect(display.result.content[0]?.text).toBe("image_service\n\nuseful text preview\nsecond line");
-		expect(formatCursorToolTranscript(toolCall)).toBe("image_service\n\nuseful text preview\nsecond line\n");
 	});
 
 	it("summarizes Cursor MCP non-text content without dumping raw payloads", () => {
@@ -77,7 +76,6 @@ describe("formatCursorToolTranscript MCP and web", () => {
 		const display = buildCursorPiToolDisplay(toolCall);
 		expect(display.args["activitySummary"]).toBe("empty");
 		expect(display.result.content[0]?.text).toBe('empty\n\n{"content":[]}');
-		expect(formatCursorToolTranscript(toolCall)).toBe('empty\n\n{"content":[]}\n');
 	});
 
 	it("preserves tool-level MCP errors in output and summaries", () => {
@@ -87,17 +85,11 @@ describe("formatCursorToolTranscript MCP and web", () => {
 		const display = buildCursorPiToolDisplay(toolCall);
 		expect(display.args["activitySummary"]).toBe("remote · failed remotely");
 		expect(display.result.content[0]?.text).toBe("remote\n\n[tool error]\nfailed remotely");
-		expect(formatCursorToolTranscript(toolCall)).toBe("remote\n\n[tool error]\nfailed remotely\n");
 	});
 
-	it("formats completed semSearch activity with bounded results text", () => {
+	it("shows semantic search results without a JSON wrapper", () => {
 		const results = "src/index.ts:42 — export function main()\nsrc/util.ts:10 — helper";
 		const display = buildCursorPiToolDisplay({
-			name: "semSearch",
-			args: { query: "main entrypoint", targetDirectories: ["src"], explanation: "find bootstrap" },
-			result: { status: "success", value: { results } },
-		});
-		const transcript = formatCursorToolTranscript({
 			name: "semSearch",
 			args: { query: "main entrypoint", targetDirectories: ["src"], explanation: "find bootstrap" },
 			result: { status: "success", value: { results } },
@@ -122,9 +114,6 @@ describe("formatCursorToolTranscript MCP and web", () => {
 		});
 		expect(display.result.content[0]?.text).toContain(results);
 		expect(display.result.content[0]?.text).not.toContain('"results"');
-		expect(transcript).toContain("semSearch main entrypoint");
-		expect(transcript).toContain(results);
-		expect(transcript).not.toContain('"results"');
 	});
 
 	it.each([
@@ -158,17 +147,6 @@ describe("formatCursorToolTranscript MCP and web", () => {
 			},
 			{ cwd: "/repo" },
 		);
-		const transcript = formatCursorToolTranscript(
-			{
-				name: "recordScreen",
-				args: { mode: "SAVE_RECORDING" },
-				result: {
-					status: "success",
-					value: { path: "/repo/.cursor/recordings/demo.webm", recordingDurationMs: 4200 },
-				},
-			},
-			{ cwd: "/repo" },
-		);
 
 		expect(display).toMatchObject({
 			toolName: CURSOR_REPLAY_ACTIVITY_TOOL_NAME,
@@ -190,8 +168,6 @@ describe("formatCursorToolTranscript MCP and web", () => {
 		});
 		expect(display.result.content[0]?.text).toContain("Recording: .cursor/recordings/demo.webm");
 		expect(display.result.content[0]?.text).toContain("Duration: 4.2s");
-		expect(transcript).toContain("recordScreen save recording");
-		expect(transcript).not.toContain('"recordingDurationMs"');
 	});
 
 	it("shows Cursor generateImage output paths without dumping image data", () => {

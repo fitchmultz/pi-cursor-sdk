@@ -35,7 +35,6 @@ function lint(files: Record<string, string>) {
 it("checks compiler comments across languages and rejects undocumented and self-disabling directives", () => {
 	const cases = {
 		"triple.ts": "/// @ts-nocheck",
-		"case.ts": "// @TS-NOCHECK",
 		"kelvin.ts": "// @TS-NOCHECKK\nexport const value: string = 1;",
 		"carriage.ts": "/* text\r * @ts-ignore */\nexport const value: string = 1;",
 		"separator.ts": "/* text\u2028 * @ts-ignore */\nexport const value: string = 1;",

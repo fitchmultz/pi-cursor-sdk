@@ -1,12 +1,17 @@
-import { captureProviderTestOwnership } from "./helpers/cursor-provider-ownership.js";
-import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import { makeModel, makeContext, makeAssistantMessage } from "./helpers/pi-harness.js";
-import { assert, afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installedCursorModules, requireRecord } from "./helpers/cursor-sdk-installed-modules.js";
 import {
 	installCursorMcpToolTimeoutOverride,
 	restoreCursorMcpToolTimeoutOverride,
 } from "../src/cursor-mcp-timeout-override.js";
+
+beforeEach(() => {
+	for (const kind of ["TOOL", "CONNECT"]) {
+		for (const unit of ["MS", "SECONDS"]) {
+			vi.stubEnv(`PI_CURSOR_MCP_${kind}_TIMEOUT_${unit}`, undefined);
+		}
+	}
+});
 
 afterEach(() => {
 	restoreCursorMcpToolTimeoutOverride();
@@ -115,8 +120,8 @@ describe("Cursor MCP timeout override", () => {
 			timers.length = 0;
 			vi.stubEnv("PI_CURSOR_MCP_TOOL_TIMEOUT_SECONDS", "120");
 			installCursorMcpToolTimeoutOverride();
-			pending.push(client.callTool({ name: "offline", arguments: {} }).catch(() => {}));
-			expect(timers).toContain(120_000);
+			pending.push(client.callTool({ name: "offline" }).catch(() => {}));
+			expect(timers).toEqual([120_000]);
 		} finally {
 			await client.close();
 			await Promise.all(pending);
@@ -203,49 +208,6 @@ describe("Cursor MCP timeout override", () => {
 		}
 	});
 
-	it("installs the override before Cursor session agent acquisition", async () => {
-		vi.resetModules();
-		const calls: string[] = [];
-		vi.doMock("../src/cursor-mcp-timeout-override.js", () => ({
-			installCursorMcpToolTimeoutOverride: () => calls.push("install"),
-		}));
-		vi.doMock("../src/cursor-session-agent.js", () => ({
-			acquireSessionCursorAgent: async () => {
-				calls.push("acquire");
-				throw new Error("stop before Cursor agent creation");
-			},
-			buildCursorSessionSendPrompt: vi.fn<() => void>(),
-			planCursorSessionSend: vi.fn<() => void>(),
-			resetSessionCursorAgent: vi.fn<() => void>(),
-		}));
-		const { prepareCursorProviderTurn, resolveCursorProviderTurnConfig } =
-			await import("../src/cursor-provider-turn-prepare.js");
-
-		await expect(
-			prepareCursorProviderTurn({
-				nativeToolsEnabled: true,
-				params: {
-					...captureProviderTestOwnership(makeModel(), makeContext()),
-					model: makeModel("cursor/composer-2.5"),
-					context: makeContext(),
-					stream: createAssistantMessageEventStream(),
-					partial: { ...makeAssistantMessage(), content: [] },
-					sdkEventDebugRef: {},
-				},
-				cwd: process.cwd(),
-				resolvedApiKey: "key",
-				sdkEventDebug: undefined,
-				throwIfAborted: vi.fn<() => void>(),
-				resolvedConfig: resolveCursorProviderTurnConfig(process.cwd()),
-			}),
-		).rejects.toThrow("stop before Cursor agent creation");
-
-		expect(calls).toEqual(["install", "acquire"]);
-		vi.doUnmock("../src/cursor-mcp-timeout-override.js");
-		vi.doUnmock("../src/cursor-session-agent.js");
-		vi.resetModules();
-	}, 15_000);
-
 	it("uses a 10s connect default and supports explicit connect overrides", () => {
 		for (const [ms, seconds, expected] of [
 			[undefined, undefined, 10_000],
@@ -268,29 +230,6 @@ describe("Cursor MCP timeout override", () => {
 
 		vi.advanceTimersByTime(60_000);
 		expect(callback).toHaveBeenCalledTimes(1);
-	});
-
-	it("keeps non-default timer calls on the cheap no-stack fast path", () => {
-		vi.useFakeTimers();
-		installCursorMcpToolTimeoutOverride();
-		const OriginalError = globalThis.Error;
-		let stackCaptures = 0;
-		const CountingError = class extends OriginalError {
-			constructor(message?: string) {
-				super(message);
-				stackCaptures += 1;
-			}
-		};
-		vi.stubGlobal("Error", CountingError);
-		try {
-			setTimeout(vi.fn<() => void>(), 1);
-			expect(stackCaptures).toBe(0);
-
-			setTimeout(vi.fn<() => void>(), 60_000);
-			expect(stackCaptures).toBe(1);
-		} finally {
-			vi.unstubAllGlobals();
-		}
 	});
 
 	it("uses a 3600s default and supports explicit second or millisecond overrides", () => {

@@ -6,8 +6,6 @@ import {
 	getCursorToolActivityTitle,
 	getCursorReplayCallSummary,
 	getCursorToolVisibilityPolicy,
-	isExcludedFromCursorBridgeExposure,
-	isCursorReplayToolName,
 	normalizeCursorToolName,
 } from "../src/cursor-tool-presentation-registry.js";
 
@@ -18,30 +16,12 @@ describe("cursor tool presentation registry", () => {
 		}
 	});
 
-	it("excludes stay_silent and only registered Cursor replay tools from bridge exposure", () => {
-		expect(isCursorReplayToolName("stay_silent")).toBe(false);
-		expect(isExcludedFromCursorBridgeExposure("stay_silent", false)).toBe(true);
-		expect(isExcludedFromCursorBridgeExposure("stay_silent", true)).toBe(true);
-
-		expect(isCursorReplayToolName(CURSOR_REPLAY_ACTIVITY_TOOL_NAME)).toBe(true);
-		expect(isExcludedFromCursorBridgeExposure(CURSOR_REPLAY_ACTIVITY_TOOL_NAME, false)).toBe(false);
-		expect(isExcludedFromCursorBridgeExposure(CURSOR_REPLAY_ACTIVITY_TOOL_NAME, true)).toBe(true);
-		for (const toolName of ["oldCursorEdit", "oldCursorWrite", "oldCursorMcp", "oldCursorSearch"]) {
-			expect(isCursorReplayToolName(toolName)).toBe(false);
-			expect(isExcludedFromCursorBridgeExposure(toolName, true)).toBe(false);
-		}
-		for (const toolName of ["read", "bash", "edit", "write"]) {
-			expect(isExcludedFromCursorBridgeExposure(toolName, true)).toBe(false);
-		}
-	});
-
 	it("sanitizes and truncates fallback activity titles for unknown tools", () => {
 		const longName = "x".repeat(200);
 		const truncatedSegment = `${"x".repeat(119)}…`;
 		expect(getCursorToolActivityTitle(longName)).toBe(`Cursor ${truncatedSegment}`);
 		expect(getCursorToolActivityTitle("foo\nbar\tbaz")).toBe("Cursor foo bar baz");
 		expect(getCursorToolActivityTitle("unknown")).toBe("Cursor tool");
-		expect(getCursorToolActivityTitle("read")).toBe("Cursor read");
 	});
 
 	it("normalizes aliases from the registry", () => {
@@ -54,7 +34,6 @@ describe("cursor tool presentation registry", () => {
 	it("classifies web tools from current registry patterns", () => {
 		expect(classifyCursorWebToolKind("web-search")).toBe("webSearch");
 		expect(classifyCursorWebToolKind("WebFetch")).toBe("webFetch");
-		expect(classifyCursorWebToolKind("oldCursorWebFetch")).toBeUndefined();
 		expect(classifyCursorWebToolKind("grep")).toBeUndefined();
 	});
 

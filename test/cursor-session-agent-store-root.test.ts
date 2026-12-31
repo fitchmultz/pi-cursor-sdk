@@ -1,12 +1,17 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Agent, AgentOptions, SDKAgent } from "@cursor/sdk";
+import type { Agent } from "@cursor/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { __testUtils as resume } from "../src/cursor-session-agent-resume.js";
 import { acquireSessionCursorAgent, __testUtils as agents } from "../src/cursor-session-agent.js";
 import { __testUtils as scopes } from "../src/cursor-session-scope.js";
-import { __testUtils as resume } from "../src/cursor-session-agent-resume.js";
-import { __testUtils as stores } from "../src/cursor-session-store.js";
+import {
+	createBlockingGate,
+	createSequentialAgentFactory,
+	makeAcquireParams,
+	teardownSessionAgentTestState,
+} from "./helpers/cursor-session-agent-fixture.js";
 import { installCursorSessionStoreMock } from "./helpers/cursor-session-store.js";
 import { makeContext } from "./helpers/pi-harness.js";
 import { asMockSdkAgent } from "./helpers/sdk-fixtures.js";
@@ -14,6 +19,7 @@ import { asMockSdkAgent } from "./helpers/sdk-fixtures.js";
 describe("captured session-agent storage compatibility", () => {
 	let root: string;
 	let scopeKey: string;
+
 	beforeEach(() => {
 		root = realpathSync(mkdtempSync(join(tmpdir(), "cursor-agent-root-")));
 		scopeKey = join(root, "session.jsonl");
@@ -22,37 +28,24 @@ describe("captured session-agent storage compatibility", () => {
 		scopes.set(root, scopeKey);
 		installCursorSessionStoreMock(() => join(root, "default"));
 	});
+
 	afterEach(async () => {
-		await agents.disposeAllSessionCursorAgents();
-		stores.setSdkOperations(undefined);
+		await teardownSessionAgentTestState();
 		rmSync(root, { recursive: true, force: true });
 	});
-	function params() {
-		let number = 0;
-		return {
-			apiKey: "test-key",
-			agentMode: "agent" as const,
-			cwd: root,
-			modelSelection: { id: "composer-2.5" },
-			createAgent: vi.fn<(options?: AgentOptions) => Promise<SDKAgent>>().mockImplementation(async () =>
-				asMockSdkAgent({
-					agentId: `agent-${++number}`,
-					[Symbol.asyncDispose]: vi.fn<() => Promise<void>>(async () => {}),
-				}),
-			),
-			resumeAgent: vi.fn<typeof Agent.resume>().mockImplementation(async () =>
-				asMockSdkAgent({
-					agentId: "agent-recorded",
-					[Symbol.asyncDispose]: vi.fn<() => Promise<void>>(async () => {}),
-				}),
-			),
-		};
+
+	function makeStoreRootParams() {
+		const createAgent = createSequentialAgentFactory();
+		const resumeAgent = vi
+			.fn<typeof Agent.resume>()
+			.mockImplementation(async () => asMockSdkAgent({ agentId: "agent-recorded" }));
+		return { ...makeAcquireParams({ cwd: root, createAgent, resumeAgent }), createAgent, resumeAgent };
 	}
 
 	it.each([false, true])(
 		"repools default/A/B storage without changing pool-key bytes (resume enabled=%s)",
 		async (localResume) => {
-			const options = { ...params(), localResume };
+			const options = { ...makeStoreRootParams(), localResume };
 			const first = await acquireSessionCursorAgent(options);
 			const a = await acquireSessionCursorAgent({ ...options, storeRoot: join(root, "A") });
 			const reused = await acquireSessionCursorAgent({ ...options, storeRoot: join(root, "A") });
@@ -70,7 +63,7 @@ describe("captured session-agent storage compatibility", () => {
 	);
 
 	it.each(["same", "other"] as const)("admits only recorded current custom storage on restart (%s)", async (kind) => {
-		const options = { ...params(), localResume: true, storeRoot: join(root, "B") };
+		const options = { ...makeStoreRootParams(), localResume: true, storeRoot: join(root, "B") };
 		const original = await acquireSessionCursorAgent(options);
 		void original.commitSend(makeContext(), true);
 		await agents.resetSessionCursorAgent(scopeKey);
@@ -104,42 +97,34 @@ describe("captured session-agent storage compatibility", () => {
 	});
 
 	it("an A creating waiter cannot lease B's same-key replacement", async () => {
-		const options = params();
-		const enteredCreate = Promise.withResolvers<undefined>();
-		let finish: (value?: unknown) => void = () => {};
-		const held = new Promise((resolve) => {
-			finish = resolve;
-		});
-		const lateDispose = vi.fn<() => Promise<void>>(async () => {});
+		const options = makeStoreRootParams();
+		const createGate = createBlockingGate();
+		const lateAgent = asMockSdkAgent({ agentId: "late-A" });
 		options.createAgent.mockImplementationOnce(async () => {
-			enteredCreate.resolve(undefined);
-			await held;
-			return asMockSdkAgent({ agentId: "late-A", [Symbol.asyncDispose]: lateDispose });
+			await createGate.wait();
+			return lateAgent;
 		});
 		const waiting = acquireSessionCursorAgent({ ...options, storeRoot: join(root, "A") });
 		const observed = waiting.catch((error: unknown) => error);
-		await enteredCreate.promise;
+		await createGate.entered;
 		expect(options.createAgent).toHaveBeenCalledTimes(1);
 		await acquireSessionCursorAgent({ ...options, storeRoot: join(root, "B") });
-		finish();
+		createGate.release();
 		const outcome = await observed;
 		expect(outcome).toBeInstanceOf(agents.SessionCursorAgentCreationSupersededError);
-		expect(lateDispose).toHaveBeenCalledOnce();
+		expect(lateAgent[Symbol.asyncDispose]).toHaveBeenCalledOnce();
 	});
 
 	it("an A busy waiter cannot lease B's same-key replacement", async () => {
-		const options = params();
-		let finish: (value?: unknown) => void = () => {};
-		const held = new Promise((resolve) => {
-			finish = resolve;
-		});
+		const options = makeStoreRootParams();
+		const runCompletion = Promise.withResolvers<undefined>();
 		const acquired = await acquireSessionCursorAgent({ ...options, storeRoot: join(root, "A") });
-		acquired.trackRunCompletion(held);
+		acquired.trackRunCompletion(runCompletion.promise);
 		const waiting = acquireSessionCursorAgent({ ...options, storeRoot: join(root, "A") });
 		const observed = waiting.catch((error: unknown) => error);
 		expect(options.createAgent).toHaveBeenCalledTimes(1);
 		const b = await acquireSessionCursorAgent({ ...options, storeRoot: join(root, "B") });
-		finish();
+		runCompletion.resolve(undefined);
 		const outcome = await observed;
 		// Competing acquisitions may supersede A again; neither result may adopt B.
 		const validBusyOutcome =
@@ -162,23 +147,19 @@ describe("captured session-agent storage compatibility", () => {
 		if (!originalOpen) {
 			throw new Error("Expected mock openSqliteStore implementation");
 		}
-		const enteredOpen = Promise.withResolvers<undefined>();
-		let release: () => void = () => {};
+		const openGate = createBlockingGate();
 		mock.openSqliteStore.mockImplementationOnce(async (options) => {
-			await new Promise<void>((resolve) => {
-				release = resolve;
-				enteredOpen.resolve(undefined);
-			});
+			await openGate.wait();
 			return originalOpen(options);
 		});
 		scopes.set(root, undefined, "fileless");
-		const options = { ...params(), storeRoot: "unusable-relative" };
+		const options = { ...makeStoreRootParams(), storeRoot: "unusable-relative" };
 		const pending = acquireSessionCursorAgent(options);
-		await enteredOpen.promise;
+		await openGate.entered;
 		expect(mock.openSqliteStore).toHaveBeenCalledOnce();
 		scopes.set(root, scopeKey);
 		options.storeRoot = join(root, "now-persistent");
-		release();
+		openGate.release();
 		const lease = await pending;
 		expect(lease.storeIdentity.stateRoot).not.toContain("now-persistent");
 		await agents.resetSessionCursorAgent(lease.scopeKey);

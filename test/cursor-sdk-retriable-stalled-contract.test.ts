@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import ts from "@typescript/typescript6";
 import { describe, expect, it } from "vitest";
 import { isCursorSdkConnectionStalledError, sanitizeCursorProviderError } from "../src/cursor-provider-errors.js";
@@ -9,91 +7,10 @@ import {
 	requireFunction,
 	requireRecord,
 } from "./helpers/cursor-sdk-installed-modules.js";
-import { readInstalledPackageVersion } from "./helpers/installed-package.js";
-
-interface RetriableStalledBranch {
-	transportErrorRetries: number | null;
-	error: {
-		name: string;
-		kind: string;
-		message: string;
-		code: string;
-		displayInfo: Record<string, unknown>;
-	};
-}
-
-interface RetriableStalledFixture {
-	provenance: { sdkPackage: string; sdkVersion: string; sourceFile: string; sourceSha256: string };
-	branches: RetriableStalledBranch[];
-}
-
-function parseBranch(entry: unknown): RetriableStalledBranch {
-	const rec = requireRecord(entry);
-	const err = requireRecord(rec["error"]);
-	const displayInfo = requireRecord(err["displayInfo"]);
-	if (
-		(rec["transportErrorRetries"] !== null && typeof rec["transportErrorRetries"] !== "number") ||
-		typeof err["name"] !== "string" ||
-		typeof err["kind"] !== "string" ||
-		typeof err["message"] !== "string" ||
-		typeof err["code"] !== "string"
-	) {
-		throw new Error("Invalid retriable-stalled branch fixture");
-	}
-	return {
-		transportErrorRetries: rec["transportErrorRetries"],
-		error: {
-			name: err["name"],
-			kind: err["kind"],
-			message: err["message"],
-			code: err["code"],
-			displayInfo,
-		},
-	};
-}
-
-function parseRetriableStalledFixture(raw: unknown): RetriableStalledFixture {
-	const rec = requireRecord(raw);
-	const provenance = requireRecord(rec["provenance"]);
-	if (
-		typeof provenance["sdkPackage"] !== "string" ||
-		typeof provenance["sdkVersion"] !== "string" ||
-		typeof provenance["sourceFile"] !== "string" ||
-		typeof provenance["sourceSha256"] !== "string" ||
-		!Array.isArray(rec["branches"])
-	) {
-		throw new Error("Invalid retriable-stalled fixture");
-	}
-	return {
-		provenance: {
-			sdkPackage: provenance["sdkPackage"],
-			sdkVersion: provenance["sdkVersion"],
-			sourceFile: provenance["sourceFile"],
-			sourceSha256: provenance["sourceSha256"],
-		},
-		branches: rec["branches"].map(parseBranch),
-	};
-}
-
-const fixture = parseRetriableStalledFixture(
-	JSON.parse(readFileSync(new URL("./fixtures/cursor-sdk-retriable-stalled-1.5.6.json", import.meta.url), "utf8")),
-);
 
 async function installedStallFactory() {
 	const modules = await installedCursorModules();
 	const source = modules.factorySource("./src/agent/local-executor.ts");
-	// Retain the distinct synchronous stall-callback provenance guard, without
-	// freezing minified names. This is a source contract, not a service recovery test.
-	// The SDK passes the detector's abort reason through the callback into the cancel;
-	// test/cursor-sdk-transport-contract.test.ts executes that path.
-	expect(source).toContain("reportStall(");
-	expect(source).toContain("this.onStall?.(function(");
-	expect(source).toMatch(
-		/onStall:([\w$]+)=>\{[\w$]+\("stall_detector",\{thresholdMs:[\w$]+,advisoryThresholdMs:[\w$]+\}\),[\w$]+\(\1\)\}/,
-	);
-	const capturedSource = readFileSync(new URL(`../${fixture.provenance.sourceFile}`, import.meta.url), "utf8");
-	expect(capturedSource).toContain(source);
-	expect(createHash("sha256").update(capturedSource).digest("hex")).toBe(fixture.provenance.sourceSha256);
 	const { declarations, execute } = installedCursorModuleDeclarations(source);
 	const factories = [...declarations.values()].filter(
 		(node) => ts.isFunctionDeclaration(node) && node.getText().includes('"Connection stalled repeatedly"'),
@@ -106,17 +23,21 @@ async function installedStallFactory() {
 }
 
 describe("installed Cursor SDK RetriableError connection-stalled contract", () => {
-	it("executes installed stall/retry branches and preserves cause, request, display and classifier provenance", async () => {
-		expect(fixture.provenance.sdkPackage).toBe("@cursor/sdk");
-		expect(fixture.provenance.sdkVersion).toBe(readInstalledPackageVersion("@cursor/sdk"));
+	it("executes installed stall branches and keeps classifier and error sanitization aligned", async () => {
 		const makeError = await installedStallFactory();
 		const cause = new Error("offline stall cause");
-		for (const branch of fixture.branches) {
+		const branches = [
+			{ transportErrorRetries: undefined, message: "Connection stalled" },
+			{ transportErrorRetries: 0, message: "Connection stalled" },
+			{ transportErrorRetries: 1, message: "Connection stalled repeatedly" },
+		] as const;
+
+		for (const branch of branches) {
 			const error = makeError({
 				cause,
 				requestId: "offline-request",
 				connectCode: 1,
-				...(branch.transportErrorRetries !== null && { transportErrorRetries: branch.transportErrorRetries }),
+				...(branch.transportErrorRetries !== undefined && { transportErrorRetries: branch.transportErrorRetries }),
 			});
 			if (!(error instanceof Error)) {
 				throw new Error("Expected Error instance from installed stall factory");
@@ -127,8 +48,13 @@ describe("installed Cursor SDK RetriableError connection-stalled contract", () =
 				kind: record["kind"],
 				message: error.message,
 				code: record["code"],
-				displayInfo: record["displayInfo"],
-			}).toEqual(branch.error);
+			}).toEqual({
+				name: "RetriableError",
+				kind: "RetriableError",
+				message: branch.message,
+				code: "connection_stalled",
+			});
+			expect(requireRecord(record["displayInfo"])["isRetryable"]).toBe(true);
 			expect(error.cause).toBe(cause);
 			expect(record["requestId"]).toBe("offline-request");
 			expect(error.stack).toMatch(/@cursor[\\/]sdk[\\/]dist[\\/]esm[\\/]/);

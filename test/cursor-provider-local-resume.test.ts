@@ -1,6 +1,6 @@
 import { Type } from "typebox";
 import type { Run, RunResult, SDKAgent } from "@cursor/sdk";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	asMockCursorRun,
 	asMockSdkAgent,
@@ -26,7 +26,26 @@ import { __testUtils as resumeTestUtils } from "../src/cursor-session-agent-resu
 import { computeCursorContextFingerprint } from "../src/context.js";
 
 describe("streamCursor local resume", () => {
-	beforeEach(resetCursorProviderTestState);
+	beforeEach(async () => {
+		await resetCursorProviderTestState();
+		vi.stubEnv("PI_CURSOR_LOCAL_RESUME", "1");
+	});
+	afterEach(() => vi.unstubAllEnvs());
+
+	function mockReplacementAgent() {
+		const send = vi.fn<() => Promise<Run>>().mockResolvedValue(
+			asMockCursorRun({
+				id: "run-new",
+				agentId: "agent-new",
+				status: "finished",
+				wait: vi
+					.fn<() => Promise<RunResult>>()
+					.mockResolvedValue({ id: "run-new", status: "finished", result: "done" }),
+			}),
+		);
+		mockCreatedAgent({ agentId: "agent-new", send });
+		return send;
+	}
 
 	function seedResumeHandle(
 		scopeKey: string,
@@ -70,7 +89,6 @@ describe("streamCursor local resume", () => {
 	}
 
 	it("resumes with current bridge MCP and bootstraps the current Pi transcript", async () => {
-		process.env["PI_CURSOR_LOCAL_RESUME"] = "1";
 		registerBridgeForProviderTest({
 			active: ["mcp", "subagent"],
 			tools: [
@@ -123,7 +141,6 @@ describe("streamCursor local resume", () => {
 	])(
 		"replaces a resumed agent with Agent.create for $reason while preserving resume persistence",
 		async ({ fingerprint, count }) => {
-			process.env["PI_CURSOR_LOCAL_RESUME"] = "1";
 			const context = makeContext();
 			const oldDispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 			mockedResume.mockResolvedValueOnce(
@@ -133,17 +150,7 @@ describe("streamCursor local resume", () => {
 					[Symbol.asyncDispose]: oldDispose,
 				}),
 			);
-			const newSend = vi.fn<() => Promise<Run>>().mockResolvedValue(
-				asMockCursorRun({
-					id: "run-new",
-					agentId: "agent-new",
-					status: "finished",
-					wait: vi
-						.fn<() => Promise<RunResult>>()
-						.mockResolvedValue({ id: "run-new", status: "finished", result: "done" }),
-				}),
-			);
-			mockCreatedAgent({ agentId: "agent-new", send: newSend });
+			const newSend = mockReplacementAgent();
 			seedResumeHandle(`/tmp/reset-${count}.jsonl`, fingerprint(context), "agent-old", count);
 
 			await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), context, { apiKey: "test-key" }));
@@ -159,20 +166,7 @@ describe("streamCursor local resume", () => {
 	);
 
 	it("does not pass a crafted cloud agent ID to local Agent.resume", async () => {
-		process.env["PI_CURSOR_LOCAL_RESUME"] = "1";
-		mockCreatedAgent({
-			agentId: "agent-new",
-			send: vi.fn<() => Promise<Run>>().mockResolvedValue(
-				asMockCursorRun({
-					id: "run-new",
-					agentId: "agent-new",
-					status: "finished",
-					wait: vi
-						.fn<() => Promise<RunResult>>()
-						.mockResolvedValue({ id: "run-new", status: "finished", result: "done" }),
-				}),
-			),
-		});
+		mockReplacementAgent();
 		seedResumeHandle("/tmp/reject-cloud-resume-session.jsonl", "{}", "bc-cloud-agent");
 
 		await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
@@ -181,57 +175,27 @@ describe("streamCursor local resume", () => {
 		expect(mockedCreate).toHaveBeenCalledTimes(1);
 	});
 
-	it("falls back from local Agent.resume with a display-only continuity note", async () => {
-		process.env["PI_CURSOR_LOCAL_RESUME"] = "1";
-		const mockSend = vi.fn<() => Promise<Run>>().mockResolvedValue(
-			asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-new",
-				status: "finished",
-				wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
-				cancel: vi.fn<() => Promise<void>>(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			}),
-		);
-		mockedResume.mockRejectedValueOnce(new Error("Agent agent-old not found"));
-		mockCreatedAgent({ agentId: "agent-new", send: mockSend });
-		seedResumeHandle("/tmp/resume-session.jsonl");
+	it.each([false, true])(
+		"shows the resume fallback note only on the affected turn (native replay=%s)",
+		async (live) => {
+			if (live) {
+				vi.stubEnv("PI_CURSOR_NATIVE_TOOL_DISPLAY", "1");
+				await registerNativeToolDisplayForTest([]);
+			}
+			mockedResume.mockRejectedValueOnce(new Error("Agent agent-old not found"));
+			mockReplacementAgent();
+			seedResumeHandle("/tmp/resume-session.jsonl");
 
-		const events = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
-		const followUpEvents = await collectEvents(
-			streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }),
-		);
+			const options = { apiKey: "test-key" };
+			const events = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), options));
+			const followUpEvents = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), options));
 
-		expect(mockedResume).toHaveBeenCalledTimes(1);
-		expect(mockedCreate).toHaveBeenCalledTimes(1);
-		expect(collectThinkingDeltas(events)).toContain("Could not resume prior Cursor agent");
-		expect(JSON.stringify(getDoneEvent(events).message.content)).not.toContain("Could not resume prior Cursor agent");
-		expect(collectThinkingDeltas(followUpEvents)).not.toContain("Could not resume prior Cursor agent");
-	});
-
-	it("emits the resume fallback continuity note on the live native replay path", async () => {
-		process.env["PI_CURSOR_LOCAL_RESUME"] = "1";
-		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
-		await registerNativeToolDisplayForTest([]);
-		const mockSend = vi.fn<() => Promise<Run>>().mockResolvedValue(
-			asMockCursorRun({
-				id: "run-1",
-				agentId: "agent-new",
-				status: "finished",
-				wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
-				cancel: vi.fn<() => Promise<void>>(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			}),
-		);
-		mockedResume.mockRejectedValueOnce(new Error("Agent agent-old not found"));
-		mockCreatedAgent({ agentId: "agent-new", send: mockSend });
-		seedResumeHandle("/tmp/resume-live-session.jsonl");
-
-		const events = await collectEvents(streamCursor(makeModel("gpt-5.5@1m"), makeContext(), { apiKey: "test-key" }));
-
-		expect(collectThinkingDeltas(events)).toContain("Could not resume prior Cursor agent");
-		expect(JSON.stringify(getDoneEvent(events).message.content)).not.toContain("Could not resume prior Cursor agent");
-	});
+			expect(mockedResume).toHaveBeenCalledOnce();
+			expect(mockedCreate).toHaveBeenCalledOnce();
+			const note = "Could not resume prior Cursor agent";
+			expect(collectThinkingDeltas(events)).toContain(note);
+			expect(JSON.stringify(getDoneEvent(events).message.content)).not.toContain(note);
+			expect(collectThinkingDeltas(followUpEvents)).not.toContain(note);
+		},
+	);
 });

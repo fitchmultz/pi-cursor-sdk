@@ -1,3 +1,4 @@
+import { scheduler } from "node:timers/promises";
 import { assert, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isRetryableAssistantError } from "@earendil-works/pi-ai";
 import {
@@ -82,7 +83,7 @@ function makeGenericConnectNodeNetworkConnectError(): Error & {
 describe("streamCursor connect timeout boundary", () => {
 	beforeEach(resetCursorProviderTestState);
 	afterEach(() => {
-		delete process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"];
+		vi.unstubAllEnvs();
 	});
 
 	it("keeps a transport failure retryable when creating the agent fails before dispatch", async () => {
@@ -93,7 +94,7 @@ describe("streamCursor connect timeout boundary", () => {
 
 	it.each(["direct", "live"] as const)("does not retry a marked SDK stall after partial output (%s)", async (path) => {
 		if (path === "live") {
-			process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
+			vi.stubEnv("PI_CURSOR_NATIVE_TOOL_DISPLAY", "1");
 			await registerNativeToolDisplayForTest([]);
 		}
 		const send = vi
@@ -133,66 +134,40 @@ describe("streamCursor connect timeout boundary", () => {
 		expect(isRetryableAssistantError(error)).toBe(false);
 	});
 
-	it("surfaces ConnectError from run.wait on the text-only path without unhandled rejections", async () => {
-		const { rejections, restore } = trackUnhandledRejections();
-		const connectError = makeConnectTimeoutError();
-		const mockSend = vi.fn<() => Promise<Run>>().mockResolvedValue(
-			asMockCursorRun({
-				id: "run-timeout",
-				agentId: "agent-1",
-				status: "running",
-				wait: vi.fn<() => Promise<RunResult>>().mockRejectedValue(connectError),
-				cancel: vi.fn<() => Promise<void>>(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			}),
-		);
-		mockCreatedAgent({ send: mockSend });
-
-		try {
-			const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
-			const error = getErrorEvent(events);
-			expect(error.reason).toBe("error");
-			expect(error.error.errorMessage).toContain("Cursor SDK run interrupted");
-			expect(error.error.errorMessage).toContain("Cursor may already have received the prompt");
-			expect(rejections).toEqual([]);
-		} finally {
-			restore();
-		}
-	});
-
-	it("surfaces ConnectError from background run.wait on the live-run path without unhandled rejections", async () => {
-		process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"] = "1";
-		await registerNativeToolDisplayForTest([]);
-		const { rejections, restore } = trackUnhandledRejections();
-		const connectError = makeConnectTimeoutError();
-		const mockSend = vi.fn<() => Promise<Run>>().mockResolvedValue(
-			asMockCursorRun({
-				id: "run-live-timeout",
-				agentId: "agent-1",
-				status: "running",
-				wait: vi.fn<() => Promise<RunResult>>().mockRejectedValue(connectError),
-				cancel: vi.fn<() => Promise<void>>(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
-			}),
-		);
-		mockCreatedAgent({ send: mockSend });
-
-		try {
-			const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
-			const error = getErrorEvent(events);
-			expect(error.reason).toBe("error");
-			expect(error.error.errorMessage).toContain("Cursor SDK run interrupted");
-			expect(error.error.errorMessage).toContain("Cursor may already have received the prompt");
-			expect(rejections).toEqual([]);
-			await vi.waitFor(() => {
-				expect(cursorSdkProcessGuardTestUtils.activeProviderTurnCount()).toBe(0);
+	it.each(["direct", "live"] as const)(
+		"surfaces wait transport failures without unhandled rejections (%s)",
+		async (path) => {
+			if (path === "live") {
+				vi.stubEnv("PI_CURSOR_NATIVE_TOOL_DISPLAY", "1");
+				await registerNativeToolDisplayForTest([]);
+			}
+			const { rejections, restore } = trackUnhandledRejections();
+			mockCreatedAgent({
+				send: vi.fn<() => Promise<Run>>().mockResolvedValue(
+					asMockCursorRun({
+						id: "run-timeout",
+						agentId: "agent-1",
+						status: "running",
+						wait: vi.fn<() => Promise<RunResult>>().mockRejectedValue(makeConnectTimeoutError()),
+					}),
+				),
 			});
-		} finally {
-			restore();
-		}
-	});
+
+			try {
+				const error = getErrorEvent(
+					await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" })),
+				);
+				expect(error.reason).toBe("error");
+				expect(error.error.errorMessage).toContain("Cursor SDK run interrupted");
+				expect(error.error.errorMessage).toContain("Cursor may already have received the prompt");
+				await scheduler.yield();
+				expect(rejections).toEqual([]);
+				expect(cursorSdkProcessGuardTestUtils.activeProviderTurnCount()).toBe(0);
+			} finally {
+				restore();
+			}
+		},
+	);
 
 	it("propagates an unrelated connect-node ECONNRESET during an actual active Cursor provider turn", async () => {
 		const connectError = makeGenericConnectNodeNetworkConnectError();
@@ -213,8 +188,6 @@ describe("streamCursor connect timeout boundary", () => {
 					throw connectError;
 				}),
 				cancel: vi.fn<() => Promise<void>>(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
 			}),
 		);
 		mockCreatedAgent({ send: mockSend });
@@ -253,8 +226,6 @@ describe("streamCursor connect timeout boundary", () => {
 					throw connectError;
 				}),
 				cancel: vi.fn<() => Promise<void>>(),
-				supports: () => true,
-				unsupportedReason: () => undefined,
 			}),
 		);
 		mockCreatedAgent({ send: mockSend });

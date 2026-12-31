@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import {
-	NATIVE_COMPATIBILITY_TEST_FILES,
+	NATIVE_COMPATIBILITY_TEST_GLOB,
 	qualifySelectedHost,
 	runCompatibilityCommand,
 } from "./ci-compatibility-phases.mjs";
@@ -729,7 +729,7 @@ try {
 			await probe(`official-${version}`, host, npmExtension);
 			if (args.includes("--working-tree")) {
 				const nativeEnv = { ...env, PI_CURSOR_TEST_HOST: join(host, "dist", "index.js") };
-				await run(process.execPath, ["--test", ...NATIVE_COMPATIBILITY_TEST_FILES], gitExtension, false, nativeEnv);
+				await run(process.execPath, ["--test", NATIVE_COMPATIBILITY_TEST_GLOB], gitExtension, false, nativeEnv);
 			}
 		}
 		if (!args.includes("--official-only")) {

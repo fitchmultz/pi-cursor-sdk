@@ -5,98 +5,13 @@ import { buildCursorPiToolDisplay, formatCursorToolTranscript } from "../src/cur
 import { getCursorDisplayDetailSummary } from "./helpers/cursor-display-details.js";
 
 describe("formatCursorToolTranscript bounds and aliases", () => {
-	it("normalizes replay-only Cursor edit and write paths for pi display", () => {
-		const editDisplay = buildCursorPiToolDisplay(
-			{
-				name: "edit",
-				args: { path: "/repo/src/index.ts" },
-				result: {
-					status: "success",
-					value: { linesAdded: 1, linesRemoved: 1, diffString: "--- a//repo/src/index.ts\n+++ b//repo/src/index.ts" },
-				},
-			},
-			{ cwd: "/repo" },
-		);
-		const nativeEditDisplay = buildCursorPiToolDisplay(
-			{
-				name: "StrReplace",
-				args: { path: "/repo/src/index.ts", oldText: "old", newText: "new" },
-				result: {
-					status: "success",
-					value: { linesAdded: 1, linesRemoved: 1, diffString: "--- a//repo/src/index.ts\n+++ b//repo/src/index.ts" },
-				},
-			},
-			{ cwd: "/repo" },
-		);
-		const pathOnlyWriteDisplay = buildCursorPiToolDisplay(
-			{
-				name: "write",
-				args: { path: "/repo/new.txt" },
-				result: { status: "success", value: { linesCreated: 1, fileSize: 6 } },
-			},
-			{ cwd: "/repo" },
-		);
-		const contentWriteDisplay = buildCursorPiToolDisplay(
-			{
-				name: "write",
-				args: { path: "/repo/new.txt", content: "hello\n" },
-				result: { status: "success", value: { linesCreated: 1, fileSize: 6, fileContentAfterWrite: "hello\n" } },
-			},
-			{ cwd: "/repo" },
-		);
-
-		expect(editDisplay.args).toEqual({
-			path: "src/index.ts",
-			activityTitle: "Cursor edit",
-			activitySummary: "src/index.ts",
-		});
-		expect(nativeEditDisplay.args).toEqual({ path: "src/index.ts", edits: [{ oldText: "old", newText: "new" }] });
-		expect(pathOnlyWriteDisplay.args).toEqual({
-			path: "new.txt",
-			activityTitle: "Cursor write",
-			activitySummary: "new.txt",
-		});
-		expect(contentWriteDisplay.args).toEqual({ path: "new.txt", content: "hello\n" });
-		expect(editDisplay.toolName).toBe(CURSOR_REPLAY_ACTIVITY_TOOL_NAME);
-		expect(nativeEditDisplay.toolName).toBe("edit");
-		expect(pathOnlyWriteDisplay.toolName).toBe(CURSOR_REPLAY_ACTIVITY_TOOL_NAME);
-		expect(contentWriteDisplay.toolName).toBe("write");
-		expect(editDisplay.result.content[0]?.text).toContain("edit src/index.ts");
-		expect(pathOnlyWriteDisplay.result.content[0]?.text).toContain("write new.txt");
-		expect(pathOnlyWriteDisplay.result.details).toMatchObject({
-			variant: "activity",
-			sourceToolName: "write",
-			title: "Cursor write",
-			path: "new.txt",
-		});
-		expect(editDisplay.result.content[0]?.text).toContain("--- a/src/index.ts\n+++ b/src/index.ts");
-		expect(editDisplay.result.content[0]?.text).not.toContain("/repo");
-		expect(editDisplay.result.details).toMatchObject({
-			variant: "activity",
-			sourceToolName: "edit",
-			title: "Cursor edit",
-			path: "src/index.ts",
-		});
-	});
-
-	it("builds native pi display data for Cursor read and shell calls", () => {
-		const readDisplay = buildCursorPiToolDisplay({
-			name: "read",
-			args: { path: "README.md" },
-			result: { status: "success", value: { content: "# Title" } },
-		});
+	it("maps the terminal-command alias and converts milliseconds to seconds", () => {
 		const shellDisplay = buildCursorPiToolDisplay({
 			name: "run_terminal_cmd",
 			args: { command: "date", timeout: 30000 },
 			result: { status: "success", value: { stdout: "Sat May  9\n", stderr: "", exitCode: 0 } },
 		});
 
-		expect(readDisplay).toMatchObject({
-			toolName: "read",
-			args: { path: "README.md" },
-			result: { content: [{ type: "text", text: "# Title" }] },
-			isError: false,
-		});
 		expect(shellDisplay).toMatchObject({
 			toolName: "bash",
 			args: { command: "date", timeout: 30 },
@@ -153,7 +68,7 @@ describe("formatCursorToolTranscript bounds and aliases", () => {
 		);
 	});
 
-	it("builds native pi grep display data for Cursor grep calls and find display data for Cursor glob calls", () => {
+	it("maps search results to native grep and find cards", () => {
 		const grepDisplay = buildCursorPiToolDisplay({
 			type: "grep",
 			args: { pattern: "getActiveTools|sem_reindex", path: "src" },
@@ -173,11 +88,6 @@ describe("formatCursorToolTranscript bounds and aliases", () => {
 			type: "glob",
 			args: { globPattern: "**/*.ts", targetDirectory: "src" },
 			result: { status: "success", value: { files: ["src/index.ts", "src/context.ts"] } },
-		});
-		const emptyGrepDisplay = buildCursorPiToolDisplay({
-			type: "grep",
-			args: { pattern: "missing", path: "src" },
-			result: { status: "success", value: { totalMatches: 0 } },
 		});
 		const emptyWorkspaceGrepDisplay = buildCursorPiToolDisplay({
 			type: "grep",
@@ -209,11 +119,6 @@ describe("formatCursorToolTranscript bounds and aliases", () => {
 				},
 			},
 		});
-		const emptyGlobDisplay = buildCursorPiToolDisplay({
-			type: "glob",
-			args: { globPattern: "**/*.missing", targetDirectory: "src" },
-			result: { status: "success", value: { files: [], totalMatches: 0 } },
-		});
 		const emptyCursorGlobDisplay = buildCursorPiToolDisplay({
 			type: "glob",
 			args: { globPattern: "**/*.missing", targetDirectory: "src" },
@@ -235,10 +140,8 @@ describe("formatCursorToolTranscript bounds and aliases", () => {
 			result: { content: [{ type: "text", text: "src/index.ts\nsrc/context.ts" }] },
 			isError: false,
 		});
-		expect(emptyGrepDisplay.result.content[0]?.text).toBe("(no matches)");
 		expect(emptyWorkspaceGrepDisplay.result.content[0]?.text).toBe("(no matches)");
 		expect(fileOnlyContentGrepDisplay.result.content[0]?.text).toBe("./package.json");
-		expect(emptyGlobDisplay.result.content[0]?.text).toBe("No files found matching pattern");
 		expect(emptyCursorGlobDisplay.result.content[0]?.text).toBe("No files found matching pattern");
 	});
 

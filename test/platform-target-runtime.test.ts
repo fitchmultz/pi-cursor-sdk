@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import type { runOnLease } from "../scripts/platform-smoke/crabbox-runner.mjs";
+import { run as runSmokeCommand } from "./helpers/smoke-command.js";
 const tempDirs: string[] = [];
 // One suite per lease-bound executor: platform build, live PTY suite, and local resume.
 const EXECUTOR_SUITES = ["platform-build", "cursor-http1-live", "cursor-local-resume-restart"];
@@ -162,6 +163,25 @@ function useFakeCrabboxLeases({
 }
 
 describe("platform target runtime", () => {
+	it("forwards Cursor auth only to explicitly allowlisted Crabbox commands", () => {
+		const code = `
+process.env.PLATFORM_SMOKE_CRABBOX = process.execPath;
+const { execCrabbox } = await import("./scripts/platform-smoke/crabbox-runner.mjs");
+const args = ["-e", "process.stdout.write(process.env.CURSOR_API_KEY || 'missing')"];
+const stripped = await execCrabbox(args);
+const allowed = await execCrabbox(args, { allowEnv: ["CURSOR_API_KEY"] });
+console.log(JSON.stringify([stripped.stdout, allowed.stdout]));
+`;
+		const key = "fixture-crabbox-secret-123456789";
+		const result = runSmokeCommand(process.execPath, ["--input-type=module", "-e", code], {
+			...process.env,
+			CURSOR_API_KEY: key,
+			NODE_OPTIONS: undefined,
+		});
+		expect(result.status, result.stderr).toBe(0);
+		expect(result.stdout.trim()).toBe(JSON.stringify(["missing", key]));
+	});
+
 	it("captures full suite stdout and disables workspace sync on a transient SSH retry", async () => {
 		vi.useFakeTimers();
 		const suiteDir = mkdtempSync(join(tmpdir(), "platform-target-retry-"));
@@ -200,6 +220,7 @@ describe("platform target runtime", () => {
 		tempDirs.push(dir);
 		const captureStdoutPath = join(dir, "remote.stdout.raw");
 		useFakeCrabboxCli();
+		vi.stubEnv("PLATFORM_SMOKE_UBUNTU_IMAGE", undefined);
 		const { runOnLease } = await import("../scripts/platform-smoke/crabbox-runner.mjs");
 
 		const result = await runOnLease("ubuntu", "lease-1", "echo ok", {
@@ -212,6 +233,7 @@ describe("platform target runtime", () => {
 		expect(result.code).toBe(7);
 		expect(result.stdout.startsWith("FAKE_CRABBOX_ARGS="), result.stdout).toBe(true);
 		const args = requireStringArray(parseJson(result.stdout.slice("FAKE_CRABBOX_ARGS=".length)), "crabbox args");
+		expect(args[args.indexOf("--local-container-image") + 1]).toBe("example/node:24");
 		expect(args.slice(args.indexOf("--id"))).toEqual([
 			"--id",
 			"lease-1",

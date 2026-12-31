@@ -3,52 +3,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { AgentOptions, AgentUsage, Run, RunResult, SDKAgent } from "@cursor/sdk";
+import type { AgentOptions, SDKAgent } from "@cursor/sdk";
 import { normalizeContext } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type * as ModelDiscoveryModule from "../src/model-discovery.js";
 import extensionFactory from "../src/index.js";
-import { __testUtils as cursorProviderTestUtils } from "../src/cursor-provider.js";
 import { __testUtils as cursorSessionScopeTestUtils } from "../src/cursor-session-scope.js";
 import { __testUtils as cursorPiToolBridgeTestUtils } from "../src/cursor-pi-tool-bridge.js";
 import { __testUtils as cursorHttp1TestUtils } from "../src/cursor-http1.js";
-import { installCursorSessionStoreMock } from "./helpers/cursor-session-store.js";
+import { installCursorSessionStoreMock, sessionStoreBackedBy } from "./helpers/cursor-session-store.js";
 import { collectEvents, makeContext, makeModel, makeProviderModelConfig } from "./helpers/pi-harness.js";
 import { createExtensionPi, resetIndexExtensionTestState } from "./helpers/index-extension-test-kit.js";
 
-function createMockAgentRun(): Run {
-	return {
-		id: "run-1",
-		agentId: "agent-1",
-		status: "finished",
-		stream: async function* () {},
-		conversation: vi.fn<Run["conversation"]>().mockResolvedValue([]),
-		onDidChangeStatus: () => () => {},
-		wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished" }),
-		cancel: vi.fn<() => Promise<void>>(),
-		supports: () => true,
-		unsupportedReason: () => undefined,
-	};
-}
-
-function createMockAgent(): SDKAgent {
-	const mockSend = vi.fn<SDKAgent["send"]>().mockResolvedValue(createMockAgentRun());
-	return {
-		agentId: "agent-1",
-		model: undefined,
-		send: mockSend,
-		summarize: vi.fn<SDKAgent["summarize"]>(),
-		close: vi.fn<SDKAgent["close"]>(),
-		reload: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
-		listArtifacts: vi.fn<SDKAgent["listArtifacts"]>().mockResolvedValue([]),
-		downloadArtifact: vi.fn<SDKAgent["downloadArtifact"]>().mockResolvedValue(Buffer.from("")),
-		getUsage: vi.fn<() => Promise<AgentUsage>>().mockResolvedValue({
-			usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 },
-			runs: [],
-		}),
-		[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
-	};
-}
+import { asMockCursorRun, asMockSdkAgent } from "./helpers/sdk-fixtures.js";
 
 const { mockedDiscover, mockedAgentCreate, mockedCursorConfigure } = vi.hoisted(() => ({
 	mockedDiscover: vi.fn<typeof ModelDiscoveryModule.discoverModels>(),
@@ -80,29 +47,52 @@ vi.mock("@cursor/sdk", () => ({
 
 describe("extension session cwd integration", () => {
 	beforeEach(async () => {
-		installCursorSessionStoreMock();
 		await cursorPiToolBridgeTestUtils.resetRegisteredBridgeForTests();
 		vi.clearAllMocks();
-		delete process.env["PI_CURSOR_NATIVE_TOOL_DISPLAY"];
-		delete process.env["PI_CURSOR_REGISTER_NATIVE_TOOLS"];
-		delete process.env["PI_CURSOR_SETTING_SOURCES"];
-		delete process.env["PI_CURSOR_HTTP_1_1"];
-		cursorHttp1TestUtils.reset();
-		if (cursorProviderTestUtils.pendingCursorNativeRunCount() !== 0) {
-			throw new Error("Expected zero pending Cursor native runs before test");
+		for (const name of [
+			"PI_CURSOR_NATIVE_TOOL_DISPLAY",
+			"PI_CURSOR_REGISTER_NATIVE_TOOLS",
+			"PI_CURSOR_SETTING_SOURCES",
+			"PI_CURSOR_HTTP_1_1",
+			"PI_CURSOR_PI_TOOL_BRIDGE",
+			"PI_CURSOR_ASK_QUESTION",
+			"PI_CURSOR_AUTO_REVIEW",
+			"PI_CURSOR_SANDBOX",
+		]) {
+			vi.stubEnv(name, undefined);
 		}
+		cursorHttp1TestUtils.reset();
 		cursorSessionScopeTestUtils.reset();
-		mockedAgentCreate.mockResolvedValue(createMockAgent());
+		mockedAgentCreate.mockResolvedValue(
+			asMockSdkAgent({
+				send: vi.fn<SDKAgent["send"]>().mockResolvedValue(
+					asMockCursorRun({
+						id: "run-1",
+						agentId: "agent-1",
+						status: "finished",
+						wait: async () => ({ id: "run-1", status: "finished" }),
+					}),
+				),
+			}),
+		);
 		mockedDiscover.mockResolvedValue([
 			makeProviderModelConfig("composer-2.5", { name: "Cursor Composer 2.5", input: ["text"] }),
 		]);
 	});
 
-	afterEach(resetIndexExtensionTestState);
+	afterEach(async () => {
+		try {
+			await resetIndexExtensionTestState();
+		} finally {
+			cursorHttp1TestUtils.reset();
+			vi.unstubAllEnvs();
+		}
+	});
 
 	it("passes pi session cwd from extension registration through streamSimple to Agent.create", async () => {
 		const sessionDir = mkdtempSync(join(tmpdir(), "pi-cursor-index-agent-cwd-"));
 		try {
+			const { stores } = installCursorSessionStoreMock();
 			const pi = createExtensionPi();
 			const manager = SessionManager.inMemory(sessionDir);
 			pi.appendEntry.mockImplementation((kind, data) => {
@@ -123,7 +113,6 @@ describe("extension session cwd integration", () => {
 			};
 			await pi.runSessionStart(ctx);
 
-			expect(pi.registerProvider).toHaveBeenCalledOnce();
 			const streamSimple = pi._registered[0]?.config.streamSimple;
 			if (!streamSimple) {
 				throw new Error("Expected streamSimple provider binding");
@@ -141,7 +130,12 @@ describe("extension session cwd integration", () => {
 				cwd: sessionDir,
 				settingSources: ["all"],
 			});
-			expect(Boolean(createdLocal?.store) && typeof createdLocal?.store === "object").toBe(true);
+			const [store] = stores;
+			expect(store).toBeDefined();
+			if (!store) {
+				throw new Error("Expected the session store to be opened");
+			}
+			expect(createdLocal?.store).toEqual(sessionStoreBackedBy(store));
 			expect(mockedCursorConfigure).not.toHaveBeenCalled();
 			expect(
 				manager

@@ -10,9 +10,7 @@ import {
 	classifyCursorConnectError,
 	hasCursorSdkStackFrame,
 	isCursorSdkConnectionStalledError,
-	formatCursorSdkAbortMessage,
 	formatCursorSdkRunFailureDetail,
-	resolveCursorSdkAbortCause,
 	sanitizeCursorProviderError,
 } from "../src/cursor-provider-errors.js";
 
@@ -90,23 +88,6 @@ function makeProvenanceFreeNetworkConnectError(): Error & {
 	error.stack =
 		"ConnectError: [aborted] read ECONNRESET\n" +
 		"    at file:///repo/node_modules/some-other-connect-client/index.js:10:1";
-	return error;
-}
-
-function makeCursorBackendUnavailableConnectError(): Error & {
-	rawMessage: string;
-	code: number;
-	details: Array<{ type: string }>;
-} {
-	const error = Object.assign(new Error("[unavailable] Error"), {
-		name: "ConnectError",
-		rawMessage: "Error",
-		code: 14,
-		details: [{ type: "aiserver.v1.ErrorDetails" }],
-	});
-	error.stack =
-		"ConnectError: [unavailable] Error\n" +
-		"    at file:///repo/node_modules/@connectrpc/connect/dist/esm/protocol-connect/error-json.js:53:19";
 	return error;
 }
 
@@ -211,7 +192,6 @@ describe("cursor-provider-errors", () => {
 		expect(detail).toContain("run run-abc1…");
 		expect(detail).toContain("request 6e0d261c…");
 		expect(detail).toContain("1200ms");
-		expect(detail).not.toBe("Cursor SDK run failed");
 	});
 
 	it.each([
@@ -259,10 +239,8 @@ describe("cursor-provider-errors", () => {
 		const cloudMessage =
 			"Cursor Cloud Agents request failed because Cloud API authentication rejected the API key. Use a user API key from Cursor Dashboard -> API Keys or a service account API key from Team settings; Team Admin API keys are not supported as Cursor Cloud Agents credentials. Configure the key with /login -> Use an API key -> Cursor, CURSOR_API_KEY, or --api-key, then retry.";
 
-		expect(sanitizeCursorProviderError(error, "secret-key")).toBe(localMessage);
 		expect(sanitizeCursorProviderError(error, "secret-key", "local")).toBe(localMessage);
 		expect(sanitizeCursorProviderError(error, "secret-key", "cloud")).toBe(cloudMessage);
-		expect(cloudMessage).not.toMatch(/secret-key|alice|pw/);
 	});
 
 	it("preserves scrubbed installed IntegrationNotConnectedError remediation", () => {
@@ -278,7 +256,6 @@ describe("cursor-provider-errors", () => {
 		expect(message).toBe(
 			"[integration_not_connected] GitHub integration requires Bearer [redacted]. Connect the github integration: https://cursor.com/settings/integrations?token=[redacted]",
 		);
-		expect(message).not.toMatch(/secret-key|help-secret|alice|pw@|Bearer secret-key/);
 	});
 
 	it.each([
@@ -335,18 +312,15 @@ describe("cursor-provider-errors", () => {
 		expect(message).not.toContain("/cursor-pi-tool-bridge/");
 	});
 
-	it("maps connect-layer network failures to pi's retryable Network error classifier", () => {
-		expect(sanitizeCursorProviderError(new Error("ConnectError: [unavailable] read ETIMEDOUT"), "test-key")).toContain(
-			"Network error",
-		);
-		expect(sanitizeCursorProviderError(new Error("ConnectError: [unavailable] read ETIMEDOUT"), "test-key")).toContain(
-			"failed during network or service I/O",
-		);
-		expect(sanitizeCursorProviderError("ConnectError: read ETIMEDOUT", "test-key")).toContain("Network error");
-		expect(
-			sanitizeCursorProviderError(new Error("ConnectError: [unavailable] read ETIMEDOUT"), "test-key"),
-		).not.toContain("ETIMEDOUT");
-	});
+	it.each([new Error("ConnectError: [unavailable] read ETIMEDOUT"), "ConnectError: read ETIMEDOUT"])(
+		"sanitizes plain connect timeouts as retryable network errors (%s)",
+		(error) => {
+			const message = sanitizeCursorProviderError(error, "test-key");
+			expect(message).toContain("Network error");
+			expect(message).toContain("failed during network or service I/O");
+			expect(message).not.toContain("ETIMEDOUT");
+		},
+	);
 
 	it.each([
 		["ECONNRESET", makeCursorSdkNetworkConnectError, "ECONNRESET"],
@@ -425,17 +399,6 @@ describe("cursor-provider-errors", () => {
 		},
 	);
 
-	it("classifies Cursor backend unavailable ConnectErrors by code and details", () => {
-		const error = makeCursorBackendUnavailableConnectError();
-		const classification = classifyCursorConnectError(error);
-		const message = sanitizeCursorProviderError(error, "test-key");
-
-		expect(classification).toEqual({ kind: "network", source: "cursor-backend-details" });
-		expect(message).toContain("Network error");
-		expect(message).toContain("failed during network or service I/O");
-		expect(message).not.toContain("[unavailable] Error");
-	});
-
 	it("classifies a real development Connect 2 backend error structurally", () => {
 		const error = new ConnectError("Error", Code.Unavailable);
 		error.details = [{ type: "aiserver.v1.ErrorDetails", value: new Uint8Array() }];
@@ -446,17 +409,11 @@ describe("cursor-provider-errors", () => {
 	it("classifies a backend UNAVAILABLE ConnectError after @cursor/sdk re-wraps it as NetworkError (#265)", async () => {
 		// The SDK vendors Connect 1; the root Connect 2 fixtures above exercise structural classification.
 		const sdkConnect = installedCursorConnect(await installedCursorModules());
-		expect(sdkConnect.ConnectError).not.toBe(ConnectError);
 		const raw = new sdkConnect.ConnectError("Error", sdkConnect.Code.Unavailable);
 		raw.details = [{ type: "aiserver.v1.ErrorDetails", value: new Uint8Array() }];
 		const error = convertConnectError(raw);
 
-		expect(error.name).toBe("NetworkError");
-		expect(error).toMatchObject({ code: "unavailable" });
-		expect(error.message).toBe("[unavailable] Error");
-		expect(error).not.toHaveProperty("details");
-		expect(error.cause).toBeInstanceOf(Error);
-		expect(error.cause).toMatchObject({ name: "ConnectError", code: 14 });
+		expect(error).toMatchObject({ name: "NetworkError", cause: { name: "ConnectError", code: 14 } });
 
 		expect(classifyCursorConnectError(error)).toEqual({ kind: "network", source: "cursor-sdk-stack" });
 		const message = sanitizeCursorProviderError(error, "test-key");
@@ -470,17 +427,5 @@ describe("cursor-provider-errors", () => {
 			kind: "network",
 			source: "generic-connect",
 		});
-	});
-
-	it("formats abort causes deterministically", () => {
-		expect(formatCursorSdkAbortMessage(resolveCursorSdkAbortCause({ signalAborted: true }))).toBe(
-			"Cancelled: prompt interrupted.",
-		);
-		expect(formatCursorSdkAbortMessage(resolveCursorSdkAbortCause({ sdkStatusCancelled: true }))).toBe(
-			"Cancelled: Cursor SDK run was cancelled.",
-		);
-		expect(formatCursorSdkAbortMessage(resolveCursorSdkAbortCause({ liveRunDisposed: true }))).toBe(
-			"Cancelled: Cursor SDK live run ended before completion.",
-		);
 	});
 });

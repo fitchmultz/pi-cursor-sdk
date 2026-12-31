@@ -1,82 +1,45 @@
 import { describe, expect, it } from "vitest";
-import {
-	buildCursorToolManifestText,
-	CURSOR_TOOL_MANIFEST_ENV,
-	resolveCursorToolManifestEnabled,
-} from "../src/cursor-tool-manifest.js";
+import { buildCursorPiToolBridgeSnapshot } from "../src/cursor-pi-tool-bridge.js";
+import { buildCursorToolManifestText, resolveCursorToolManifestEnabled } from "../src/cursor-tool-manifest.js";
+import { createBridgePiHarness, createTestToolInfo } from "./helpers/pi-harness.js";
 
-describe("cursor-tool-manifest", () => {
-	it("builds manifest with bridge tools and host summary", () => {
-		const text = buildCursorToolManifestText({
-			piBridgeEnabled: true,
-			bridgeSnapshot: {
-				tools: [
-					{
-						piToolName: "cursor_ask_question",
-						mcpToolName: "pi__cursor_ask_question",
-						description: "ask",
-						inputSchema: { type: "object" },
-						sourceInfo: { source: "extension", path: "test", scope: "temporary", origin: "top-level" },
-					},
-				],
-				mcpToolNameToPiToolName: new Map([["pi__cursor_ask_question", "cursor_ask_question"]]),
-				piToolNameToMcpToolName: new Map([["cursor_ask_question", "pi__cursor_ask_question"]]),
-			},
-		});
+describe("Cursor tool manifest", () => {
+	const bridgeSnapshot = buildCursorPiToolBridgeSnapshot(
+		createBridgePiHarness({
+			active: ["external_tool"],
+			tools: [createTestToolInfo("external_tool")],
+		}),
+	);
 
-		expect(text).toContain("Callable tool surfaces this run:");
+	it("advertises callable bridge names and identifies replay IDs as display-only", () => {
+		const text = buildCursorToolManifestText({ bridgeSnapshot });
 		expect(text).toContain("Cursor host/MCP");
 		expect(text).toContain("Pi tool toggles affect pi tools/bridge exposure only");
-		expect(text).toContain("pi__cursor_ask_question");
-		expect(text).toContain("cursor-replay-*");
+		expect(text).toContain("call exposed pi__* MCP names (pi__external_tool)");
+		expect(text).toContain("Not callable: cursor-replay-*");
 	});
 
-	it("omits bridge lines when pi bridge guidance is disabled", () => {
-		const text = buildCursorToolManifestText({
-			includePiBridgeGuidance: false,
-			piBridgeEnabled: true,
-			bridgeSnapshot: {
-				tools: [
-					{
-						piToolName: "cursor_ask_question",
-						mcpToolName: "pi__cursor_ask_question",
-						description: "ask",
-						inputSchema: { type: "object" },
-						sourceInfo: { source: "extension", path: "test", scope: "temporary", origin: "top-level" },
-					},
-				],
-				mcpToolNameToPiToolName: new Map(),
-				piToolNameToMcpToolName: new Map(),
-			},
-		});
-
-		expect(text).toContain("Callable tool surfaces this run:");
+	it("omits Pi bridge guidance when disabled without suppressing the host/MCP surface", () => {
+		const text = buildCursorToolManifestText({ bridgeSnapshot, includePiBridgeGuidance: false });
 		expect(text).toContain("Cursor host/MCP");
-		expect(text).toContain("configured MCP depends on Cursor settings");
-		expect(text).not.toContain("Pi bridge");
-		expect(text).not.toContain("pi__cursor_ask_question");
+		expect(text).not.toContain("Pi bridge:");
+		expect(text).not.toContain("pi__external_tool");
 	});
 
-	it("distinguishes disabled bridge from empty exposure", () => {
-		const disabled = buildCursorToolManifestText({ piBridgeEnabled: false });
-		const empty = buildCursorToolManifestText({
-			piBridgeEnabled: true,
-			bridgeSnapshot: { tools: [], mcpToolNameToPiToolName: new Map(), piToolNameToMcpToolName: new Map() },
-		});
-		expect(disabled).toContain("Pi bridge: disabled");
-		expect(disabled).not.toContain("SwitchMode");
-		expect(empty).toContain("no pi__* tools exposed");
+	it("distinguishes a disabled bridge from an enabled bridge with no exposed tools", () => {
+		expect(buildCursorToolManifestText({ piBridgeEnabled: false })).toContain("Pi bridge: disabled");
+		expect(buildCursorToolManifestText()).toContain("no pi__* tools exposed");
 	});
 
-	it("describes MCP-only without advertising host tools", () => {
+	it("describes MCP-only without advertising native host tools", () => {
 		const text = buildCursorToolManifestText({ nativeToolsEnabled: false });
 		expect(text).toContain("Cursor native tools (including task/subagents): disabled");
 		expect(text).toContain("configured MCP depends on Cursor settings");
 		expect(text).not.toContain("read/shell/search/edit/write");
 	});
 
-	it("defaults manifest env to enabled", () => {
+	it("defaults the manifest on and honors the documented opt-out", () => {
 		expect(resolveCursorToolManifestEnabled({})).toBe(true);
-		expect(resolveCursorToolManifestEnabled({ [CURSOR_TOOL_MANIFEST_ENV]: "0" })).toBe(false);
+		expect(resolveCursorToolManifestEnabled({ PI_CURSOR_TOOL_MANIFEST: "0" })).toBe(false);
 	});
 });

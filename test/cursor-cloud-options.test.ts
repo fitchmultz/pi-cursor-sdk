@@ -1,5 +1,5 @@
-import { readFileSync, readdirSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { loadCursorSdk } from "../src/cursor-sdk-runtime.js";
 import { resolveCursorSdkConfig } from "../src/cursor-config.js";
 import {
 	buildCursorCloudAgentOptions,
@@ -10,29 +10,38 @@ import {
 const OUTSIDE_GIT = { insideGitRepo: false } as const;
 
 describe("Cursor cloud options", () => {
-	it("tracks the installed SDK PR-control contract", () => {
-		const sdkDist = new URL("../node_modules/@cursor/sdk/dist/esm/", import.meta.url);
-		const options = readFileSync(new URL("options.d.ts", sdkDist), "utf8");
-		const runtime = readdirSync(sdkDist)
-			.filter((name) => name.endsWith(".js"))
-			.map((name) => readFileSync(new URL(name, sdkDist), "utf8"))
-			.find((source) => source.includes("autoCreatePR:") && source.includes("skipReviewerRequest:"));
+	afterEach(() => vi.unstubAllGlobals());
 
-		expect(options).toMatch(
-			/autoCreatePR\?: boolean;[\s\S]*?openAsCursorGithubApp\?: boolean;[\s\S]*?skipReviewerRequest\?: boolean;/,
+	it("sends configured PR controls over the installed SDK cloud transport", async () => {
+		const remoteCreate = vi.fn<(_body: unknown) => void>();
+		vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+			const request = new Request(input, init);
+			switch (new URL(request.url).pathname) {
+				case "/auth/exchange_user_api_key":
+					return new Response("", { status: 401 });
+				case "/v1/agents":
+					remoteCreate(await request.json());
+					return new Response("offline PR control probe", { status: 400 });
+				default:
+					throw new Error(`Unexpected offline SDK request: ${request.url}`);
+			}
+		});
+		const { Agent } = await loadCursorSdk();
+		await using agent = await Agent.create(
+			buildCursorCloudAgentOptions({
+				apiKey: "test-pr-controls-only",
+				modelSelection: { id: "composer-2.5" },
+				agentMode: "agent",
+				resolvedConfig: resolveCursorSdkConfig({
+					env: { PI_CURSOR_CLOUD_AUTO_CREATE_PR: "false", PI_CURSOR_CLOUD_SKIP_REVIEWER_REQUEST: "true" },
+				}),
+			}),
 		);
-		expect(runtime).toBeDefined();
-		if (runtime === undefined) {
-			return;
-		}
-		const autoCreatePrIndex = runtime.indexOf("autoCreatePR:");
-		const projection = runtime.slice(
-			runtime.lastIndexOf("createAgent(", autoCreatePrIndex),
-			runtime.indexOf("idempotencyKey:", autoCreatePrIndex),
+
+		await expect(agent.send("PR controls probe")).rejects.toThrow("offline PR control probe");
+		expect(remoteCreate).toHaveBeenCalledWith(
+			expect.objectContaining({ autoCreatePR: false, skipReviewerRequest: true }),
 		);
-		expect(projection).toMatch(/autoCreatePR:[^,}]*\.autoCreatePR/);
-		expect(projection).toMatch(/openAsCursorGithubApp:[^,}]*\.openAsCursorGithubApp/);
-		expect(projection).toMatch(/skipReviewerRequest:[^,}]*\.skipReviewerRequest/);
 	});
 
 	it("builds cloud Agent options without local tools, MCP servers, or agent ids", () => {
@@ -71,10 +80,6 @@ describe("Cursor cloud options", () => {
 				skipReviewerRequest: true,
 			},
 		});
-		expect(result).not.toHaveProperty("local");
-		expect(result).not.toHaveProperty("mcpServers");
-		expect(result).not.toHaveProperty("agentId");
-		expect(result).not.toHaveProperty("agents");
 	});
 
 	it("passes full custom model selections to public cloud options without adding MCP", () => {

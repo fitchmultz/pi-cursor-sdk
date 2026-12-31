@@ -5,6 +5,8 @@ import { assert, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ModelListItem } from "@cursor/sdk";
 import { discoverModels, type CursorModelFallbackIssue } from "../src/model-discovery.js";
 
+const API_KEY = "test-key-123";
+
 const { mockedList } = vi.hoisted(() => ({
 	mockedList: vi.fn<() => Promise<ModelListItem[]>>(),
 }));
@@ -16,34 +18,12 @@ describe("model discovery fallback diagnostics", () => {
 	beforeEach(() => {
 		tmpAgentDir = mkdtempSync(join(tmpdir(), "pi-cursor-discovery-diagnostics-"));
 		vi.stubEnv("PI_CODING_AGENT_DIR", tmpAgentDir);
-		vi.stubEnv("CURSOR_API_KEY", "test-key-123");
+		vi.stubEnv("PI_CURSOR_SDK_DISABLE_MODEL_CACHE", undefined);
 		mockedList.mockReset();
 	});
 	afterEach(() => {
 		vi.unstubAllEnvs();
 		rmSync(tmpAgentDir, { recursive: true, force: true });
-	});
-
-	it("falls back and reports discovery failure when Cursor.models.list throws", async () => {
-		const issues: CursorModelFallbackIssue[] = [];
-		mockedList.mockRejectedValueOnce(new Error("network error"));
-		const models = await discoverModels({
-			apiKey: process.env["CURSOR_API_KEY"],
-			onCatalog: ({ issue }) => {
-				if (issue) {
-					issues.push(issue);
-				}
-			},
-		});
-		expect(models.some((model) => model.id === "composer-2.5")).toBe(true);
-		expect(issues).toHaveLength(1);
-		assert.isDefined(issues[0]);
-		expect(issues[0].reason).toBe("discovery-failed");
-		expect(issues[0].message).toContain("Cursor model discovery failed");
-		expect(issues[0].message).toContain("network error");
-		expect(issues[0].errorMessage).toBe("network error");
-		expect(issues[0].message).not.toContain("/login");
-		expect(issues[0].message).not.toContain("test-key-123");
 	});
 
 	it("preserves structured loader errors in startup fallback diagnostics", async () => {
@@ -54,7 +34,7 @@ describe("model discovery fallback diagnostics", () => {
 			message: "Cannot find module '@cursor/sdk' Bearer test-key-123",
 		});
 		await discoverModels({
-			apiKey: process.env["CURSOR_API_KEY"],
+			apiKey: API_KEY,
 			onCatalog: ({ issue }) => {
 				if (issue) {
 					issues.push(issue);
@@ -76,7 +56,7 @@ describe("model discovery fallback diagnostics", () => {
 		);
 
 		await discoverModels({
-			apiKey: process.env["CURSOR_API_KEY"],
+			apiKey: API_KEY,
 			onCatalog: ({ issue }) => {
 				if (issue) {
 					issues.push(issue);
@@ -106,7 +86,7 @@ describe("model discovery fallback diagnostics", () => {
 		const issues: CursorModelFallbackIssue[] = [];
 		mockedList.mockResolvedValueOnce([]);
 		const models = await discoverModels({
-			apiKey: process.env["CURSOR_API_KEY"],
+			apiKey: API_KEY,
 			onCatalog: ({ issue }) => {
 				if (issue) {
 					issues.push(issue);

@@ -1,5 +1,5 @@
 import { AuthenticationError, type Run, type RunResult, type SDKAgent } from "@cursor/sdk";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { Type } from "typebox";
 import {
 	resetCursorProviderTestState,
@@ -20,7 +20,7 @@ import {
 import { CursorPiToolBridgeRunImpl } from "../src/cursor-pi-tool-bridge-run.js";
 import { __testUtils as cursorSdkProcessGuardTestUtils } from "../src/cursor-sdk-process-error-guard.js";
 import { streamCursor } from "./helpers/cursor-provider-ownership.js";
-import { writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -41,6 +41,10 @@ function makeUnauthenticatedConnectError(): Error & { rawMessage: string; code: 
 
 describe("streamCursor auth and abort", () => {
 	beforeEach(resetCursorProviderTestState);
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		vi.restoreAllMocks();
+	});
 
 	it("emits start before abort when the signal is already cancelled", async () => {
 		const controller = new AbortController();
@@ -94,7 +98,6 @@ describe("streamCursor auth and abort", () => {
 			const events = await collectEvents(stream);
 
 			const error = getErrorEvent(events);
-			expect(error).toBeDefined();
 			expect(error.error.errorMessage).toBe(
 				"Cursor SDK runs require a Cursor SDK API key. Cursor Agent CLI/Desktop login is not reused. Run /login -> Use an API key -> Cursor, set CURSOR_API_KEY before starting pi, or restart pi with --api-key.",
 			);
@@ -121,13 +124,10 @@ describe("streamCursor auth and abort", () => {
 						status: "finished",
 						wait: vi.fn<() => Promise<RunResult>>().mockResolvedValue({ id: "run-1", status: "finished" }),
 						cancel: vi.fn<() => Promise<void>>(),
-						supports: () => true,
-						unsupportedReason: () => undefined,
 					}),
 				);
 				mockCreatedAgent({
 					send: mockSend,
-					[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 				});
 
 				const stream = streamCursor(makeModel(), makeContext(), { apiKey: placeholder });
@@ -186,9 +186,9 @@ describe("streamCursor auth and abort", () => {
 	});
 
 	it("labels cloud Agent.create auth failures as Cloud API auth before prepare completes", async () => {
-		process.env["PI_CURSOR_RUNTIME"] = "cloud";
-		process.env["PI_CURSOR_CLOUD_ACK"] = "1";
-		process.env["PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE"] = "1";
+		vi.stubEnv("PI_CURSOR_RUNTIME", "cloud");
+		vi.stubEnv("PI_CURSOR_CLOUD_ACK", "1");
+		vi.stubEnv("PI_CURSOR_CLOUD_ALLOW_LOCAL_STATE", "1");
 		mockedCreate.mockRejectedValueOnce(
 			new AuthenticationError("Invalid User API Key at https://alice:super-secret-key-12345@api.cursor.com"),
 		);
@@ -202,27 +202,6 @@ describe("streamCursor auth and abort", () => {
 		expect(message).toContain("service account API key");
 		expect(message).toContain("Team Admin API keys are not supported");
 		expect(message).not.toContain("super-secret-key-12345");
-	});
-
-	it("labels unauthenticated ConnectError from run.wait as an auth failure", async () => {
-		const mockSend = vi.fn<() => Promise<Run>>().mockResolvedValue(
-			asMockCursorRun({
-				id: "run-auth-expired",
-				agentId: "agent-1",
-				status: "running",
-				wait: vi.fn<() => Promise<RunResult>>().mockRejectedValue(makeUnauthenticatedConnectError()),
-			}),
-		);
-		mockCreatedAgent({ send: mockSend });
-
-		const stream = streamCursor(makeModel(), makeContext(), { apiKey: "test-key" });
-		const events = await collectEvents(stream);
-
-		const error = getErrorEvent(events);
-		expect(error.reason).toBe("error");
-		expect(error.error.errorMessage).toContain("Cursor SDK authentication failed");
-		expect(error.error.errorMessage).toContain("code: 16");
-		expect(error.error.errorMessage).not.toMatch(/API key|\/login|secret-key|Bearer/);
 	});
 
 	it("suppresses duplicate process-level unauthenticated ConnectError during an active provider turn", async () => {
@@ -252,7 +231,10 @@ describe("streamCursor auth and abort", () => {
 
 			const errors = getEventsOfType(events, "error");
 			expect(errors).toHaveLength(1);
-			expect(errors[0]?.error.errorMessage).toContain("Cursor SDK authentication failed");
+			const message = getErrorEvent(events).error.errorMessage;
+			expect(message).toContain("Cursor SDK authentication failed");
+			expect(message).toContain("code: 16");
+			expect(message).not.toMatch(/API key|\/login|secret-key|Bearer/);
 			expect(processListenerCalled).toBe(false);
 			expect(cursorSdkProcessGuardTestUtils.activeProviderTurnCount()).toBe(0);
 		} finally {
@@ -267,28 +249,16 @@ describe("streamCursor auth and abort", () => {
 		});
 		const bridgeCancelSpy = vi.spyOn(CursorPiToolBridgeRunImpl.prototype, "cancel");
 		const removeListenerSpy = vi.spyOn(AbortSignal.prototype, "removeEventListener");
-		let messagesListStarted!: () => void;
-		const counting = new Promise<void>((resolve) => {
-			messagesListStarted = resolve;
-		});
-
-		let releaseMessagesList: () => void = () => {};
-		const messagesListGate = new Promise<void>((resolve) => {
-			releaseMessagesList = resolve;
-		});
+		const counting = Promise.withResolvers<undefined>();
+		const messagesListGate = Promise.withResolvers<undefined>();
 		mockedMessagesList.mockImplementation(async () => {
-			messagesListStarted();
-			await messagesListGate;
+			counting.resolve(undefined);
+			await messagesListGate.promise;
 			return [];
 		});
 
 		const controller = new AbortController();
-		const mockSend = vi.fn<() => Promise<Run>>().mockImplementation(
-			async () =>
-				new Promise<never>(() => {
-					// Intentionally never resolves so a send after abort would hang the test.
-				}),
-		);
+		const mockSend = vi.fn<() => Promise<Run>>().mockRejectedValue(new Error("send should not run after abort"));
 		mockCreatedAgent({ send: mockSend });
 
 		const stream = streamCursor(makeModel("composer-2"), makeContext(), {
@@ -297,18 +267,18 @@ describe("streamCursor auth and abort", () => {
 		});
 		const eventsPromise = collectEvents(stream);
 
-		await counting;
-		controller.abort();
-		expect(bridgeCancelSpy).toHaveBeenCalledWith("Cursor SDK run aborted");
-
-		releaseMessagesList();
+		try {
+			await counting.promise;
+			controller.abort();
+			expect(bridgeCancelSpy).toHaveBeenCalledWith("Cursor SDK run aborted");
+		} finally {
+			messagesListGate.resolve(undefined);
+		}
 		const events = await eventsPromise;
 
 		expect(getErrorEvent(events).reason).toBe("aborted");
 		expect(mockSend).not.toHaveBeenCalled();
 		expect(removeListenerSpy).toHaveBeenCalledWith("abort", expect.any(Function));
-		bridgeCancelSpy.mockRestore();
-		removeListenerSpy.mockRestore();
 	});
 
 	it.each([
@@ -342,7 +312,6 @@ describe("streamCursor auth and abort", () => {
 			);
 			mockCreatedAgent({
 				send: mockSend,
-				[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 			});
 
 			const stream = streamCursor(makeModel(), makeContext(), {
@@ -368,7 +337,6 @@ describe("streamCursor auth and abort", () => {
 		const mockSend = vi.fn<() => Promise<Run>>().mockRejectedValue(new Error("send failed"));
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const stream = streamCursor(makeModel(), makeContext(), {
@@ -379,7 +347,6 @@ describe("streamCursor auth and abort", () => {
 
 		expect(getErrorEvent(events).reason).toBe("error");
 		expect(removeListenerSpy).toHaveBeenCalledWith("abort", expect.any(Function));
-		removeListenerSpy.mockRestore();
 	});
 
 	it("ends the abort registration with a completed direct turn", async () => {
@@ -413,12 +380,11 @@ describe("streamCursor auth and abort", () => {
 	});
 
 	it("emits start before sanitized error and disposes abort suppression when debug run dir setup fails", async () => {
-		const invalidRunDirFile = join(tmpdir(), `pi-cursor-sdk-debug-run-dir-${process.pid}`);
+		const root = mkdtempSync(join(tmpdir(), "pi-cursor-sdk-debug-invalid-dir-"));
+		const invalidRunDirFile = join(root, "not-a-directory");
 		writeFileSync(invalidRunDirFile, "not-a-directory");
-		const previousDebug = process.env["PI_CURSOR_SDK_EVENT_DEBUG"];
-		const previousRunDir = process.env["PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"];
-		process.env["PI_CURSOR_SDK_EVENT_DEBUG"] = "1";
-		process.env["PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"] = invalidRunDirFile;
+		vi.stubEnv("PI_CURSOR_SDK_EVENT_DEBUG", "1");
+		vi.stubEnv("PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR", invalidRunDirFile);
 
 		try {
 			expect(cursorSdkProcessGuardTestUtils.activeProviderTurnCount()).toBe(0);
@@ -434,17 +400,7 @@ describe("streamCursor auth and abort", () => {
 			expect(mockedCreate).not.toHaveBeenCalled();
 			expect(cursorSdkProcessGuardTestUtils.activeProviderTurnCount()).toBe(0);
 		} finally {
-			rmSync(invalidRunDirFile, { force: true });
-			if (previousDebug === undefined) {
-				delete process.env["PI_CURSOR_SDK_EVENT_DEBUG"];
-			} else {
-				process.env["PI_CURSOR_SDK_EVENT_DEBUG"] = previousDebug;
-			}
-			if (previousRunDir === undefined) {
-				delete process.env["PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"];
-			} else {
-				process.env["PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"] = previousRunDir;
-			}
+			rmSync(root, { recursive: true, force: true });
 		}
 	});
 });

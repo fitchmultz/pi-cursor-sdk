@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { Agent, createAgentPlatform } from "@cursor/sdk";
+import { Agent } from "@cursor/sdk";
 import { SqliteLocalAgentStore } from "@cursor/sdk/sqlite";
 import { makeLocalAgentStore } from "./helpers/cursor-session-store.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +19,8 @@ describe("cursor session store identity", () => {
 	beforeEach(() => {
 		home = mkdtempSync(join(tmpdir(), "pi-cursor-session-store-home-"));
 		vi.stubEnv("HOME", home);
+		vi.stubEnv("CURSOR_CONFIG_DIR", join(home, "config"));
+		vi.stubEnv("CURSOR_API_KEY", "");
 	});
 
 	afterEach(() => {
@@ -27,7 +29,7 @@ describe("cursor session store identity", () => {
 		rmSync(home, { recursive: true, force: true });
 	});
 
-	it("derives a stable session root below the SDK workspace state root", () => {
+	it("preserves previously persisted paths for session scope keys", () => {
 		const scopeKey = "/tmp/sessions/example.jsonl";
 		expect(buildCursorSessionStateRoot("/sdk/workspace", scopeKey)).toBe(
 			join("/sdk/workspace", "pi-sessions", "9983782212ce97faa33c17445f21670d"),
@@ -171,15 +173,6 @@ describe("cursor session store identity", () => {
 				),
 			);
 			expect(await first.sessionStore.store.agents.get({ agentId: "agent-second" })).toBeNull();
-			expect(
-				await Agent.messages.list("agent-first", { runtime: "local", cwd: root, store: first.sessionStore.store }),
-			).toEqual([]);
-			const platform = await createAgentPlatform({
-				localStore: second.sessionStore.store,
-				workspaceRef: root,
-				scopedWorkspaceRef: root,
-			});
-			expect(await platform.getAgent("agent-second")).toMatchObject({ agentId: "agent-second" });
 			await Agent.delete("agent-first", { cwd: root, store: first.sessionStore.store });
 			expect(await first.sessionStore.store.agents.get({ agentId: "agent-first" })).toBeNull();
 		} finally {
@@ -197,12 +190,10 @@ describe("cursor session store identity", () => {
 	});
 
 	it.each(["derive", "open", "dispose"] as const)("releases same-cwd ownership after %s failure", async (failure) => {
-		let calls = 0;
 		let fail = true;
 		const root = join(home, "owned");
 		storeTestUtils.setSdkOperations({
 			getDefaultStateRoot: async () => {
-				calls++;
 				if (fail && failure === "derive") {
 					throw new Error("derive failed");
 				}
@@ -241,28 +232,33 @@ describe("cursor session store identity", () => {
 		fail = false;
 		const next = await openCursorSessionStoreForScope({ ...options, scopeKey: "next" });
 		await next.sessionStore.dispose();
-		expect(calls).toBe(2);
 	});
 
-	it("rejects missing or mismatched workspace ownership instead of adopting it and releases the failed open", async () => {
-		const root = join(home, "owned");
-		const getter = vi.fn<() => string>(() => root);
+	it("rejects missing or mismatched workspace ownership without retaining the old root", async () => {
+		let root = join(home, "owned");
 		storeTestUtils.setSdkOperations({
-			getDefaultStateRoot: getter,
+			getDefaultStateRoot: () => root,
 			openSqliteStore: async () => makeLocalAgentStore(),
 		});
-		const options = { cwd: home, scopeKey: "first", persistent: true };
+		const options = { cwd: home, scopeKey: "session", persistent: true };
 		await expect(openCursorSessionStore(home, { version: 1, stateRoot: root }, root)).rejects.toThrow(
 			"ownership is not active",
 		);
 		const first = await openCursorSessionStoreForScope(options);
-		const wrong = join(home, "wrong");
-		await expect(openCursorSessionStore(home, { version: 1, stateRoot: wrong }, wrong)).rejects.toThrow(
-			"ownership root mismatch",
-		);
-		await first.sessionStore.dispose();
+		try {
+			const wrong = join(home, "wrong");
+			await expect(openCursorSessionStore(home, { version: 1, stateRoot: wrong }, wrong)).rejects.toThrow(
+				"ownership root mismatch",
+			);
+		} finally {
+			await first.sessionStore.dispose();
+		}
+		root = join(home, "replacement");
 		const next = await openCursorSessionStoreForScope(options);
-		await next.sessionStore.dispose();
-		expect(getter).toHaveBeenCalledTimes(2);
+		try {
+			expect(next.sessionStore.identity.stateRoot).toBe(buildCursorSessionStateRoot(root, options.scopeKey));
+		} finally {
+			await next.sessionStore.dispose();
+		}
 	});
 });

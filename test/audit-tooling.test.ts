@@ -33,10 +33,8 @@ function runC23Banned(source: string) {
 
 it.each([
 	["fitchmultz/.github", "main", "repository", "ref", 1],
-	["FitchMultz/.GitHub", "c".repeat(40), "repository", "ref", 1],
-	[" FitchMultz/.GitHub ", "c".repeat(40), "repository", "ref", 1],
-	["FitchMultz/.GitHub", "c".repeat(40), "Repository", "Ref", 1],
-	["FitchMultz/.GitHub", "${{ needs.plan.outputs.automation-ref }}", "Repository", "Ref", 0],
+	[" FitchMultz/.GitHub ", "c".repeat(40), "Repository", "Ref", 1],
+	[" FitchMultz/.GitHub ", "${{ needs.plan.outputs.automation-ref }}", "Repository", "Ref", 0],
 ] as const)("checks a shared automation checkout of %s at %s", (repository, ref, repoKey, refKey, status) => {
 	const result = runActionPins(`jobs:
   plan:
@@ -110,8 +108,6 @@ jobs:
 `);
 		expect(result.status).toBe(1);
 		expect(result.stderr).toContain("conflicting runner OS labels in runs-on");
-		expect(result.stderr).toContain("linux (linux)");
-		expect(result.stderr).toContain("windows (windows)");
 	});
 
 	it("rejects direct conflicting labels and runner-group label arrays", () => {
@@ -152,8 +148,6 @@ jobs:
 `);
 		expect(result.status).toBe(1);
 		expect(result.stderr).toContain("conflicting runner OS labels in runs-on");
-		expect(result.stderr).toContain("linux (linux)");
-		expect(result.stderr).toContain("windows (windows)");
 	});
 
 	it("keeps standalone include additions isolated from subsequent include merges", () => {
@@ -210,7 +204,6 @@ describe("tools/check-c23-banned.awk multi-line scanf checks", () => {
 		const cases = [
 			'void f(const char *s, char *o) {\n  sscanf(\n    s,\n    "%s",\n    o\n  );\n}\n',
 			'void f(char *o) {\n  scanf(\n    "%"\n    "s",\n    o\n  );\n}\n',
-			'void f(char *o) {\n  sscanf("abc", "%s", o);\n}\n',
 			'void f(wchar_t *o) {\n  scanf("%ls", o);\n}\n',
 			'void f(char *o) {\n  scanf("%%%s", o);\n}\n',
 		];

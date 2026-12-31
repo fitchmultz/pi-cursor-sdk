@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assert, expect, it } from "vitest";
+import { assert, expect, it, onTestFinished, vi } from "vitest";
 import {
 	createAgentSessionFromServices,
 	createAgentSessionServices,
@@ -34,6 +34,12 @@ import { registerCursorAgentsContextDedup } from "../src/cursor-agents-context-r
 import { CURSOR_SETTING_SOURCES_ENV } from "../src/cursor-setting-sources.js";
 import { planCursorSessionSend } from "../src/cursor-session-send-policy.js";
 import { getCursorPiBridgeMcpUrl, makeAssistantMessage } from "./helpers/pi-harness.js";
+
+async function createSkillTestRoot() {
+	const root = await mkdtemp(join(tmpdir(), "cursor-native-skill-"));
+	onTestFinished(() => rm(root, { recursive: true, force: true }));
+	return root;
+}
 
 async function createSkill(root: string, name: string, instructions: string): Promise<Skill> {
 	const baseDir = join(root, name);
@@ -130,6 +136,7 @@ async function createNativeSkillSession(
 		sessionManager: SessionManager.inMemory(root),
 		model,
 	});
+	onTestFinished(() => session.dispose());
 	await session.bindExtensions({ mode: "json" });
 	return { session, services };
 }
@@ -143,7 +150,6 @@ function readSingleTextToolResult(result: Awaited<ReturnType<Client["callTool"]>
 	if (item === undefined || item.type !== "text" || !("text" in item) || typeof item.text !== "string") {
 		throw new Error("Expected single text content block");
 	}
-	expect(content).toEqual([{ type: "text", text: item.text }]);
 	return item.text;
 }
 
@@ -164,12 +170,19 @@ function requireJsonObject(value: unknown): JsonObject {
 }
 
 it("uses the bridged skill argument and lets Pi prepare legacy names before validation", async () => {
-	const root = await mkdtemp(join(tmpdir(), "cursor-skill-bridge-"));
+	const root = await createSkillTestRoot();
 	const skill = await createSkill(root, "alias-skill", "Follow the alias skill instructions.");
 	const client = new Client({ name: "cursor-native-skill-test", version: "1.0.0" });
 	let bridge: ReturnType<typeof registerCursorPiToolBridge>;
 	let run: CursorPiToolBridgeRun | undefined;
 	let results: Promise<Awaited<ReturnType<typeof client.callTool>>[]> | undefined;
+	onTestFinished(async () => {
+		try {
+			await client.close();
+		} finally {
+			await run?.dispose();
+		}
+	});
 	const { session } = await createNativeSkillSession(
 		root,
 		[skill],
@@ -217,37 +230,30 @@ it("uses the bridged skill argument and lets Pi prepare legacy names before vali
 			},
 		],
 	);
-	try {
-		await session.prompt("Use the alias skill.");
-		const lastMessage = session.messages.at(-1);
-		if (lastMessage?.role === "assistant" && lastMessage.stopReason === "error") {
-			throw new Error(lastMessage.errorMessage);
-		}
-		if (!results) {
-			throw new Error("Expected MCP call results");
-		}
-		const [activation, legacyActivation, invalid] = await results;
-		expect(readSingleTextToolResult(activation)).toContain("Follow the alias skill instructions.");
-		expect(legacyActivation).toEqual(activation);
-		expect(invalid).toMatchObject({ isError: true });
-		expect(readSingleTextToolResult(invalid)).toMatch(/validation failed[\s\S]*skill/i);
-		const schema = run?.snapshot.tools.find((tool) => tool.piToolName === CURSOR_ACTIVATE_SKILL_TOOL_NAME)?.inputSchema;
-		expect(schema).toMatchObject({
-			required: ["skill"],
-			additionalProperties: false,
-			properties: { skill: { type: "string" } },
-		});
-		expect(Object.keys(schema?.properties ?? {})).toEqual(["skill"]);
-	} finally {
-		session.dispose();
-		await client.close();
-		await run?.dispose();
-		await rm(root, { recursive: true, force: true });
+	await session.prompt("Use the alias skill.");
+	const lastMessage = session.messages.at(-1);
+	if (lastMessage?.role === "assistant" && lastMessage.stopReason === "error") {
+		throw new Error(lastMessage.errorMessage);
 	}
+	if (!results) {
+		throw new Error("Expected MCP call results");
+	}
+	const [activation, legacyActivation, invalid] = await results;
+	expect(readSingleTextToolResult(activation)).toContain("Follow the alias skill instructions.");
+	expect(legacyActivation).toEqual(activation);
+	expect(invalid).toMatchObject({ isError: true });
+	expect(readSingleTextToolResult(invalid)).toMatch(/validation failed[\s\S]*skill/i);
+	const schema = run?.snapshot.tools.find((tool) => tool.piToolName === CURSOR_ACTIVATE_SKILL_TOOL_NAME)?.inputSchema;
+	expect(schema).toMatchObject({
+		required: ["skill"],
+		additionalProperties: false,
+		properties: { skill: { type: "string" } },
+	});
+	expect(Object.keys(schema?.properties ?? {})).toEqual(["skill"]);
 }, 15000);
 
 it("keeps native Pi prompts stable after lazy skill activation without losing the skill tool", async () => {
-	const root = await mkdtemp(join(tmpdir(), "cursor-skill-native-"));
+	const root = await createSkillTestRoot();
 	const skill = await createSkill(root, "proof", "Follow the proof skill instructions.");
 	const captured: Context[] = [];
 	const { session } = await createNativeSkillSession(root, [skill], (context) => {
@@ -256,49 +262,42 @@ it("keeps native Pi prompts stable after lazy skill activation without losing th
 			? [{ type: "toolCall", id: "activate-proof", name: "cursor_activate_skill", arguments: { skill: "proof" } }]
 			: [{ type: "text", text: "OK" }];
 	});
-	try {
-		await session.prompt("Use the proof skill.");
-		await session.prompt("Follow up.");
-		expect(captured, JSON.stringify(session.messages)).toHaveLength(3);
-		assert.isDefined(captured[0]);
-		assert.isDefined(captured[1]);
-		assert.isDefined(captured[2]);
-		const activation = captured[1].messages.find((message) => message.role === "toolResult");
-		expect(activation).toMatchObject({ toolName: "cursor_activate_skill", isError: false });
-		const content = activation?.content
-			.filter((block) => block.type === "text")
-			.map((block) => block.text)
-			.join("\n");
-		expect(content).toContain("Follow the proof skill instructions.");
-		expect(content).toContain(`Skill directory: ${skill.baseDir}`);
-		expect(
-			getCurrentTools(captured[0].messages).find((tool) => tool.name === "cursor_activate_skill")?.description,
-		).toContain("Load full pi Agent Skill instructions");
-		expect(getCurrentSystemPrompt(captured[0].messages)).toContain(
-			'call pi__cursor_activate_skill with {"skill":"..."}',
-		);
-		expect(getCurrentSystemPrompt(captured[2].messages)).toBe(getCurrentSystemPrompt(captured[0].messages));
-		expect(
-			planCursorSessionSend(
-				{
-					bootstrapped: true,
-					incrementalSendCount: 0,
-					contextFingerprint: computeCursorContextFingerprint(captured[0]),
-				},
-				captured[2],
-			),
-		).toMatchObject({ mode: "incremental", resetAgent: false });
-	} finally {
-		session.dispose();
-		await rm(root, { recursive: true, force: true });
-	}
+	await session.prompt("Use the proof skill.");
+	await session.prompt("Follow up.");
+	expect(captured, JSON.stringify(session.messages)).toHaveLength(3);
+	assert.isDefined(captured[0]);
+	assert.isDefined(captured[1]);
+	assert.isDefined(captured[2]);
+	const activation = captured[1].messages.find((message) => message.role === "toolResult");
+	expect(activation).toMatchObject({ toolName: "cursor_activate_skill", isError: false });
+	const content = activation?.content
+		.filter((block) => block.type === "text")
+		.map((block) => block.text)
+		.join("\n");
+	expect(content).toContain("Follow the proof skill instructions.");
+	expect(content).toContain(`Skill directory: ${skill.baseDir}`);
+	expect(
+		getCurrentTools(captured[0].messages).find((tool) => tool.name === "cursor_activate_skill")?.description,
+	).toContain("Load full pi Agent Skill instructions");
+	expect(getCurrentSystemPrompt(captured[0].messages)).toContain('call pi__cursor_activate_skill with {"skill":"..."}');
+	expect(getCurrentSystemPrompt(captured[2].messages)).toBe(getCurrentSystemPrompt(captured[0].messages));
+	expect(
+		planCursorSessionSend(
+			{
+				bootstrapped: true,
+				incrementalSendCount: 0,
+				contextFingerprint: computeCursorContextFingerprint(captured[0]),
+			},
+			captured[2],
+		),
+	).toMatchObject({ mode: "incremental", resetAgent: false });
 }, 15000);
 
 it.each(["session_start", "activation", "model_select"] as const)(
 	"isolates native skill activation from a sibling's %s",
 	async (siblingEvent) => {
-		const rootA = await mkdtemp(join(tmpdir(), "cursor-skill-native-a-"));
-		const rootB = await mkdtemp(join(tmpdir(), "cursor-skill-native-b-"));
+		const rootA = await createSkillTestRoot();
+		const rootB = await createSkillTestRoot();
 		const skillsA = await Promise.all([
 			createSkill(rootA, "proof", "Follow only session A's instructions."),
 			createSkill(rootA, "a-only", "Available only to session A."),
@@ -327,7 +326,6 @@ it.each(["session_start", "activation", "model_select"] as const)(
 			}
 			return activationCalls(context, "a-only");
 		});
-		let b: typeof a | undefined;
 		let pendingA: Promise<void> | undefined;
 		function expectOwnedActivation(session: typeof a, skills: Skill[], owner: string): void {
 			const results = session.messages.filter((message) => message.role === "toolResult").slice(-3);
@@ -339,10 +337,11 @@ it.each(["session_start", "activation", "model_select"] as const)(
 					details: { filePath: skill.filePath, availableSkillNames: skills.map((item) => item.name).sort() },
 				});
 			}
-			const firstResultContent = results[0]?.content;
-			const firstText = firstResultContent?.[0]?.type === "text" ? firstResultContent[0].text : "";
-			expect(firstResultContent).toEqual([{ type: "text", text: firstText }]);
-			expect(firstText).toContain(`Follow only session ${owner}'s instructions.`);
+			const instructions = results[0]?.content[0];
+			expect(instructions?.type).toBe("text");
+			expect(instructions?.type === "text" ? instructions.text : undefined).toContain(
+				`Follow only session ${owner}'s instructions.`,
+			);
 			expect(results[2]).toMatchObject({
 				isError: true,
 				content: [
@@ -361,21 +360,22 @@ it.each(["session_start", "activation", "model_select"] as const)(
 			await enteredA.promise;
 			// A's native request already exposes its tool; sibling lifecycle must not change its catalog.
 			const sibling = await createNativeSkillSession(rootB, skillsB, (context) => activationCalls(context, "b-only"));
-			b = sibling.session;
+			const b = sibling.session;
 			if (siblingEvent !== "session_start") {
 				await b.prompt("Activate my skills and report unavailable names.");
 				expectOwnedActivation(b, skillsB, "B");
 			}
-			let activeAfterModelSelect: string[] | undefined;
-			if (siblingEvent === "model_select") {
+			const selectAlternateModel = async () => {
 				const alternateModel = sibling.services.modelRuntime.getModel("cursor", "alternate");
 				if (!alternateModel) {
 					throw new Error("Expected cursor/alternate model");
 				}
 				await b.setModel(alternateModel);
-				activeAfterModelSelect = b.getActiveToolNames();
+				expect(b.getActiveToolNames()).not.toContain("cursor_activate_skill");
+			};
+			if (siblingEvent === "model_select") {
+				await selectAlternateModel();
 			}
-			expect(activeAfterModelSelect?.includes("cursor_activate_skill") ?? false).toBe(false);
 			expect(a.getActiveToolNames()).toContain("cursor_activate_skill");
 			releaseA.resolve(undefined);
 			await pendingA;
@@ -385,18 +385,17 @@ it.each(["session_start", "activation", "model_select"] as const)(
 		} finally {
 			releaseA.resolve(undefined);
 			await pendingA;
-			a.dispose();
-			b?.dispose();
-			await Promise.all([rm(rootA, { recursive: true, force: true }), rm(rootB, { recursive: true, force: true })]);
 		}
 	},
 	15000,
 );
 
 it("preserves later extensions' systemPromptOptions.sections alongside Cursor skill and context hooks", async () => {
-	const previousSettingSources = process.env[CURSOR_SETTING_SOURCES_ENV];
-	process.env[CURSOR_SETTING_SOURCES_ENV] = "all";
-	const root = await mkdtemp(join(tmpdir(), "cursor-skill-sections-"));
+	vi.stubEnv(CURSOR_SETTING_SOURCES_ENV, "all");
+	onTestFinished(() => {
+		vi.unstubAllEnvs();
+	});
+	const root = await createSkillTestRoot();
 	const skill = await createSkill(root, "proof", "Follow the proof skill instructions.");
 	const captured: Context[] = [];
 	const contextFixture: ExtensionFactory = (pi) => {
@@ -421,22 +420,12 @@ it("preserves later extensions' systemPromptOptions.sections alongside Cursor sk
 		},
 		[contextFixture, registerCursorAgentsContextDedup, laterSectionExtension],
 	);
-	try {
-		await session.prompt("Hello.");
-		expect(captured).toHaveLength(1);
-		assert.isDefined(captured[0]);
-		const systemPrompt = getCurrentSystemPrompt(captured[0].messages);
-		expect(systemPrompt).toContain("call pi__cursor_activate_skill");
-		expect(systemPrompt).toContain("<reply_style>\nFormat replies with status pills.\n</reply_style>");
-		expect(systemPrompt).not.toContain("OVERLAPPING_PROJECT_AGENTS");
-		expect(systemPrompt).toContain("PRESERVED_PROJECT_NOTES");
-	} finally {
-		if (previousSettingSources === undefined) {
-			delete process.env[CURSOR_SETTING_SOURCES_ENV];
-		} else {
-			process.env[CURSOR_SETTING_SOURCES_ENV] = previousSettingSources;
-		}
-		session.dispose();
-		await rm(root, { recursive: true, force: true });
-	}
+	await session.prompt("Hello.");
+	expect(captured).toHaveLength(1);
+	assert.isDefined(captured[0]);
+	const systemPrompt = getCurrentSystemPrompt(captured[0].messages);
+	expect(systemPrompt).toContain("call pi__cursor_activate_skill");
+	expect(systemPrompt).toContain("<reply_style>\nFormat replies with status pills.\n</reply_style>");
+	expect(systemPrompt).not.toContain("OVERLAPPING_PROJECT_AGENTS");
+	expect(systemPrompt).toContain("PRESERVED_PROJECT_NOTES");
 }, 15000);

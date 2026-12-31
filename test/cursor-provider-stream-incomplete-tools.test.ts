@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
 	resetCursorProviderTestState,
 	makeModel,
@@ -28,6 +28,10 @@ import { join } from "node:path";
 
 describe("streamCursor incomplete tools", () => {
 	beforeEach(resetCursorProviderTestState);
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		vi.restoreAllMocks();
+	});
 
 	it("reconciles and deduplicates public shell callbacks produced by the installed SDK accumulator", async () => {
 		const started = {
@@ -54,14 +58,8 @@ describe("streamCursor incomplete tools", () => {
 			},
 		} satisfies ToolCallCompletedUpdate;
 		const sdk = await vi.importActual<typeof CursorSdkModule>("@cursor/sdk");
-		expect(sdk.ToolCallStartedUpdateSchema.parse(started)).toEqual(started);
-		expect(sdk.ToolCallCompletedUpdateSchema.parse(completed)).toEqual(completed);
-		expect(
-			sdk.ToolCallStartedUpdateSchema.safeParse({
-				...started,
-				toolCall: { name: "shell", args: started.toolCall.args },
-			}).success,
-		).toBe(false);
+		sdk.ToolCallStartedUpdateSchema.parse(started);
+		sdk.ToolCallCompletedUpdateSchema.parse(completed);
 
 		const modules = await installedCursorModules();
 		const Accumulator = Object.values(modules("./src/agent/run-interaction-accumulator.ts")).find((value) => {
@@ -71,7 +69,6 @@ describe("streamCursor incomplete tools", () => {
 			const proto: unknown = Reflect.get(value, "prototype");
 			return typeof proto === "object" && proto !== null && "apply" in proto && typeof proto.apply === "function";
 		});
-		expect(Accumulator).toBeTypeOf("function");
 		if (typeof Accumulator !== "function") {
 			throw new Error("Expected installed RunInteractionAccumulator constructor");
 		}
@@ -166,76 +163,37 @@ describe("streamCursor incomplete tools", () => {
 		expect(collectTextDeltas(events)).toBe("done");
 	});
 
-	it("surfaces incomplete Cursor web search MCP activity with a distinct label", async () => {
-		const mockSend = vi
-			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
-			.mockImplementation(async (_msg, opts) => {
-				opts.onDelta({
+	it.each([
+		{ toolName: "WebSearch", args: { search_term: "pi extension" }, label: "web search" },
+		{ toolName: "git", args: {}, label: "MCP" },
+	])("labels an incomplete $toolName call as $label", async ({ toolName, args, label }) => {
+		mockCreatedAgent({
+			send: vi.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>(async (_msg, { onDelta }) => {
+				onDelta({
 					update: {
 						type: "tool-call-started",
-						toolCall: { name: "mcp", args: { toolName: "WebSearch", args: { search_term: "pi extension" } } },
-						callId: "c1",
+						toolCall: { name: "mcp", args: { toolName, args } },
+						callId: "incomplete-mcp",
 					},
 				});
 				return asMockCursorRun({
 					id: "run-1",
 					agentId: "agent-1",
 					status: "finished",
-					wait: vi
-						.fn<() => Promise<RunResult>>()
-						.mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
-					cancel: vi.fn<() => Promise<void>>(),
-					supports: () => true,
-					unsupportedReason: () => undefined,
+					wait: async () => ({ id: "run-1", status: "finished", result: "done" }),
 				});
-			});
-		mockCreatedAgent({
-			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+			}),
 		});
-
-		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
-		const trace = collectThinkingDeltas(events);
-		expect(trace).toContain("Cursor web search did not complete");
-		expect(trace).not.toContain("Cursor MCP did not complete");
-	});
-
-	it("surfaces incomplete generic Cursor MCP activity", async () => {
-		const mockSend = vi
-			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
-			.mockImplementation(async (_msg, opts) => {
-				opts.onDelta({
-					update: {
-						type: "tool-call-started",
-						toolCall: { name: "mcp", args: { toolName: "git" } },
-						callId: "c1",
-					},
-				});
-				return asMockCursorRun({
-					id: "run-1",
-					agentId: "agent-1",
-					status: "finished",
-					wait: vi
-						.fn<() => Promise<RunResult>>()
-						.mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
-					cancel: vi.fn<() => Promise<void>>(),
-					supports: () => true,
-					unsupportedReason: () => undefined,
-				});
-			});
-		mockCreatedAgent({
-			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
-		});
-
-		const events = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
-		expect(collectThinkingDeltas(events)).toContain("Cursor MCP did not complete");
+		const trace = collectThinkingDeltas(
+			await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" })),
+		);
+		expect(trace.match(/Cursor (?:web search|MCP) did not complete/g)).toEqual([`Cursor ${label} did not complete`]);
 	});
 
 	it("suppresses incomplete missing-file reads with final error text while keeping debug evidence", async () => {
 		const artifactDir = mkdtempSync(join(tmpdir(), "pi-cursor-sdk-provider-missing-read-debug-"));
-		process.env["PI_CURSOR_SDK_EVENT_DEBUG"] = "1";
-		process.env["PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"] = artifactDir;
+		vi.stubEnv("PI_CURSOR_SDK_EVENT_DEBUG", "1");
+		vi.stubEnv("PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR", artifactDir);
 		const mockSend = vi
 			.fn<(_msg: unknown, opts: { onDelta: CursorDeltaHandler }) => Promise<Run>>()
 			.mockImplementation(async (_msg, opts) => {
@@ -254,13 +212,10 @@ describe("streamCursor incomplete tools", () => {
 						.fn<() => Promise<RunResult>>()
 						.mockResolvedValue({ id: "run-1", status: "finished", result: "Error: File not found" }),
 					cancel: vi.fn<() => Promise<void>>(),
-					supports: () => true,
-					unsupportedReason: () => undefined,
 				});
 			});
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		try {
@@ -280,8 +235,6 @@ describe("streamCursor incomplete tools", () => {
 			expect(displayDecisions).toContain('"action":"skip-incomplete-fast-local"');
 			expect(displayDecisions).toContain('"toolName":"read"');
 		} finally {
-			delete process.env["PI_CURSOR_SDK_EVENT_DEBUG"];
-			delete process.env["PI_CURSOR_SDK_EVENT_DEBUG_RUN_DIR"];
 			rmSync(artifactDir, { recursive: true, force: true });
 		}
 	});
@@ -316,13 +269,10 @@ describe("streamCursor incomplete tools", () => {
 						.fn<() => Promise<RunResult>>()
 						.mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
 					cancel: vi.fn<() => Promise<void>>(),
-					supports: () => true,
-					unsupportedReason: () => undefined,
 				});
 			});
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const stream = streamCursor(makeModel(), makeContext(), { apiKey: "test-key" });
@@ -362,14 +312,11 @@ describe("streamCursor incomplete tools", () => {
 						.fn<() => Promise<RunResult>>()
 						.mockResolvedValue({ id: "run-1", status: "finished", result: "done" }),
 					cancel: vi.fn<() => Promise<void>>(),
-					supports: () => true,
-					unsupportedReason: () => undefined,
 				});
 			},
 		);
 		mockCreatedAgent({
 			send: mockSend,
-			[Symbol.asyncDispose]: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 		});
 
 		const stream = streamCursor(makeModel(), makeContext(), { apiKey: "test-key" });

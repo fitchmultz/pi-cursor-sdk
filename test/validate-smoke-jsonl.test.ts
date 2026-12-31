@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
+import { run } from "./helpers/smoke-command.js";
 
 const tempDirs: string[] = [];
 
@@ -13,16 +13,32 @@ function makeSmokeDir(): string {
 }
 
 function runValidator(smokeDir: string, extraArgs: string[] = []) {
-	return spawnSync(process.execPath, ["scripts/validate-smoke-jsonl.mjs", ...extraArgs, smokeDir], {
-		cwd: process.cwd(),
-		encoding: "utf8",
-	});
+	return run(process.execPath, ["scripts/validate-smoke-jsonl.mjs", ...extraArgs, smokeDir]);
 }
 
-function writeSessionJsonl(smokeDir: string, name: string, lines: unknown[]): void {
+function writeSession(smokeDir: string, name: string, content: string | readonly unknown[]): void {
 	const sessionDir = join(smokeDir, name);
 	mkdirSync(sessionDir, { recursive: true });
-	writeFileSync(join(sessionDir, "session.jsonl"), `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`);
+	const raw = typeof content === "string" ? content : `${content.map((line) => JSON.stringify(line)).join("\n")}\n`;
+	writeFileSync(join(sessionDir, "session.jsonl"), raw);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseSummaries(stdout: string): Record<string, unknown>[] {
+	return stdout
+		.trim()
+		.split("\n")
+		.filter((line) => line.length > 0)
+		.map((line): Record<string, unknown> => {
+			const parsed: unknown = JSON.parse(line);
+			if (!isRecord(parsed)) {
+				throw new Error(`Expected summary object, got: ${line}`);
+			}
+			return parsed;
+		});
 }
 
 describe("validate-smoke-jsonl", () => {
@@ -34,7 +50,7 @@ describe("validate-smoke-jsonl", () => {
 
 	it("accepts assistant messages with valid usage", () => {
 		const smokeDir = makeSmokeDir();
-		writeSessionJsonl(smokeDir, "valid", [
+		writeSession(smokeDir, "valid", [
 			{ type: "message", message: { role: "user", content: "hi" } },
 			{
 				type: "message",
@@ -49,77 +65,86 @@ describe("validate-smoke-jsonl", () => {
 		const result = runValidator(smokeDir);
 
 		expect(result.status).toBe(0);
-		expect(result.stdout).toContain('"assistantCount":1');
-		expect(result.stdout).toContain('"badUsageCount":0');
+		expect(parseSummaries(result.stdout)).toEqual([
+			expect.objectContaining({ assistantCount: 1, badUsageCount: 0, parseErrorCount: 0 }),
+		]);
 	});
 
-	it.each([
-		{ name: "empty", content: "", expectedFragments: ['"lineCount":0', '"assistantCount":0'] },
+	it.each<{
+		name: string;
+		content: string | readonly unknown[];
+		expected: Record<string, number>;
+	}>([
+		{ name: "empty", content: "", expected: { lineCount: 0, assistantCount: 0 } },
 		{
 			name: "no-assistant",
-			content: JSON.stringify({ type: "message", message: { role: "user", content: "hi" } }) + "\n",
-			expectedFragments: ['"assistantCount":0'],
+			content: [{ type: "message", message: { role: "user", content: "hi" } }],
+			expected: { assistantCount: 0 },
 		},
-	])("rejects $name JSONL files", ({ name, content, expectedFragments }) => {
-		const smokeDir = makeSmokeDir();
-		const sessionDir = join(smokeDir, name);
-		mkdirSync(sessionDir, { recursive: true });
-		writeFileSync(join(sessionDir, "session.jsonl"), content);
-
-		const result = runValidator(smokeDir);
-
-		expect(result.status).toBe(1);
-		for (const fragment of expectedFragments) {
-			expect(result.stdout).toContain(fragment);
-		}
-	});
-
-	it("fails assistant messages with missing or negative usage", () => {
-		const smokeDir = makeSmokeDir();
-		writeSessionJsonl(smokeDir, "bad-usage", [
-			{ type: "message", message: { role: "assistant", content: [{ type: "text", text: "missing" }] } },
-			{
-				type: "message",
-				message: {
-					role: "assistant",
-					content: [{ type: "text", text: "bad cache" }],
-					usage: { input: 1, output: 1, totalTokens: 2, cacheRead: -1, cacheWrite: 0 },
+		{
+			name: "missing-or-negative-usage",
+			content: [
+				{ type: "message", message: { role: "assistant", content: [{ type: "text", text: "missing" }] } },
+				{
+					type: "message",
+					message: {
+						role: "assistant",
+						content: [{ type: "text", text: "bad cache" }],
+						usage: { input: 1, output: 1, totalTokens: 2, cacheRead: -1, cacheWrite: 0 },
+					},
 				},
-			},
-		]);
-
-		const result = runValidator(smokeDir);
-
-		expect(result.status).toBe(1);
-		expect(result.stdout).toContain('"assistantCount":2');
-		expect(result.stdout).toContain('"usageCount":1');
-		expect(result.stdout).toContain('"badUsageCount":2');
-	});
-
-	it("fails invalid JSONL", () => {
+			],
+			expected: { assistantCount: 2, usageCount: 1, badUsageCount: 2 },
+		},
+		{ name: "invalid-jsonl", content: "{not-json}\n", expected: { parseErrorCount: 1 } },
+	])("rejects $name JSONL files", ({ name, content, expected }) => {
 		const smokeDir = makeSmokeDir();
-		const sessionDir = join(smokeDir, "invalid");
-		mkdirSync(sessionDir, { recursive: true });
-		writeFileSync(join(sessionDir, "session.jsonl"), "{not-json}\n");
+		writeSession(smokeDir, name, content);
 
 		const result = runValidator(smokeDir);
 
 		expect(result.status).toBe(1);
-		expect(result.stdout).toContain('"parseErrorCount":1');
+		expect(parseSummaries(result.stdout)).toEqual([expect.objectContaining(expected)]);
 	});
 
 	it("returns exit code 2 when no JSONL files are found", () => {
-		const smokeDir = makeSmokeDir();
-
-		const result = runValidator(smokeDir);
+		const result = runValidator(makeSmokeDir());
 
 		expect(result.status).toBe(2);
 		expect(result.stderr).toContain("no JSONL files");
 	});
 
-	it("fails replay-errors-only when JSONL contains Tool grep not found", () => {
-		const smokeDir = makeSmokeDir();
-		writeSessionJsonl(smokeDir, "replay-error", [
+	it("fails --replay-errors-only on toolResult errors and ignores text in successful reads", () => {
+		const cleanDir = makeSmokeDir();
+		writeSession(cleanDir, "clean-replay", [
+			{
+				type: "message",
+				message: {
+					role: "toolResult",
+					toolName: "grep",
+					content: [{ type: "text", text: "src/app.css" }],
+					isError: false,
+				},
+			},
+		]);
+		writeSession(cleanDir, "doc-mention", [
+			{
+				type: "message",
+				message: {
+					role: "toolResult",
+					toolName: "read",
+					content: [{ type: "text", text: "Fails on:\n- Tool grep not found\n- Tool cursor not found" }],
+					isError: false,
+				},
+			},
+		]);
+
+		const cleanResult = runValidator(cleanDir, ["--replay-errors-only"]);
+		expect(cleanResult.status).toBe(0);
+		expect(parseSummaries(cleanResult.stdout).map((summary) => summary["replayErrorCount"])).toEqual([0, 0]);
+
+		const errorDir = makeSmokeDir();
+		writeSession(errorDir, "replay-error", [
 			{
 				type: "message",
 				message: {
@@ -131,62 +156,14 @@ describe("validate-smoke-jsonl", () => {
 			},
 		]);
 
-		const result = runValidator(smokeDir, ["--replay-errors-only"]);
-
-		expect(result.status).toBe(1);
-		expect(result.stdout).toContain('"replayErrorCount":1');
-	});
-
-	it("ignores replay error strings in successful read tool results", () => {
-		const smokeDir = makeSmokeDir();
-		writeSessionJsonl(smokeDir, "clean-replay", [
-			{
-				type: "message",
-				message: {
-					role: "toolResult",
-					toolName: "grep",
-					content: [{ type: "text", text: "src/app.css" }],
-					isError: false,
-				},
-			},
-		]);
-
-		writeSessionJsonl(smokeDir, "doc-mention", [
-			{
-				type: "message",
-				message: {
-					role: "toolResult",
-					toolName: "read",
-					content: [
-						{
-							type: "text",
-							text: "The replay scan fails on records containing:\n\n- Tool grep not found\n- Tool cursor not found",
-						},
-					],
-					isError: false,
-				},
-			},
-		]);
-
-		const result = runValidator(smokeDir, ["--replay-errors-only"]);
-
-		expect(result.status).toBe(0);
-		const summaries = result.stdout
-			.trim()
-			.split("\n")
-			.map((line): unknown => {
-				const parsed: unknown = JSON.parse(line);
-				if (typeof parsed === "object" && parsed !== null && "replayErrorCount" in parsed) {
-					return parsed.replayErrorCount;
-				}
-				return undefined;
-			});
-		expect(summaries).toEqual([0, 0]);
+		const errorResult = runValidator(errorDir, ["--replay-errors-only"]);
+		expect(errorResult.status).toBe(1);
+		expect(parseSummaries(errorResult.stdout)).toEqual([expect.objectContaining({ replayErrorCount: 1 })]);
 	});
 
 	it("fails default usage validation with --replay-errors when replay tool failures are present", () => {
 		const smokeDir = makeSmokeDir();
-		writeSessionJsonl(smokeDir, "usage-and-replay", [
+		writeSession(smokeDir, "usage-and-replay", [
 			{
 				type: "message",
 				message: {
@@ -209,6 +186,6 @@ describe("validate-smoke-jsonl", () => {
 		const result = runValidator(smokeDir, ["--replay-errors"]);
 
 		expect(result.status).toBe(1);
-		expect(result.stdout).toContain('"replayErrorCount":1');
+		expect(parseSummaries(result.stdout)).toEqual([expect.objectContaining({ replayErrorCount: 1 })]);
 	});
 });

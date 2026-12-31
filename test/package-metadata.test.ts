@@ -19,6 +19,7 @@ import { OPENAI_CODEX_MODELS } from "@earendil-works/pi-ai/providers/openai-code
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { FALLBACK_MODEL_ITEMS } from "../src/cursor-fallback-models.generated.js";
+import { sharedCheckoutRefs, withInputValues } from "../tools/workflow-automation.mjs";
 import { resolveInstalledPackageRoot } from "./helpers/installed-package.js";
 
 interface PackageJsonShape {
@@ -178,12 +179,9 @@ function workflow(file: string): { jobs: Record<string, unknown>; concurrency: u
 	return { jobs: parsed["jobs"], concurrency: parsed["concurrency"] };
 }
 
-function automationCheckoutRefs(job: unknown): unknown[] {
+function automationCheckoutRefs(job: unknown): unknown[][] {
 	const steps: unknown[] = isRecord(job) && Array.isArray(job["steps"]) ? job["steps"] : [];
-	return steps.flatMap((step) => {
-		const options = isRecord(step) && isRecord(step["with"]) ? step["with"] : undefined;
-		return options?.["repository"] === "fitchmultz/.github" ? [options["ref"]] : [];
-	});
+	return steps.map(sharedCheckoutRefs).filter((refs) => refs !== null);
 }
 
 function safeParseIssueCodes(schema: unknown, input: unknown): { success: boolean; codes?: string[] } {
@@ -220,25 +218,29 @@ describe("package metadata cutover baselines", () => {
 		const inputRef = "${{ inputs.automation-ref }}";
 		const resolvedRef = "${{ needs.resolve.outputs.automation-ref }}";
 
-		expect(release["plan"]).not.toHaveProperty(["with", "automation-ref"]);
+		expect(withInputValues(release["plan"], "automation-ref")).toEqual([]);
+		expect(release["candidate"]).toHaveProperty("uses", "./.github/workflows/release-qualification.yml");
+		expect(release["checks"]).toHaveProperty("uses", "./.github/workflows/pi-compatibility.yml");
 		for (const job of ["coverage", "checks", "prepare", "candidate", "publish"]) {
-			expect(release[job]).toHaveProperty(["with", "automation-ref"], planRef);
+			expect(withInputValues(release[job], "automation-ref")).toEqual([planRef]);
 		}
-		expect(automationCheckoutRefs(release["qualification"])).toEqual([planRef]);
-		expect(automationCheckoutRefs(workflow("release-qualification.yml").jobs["candidate"])).toEqual([inputRef]);
-		expect(workflow("pi-compatibility.yml").jobs["compatibility"]).toHaveProperty(["with", "automation-ref"], inputRef);
+		expect(automationCheckoutRefs(release["qualification"])).toEqual([[planRef]]);
+		expect(automationCheckoutRefs(workflow("release-qualification.yml").jobs["candidate"])).toEqual([[inputRef]]);
+		const checks = workflow("pi-compatibility.yml").jobs["compatibility"];
+		expect(checks).toHaveProperty("uses", "./.github/workflows/pi-compatibility-check.yml");
+		expect(withInputValues(checks, "automation-ref")).toEqual([inputRef]);
 
 		const compatibility = workflow("pi-compatibility-check.yml").jobs;
-		expect(compatibility["resolve"]).toHaveProperty(["with", "automation-ref"], inputRef);
-		expect(automationCheckoutRefs(compatibility["linux"])).toEqual([resolvedRef]);
-		expect(automationCheckoutRefs(compatibility["native-platforms"])).toEqual([resolvedRef]);
+		expect(withInputValues(compatibility["resolve"], "automation-ref")).toEqual([inputRef]);
+		expect(automationCheckoutRefs(compatibility["linux"])).toEqual([[resolvedRef]]);
+		expect(automationCheckoutRefs(compatibility["native-platforms"])).toEqual([[resolvedRef]]);
 		const summary = compatibility["compatibility"];
 		const steps: unknown[] = isRecord(summary) && Array.isArray(summary["steps"]) ? summary["steps"] : [];
 		const receipt = steps.find((step) => isRecord(step) && isRecord(step["env"]) && "AUTOMATION_REF" in step["env"]);
 		expect(receipt).toHaveProperty(["env", "AUTOMATION_REF"], resolvedRef);
 
 		const version = workflow("npm-version.yml");
-		expect(version.jobs["reconcile"]).not.toHaveProperty(["with", "automation-ref"]);
+		expect(withInputValues(version.jobs["reconcile"], "automation-ref")).toEqual([]);
 		expect(version).toHaveProperty(["concurrency", "queue"], "max");
 		expect(version).toHaveProperty(["concurrency", "cancel-in-progress"], false);
 	});

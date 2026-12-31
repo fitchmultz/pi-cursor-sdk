@@ -16,10 +16,10 @@ export const SCENARIOS = {
 		description: "Build, test, typecheck, pack, and install the extension without Cursor calls.",
 		cursorCalls: 0,
 		commands: {
-			npmCi: "npm ci",
+			npmCi: "npm ci --ignore-scripts && npm run build",
 			npmTest: "npm test",
 			npmTypecheck: "npm run typecheck",
-			npmPack: "npm pack",
+			npmPack: "npm pack --ignore-scripts",
 		},
 	},
 

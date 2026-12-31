@@ -569,6 +569,22 @@ async function prepareWorkingTreeExtension(sourceDir, gitExtension) {
 	await run("npm", ["run", "build"], gitExtension);
 }
 
+/** @param {string} tarball */
+async function installPackedExtension(tarball) {
+	const consumer = join(root, "npm-consumer");
+	await run("npm", [
+		"install",
+		"--prefix",
+		consumer,
+		"--omit=dev",
+		"--ignore-scripts",
+		"--no-audit",
+		"--no-fund",
+		tarball,
+	]);
+	return join(consumer, "node_modules", "pi-cursor-sdk");
+}
+
 try {
 	await prepareEnvironment();
 	if (automation !== undefined) {
@@ -622,9 +638,7 @@ try {
 				root,
 				await run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", root], source, true),
 			);
-			const consumer = join(root, "npm-consumer");
-			await run("npm", ["install", "--prefix", consumer, "--omit=dev", "--no-audit", "--no-fund", tarball]);
-			const npmExtension = join(consumer, "node_modules", "pi-cursor-sdk");
+			const npmExtension = await installPackedExtension(tarball);
 			const gitExtension = join(root, "git-consumer");
 			await run("git", ["clone", "--no-hardlinks", "--quiet", source, gitExtension]);
 			await run("npm", ["install", "--omit=dev", "--no-audit", "--no-fund"], gitExtension);
@@ -698,9 +712,7 @@ try {
 				true,
 			),
 		);
-		const consumer = join(root, "npm-consumer");
-		await run("npm", ["install", "--prefix", consumer, "--omit=dev", "--no-audit", "--no-fund", tarball]);
-		const npmExtension = join(consumer, "node_modules", "pi-cursor-sdk");
+		const npmExtension = await installPackedExtension(tarball);
 		for (const version of new Set(versions)) {
 			const hostRoot = join(root, `official-${version}`);
 			await run("npm", [

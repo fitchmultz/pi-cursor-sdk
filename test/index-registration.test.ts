@@ -1,4 +1,6 @@
-import { assert, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type builtExtension from "../dist/index.js";
 import { createAssistantMessageEventStream, normalizeContext, type AssistantMessageEvent } from "@earendil-works/pi-ai";
 import {
 	createExtensionCommandContext,
@@ -77,6 +79,8 @@ async function startQuestionTool() {
 }
 
 describe("extension registration and discovery", () => {
+	expectTypeOf<typeof builtExtension>().toExtend<(pi: ExtensionAPI) => Promise<void>>();
+
 	afterEach(resetIndexExtensionTestState);
 	beforeEach(async () => {
 		await resetIndexExtensionTestState();

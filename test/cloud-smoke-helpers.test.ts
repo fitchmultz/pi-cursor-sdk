@@ -371,6 +371,8 @@ describe("cloud smoke helper contracts", () => {
 
 		const realPackagePaths = listCloudSmokePackageSourcePaths();
 		expect(realPackagePaths).toContain("package.json");
+		expect(realPackagePaths).toContain("dist/index.js");
+		expect(realPackagePaths).not.toContain("dist/index.d.ts");
 		expect(realPackagePaths).toContain("src/index.ts");
 		expect(realPackagePaths).toContain("shared/cursor-sensitive-text.mjs");
 		expect(realPackagePaths).toContain("scripts/build.mjs");

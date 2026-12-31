@@ -31,6 +31,19 @@ function runC23Banned(source: string) {
 	}
 }
 
+it("rejects a floating shared automation checkout even when checkout itself is pinned", () => {
+	const result = runActionPins(`jobs:
+  release:
+    steps:
+      - uses: actions/checkout@${"a".repeat(40)}
+        with:
+          repository: fitchmultz/.github
+          ref: main
+`);
+	expect(result.status).toBe(1);
+	expect(result.stderr).toContain("requires a resolved automation-ref");
+});
+
 describe("tools/check-action-pins.mjs cross-OS runs-on checks", () => {
 	it("accepts separate valid Linux and Windows matrix.include rows", () => {
 		const result = runActionPins(`name: valid-matrix
@@ -151,6 +164,16 @@ jobs:
 });
 
 describe("tools/check-c23-banned.awk multi-line scanf checks", () => {
+	it("recognizes parenthesized function names and unbounded scansets", () => {
+		const result = runC23Banned(`void f(char *out) {
+	((strcpy))(out, "x");
+	(*sscanf)("abc", "%[a-z]", out);
+}`);
+		expect(result.status).toBe(1);
+		expect(result.stderr).toContain("banned call to strcpy");
+		expect(result.stderr).toContain("unbounded %[ format in sscanf");
+	});
+
 	it("rejects multi-line, concatenated, 2nd-arg, and wide unbounded %s formats", () => {
 		const cases = [
 			'void f(const char *s, char *o) {\n  sscanf(\n    s,\n    "%s",\n    o\n  );\n}\n',

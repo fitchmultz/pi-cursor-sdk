@@ -9,10 +9,7 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import {
-	compileArtifactExtractor,
-	selectArtifactCompiler,
-} from "../scripts/platform-smoke/artifact-anchored-extract.mjs";
+import { buildArtifactFixture } from "./helpers/artifact-fixture.js";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -308,37 +305,39 @@ describe.skipIf(process.platform === "win32")("owned command lifetimes", () => {
 	const nativeFaultCases: readonly {
 		readonly fault: string;
 		readonly label: string;
-		readonly extraFlags: readonly string[];
+		readonly buildFlags: readonly string[];
 		readonly status: number;
 	}[] = [
-		{ fault: "truncate", label: "native", extraFlags: [], status: 3 },
-		{ fault: "swap", label: "native", extraFlags: [], status: 4 },
-		{ fault: "truncate", label: "fallback", extraFlags: ["-DCOMPAT_C23_FORCE_FALLBACK"], status: 3 },
-		{ fault: "close", label: "native", extraFlags: [], status: 5 },
+		{ fault: "truncate", label: "native release", buildFlags: ["-O2", "-DNDEBUG"], status: 3 },
+		{ fault: "truncate", label: "native debug", buildFlags: ["-O0", "-g3"], status: 3 },
+		{
+			fault: "truncate",
+			label: "fallback release",
+			buildFlags: ["-O2", "-DNDEBUG", "-DCOMPAT_C23_FORCE_FALLBACK"],
+			status: 3,
+		},
+		{ fault: "swap", label: "native release", buildFlags: ["-O2", "-DNDEBUG"], status: 4 },
+		{
+			fault: "swap",
+			label: "fallback release",
+			buildFlags: ["-O2", "-DNDEBUG", "-DCOMPAT_C23_FORCE_FALLBACK"],
+			status: 4,
+		},
+		{ fault: "close", label: "native release", buildFlags: ["-O2", "-DNDEBUG"], status: 5 },
+		{
+			fault: "close",
+			label: "fallback release",
+			buildFlags: ["-O2", "-DNDEBUG", "-DCOMPAT_C23_FORCE_FALLBACK"],
+			status: 5,
+		},
 	];
 
 	it.each(nativeFaultCases)(
 		"rejects a native $fault during extraction under sanitizers ($label)",
-		({ fault, extraFlags, status }) => {
+		({ fault, buildFlags, status }) => {
 			const dir = workspace();
 			const binary = join(dir, "extract");
-			const sanitizerArgs = [
-				"-fsanitize=address,undefined,vptr,float-divide-by-zero",
-				"-fno-sanitize-recover=all",
-				"-fno-omit-frame-pointer",
-			];
-			const selected = selectArtifactCompiler();
-			if (!selected) {
-				throw new Error("Artifact extraction requires an ISO C23 compiler on PATH");
-			}
-			if (selected.supportsFunctionSanitizer) {
-				sanitizerArgs.push("-fsanitize=function");
-			}
-			const built = compileArtifactExtractor(
-				["-O2", "-DNDEBUG", ...sanitizerArgs, ...extraFlags, "test/fixtures/artifact-verification.c", "-o", binary],
-				selected,
-			);
-			expect(built?.status, built?.stderr).toBe(0);
+			buildArtifactFixture("test/fixtures/artifact-verification.c", binary, buildFlags);
 			const path = Buffer.from("parent/file");
 			const header = Buffer.alloc(20);
 			header.write("PIART01\0");

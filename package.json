@@ -22,7 +22,7 @@
 		"url": "git+https://github.com/fitchmultz/pi-cursor-sdk.git"
 	},
 	"files": [
-		"dist",
+		"dist/**/*.js",
 		"shared",
 		"src",
 		"scripts/build.mjs",
@@ -88,7 +88,7 @@
 		"check:actions": "node tools/check-action-pins.mjs",
 		"check:c23": "bash tools/check-c23.sh",
 		"check:packed-consumer": "node tools/check-packed-consumer.mjs",
-		"typecheck:declarations": "node ./node_modules/typescript/bin/tsc -p tsconfig.declarations.json && node ./node_modules/typescript/bin/tsc -p tsconfig.sdk-declarations.json"
+		"typecheck:declarations": "node ./node_modules/typescript/bin/tsc -p tsconfig.declarations.json"
 	},
 	"dependencies": {
 		"@cursor/sdk": "1.5.6",
@@ -104,6 +104,7 @@
 		"@earendil-works/pi-coding-agent": "1.12.0",
 		"@earendil-works/pi-tui": "1.12.0",
 		"@modelcontextprotocol/client": "2.5.0",
+		"@oxlint/plugins": "1.100.0",
 		"@types/node": "24.19.5",
 		"@typescript/typescript6": "6.0.2",
 		"@xterm/xterm": "6.0.0",
@@ -145,7 +146,9 @@
 		"hono"
 	],
 	"overrides": {
-		"minimatch": "11.0.31"
+		"@earendil-works/pi-coding-agent": {
+			"minimatch": "11.0.31"
+		}
 	},
 	"engines": {
 		"node": ">=24.22.3 <25 || >=26.13.1"

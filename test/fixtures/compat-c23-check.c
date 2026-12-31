@@ -35,8 +35,18 @@ int main(void) {
     CHECK(compat_leading_zeros(0u) == UINT_WIDTH);
     CHECK(compat_leading_zeros(0ul) == ULONG_WIDTH);
     CHECK(compat_leading_zeros(0ull) == ULLONG_WIDTH);
+    CHECK(compat_leading_zeros((unsigned char)1u) == UCHAR_WIDTH - 1u);
+    CHECK(compat_leading_zeros((unsigned short)1u) == USHRT_WIDTH - 1u);
     CHECK(compat_leading_zeros(1u) == UINT_WIDTH - 1u);
+    CHECK(compat_leading_zeros(1ul) == ULONG_WIDTH - 1u);
+    CHECK(compat_leading_zeros(1ull) == ULLONG_WIDTH - 1u);
     CHECK(compat_leading_zeros(ULLONG_MAX) == 0u);
+
+    constexpr size_t align = 64u;
+    void *aligned = aligned_alloc(align, align);
+    CHECK(aligned != nullptr && ((uintptr_t)aligned % align) == 0u);
+    compat_c23_free_aligned(aligned, align, align);
+    compat_c23_free_aligned(nullptr, align, 0u);
 
     unsigned char bytes[] = {0xffu, 0xabu, 0xefu, 0xffu};
     compat_c23_wipe(bytes + 1, 2u);

@@ -6,10 +6,9 @@ import { parse } from "yaml";
 
 const repoRoot = resolve(import.meta.dirname, "..");
 const workflowDir = process.argv[2] !== undefined ? resolve(process.argv[2]) : join(repoRoot, ".github", "workflows");
-const actionSha = /@[0-9a-f]{40}$/u;
+const actionSha = /@([0-9a-f]{40})$/u;
+const sharedAutomation = /^fitchmultz\/\.github(?:\/|@)/iu;
 const imageDigest = /^[^\s@]+@sha256:[0-9a-f]{64}$/u;
-// first-party-reusable-workflows-main in .fitchhub/standards-record.json
-const waivedWorkflow = /^fitchmultz\/\.github\/\.github\/workflows\/[^/@]+\.ya?ml@main$/u;
 const localWorkflow = /^\.\/\.github\/(?!.*(?:^|\/)\.\.(?:\/|$))[^\s]+$/u;
 const exactMatrixReference = /^\$\{\{\s*matrix\.([A-Za-z_][A-Za-z0-9_-]*)\s*\}\}$/u;
 const inlineMatrixReference = /\$\{\{\s*matrix\.([A-Za-z_][A-Za-z0-9_-]*)\s*\}\}/gu;
@@ -261,18 +260,28 @@ function checkRunsOn(runsOn, job, location) {
 /**
  * @param {unknown} reference
  * @param {string} location
- * @param {boolean} reusableWorkflow
+ * @param {Set<string>} sharedPins
  * @returns {void}
  */
-function checkUses(reference, location, reusableWorkflow = false) {
-	if (
-		typeof reference === "string" &&
-		(localWorkflow.test(reference) || actionSha.test(reference) || (reusableWorkflow && waivedWorkflow.test(reference)))
-	) {
+function checkUses(reference, location, sharedPins) {
+	if (typeof reference === "string" && localWorkflow.test(reference)) {
 		return;
 	}
-	console.error(`${location}: expected a 40-character lowercase commit SHA in uses, got ${JSON.stringify(reference)}`);
-	process.exitCode = 1;
+	const sha = typeof reference === "string" ? actionSha.exec(reference)?.[1] : undefined;
+	if (typeof reference !== "string" || sha === undefined) {
+		console.error(
+			`${location}: expected a 40-character lowercase commit SHA in uses, got ${JSON.stringify(reference)}`,
+		);
+		process.exitCode = 1;
+		return;
+	}
+	if (sharedAutomation.test(reference)) {
+		sharedPins.add(sha);
+		if (sharedPins.size > 1) {
+			console.error(`${location}: expected the common SHA for shared automation, found ${[...sharedPins].join(", ")}`);
+			process.exitCode = 1;
+		}
+	}
 }
 
 /**
@@ -289,17 +298,33 @@ function checkImage(reference, location) {
 	process.exitCode = 1;
 }
 
+/** @param {unknown} inputs @param {string} location */
+function checkAutomationCheckout(inputs, location) {
+	if (!isRecord(inputs) || inputs["repository"] !== "fitchmultz/.github") {
+		return;
+	}
+	const ref = inputs["ref"];
+	if (
+		typeof ref !== "string" ||
+		!/^\$\{\{\s*(?:needs\.(?:resolve|plan)\.outputs|inputs)\.automation-ref\s*\}\}$/u.test(ref)
+	) {
+		console.error(`${location}: shared automation checkout requires a resolved automation-ref`);
+		process.exitCode = 1;
+	}
+}
+
 /**
  * @param {Record<string, unknown>} job
  * @param {string} location
+ * @param {Set<string>} sharedPins
  * @returns {void}
  */
-function checkJob(job, location) {
+function checkJob(job, location, sharedPins) {
 	if ("runs-on" in job) {
 		checkRunsOn(job["runs-on"], job, `${location}.runs-on`);
 	}
 	if ("uses" in job) {
-		checkUses(job["uses"], `${location}.uses`, true);
+		checkUses(job["uses"], `${location}.uses`, sharedPins);
 	}
 	if ("container" in job) {
 		checkImage(job["container"], `${location}.container`);
@@ -318,12 +343,16 @@ function checkJob(job, location) {
 	if (Array.isArray(steps)) {
 		for (const [index, step] of steps.entries()) {
 			if (isRecord(step) && "uses" in step) {
-				checkUses(step["uses"], `${location}.steps[${index}].uses`);
+				const where = `${location}.steps[${index}]`;
+				checkUses(step["uses"], `${where}.uses`, sharedPins);
+				checkAutomationCheckout(step["with"], where);
 			}
 		}
 	}
 }
 
+/** @type {Set<string>} */
+const sharedPins = new Set();
 for (const name of readdirSync(workflowDir).sort()) {
 	if (!/\.ya?ml$/u.test(name)) {
 		continue;
@@ -339,7 +368,7 @@ for (const name of readdirSync(workflowDir).sort()) {
 		}
 		for (const [jobId, job] of Object.entries(workflow["jobs"])) {
 			if (isRecord(job)) {
-				checkJob(job, `${path}: jobs.${jobId}`);
+				checkJob(job, `${path}: jobs.${jobId}`, sharedPins);
 			}
 		}
 	} catch (error) {

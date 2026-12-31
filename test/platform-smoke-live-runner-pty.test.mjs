@@ -55,7 +55,17 @@ before(() => {
 	for (const dir of [join(repo, "src"), join(repo, "node_modules", ".bin"), join(piPackage, "dist"), home]) {
 		mkdirSync(dir, { recursive: true });
 	}
-	writeFileSync(join(repo, "package.json"), `${JSON.stringify({ name: "pi-cursor-sdk", version: "0.0.0" })}\n`);
+	writeFileSync(
+		join(repo, "package.json"),
+		JSON.stringify({
+			name: "pi-cursor-sdk",
+			version: "0.0.0",
+			scripts: {
+				build: `node -e "const fs = require('node:fs'); fs.mkdirSync('dist'); fs.copyFileSync('src/index.ts', 'dist/index.js')"`,
+				prepack: "node -e \"throw new Error('Pack must not run lifecycle scripts')\"",
+			},
+		}),
+	);
 	writeFileSync(join(repo, "README.md"), "fixture\n");
 	writeFileSync(join(repo, "src", "index.ts"), "export {};\n");
 	writeFileSync(join(repo, "node_modules", ".package-lock.json"), "{}\n");
@@ -71,6 +81,10 @@ before(() => {
 		encoding: "utf8",
 	});
 	assert.equal(prepare.status, 0, prepare.stderr);
+	assert.equal(
+		readFileSync(join(prepDir, "packed-workspace", "node_modules", "pi-cursor-sdk", "dist", "index.js"), "utf8"),
+		"export {};\n",
+	);
 });
 
 after(() => {

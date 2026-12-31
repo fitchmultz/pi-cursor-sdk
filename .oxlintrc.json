@@ -2,6 +2,7 @@
 	"$schema": "./node_modules/oxlint/configuration_schema.json",
 	"ignorePatterns": ["automation/**"],
 	"plugins": ["eslint", "typescript", "unicorn", "oxc", "import", "promise"],
+	"jsPlugins": ["./tools/compiler-comments.mjs"],
 	"categories": {
 		"correctness": "error",
 		"suspicious": "error",
@@ -75,6 +76,7 @@
 				"ts-nocheck": true
 			}
 		],
+		"compiler-comments/ban-ts-comment": "error",
 		"typescript/strict-boolean-expressions": [
 			"error",
 			{

@@ -114,9 +114,11 @@ run_in_dir() {
 	local timeout_secs="$2"
 	local dir="$3"
 	shift 3
-	# Inner shell expands positional arguments after cd.
-	# shellcheck disable=SC2016
-	run_with_timeout "$label" "$timeout_secs" "$SHELL_BIN" -c 'cd "$1" || exit 97; shift; exec "$@"' sh "$dir" "$@"
+	local script
+	IFS= read -r script <<'BASH'
+cd "$1" || exit 97; shift; exec "$@"
+BASH
+	run_with_timeout "$label" "$timeout_secs" "$SHELL_BIN" -c "$script" sh "$dir" "$@"
 }
 
 run_in_dir_capture_combined() {
@@ -125,9 +127,11 @@ run_in_dir_capture_combined() {
 	local dir="$3"
 	local output="$4"
 	shift 4
-	# Inner shell expands positional arguments after cd.
-	# shellcheck disable=SC2016
-	run_with_timeout "$label" "$timeout_secs" "$SHELL_BIN" -c 'cd "$1" || exit 97; output="$2"; shift 2; exec "$@" >"$output" 2>&1' sh "$dir" "$output" "$@"
+	local script
+	IFS= read -r script <<'BASH'
+cd "$1" || exit 97; output="$2"; shift 2; exec "$@" >"$output" 2>&1
+BASH
+	run_with_timeout "$label" "$timeout_secs" "$SHELL_BIN" -c "$script" sh "$dir" "$output" "$@"
 }
 
 run_in_dir_capture_split() {
@@ -137,9 +141,11 @@ run_in_dir_capture_split() {
 	local stdout="$4"
 	local stderr="$5"
 	shift 5
-	# Inner shell expands positional arguments after cd.
-	# shellcheck disable=SC2016
-	run_with_timeout "$label" "$timeout_secs" "$SHELL_BIN" -c 'cd "$1" || exit 97; stdout="$2"; stderr="$3"; shift 3; exec "$@" </dev/null >"$stdout" 2>"$stderr"' sh "$dir" "$stdout" "$stderr" "$@"
+	local script
+	IFS= read -r script <<'BASH'
+cd "$1" || exit 97; stdout="$2"; stderr="$3"; shift 3; exec "$@" </dev/null >"$stdout" 2>"$stderr"
+BASH
+	run_with_timeout "$label" "$timeout_secs" "$SHELL_BIN" -c "$script" sh "$dir" "$stdout" "$stderr" "$@"
 }
 
 validate_replay_jsonl() {
@@ -360,7 +366,7 @@ if ! has_auth_provider cursor && [[ -z "${CURSOR_API_KEY:-}" ]]; then
 fi
 
 log "npm install packed extension deps"
-run_in_dir_capture_combined "npm install --omit=dev" 120 "$EXTRACT_DIR/package" "$ISOLATED/npm-install.log" "${TOOL_ENV[@]}" "$NPM_BIN" install --omit=dev
+run_in_dir_capture_combined "npm install --omit=dev" 120 "$EXTRACT_DIR/package" "$ISOLATED/npm-install.log" "${TOOL_ENV[@]}" "$NPM_BIN" install --omit=dev --ignore-scripts
 
 log "pi install --approve -l (clean HOME)"
 cp "$REPO/README.md" "$PROJECT_DIR/README.md"

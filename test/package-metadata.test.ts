@@ -1,10 +1,10 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
 	existsSync,
+	globSync,
 	mkdtempSync,
 	mkdirSync,
 	readFileSync,
-	readdirSync,
 	realpathSync,
 	renameSync,
 	rmSync,
@@ -33,6 +33,7 @@ interface PackageJsonShape {
 interface PackageLockEntry {
 	version?: string;
 	resolved?: unknown;
+	integrity?: unknown;
 	dev?: boolean;
 	dependencies?: Record<string, string>;
 }
@@ -110,6 +111,7 @@ function readPackageLock(): PackageLockShape {
 		packages[key] = {
 			...(typeof entry["version"] === "string" ? { version: entry["version"] } : {}),
 			resolved: entry["resolved"],
+			integrity: entry["integrity"],
 			...(typeof entry["dev"] === "boolean" ? { dev: entry["dev"] } : {}),
 			...(dependencies !== undefined ? { dependencies } : {}),
 		};
@@ -168,41 +170,20 @@ function npmPack(args: string[], cwd: string): string {
 			});
 }
 
-function auditWorkflowInvocation(
-	file: string,
-	invocation: unknown,
-	counts: { sharedCalls: number; automationCheckouts: number },
-	violations: string[],
-): void {
-	if (!isRecord(invocation)) {
-		return;
+function workflow(file: string): { jobs: Record<string, unknown>; concurrency: unknown } {
+	const parsed: unknown = parse(readFileSync(join(process.cwd(), ".github", "workflows", file), "utf8"));
+	if (!isRecord(parsed) || !isRecord(parsed["jobs"]) || Array.isArray(parsed["jobs"])) {
+		throw new Error(`Expected workflow jobs mapping in ${file}`);
 	}
-	const uses = typeof invocation["uses"] === "string" ? invocation["uses"] : undefined;
-	const withBlock = isRecord(invocation["with"]) ? invocation["with"] : undefined;
-	if (uses !== undefined && uses.startsWith("fitchmultz/.github/")) {
-		counts.sharedCalls += 1;
-		if (uses.split("@")[1] !== "main") {
-			violations.push(`${file}: shared workflow should track @main (${uses})`);
-		}
-		const automationRef = withBlock?.["automation-ref"];
-		if (
-			automationRef !== undefined &&
-			(typeof automationRef !== "string" ||
-				!/^\$\{\{\s*(needs\.plan\.outputs|inputs)\.automation-ref\s*\}\}$/.test(automationRef))
-		) {
-			violations.push(`${file}: invalid automation-ref ${JSON.stringify(automationRef)}`);
-		}
-	}
-	if (withBlock?.["repository"] === "fitchmultz/.github") {
-		counts.automationCheckouts += 1;
-		const ref = withBlock["ref"];
-		if (
-			typeof ref !== "string" ||
-			!/^\$\{\{\s*(needs\.(resolve|plan)\.outputs|inputs)\.automation-ref\s*\}\}$/.test(ref)
-		) {
-			violations.push(`${file}: automation checkout should use a resolved automation-ref (${JSON.stringify(ref)})`);
-		}
-	}
+	return { jobs: parsed["jobs"], concurrency: parsed["concurrency"] };
+}
+
+function automationCheckoutRefs(job: unknown): unknown[] {
+	const steps: unknown[] = isRecord(job) && Array.isArray(job["steps"]) ? job["steps"] : [];
+	return steps.flatMap((step) => {
+		const options = isRecord(step) && isRecord(step["with"]) ? step["with"] : undefined;
+		return options?.["repository"] === "fitchmultz/.github" ? [options["ref"]] : [];
+	});
 }
 
 function safeParseIssueCodes(schema: unknown, input: unknown): { success: boolean; codes?: string[] } {
@@ -233,30 +214,69 @@ describe("package metadata cutover baselines", () => {
 		expect(changelogVersion).toBe(packageJson.version);
 	});
 
-	it("calls shared CI/release workflows at @main and resolves automation checkouts dynamically", () => {
-		const workflowDir = join(process.cwd(), ".github", "workflows");
-		const counts = { sharedCalls: 0, automationCheckouts: 0 };
-		const violations: string[] = [];
-		for (const file of readdirSync(workflowDir).filter((entry) => /\.ya?ml$/.test(entry))) {
-			const parsed: unknown = parse(readFileSync(join(workflowDir, file), "utf8"));
-			if (!isRecord(parsed) || !isRecord(parsed["jobs"]) || Array.isArray(parsed["jobs"])) {
-				throw new Error(`Expected workflow jobs mapping in ${file}`);
-			}
-			const jobs = parsed["jobs"];
-			for (const jobValue of Object.values(jobs)) {
-				if (!isRecord(jobValue)) {
-					continue;
-				}
-				const steps: unknown[] = Array.isArray(jobValue["steps"]) ? jobValue["steps"] : [];
-				auditWorkflowInvocation(file, jobValue, counts, violations);
-				for (const step of steps) {
-					auditWorkflowInvocation(file, step, counts, violations);
-				}
-			}
+	it("carries the resolved automation SHA through candidate and pull request qualification", () => {
+		const release = workflow("npm-release.yml").jobs;
+		const planRef = "${{ needs.plan.outputs.automation-ref }}";
+		const inputRef = "${{ inputs.automation-ref }}";
+		const resolvedRef = "${{ needs.resolve.outputs.automation-ref }}";
+
+		expect(release["plan"]).not.toHaveProperty(["with", "automation-ref"]);
+		for (const job of ["coverage", "checks", "prepare", "candidate", "publish"]) {
+			expect(release[job]).toHaveProperty(["with", "automation-ref"], planRef);
 		}
-		expect(violations).toEqual([]);
-		expect(counts.sharedCalls).toBeGreaterThan(0);
-		expect(counts.automationCheckouts).toBeGreaterThan(0);
+		expect(automationCheckoutRefs(release["qualification"])).toEqual([planRef]);
+		expect(automationCheckoutRefs(workflow("release-qualification.yml").jobs["candidate"])).toEqual([inputRef]);
+		expect(workflow("pi-compatibility.yml").jobs["compatibility"]).toHaveProperty(["with", "automation-ref"], inputRef);
+
+		const compatibility = workflow("pi-compatibility-check.yml").jobs;
+		expect(compatibility["resolve"]).toHaveProperty(["with", "automation-ref"], inputRef);
+		expect(automationCheckoutRefs(compatibility["linux"])).toEqual([resolvedRef]);
+		expect(automationCheckoutRefs(compatibility["native-platforms"])).toEqual([resolvedRef]);
+		const summary = compatibility["compatibility"];
+		const steps: unknown[] = isRecord(summary) && Array.isArray(summary["steps"]) ? summary["steps"] : [];
+		const receipt = steps.find((step) => isRecord(step) && isRecord(step["env"]) && "AUTOMATION_REF" in step["env"]);
+		expect(receipt).toHaveProperty(["env", "AUTOMATION_REF"], resolvedRef);
+
+		const version = workflow("npm-version.yml");
+		expect(version.jobs["reconcile"]).not.toHaveProperty(["with", "automation-ref"]);
+		expect(version).toHaveProperty(["concurrency", "queue"], "max");
+		expect(version).toHaveProperty(["concurrency", "cancel-in-progress"], false);
+	});
+
+	it("checks one immutable shared workflow and action SHA across files", () => {
+		const directory = mkdtempSync(join(tmpdir(), "pi-cursor-sdk-action-pins-"));
+		try {
+			const sha = "a".repeat(40);
+
+			function check(workflowRef: string, actionRef: string) {
+				writeFileSync(
+					join(directory, "release.yml"),
+					`jobs:\n  release:\n    uses: fitchmultz/.github/.github/workflows/npm-release-plan.yml@${workflowRef}\n`,
+				);
+				writeFileSync(
+					join(directory, "check.yml"),
+					`jobs:\n  check:\n    steps:\n      - uses: fitchmultz/.github/.github/actions/npm-publish@${actionRef}\n  local:\n    uses: ./.github/workflows/pi-compatibility.yml\n`,
+				);
+				const result = spawnSync(process.execPath, [resolve("tools/check-action-pins.mjs"), directory], {
+					encoding: "utf8",
+				});
+				if (result.error !== undefined) {
+					throw result.error;
+				}
+				return result;
+			}
+
+			const aligned = check(sha, sha);
+			expect(aligned.status, aligned.stderr).toBe(0);
+			const unpinned = check("main", sha);
+			expect(unpinned.status).toBe(1);
+			expect(unpinned.stderr).toContain("expected a 40-character lowercase commit SHA");
+			const drifted = check(sha, "b".repeat(40));
+			expect(drifted.status).toBe(1);
+			expect(drifted.stderr).toContain("expected the common SHA");
+		} finally {
+			rmSync(directory, { recursive: true, force: true });
+		}
 	});
 
 	it("pins SDK, MCP/Hono, Pi, and TypeBox validation dependencies", () => {
@@ -332,17 +352,18 @@ describe("package metadata cutover baselines", () => {
 		]);
 	});
 
-	it("keeps registry dependencies public", () => {
-		for (const entry of Object.values(packageLock.packages)) {
-			if (entry.resolved === undefined || entry.resolved === null || entry.resolved === "") {
+	it("pins registry dependencies to public URLs and SHA-512 integrity", () => {
+		for (const [path, entry] of Object.entries(packageLock.packages)) {
+			if (path === "") {
 				continue;
 			}
-			if (typeof entry.resolved !== "string") {
-				throw new Error(`Expected string resolved URL, got ${JSON.stringify(entry.resolved)}`);
+			if (typeof entry.resolved !== "string" || entry.resolved === "") {
+				throw new Error(`Expected a resolved registry URL for ${path}`);
 			}
 			const url = new URL(entry.resolved);
-			expect(url.protocol).toBe("https:");
-			expect(url.host).toBe("registry.npmjs.org");
+			expect(url.protocol, path).toBe("https:");
+			expect(url.host, path).toBe("registry.npmjs.org");
+			expect(entry.integrity, path).toMatch(/^sha512-[A-Za-z0-9+/]{86}==$/);
 		}
 	});
 
@@ -409,6 +430,7 @@ describe("package metadata cutover baselines", () => {
 			expect(paths.has("shared/cursor-sdk-event-debug-env.mjs")).toBe(true);
 			expect(paths.has("shared/cursor-sdk-event-debug-env.d.mts")).toBe(true);
 			expect(paths.has("dist/index.js")).toBe(true);
+			expect([...paths].filter((path) => path.startsWith("dist/") && path.endsWith(".d.ts"))).toEqual([]);
 			expect(paths.has("src/index.ts")).toBe(true);
 			// pi silently drops manifest entries whose file is missing; assert the
 			// manifest target exists inside the actual published tarball.
@@ -421,12 +443,16 @@ describe("package metadata cutover baselines", () => {
 			}
 			const declaredDirectoryPrefixes = ["node_modules/"];
 			const declaredScalarFiles = new Set(["package.json"]);
-			for (const entry of packageJson.files) {
-				const normalized = entry.replace(/^\.\//, "").replace(/\/+$/, "");
-				if (statSync(join(process.cwd(), normalized)).isDirectory()) {
-					declaredDirectoryPrefixes.push(`${normalized}/`);
-				} else {
-					declaredScalarFiles.add(normalized);
+			for (const pattern of packageJson.files) {
+				const matches = globSync(pattern);
+				expect(matches.length, `unmatched package file pattern: ${pattern}`).toBeGreaterThan(0);
+				for (const entry of matches) {
+					const normalized = entry.split(sep).join("/");
+					if (statSync(entry).isDirectory()) {
+						declaredDirectoryPrefixes.push(`${normalized}/`);
+					} else {
+						declaredScalarFiles.add(normalized);
+					}
 				}
 			}
 			for (const requiredFile of declaredScalarFiles) {

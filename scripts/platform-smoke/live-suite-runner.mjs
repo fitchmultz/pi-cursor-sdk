@@ -233,7 +233,15 @@ function hasInstalledDependencies() {
 }
 
 /** @param {string} logDir */
-function ensureNodePtySpawnHelperExecutable(logDir) {
+function prepareNodePty(logDir) {
+	// node-pty 1.1.0 ships no Linux prebuild. Build only the already allowlisted addon, and only for live PTY runs.
+	if (
+		process.platform === "linux" &&
+		!existsSync(resolve(process.cwd(), "node_modules", "node-pty", "build", "Release", "pty.node"))
+	) {
+		const rebuild = runLogged(logDir, "node-pty-rebuild", "npm", ["rebuild", "node-pty"]);
+		requireOk(rebuild, "npm rebuild node-pty");
+	}
 	const candidates = [
 		resolve(process.cwd(), "node_modules", "node-pty", "build", "Release", "spawn-helper"),
 		resolve(
@@ -303,7 +311,7 @@ function ensureTargetDependencies(logDir) {
 		writeSkippedLog(logDir, "npm-ci", "node_modules already prepared by target session");
 		return;
 	}
-	const npmCi = runLogged(logDir, "npm-ci", "npm", ["ci"], { timeout: 300_000 });
+	const npmCi = runLogged(logDir, "npm-ci", "npm", ["ci", "--ignore-scripts"], { timeout: 300_000 });
 	requireOk(npmCi, "npm ci");
 }
 
@@ -313,7 +321,9 @@ function ensureTargetDependencies(logDir) {
  * @param {string} packDir
  */
 function packExtension(logDir, artifactDir, packDir) {
-	const pack = runLogged(logDir, "npm-pack", "npm", ["pack", "--silent"], { timeout: 120_000 });
+	const build = runLogged(logDir, "npm-build", "npm", ["run", "build"]);
+	requireOk(build, "npm run build");
+	const pack = runLogged(logDir, "npm-pack", "npm", ["pack", "--ignore-scripts", "--silent"], { timeout: 120_000 });
 	requireOk(pack, "npm pack");
 	const tarball = pack.stdout
 		.trim()
@@ -361,7 +371,6 @@ function prepareSharedPackedInstall(prepDir, logDir, artifactDir, packageName) {
 	}
 
 	ensureTargetDependencies(logDir);
-	ensureNodePtySpawnHelperExecutable(logDir);
 
 	const { tarball, tarballPath } = packExtension(logDir, artifactDir, prepPackDir);
 
@@ -375,7 +384,7 @@ function prepareSharedPackedInstall(prepDir, logDir, artifactDir, packageName) {
 		logDir,
 		"shared-workspace-npm-install-packed",
 		"npm",
-		["install", "--no-save", tarballPath],
+		["install", "--ignore-scripts", "--no-save", tarballPath],
 		{ cwd: prepWorkspaceDir, timeout: 180_000 },
 	);
 	requireOk(npmInstallPacked, "shared workspace npm install packed tarball");
@@ -854,7 +863,6 @@ export async function main(exitGraceMs = { quit: 10_000, interrupt: 5_000 }) {
 			installPath = prep.packagePath;
 		} else {
 			ensureTargetDependencies(logDir);
-			ensureNodePtySpawnHelperExecutable(logDir);
 			const { tarballPath } = packExtension(logDir, artifactDir, packDir);
 			const npmInit = runLogged(logDir, "workspace-npm-init", "npm", ["init", "-y"], {
 				cwd: workspaceDir,
@@ -865,11 +873,12 @@ export async function main(exitGraceMs = { quit: 10_000, interrupt: 5_000 }) {
 				logDir,
 				"workspace-npm-install-packed",
 				"npm",
-				["install", "--no-save", tarballPath],
+				["install", "--ignore-scripts", "--no-save", tarballPath],
 				{ cwd: workspaceDir, timeout: 180_000 },
 			);
 			requireOk(npmInstallPacked, "workspace npm install packed tarball");
 		}
+		prepareNodePty(logDir);
 		const piCli = resolvePiCli();
 		const install = runLogged(logDir, "pi-install", piCli, ["install", "--approve", "-l", installPath], {
 			cwd: workspaceDir,

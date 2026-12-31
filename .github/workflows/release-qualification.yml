@@ -61,11 +61,21 @@ jobs:
           set -euo pipefail
           PM="$(node -p 'require("./package.json").packageManager ?? require("./automation/package.json").packageManager')"
           npm exec --yes --ignore-scripts --package="$PM" -- npm install --global --ignore-scripts --no-audit --no-fund "$PM"
-          # Audited native binary setup (waiver release-qualification-bun-pnpm-scripts): bun@1.5.0 fails without postinstall and pnpm@12.31.0 installs its native executable; npm 12 denies all other lifecycle scripts by default.
-          npm install --global --no-audit --no-fund --allow-scripts=bun@1.5.0,pnpm@12.31.0 pnpm@12.31.0 bun@1.5.0
+          # Install the Linux x64 executables directly, without npm wrapper lifecycle scripts.
+          cd "$RUNNER_TEMP"
+          mkdir -p consumer-managers
+          curl -fsSL -o pnpm.tgz https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.31.0.tgz
+          curl -fsSL -o bun.tgz https://registry.npmjs.org/@oven/bun-linux-x64/-/bun-linux-x64-1.5.0.tgz
+          sha512sum --check <<'SHA512'
+          15b5e3cc5c56c51c66360783e8cebf6081d0b80fb3dff872be53ea0afadf7bc68dd2f7a4bfe414a7b16bbad230a9dda2aa1392b995901c24ee95174257f433ea  pnpm.tgz
+          0f8d9d2902aa10918627b102487905f0157633f9d33fa6493ebd69d698772c7a3bf51e163e270b4437b077d3bbc8b467131131366af4df761e6d613c20d1c03e  bun.tgz
+          SHA512
+          tar -xzf pnpm.tgz -C consumer-managers --strip-components=1 package/pnpm
+          tar -xzf bun.tgz -C consumer-managers --strip-components=2 package/bin/bun
+          printf '%s\n' "$PWD/consumer-managers" >> "$GITHUB_PATH"
           npm --version
-          pnpm --version
-          bun --version
+          consumer-managers/pnpm --version
+          consumer-managers/bun --version
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Recreate and verify the selected official Pi host
         env:

@@ -1,5 +1,5 @@
 import type { ModelListItem } from "@cursor/sdk";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import {
 	getCursorModelSelectionIdentities,
 	normalizeCursorContextWindowEntries,
@@ -83,6 +83,7 @@ describe("Cursor model-selection identities", () => {
 
 	it("canonicalizes default fast aliases and preserves base context keys", () => {
 		const identities = getCursorModelSelectionIdentities(models);
+		expectTypeOf(identities).items.toHaveProperty("model").toEqualTypeOf<ModelListItem>();
 		expect(
 			Object.fromEntries(
 				identities.map(({ piModelId, contextWindowKey, baseContextWindowKey }) => [

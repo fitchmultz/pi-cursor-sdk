@@ -300,7 +300,11 @@ function checkImage(reference, location) {
 
 /** @param {unknown} inputs @param {string} location */
 function checkAutomationCheckout(inputs, location) {
-	if (!isRecord(inputs) || inputs["repository"] !== "fitchmultz/.github") {
+	if (
+		!isRecord(inputs) ||
+		typeof inputs["repository"] !== "string" ||
+		inputs["repository"].toLowerCase() !== "fitchmultz/.github"
+	) {
 		return;
 	}
 	const ref = inputs["ref"];

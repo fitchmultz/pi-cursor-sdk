@@ -31,14 +31,19 @@ function runC23Banned(source: string) {
 	}
 }
 
-it("rejects a floating shared automation checkout even when checkout itself is pinned", () => {
+it.each([
+	["fitchmultz/.github", "main"],
+	["FitchMultz/.GitHub", "c".repeat(40)],
+])("rejects a shared automation checkout of %s at %s", (repository, ref) => {
 	const result = runActionPins(`jobs:
+  plan:
+    uses: fitchmultz/.github/.github/workflows/npm-release-plan.yml@${"a".repeat(40)}
   release:
     steps:
-      - uses: actions/checkout@${"a".repeat(40)}
+      - uses: actions/checkout@${"b".repeat(40)}
         with:
-          repository: fitchmultz/.github
-          ref: main
+          repository: ${repository}
+          ref: ${ref}
 `);
 	expect(result.status).toBe(1);
 	expect(result.stderr).toContain("requires a resolved automation-ref");

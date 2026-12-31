@@ -201,7 +201,7 @@ export function recordCleanupCandidate(
 		storeIdentity: identity(activeRoot),
 		cleanupCandidates: [agentId, "agent-active"].map((id) => ({
 			agentId: id,
-			storeIdentity: candidateRoot === null ? undefined : identity(candidateRoot),
+			...(candidateRoot === null ? {} : { storeIdentity: identity(candidateRoot) }),
 		})),
 	};
 	manager.appendCustomEntry(CURSOR_SESSION_AGENT_RESUME_ENTRY_TYPE, data);

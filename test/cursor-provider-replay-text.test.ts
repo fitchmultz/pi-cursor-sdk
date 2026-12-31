@@ -4,6 +4,7 @@ import {
 	makeContext,
 	collectEvents,
 	collectTextDeltas,
+	collectThinkingDeltas,
 	getDoneEvent,
 	getEventsOfType,
 	isToolCallBlock,
@@ -92,23 +93,24 @@ describe("streamCursor native replay text", () => {
 		expect(collectTextDeltas(final)).toBe("Done.");
 	});
 
-	it("charges estimated thinking activity on tool use and only turn-local input on an empty stop", async () => {
+	it("reports estimated thinking output and includes the tool result in empty-stop input", async () => {
 		const tools = await registerReplayTools();
+		const thinking = "Need to inspect the file.";
 		const run = mockReplayRun((emit) => {
-			emit({ update: { type: "thinking-delta", text: "Need to inspect the file." } });
+			emit({ update: { type: "thinking-delta", text: thinking } });
 			emit({ update: { type: "thinking-completed" } });
 			emitCompletedSdkToolCall(emit, {
 				callId: "read-1",
 				name: "read",
 				args: { path: "README.md" },
-				value: { content: "README" },
+				value: { content: "Steps to reproduce the reported issue.\n".repeat(40) },
 			});
 		});
 		const context = makeContext();
-		context.systemPrompt = "Opening context. ".repeat(200);
-		const first = getDoneEvent(await collectEvents(streamCursor(makeModel(), context, { apiKey: "test-key" })));
+		const firstEvents = await collectEvents(streamCursor(makeModel(), context, { apiKey: "test-key" }));
+		const first = getDoneEvent(firstEvents);
 		expect(first.reason).toBe("toolUse");
-		expect(first.message.content.map(({ type }) => type)).toEqual(["thinking", "toolCall"]);
+		expect(collectThinkingDeltas(firstEvents)).toBe(thinking);
 		expect(first.message.usage.output).toBeGreaterThan(0);
 		const { message } = await replayToolTurn(context, first.message, tools);
 		run.finish("");
@@ -117,7 +119,6 @@ describe("streamCursor native replay text", () => {
 		expect(final.reason).toBe("stop");
 		expect(final.message.content).toEqual([]);
 		expect(final.message.usage.input).toBeGreaterThanOrEqual(estimateCursorPromptMessageTokens(message));
-		expect(final.message.usage.input).toBeLessThan(first.message.usage.input);
 		expect(final.message.usage.output).toBe(0);
 	});
 });

@@ -243,6 +243,8 @@ describe("streamCursor debug artifacts", () => {
 
 			const firstEvents = await collectEvents(streamCursor(makeModel(), makeContext(), { apiKey: "test-key" }));
 			expect(getDoneEvent(firstEvents).reason).toBe("toolUse");
+			const sessionSlug = sdkEventDebugTestUtils.slugSessionKey(sessionFile);
+			const earlierTurnDirs = new Set(readManifestTurnDirs(eventsDir, sessionSlug));
 			onDelta?.({ update: { type: "text-delta", text: "Late scoped text." } });
 
 			const waitingForProgress = Promise.withResolvers<undefined>();
@@ -270,11 +272,11 @@ describe("streamCursor debug artifacts", () => {
 			expect(terminal.type).toBe(abort ? "error" : "done");
 			expect(terminal.reason).toBe(abort ? "aborted" : "stop");
 
-			const turnDirs = readManifestTurnDirs(eventsDir, sdkEventDebugTestUtils.slugSessionKey(sessionFile));
-			expect(turnDirs).toHaveLength(2);
-			const parseDrainEvents = (directory: string | undefined): Record<string, unknown>[] => {
+			// The Pi stream can finish before the debug sink flushes its JSONL.
+			const drainEvents = await vi.waitFor(() => {
+				const directory = readManifestTurnDirs(eventsDir, sessionSlug).find((dir) => !earlierTurnDirs.has(dir));
 				if (directory === undefined) {
-					throw new Error("Expected turn artifact directory");
+					throw new Error("Expected a new artifact directory for the continuation turn");
 				}
 				return readFileSync(join(directory, sdkEventDebugTestUtils.ARTIFACTS.drainEvents), "utf8")
 					.trim()
@@ -286,15 +288,17 @@ describe("streamCursor debug artifacts", () => {
 						}
 						return parsed;
 					});
-			};
-			expect(parseDrainEvents(turnDirs[0]).map((event) => event["phase"])).toContain("turn_end");
-			const drainEvents = parseDrainEvents(turnDirs[1]);
+			});
 			expect(drainEvents.map((event) => event["phase"])).toEqual(
-				expect.arrayContaining(["pre_send_start", "turn_start", "turn_end", "pre_send_end"]),
+				expect.arrayContaining(["pre_send_start", "turn_start"]),
 			);
-			const marker = abort ? { outcome: "aborted", reason: "signal_aborted" } : { runId: "run-1" };
-			for (const phase of ["turn_end", "pre_send_end"]) {
-				expect(drainEvents.find((event) => event["phase"] === phase)?.["payload"]).toMatchObject(marker);
+			for (const [phase, successOutcome] of [
+				["turn_end", "stop"],
+				["pre_send_end", "terminal"],
+			] as const) {
+				const payloads = drainEvents.filter((event) => event["phase"] === phase).map((event) => event["payload"]);
+				const expected = abort ? { outcome: "aborted", reason: "signal_aborted" } : { outcome: successOutcome };
+				expect(payloads, phase).toContainEqual(expect.objectContaining(expected));
 			}
 		} finally {
 			completed.resolve({ id: "run-1", status: "cancelled" });

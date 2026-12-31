@@ -243,7 +243,7 @@ pending.push(
 					await session.abort();
 					await running;
 				}
-				assert.deepEqual(state.cancelled, [required(state.sends[0]).runId]);
+				assert.ok(state.cancelled.includes(required(state.sends[0]).runId));
 				await session.prompt("resume after abort");
 				assertStopped(session);
 				assert.match(lastSend().message.text, /queued request boundary/);

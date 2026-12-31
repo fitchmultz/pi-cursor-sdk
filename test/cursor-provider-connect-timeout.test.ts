@@ -160,9 +160,9 @@ describe("streamCursor connect timeout boundary", () => {
 				expect(error.reason).toBe("error");
 				expect(error.error.errorMessage).toContain("Cursor SDK run interrupted");
 				expect(error.error.errorMessage).toContain("Cursor may already have received the prompt");
+				await expect.poll(() => cursorSdkProcessGuardTestUtils.activeProviderTurnCount()).toBe(0);
 				await scheduler.yield();
 				expect(rejections).toEqual([]);
-				expect(cursorSdkProcessGuardTestUtils.activeProviderTurnCount()).toBe(0);
 			} finally {
 				restore();
 			}

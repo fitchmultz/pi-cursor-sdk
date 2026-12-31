@@ -27,16 +27,18 @@ import { registerCursorNativeToolDisplayState } from "../src/cursor-native-tool-
 import { registerCursorSessionScope } from "../src/cursor-session-scope.js";
 import { streamCursor } from "../src/cursor-provider.js";
 
+function completedStream(text?: string) {
+	const stream = createAssistantMessageEventStream();
+	queueMicrotask(() => {
+		const message = makeAssistantMessage(text);
+		stream.push({ type: "done", reason: "stop", message });
+		stream.end(message);
+	});
+	return stream;
+}
+
 vi.mock("../src/cursor-provider.js", () => ({
-	streamCursor: vi.fn<typeof streamCursor>(() => {
-		const stream = createAssistantMessageEventStream();
-		queueMicrotask(() => {
-			const message = makeAssistantMessage();
-			stream.push({ type: "done", reason: "stop", message });
-			stream.end(message);
-		});
-		return stream;
-	}),
+	streamCursor: vi.fn<typeof streamCursor>(() => completedStream()),
 }));
 beforeEach(() => vi.mocked(streamCursor).mockClear());
 
@@ -57,12 +59,15 @@ function fixture() {
 }
 
 describe("provider header receipts and operation membership", () => {
-	async function binding(sessionId?: string, register = registerCursorProviderBinding) {
+	async function binding(
+		sessionId?: string,
+		modules = { registerCursorProviderBinding, registerCursorSessionScope, registerCursorNativeToolDisplayState },
+	) {
 		const f = fixture();
 		const pi = createPiHarness();
-		registerCursorSessionScope(pi);
-		registerCursorNativeToolDisplayState(pi);
-		register(pi)([], () => {});
+		modules.registerCursorSessionScope(pi);
+		modules.registerCursorNativeToolDisplayState(pi);
+		modules.registerCursorProviderBinding(pi)([], () => {});
 		onTestFinished(async () => {
 			await pi.runSessionShutdown({ reason: "quit" });
 		});
@@ -312,23 +317,33 @@ describe("provider header receipts and operation membership", () => {
 		registerCursorProviderBinding(bootstrap)([], () => {});
 		const stream = required(bootstrap._registered[0]?.config.streamSimple);
 
-		// Pi evaluates extension instances in separate module graphs.
+		// Pi loads each extension's binding and session state in the same module graph.
 		vi.resetModules();
-		const ownerStream = vi.fn<typeof streamCursor>(vi.mocked(streamCursor).getMockImplementation());
+		const ownerStream: typeof streamCursor = (_model, _context, _options, { request }) => {
+			if (request.purpose === "compaction") {
+				return completedStream("Owner summarized history");
+			}
+			return completedStream(request.receiptless === true ? "Owner answered side call" : "Owner answered turn");
+		};
 		vi.doMock("../src/cursor-provider.js", () => ({ streamCursor: ownerStream }));
 		onTestFinished(() => {
 			vi.doUnmock("../src/cursor-provider.js");
 			vi.resetModules();
 		});
-		const ownerModule = await import("../src/cursor-provider-binding.js");
-		const owner = await binding(undefined, ownerModule.registerCursorProviderBinding);
+		const ownerBinding = await import("../src/cursor-provider-binding.js");
+		const ownerScope = await import("../src/cursor-session-scope.js");
+		const ownerDisplay = await import("../src/cursor-native-tool-display-state.js");
+		const owner = await binding(undefined, {
+			registerCursorProviderBinding: ownerBinding.registerCursorProviderBinding,
+			registerCursorSessionScope: ownerScope.registerCursorSessionScope,
+			registerCursorNativeToolDisplayState: ownerDisplay.registerCursorNativeToolDisplayState,
+		});
 		const model = makeModel();
 		const context = owner.context();
-		const sessionId = owner.manager.getSessionId();
-		expect((await collectEvents(stream(model, context, { sessionId }))).at(-1)?.type).toBe("done");
-		expect(ownerStream.mock.calls.at(-1)?.[3]).toMatchObject({
-			scope: { sessionId },
-			request: { receiptless: true },
+		const named = await collectEvents(stream(model, context, { sessionId: owner.manager.getSessionId() }));
+		expect(named.at(-1)).toMatchObject({
+			type: "done",
+			message: { content: [{ type: "text", text: "Owner answered side call" }] },
 		});
 		expect((await collectEvents(stream(model, context, { sessionId: " " }))).at(-1)).toMatchObject({
 			type: "error",
@@ -337,12 +352,10 @@ describe("provider header receipts and operation membership", () => {
 
 		const signal = new AbortController().signal;
 		await owner.pi.runSessionBeforeCompact({ signal });
-		expect((await collectEvents(stream(model, context, { signal, headers: await owner.receipt() }))).at(-1)?.type).toBe(
-			"done",
-		);
-		expect(ownerStream.mock.calls.at(-1)?.[3]).toMatchObject({
-			scope: { sessionId },
-			request: { purpose: "compaction" },
+		const summary = await collectEvents(stream(model, context, { signal, headers: await owner.receipt() }));
+		expect(summary.at(-1)).toMatchObject({
+			type: "done",
+			message: { content: [{ type: "text", text: "Owner summarized history" }] },
 		});
 		const headers = await owner.receipt();
 		await owner.pi.runSessionShutdown({ reason: "quit" });
@@ -350,8 +363,6 @@ describe("provider header receipts and operation membership", () => {
 			type: "error",
 			error: errorContaining("not active"),
 		});
-		expect(streamCursor).not.toHaveBeenCalled();
-		expect(ownerStream).toHaveBeenCalledTimes(2);
 	});
 
 	it("receives real official native headers and compaction/tree signals through sequential summaries and a retry", async () => {

@@ -21,9 +21,9 @@ import { after, before, test } from "node:test";
 // Apple Silicon macOS native-platforms job after that job's node-pty check, not in Vitest.
 // A real node-pty PTY runs test/fixtures/fake-pi-tui.mjs as pi's CLI entry. The fixture only behaves like pi;
 // the runner's exit, live-status.json and PTY event log decide what was observed and whether pi exited.
-const runner = resolve("scripts/platform-smoke/live-suite-runner.mjs");
 const root = realpathSync(mkdtempSync(join(tmpdir(), "platform-live-runner-")));
 const repo = join(root, "repo");
+const runner = join(repo, "scripts/platform-smoke/live-suite-runner.mjs");
 const prepDir = join(root, "prep");
 const home = join(root, "home");
 const fakePiPidFile = join(root, "ignore-exit.pid");
@@ -67,11 +67,10 @@ before(() => {
 	writeFileSync(join(repo, "node_modules", ".bin", "pi"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
 	writeFileSync(join(piPackage, "package.json"), `${JSON.stringify({ type: "module" })}\n`);
 	copyFileSync("test/fixtures/fake-pi-tui.mjs", fakePiCli);
-	// The runner repairs spawn-helper's mode. Keep it from modifying the shared checkout.
-	cpSync(resolve("node_modules/node-pty"), join(repo, "node_modules", "node-pty"), {
-		recursive: true,
-		mode: constants.COPYFILE_FICLONE,
-	});
+	// The runner repairs spawn-helper under cwd but imports node-pty relative to itself.
+	for (const path of ["scripts", "shared", "node_modules/node-pty"]) {
+		cpSync(resolve(path), join(repo, path), { recursive: true, mode: constants.COPYFILE_FICLONE });
+	}
 	const prepare = spawnSync(process.execPath, [runner, "--prepare-only", "--target", "macos", "--prep-dir", prepDir], {
 		cwd: repo,
 		env,
@@ -153,6 +152,7 @@ async function runLiveSuite(mode) {
 	const read = (name) => readFileSync(join(outDir, "artifacts", name), "utf8");
 	/** @type {unknown} */
 	const liveStatus = JSON.parse(read("live-status.json"));
+	assert.ok(existsSync(join(outDir, "artifacts", "pty.events.jsonl")), stderr);
 	const exitSteps = read("pty.events.jsonl")
 		.trim()
 		.split("\n")

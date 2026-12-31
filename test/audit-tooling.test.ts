@@ -34,6 +34,7 @@ function runC23Banned(source: string) {
 it.each([
 	["fitchmultz/.github", "main"],
 	["FitchMultz/.GitHub", "c".repeat(40)],
+	[" FitchMultz/.GitHub ", "c".repeat(40)],
 ])("rejects a shared automation checkout of %s at %s", (repository, ref) => {
 	const result = runActionPins(`jobs:
   plan:
@@ -42,7 +43,7 @@ it.each([
     steps:
       - uses: actions/checkout@${"b".repeat(40)}
         with:
-          repository: ${repository}
+          repository: ${JSON.stringify(repository)}
           ref: ${ref}
 `);
 	expect(result.status).toBe(1);

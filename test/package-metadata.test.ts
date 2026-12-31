@@ -182,7 +182,8 @@ function automationCheckoutRefs(job: unknown): unknown[] {
 	const steps: unknown[] = isRecord(job) && Array.isArray(job["steps"]) ? job["steps"] : [];
 	return steps.flatMap((step) => {
 		const options = isRecord(step) && isRecord(step["with"]) ? step["with"] : undefined;
-		return typeof options?.["repository"] === "string" && options["repository"].toLowerCase() === "fitchmultz/.github"
+		return typeof options?.["repository"] === "string" &&
+			options["repository"].trim().toLowerCase() === "fitchmultz/.github"
 			? [options["ref"]]
 			: [];
 	});

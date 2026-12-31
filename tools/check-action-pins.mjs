@@ -303,7 +303,7 @@ function checkAutomationCheckout(inputs, location) {
 	if (
 		!isRecord(inputs) ||
 		typeof inputs["repository"] !== "string" ||
-		inputs["repository"].toLowerCase() !== "fitchmultz/.github"
+		inputs["repository"].trim().toLowerCase() !== "fitchmultz/.github"
 	) {
 		return;
 	}

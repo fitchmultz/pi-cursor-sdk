@@ -4,6 +4,34 @@
 
 ## Unreleased
 
+## 0.5.74 - 2026-12-31
+
+<!-- npm-release:unreleased:start -->
+<!-- npm-release:unreleased:end -->
+
+- Supersedes unpublished 0.5.73 from 43eac57823fc4d6fe65b286d717c812314dfe3f1. Includes all changes since v0.5.72; the original release records remain unchanged.
+
+- Verify Cursor SDK package contracts and pin release automation to one revision (#631) ([9c02688](https://github.com/fitchmultz/pi-cursor-sdk/commit/9c02688eb21f22b53ed8225bd5c4c724cf4651da))
+
+### What's Changed
+
+- ci: batch npm version checks and Cursor catalog refreshes weekly (PIF-450) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/616
+- fix: harden script lifetimes, C23 extractor, strict TS 7.1.2, and Oxlint/Oxfmt baseline (PIF-454) by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/617
+- perf: remove duplicate tool settle, cache durable frames, optimize replay queues and SDK loading by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/618
+- chore: adopt FitchHub standards v1.5, Oxlint/Oxfmt v6.2, and ISO C23 v1.2 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/619
+- Build the extension before runtime checks on fresh checkouts by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/620
+- chore(ci): move CI and platform-smoke pins from Node 24 to Node 26 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/621
+- chore(smoke): pin cimg/node base image to 26.15.1 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/622
+- chore: format CHANGELOG.md for oxfmt by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/623
+- chore: add format script for oxfmt so automated releases format CHANGELOG.md by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/624
+- fix: keep stay_silent out of the Cursor tool bridge by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/625
+- fix: prevent stale live catalog refresh notices and harden flaky tests by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/626
+- chore: adopt FitchHub engineering standards v1.8, Oxlint/Oxfmt v6.4, and ISO C23 v1.4 by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/628
+- chore: resolve PR #628 standards audit follow-ups by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/629
+- Verify Cursor SDK package contracts and pin release automation to one revision by @fitchmultz in https://github.com/fitchmultz/pi-cursor-sdk/pull/631
+
+**Full Changelog**: https://github.com/fitchmultz/pi-cursor-sdk/compare/v0.5.72...v0.5.74
+
 ## 0.5.73 - 2026-12-28
 
 <!-- npm-release:unreleased:start -->

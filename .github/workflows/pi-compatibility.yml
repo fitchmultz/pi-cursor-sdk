@@ -70,7 +70,7 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.mac_worker }}
     permissions:
       contents: read
-    uses: fitchmultz/.github/.github/workflows/macos-worker.yml@7f2b5e7fb7fc900cd66deff302b42510a218bd90
+    uses: fitchmultz/.github/.github/workflows/macos-worker.yml@479405e1c4a4b93b22fdbaf66b756481f2803fe1
     with:
       sha: ${{ inputs.mac_sha }}
       profile: ${{ inputs.mac_profile }}

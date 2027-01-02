@@ -237,11 +237,14 @@ describe("release package contracts", () => {
 		const checks = workflow("pi-compatibility.yml").jobs["compatibility"];
 		expect(checks).toHaveProperty("uses", "./.github/workflows/pi-compatibility-check.yml");
 		expect(withInputValues(checks, "automation-ref")).toEqual([inputRef]);
+		const macosWorker = workflow("pi-compatibility.yml").jobs["macos-worker"];
+		expect(withInputValues(macosWorker, "automation-ref")).toEqual([]);
 
 		const compatibility = workflow("pi-compatibility-check.yml").jobs;
 		expect(withInputValues(compatibility["resolve"], "automation-ref")).toEqual([inputRef]);
 		expect(automationCheckoutRefs(compatibility["linux"])).toEqual([[resolvedRef]]);
-		expect(automationCheckoutRefs(compatibility["native-platforms"])).toEqual([[resolvedRef]]);
+		expect(withInputValues(compatibility["native-platforms"], "automation-ref")).toEqual([]);
+		expect(compatibility["native-platforms"]).toHaveProperty(["with", "workflow"], "pi-compatibility.yml");
 		const summary = compatibility["compatibility"];
 		const steps: unknown[] = isRecord(summary) && Array.isArray(summary["steps"]) ? summary["steps"] : [];
 		const receipt = steps.find((step) => isRecord(step) && isRecord(step["env"]) && "AUTOMATION_REF" in step["env"]);

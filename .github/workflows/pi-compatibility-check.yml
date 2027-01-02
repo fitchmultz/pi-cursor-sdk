@@ -23,7 +23,7 @@ jobs:
   resolve:
     permissions:
       contents: read
-    uses: fitchmultz/.github/.github/workflows/resolve-hosts.yml@a89de505d7fa7fb1af1f5ed046cdda6ddd238180
+    uses: fitchmultz/.github/.github/workflows/resolve-hosts.yml@6a5cf4bb8005666ec2d767a84d9eec3692c0ad43
     with:
       automation-ref: ${{ inputs.automation-ref }}
       official-version: ${{ inputs.official-version }}
@@ -142,69 +142,18 @@ jobs:
 
   native-platforms:
     needs: resolve
-    if: ${{ !cancelled() }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
     permissions:
+      actions: write
       contents: read
-    env:
-      PI_OFFLINE: "1"
-      PI_CURSOR_SETTING_SOURCES: none
-    steps:
-      - name: Require resolved latest hosts
-        shell: bash
-        env:
-          RESOLVE: ${{ needs.resolve.result }}
-        run: test "$RESOLVE" = success
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "26.15.1"
-          cache: npm
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: fitchmultz/.github
-          ref: ${{ needs.resolve.outputs.automation-ref }}
-          path: automation
-          persist-credentials: false
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Select the frozen latest official graph
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          OFFICIAL_VERSION: ${{ needs.resolve.outputs.official-version }}
-          PI_COMPAT_EVIDENCE_DIR: ${{ runner.temp }}/native-host
-        run: node scripts/ci-compatibility.mjs --automation automation --official-version "$OFFICIAL_VERSION" --select-only
-      - run: npm run build
-      - name: Check native durable resume and sibling ownership
-        env:
-          PI_CURSOR_TEST_EVIDENCE_DIR: ${{ runner.temp }}/native-host/same-file-resume
-          TMPDIR: ${{ runner.temp }}/native-host
-          TMP: ${{ runner.temp }}/native-host
-          TEMP: ${{ runner.temp }}/native-host
-        run: |
-          set -euo pipefail
-          node -e "require('node:fs').mkdirSync(process.env.TMPDIR, { recursive: true })"
-          node --test 'test/native-cursor-ownership*.test.mjs' test/native-cursor-preferences.test.mjs
-      - run: node -e "require('node-pty')"
-      - name: Check the platform live-suite runner through a real node-pty PTY
-        run: node --test test/platform-smoke-live-runner-pty.test.mjs
-      - run: npm test -- --project platform --project native-runtime --testTimeout=15000
-      - run: npm pack --dry-run --ignore-scripts
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: cursor-native-host-${{ matrix.os }}
-          path: ${{ runner.temp }}/native-host
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 3
+      statuses: read
+    uses: fitchmultz/.github/.github/workflows/macos-run.yml@6a5cf4bb8005666ec2d767a84d9eec3692c0ad43
+    with:
+      profile: macos-26
+      suite: native-platforms.${{ needs.resolve.outputs.official-version }}
+      workflow: pi-compatibility.yml
+      mode: hosted-first
+      timeout-minutes: 95
 
   compatibility:
     needs: [resolve, linux, native-platforms]
@@ -219,7 +168,8 @@ jobs:
           RESOLVE: ${{ needs.resolve.result }}
           LINUX: ${{ needs.linux.result }}
           MACOS: ${{ needs.native-platforms.result }}
-        run: test "$RESOLVE" = success && test "$LINUX" = success && test "$MACOS" = success
+          MACOS_ROUTE: ${{ needs.native-platforms.outputs.route }}
+        run: test "$RESOLVE" = success && test "$LINUX" = success && test "$MACOS" = success && test -n "$MACOS_ROUTE"
       - name: Record the qualified pull request tree and frozen hosts
         if: github.event_name == 'pull_request'
         env:

@@ -61,6 +61,8 @@ it.each([
 	[qualification, otherRef, 1],
 	[`${sharedWorkflows}/npm-release-plan.yml@${commonSha}`, otherRef, 1],
 	[`${sharedWorkflows}/npm-release-bump.yml@${commonSha}`, otherRef, 1],
+	[`${sharedWorkflows}/macos-run.yml@${commonSha}`, otherRef, 1],
+	[`${sharedWorkflows}/macos-worker.yml@${commonSha}`, otherRef, 1],
 	[`${sharedWorkflows}/resolve-hosts.yml@${commonSha}`, planRef, 1],
 	["./.github/workflows/pi-compatibility-check.yml", planRef, 1],
 ] as const)("checks mixed-case automation-ref on %s with %s", (uses, ref, status) => {

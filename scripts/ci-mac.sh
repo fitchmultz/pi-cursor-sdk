@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ "$#" -ne 1 ]; then
+	printf 'Usage: bash scripts/ci-mac.sh <suite>\n' >&2
+	exit 2
+fi
+
+suite="$1"
+official_version="latest"
+case "$suite" in
+	native-platforms)
+		;;
+	native-platforms.*)
+		official_version="${suite#native-platforms.}"
+		semver_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+		if ! LC_ALL=C grep -Eq "$semver_re" <<<"$official_version"; then
+			printf 'Invalid official Pi version in macOS suite: %s\n' "$suite" >&2
+			exit 2
+		fi
+		;;
+	*)
+		printf 'Unknown macOS CI suite: %s\n' "$suite" >&2
+		exit 2
+		;;
+esac
+
+export PI_OFFLINE=1
+export PI_CURSOR_SETTING_SOURCES=none
+export GIT_TERMINAL_PROMPT=0
+if [ -z "${GH_TOKEN:-}" ]; then
+	unset GH_TOKEN
+fi
+
+# Native host tests create nested Unix sockets; keep the POSIX root short on macOS.
+work_tmp="$(mktemp -d /tmp/pcmac.XXXXXXXX)"
+evidence_dir="$work_tmp/native-host"
+automation_dir="$work_tmp/automation"
+
+cleanup() {
+	trap - EXIT INT TERM
+	if [ -f "$evidence_dir/official.json" ]; then
+		host_root="$(node -e '
+			const fs = require("node:fs");
+			const path = require("node:path");
+			try {
+				const data = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+				if (typeof data.directory === "string" && data.directory.length > 0) {
+					const parent = path.dirname(data.directory);
+					if (/^\/(?:private\/)?tmp\/pc-[^/]+$/.test(parent)) {
+						console.log(parent);
+					}
+				}
+			} catch {}
+		' "$evidence_dir/official.json" 2>/dev/null || true)"
+		if [ -n "$host_root" ] && [ -d "$host_root" ]; then
+			rm -rf -- "$host_root"
+		fi
+	fi
+	rm -rf -- "$work_tmp"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+automation_ref="$(node -e '
+	const fs = require("node:fs");
+	const text = fs.readFileSync(".github/workflows/pi-compatibility-check.yml", "utf8");
+	const match = text.match(/fitchmultz\/\.github\/\.github\/workflows\/resolve-hosts\.yml@([0-9a-f]{40})\b/);
+	if (!match) {
+		console.error("Missing pinned resolve-hosts.yml SHA in .github/workflows/pi-compatibility-check.yml");
+		process.exit(1);
+	}
+	console.log(match[1]);
+')"
+
+mkdir -p "$automation_dir" "$evidence_dir/same-file-resume"
+git -C "$automation_dir" init --quiet
+git -C "$automation_dir" remote add origin https://github.com/fitchmultz/.github.git
+git -C "$automation_dir" fetch --quiet --depth 1 origin "$automation_ref"
+git -C "$automation_dir" checkout --quiet --detach FETCH_HEAD
+
+npm ci --ignore-scripts --no-audit --no-fund
+
+installer_cache="$work_tmp/official-installer.json"
+resolved_installer="$(node scripts/ci-mac-installer-cache.mjs \
+	--automation "$automation_dir" \
+	--official-version "$official_version" \
+	--output "$installer_cache")"
+IFS=$'\t' read -r resolved_version installer_sha256 <<<"$resolved_installer"
+
+PI_COMPAT_EVIDENCE_DIR="$evidence_dir" \
+	PI_OFFICIAL_INSTALLER_CACHE="$installer_cache" \
+	PI_OFFICIAL_INSTALLER_SHA256="$installer_sha256" \
+	node scripts/ci-compatibility.mjs \
+	--automation "$automation_dir" \
+	--official-version "$resolved_version" \
+	--select-only
+
+npm run build
+
+PI_CURSOR_TEST_EVIDENCE_DIR="$evidence_dir/same-file-resume" \
+	TMPDIR="$evidence_dir" \
+	TMP="$evidence_dir" \
+	TEMP="$evidence_dir" \
+	node --test 'test/native-cursor-ownership*.test.mjs' test/native-cursor-preferences.test.mjs
+
+node -e "require('node-pty')"
+node --test test/platform-smoke-live-runner-pty.test.mjs
+npm test -- --project platform --project native-runtime --testTimeout=15000
+npm pack --dry-run --ignore-scripts

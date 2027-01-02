@@ -35,7 +35,7 @@ jobs:
       github.repository_owner == 'fitchmultz' &&
       (github.event_name != 'workflow_run' || github.event.workflow_run.event != 'push' ||
         startsWith(github.event.workflow_run.head_commit.message, 'chore(release): '))
-    uses: fitchmultz/.github/.github/workflows/npm-release-bump.yml@479405e1c4a4b93b22fdbaf66b756481f2803fe1
+    uses: fitchmultz/.github/.github/workflows/npm-release-bump.yml@1ddd9902dece8414b1f954e0bfdeff0787ec2a38
     with:
       app-client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
       package-qualified: true

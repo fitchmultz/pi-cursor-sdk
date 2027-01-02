@@ -37,10 +37,6 @@ export GIT_TERMINAL_PROMPT=0
 if [ -z "${GH_TOKEN:-}" ]; then
 	unset GH_TOKEN
 fi
-if [ -n "${HTTP_PROXY:-}${HTTPS_PROXY:-}${http_proxy:-}${https_proxy:-}" ]; then
-	export NODE_USE_ENV_PROXY="${NODE_USE_ENV_PROXY:-1}"
-fi
-
 # Native host tests create nested Unix sockets; keep the POSIX root short on macOS.
 work_tmp="$(mktemp -d /tmp/pcmac.XXXXXXXX)"
 evidence_dir="$work_tmp/native-host"
@@ -103,20 +99,10 @@ if [ -n "$expected_installer_sha256" ]; then
 fi
 resolved_installer="$(node "${cache_args[@]}")"
 IFS=$'\t' read -r resolved_version installer_sha256 <<<"$resolved_installer"
-if [ -n "$expected_installer_sha256" ]; then
-	if [ "$installer_sha256" != "$expected_installer_sha256" ]; then
-		printf 'Official installer cache SHA-256 mismatch: expected %s, got %s\n' \
-			"$expected_installer_sha256" "$installer_sha256" >&2
-		exit 1
-	fi
-	verified_installer_sha256="$expected_installer_sha256"
-else
-	verified_installer_sha256="$installer_sha256"
-fi
 
 PI_COMPAT_EVIDENCE_DIR="$evidence_dir" \
 	PI_OFFICIAL_INSTALLER_CACHE="$installer_cache" \
-	PI_OFFICIAL_INSTALLER_SHA256="$verified_installer_sha256" \
+	PI_OFFICIAL_INSTALLER_SHA256="${expected_installer_sha256:-$installer_sha256}" \
 	node scripts/ci-compatibility.mjs \
 	--automation "$automation_dir" \
 	--official-version "$resolved_version" \

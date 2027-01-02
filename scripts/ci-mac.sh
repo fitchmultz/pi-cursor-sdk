@@ -46,35 +46,71 @@ cleanup() {
 	local rc=$?
 	trap - EXIT INT TERM
 	if [ "$rc" -ne 0 ] && [ -d "$evidence_dir" ]; then
-		node -e '
-			const fs = require("node:fs");
-			const path = require("node:path");
+		node --input-type=module -e '
+			import fs from "node:fs";
+			import path from "node:path";
+			import { scrubSensitiveText } from "./shared/cursor-sensitive-text.mjs";
+
 			const evidenceDir = process.argv[1];
-			const readBounded = (filePath, maxBytes) => {
+			const readBounded = (filePath, maxBytes, fromEnd = false) => {
 				try {
+					const stat = fs.statSync(filePath);
+					if (!stat.isFile()) return null;
 					const text = fs.readFileSync(filePath, "utf8");
-					return text.length > maxBytes ? text.slice(0, maxBytes) + "\n...[truncated]" : text;
+					const clipped =
+						text.length <= maxBytes
+							? text
+							: fromEnd
+								? "...[truncated]\n" + text.slice(-maxBytes)
+								: text.slice(0, maxBytes) + "\n...[truncated]";
+					return scrubSensitiveText(clipped);
 				} catch {
 					return null;
 				}
 			};
 			const official = readBounded(path.join(evidenceDir, "official.json"), 4096);
 			if (official) {
-				console.error("--- macOS failure evidence: official.json ---");
-				console.error(official);
+				console.log("--- macOS failure evidence: official.json ---");
+				console.log(official);
 			}
 			const resumeDir = path.join(evidenceDir, "same-file-resume");
 			if (fs.existsSync(resumeDir)) {
-				const files = fs.readdirSync(resumeDir).sort().slice(0, 8);
-				for (const name of files) {
-					const content = readBounded(path.join(resumeDir, name), 4096);
+				const entries = fs
+					.readdirSync(resumeDir)
+					.map((name) => {
+						const full = path.join(resumeDir, name);
+						try {
+							const stat = fs.statSync(full);
+							return stat.isFile() ? { name, full, mtimeMs: stat.mtimeMs } : null;
+						} catch {
+							return null;
+						}
+					})
+					.filter((entry) => entry !== null)
+					.sort((a, b) => b.mtimeMs - a.mtimeMs || a.name.localeCompare(b.name));
+				const diagnostics = entries.filter((entry) => !entry.name.startsWith("fixture-root-")).slice(0, 8);
+				const fixtures = entries.filter((entry) => entry.name.startsWith("fixture-root-")).slice(0, 4);
+				console.log(
+					"--- macOS failure evidence: same-file-resume (" + entries.length + " files) ---",
+				);
+				for (const entry of [...diagnostics, ...fixtures]) {
+					const content = readBounded(entry.full, 4096, entry.name.endsWith(".jsonl"));
 					if (content) {
-						console.error("--- macOS failure evidence: same-file-resume/" + name + " ---");
-						console.error(content);
+						console.log("--- same-file-resume/" + entry.name + " ---");
+						console.log(content);
 					}
 				}
 			}
-		' "$evidence_dir" 2>/dev/null || true
+			const ownerDirs = fs
+				.readdirSync(evidenceDir)
+				.filter((name) => name.startsWith("cursor-native-owners-"))
+				.sort()
+				.slice(-4);
+			if (ownerDirs.length > 0) {
+				console.log("--- macOS failure evidence: retained owner roots ---");
+				console.log(scrubSensitiveText(ownerDirs.join("\n")));
+			}
+		' "$evidence_dir" || true
 	fi
 	if [ -f "$evidence_dir/official.json" ]; then
 		host_root="$(node -e '

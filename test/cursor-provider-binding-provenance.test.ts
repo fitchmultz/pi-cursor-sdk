@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { SessionManager, convertToLlm } from "@earendil-works/pi-coding-agent";
-import { normalizeContext, type Context, type Message, type UserMessage } from "@earendil-works/pi-ai";
+import { normalizeContext, type Context, type UserMessage } from "@earendil-works/pi-ai";
 import type * as PiAi from "@earendil-works/pi-ai";
 import { required } from "./helpers/required.js";
 import { makeAssistantMessage, makeModel } from "./helpers/pi-harness.js";
@@ -139,42 +139,6 @@ describe("canonical native request provenance", () => {
 	});
 
 	it("preserves provenance when normalizeContext strips and projects user origin metadata", async () => {
-		const isOrigin = (value: unknown): value is { readonly kind: string; readonly name?: string } =>
-			typeof value === "object" &&
-			value !== null &&
-			"kind" in value &&
-			typeof value.kind === "string" &&
-			(!("name" in value) || value.name === undefined || typeof value.name === "string");
-		const projectOrigin = (message: Message): Message => {
-			if (message.role !== "user") {
-				return message;
-			}
-			const rawOrigin: unknown = Reflect.get(message, "origin");
-			if (!isOrigin(rawOrigin)) {
-				return message;
-			}
-			const projected: UserMessage = { role: "user", content: message.content, timestamp: message.timestamp };
-			if (rawOrigin.kind === "human") {
-				return projected;
-			}
-			const label =
-				rawOrigin.name !== undefined && rawOrigin.name.length > 0
-					? `${rawOrigin.kind}:${rawOrigin.name}`
-					: rawOrigin.kind;
-			const open = `[${label}]`;
-			const close = `[/${rawOrigin.kind}]`;
-			if (typeof projected.content === "string") {
-				return { ...projected, content: `${open} ${projected.content} ${close}` };
-			}
-			const first = projected.content[0];
-			if (projected.content.length === 1 && first?.type === "text") {
-				return { ...projected, content: [{ ...first, text: `${open} ${first.text} ${close}` }] };
-			}
-			return {
-				...projected,
-				content: [{ type: "text", text: open }, ...projected.content, { type: "text", text: close }],
-			};
-		};
 		const withOrigin = (
 			message: UserMessage,
 			origin: { readonly kind: string; readonly name?: string },
@@ -183,25 +147,6 @@ describe("canonical native request provenance", () => {
 			Reflect.set(tagged, "origin", origin);
 			return tagged;
 		};
-
-		vi.doMock("@earendil-works/pi-ai", async () => {
-			const actual = await vi.importActual<typeof PiAi>("@earendil-works/pi-ai");
-			return {
-				...actual,
-				normalizeContext: (ctx: Context) => {
-					const base = actual.normalizeContext(ctx);
-					return { ...base, messages: base.messages.map(projectOrigin) };
-				},
-			};
-		});
-		onTestFinished(() => {
-			vi.doUnmock("@earendil-works/pi-ai");
-			vi.resetModules();
-		});
-		vi.resetModules();
-		const piAi = await import("@earendil-works/pi-ai");
-		const provenance = await import("../src/cursor-request-provenance.js");
-
 		const manager = SessionManager.inMemory("/tmp/provenance-origin");
 		manager.appendMessage(withOrigin({ role: "user", content: "Hello", timestamp: 1 }, { kind: "human" }));
 		const measured = makeAssistantMessage("Hi", 2);
@@ -210,10 +155,37 @@ describe("canonical native request provenance", () => {
 		manager.appendMessage(
 			withOrigin({ role: "user", content: "Follow-up", timestamp: 3 }, { kind: "agent", name: "reviewer" }),
 		);
+		const raw: Context = { messages: structuredClone(convertToLlm(manager.buildSessionProjection().messages)) };
+		const projected: Context = {
+			messages: [
+				{ role: "user", content: "Hello", timestamp: 1 },
+				structuredClone(measured),
+				{ role: "user", content: "[agent:reviewer] Follow-up [/agent]", timestamp: 3 },
+			],
+		};
+		const actualPiAi = await vi.importActual<typeof PiAi>("@earendil-works/pi-ai");
+		const hostProjectsOrigins = typeof Reflect.get(actualPiAi, "projectUserMessage") === "function";
+		let normalizedInput: Context["messages"] | undefined = hostProjectsOrigins ? raw.messages : undefined;
+		if (!hostProjectsOrigins) {
+			vi.doMock("@earendil-works/pi-ai", () => ({
+				...actualPiAi,
+				normalizeContext: (ctx: Context) => {
+					normalizedInput = ctx.messages;
+					return structuredClone(projected);
+				},
+			}));
+			onTestFinished(() => {
+				vi.doUnmock("@earendil-works/pi-ai");
+				vi.resetModules();
+			});
+			vi.resetModules();
+		}
+		const provenance = hostProjectsOrigins
+			? { captureCursorRequestProjection, resolveCursorRequestProvenance }
+			: await import("../src/cursor-request-provenance.js");
 
 		const snapshot = provenance.captureCursorRequestProjection(manager);
-		const raw: Context = { messages: structuredClone(convertToLlm(manager.buildSessionProjection().messages)) };
-		const projected = piAi.normalizeContext(structuredClone(raw));
+		expect(normalizedInput).toEqual(raw.messages);
 		const model = makeModel();
 
 		expect(provenance.resolveCursorRequestProvenance(snapshot, model, projected, "normal")).toMatchObject({

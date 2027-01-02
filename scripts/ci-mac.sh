@@ -43,7 +43,39 @@ evidence_dir="$work_tmp/native-host"
 automation_dir="$work_tmp/automation"
 
 cleanup() {
+	local rc=$?
 	trap - EXIT INT TERM
+	if [ "$rc" -ne 0 ] && [ -d "$evidence_dir" ]; then
+		node -e '
+			const fs = require("node:fs");
+			const path = require("node:path");
+			const evidenceDir = process.argv[1];
+			const readBounded = (filePath, maxBytes) => {
+				try {
+					const text = fs.readFileSync(filePath, "utf8");
+					return text.length > maxBytes ? text.slice(0, maxBytes) + "\n...[truncated]" : text;
+				} catch {
+					return null;
+				}
+			};
+			const official = readBounded(path.join(evidenceDir, "official.json"), 4096);
+			if (official) {
+				console.error("--- macOS failure evidence: official.json ---");
+				console.error(official);
+			}
+			const resumeDir = path.join(evidenceDir, "same-file-resume");
+			if (fs.existsSync(resumeDir)) {
+				const files = fs.readdirSync(resumeDir).sort().slice(0, 8);
+				for (const name of files) {
+					const content = readBounded(path.join(resumeDir, name), 4096);
+					if (content) {
+						console.error("--- macOS failure evidence: same-file-resume/" + name + " ---");
+						console.error(content);
+					}
+				}
+			}
+		' "$evidence_dir" 2>/dev/null || true
+	fi
 	if [ -f "$evidence_dir/official.json" ]; then
 		host_root="$(node -e '
 			const fs = require("node:fs");

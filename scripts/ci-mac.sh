@@ -8,14 +8,20 @@ fi
 
 suite="$1"
 official_version="latest"
+expected_installer_sha256=""
 case "$suite" in
 	native-platforms)
 		;;
 	native-platforms.*)
-		official_version="${suite#native-platforms.}"
+		suite_suffix="${suite#native-platforms.}"
+		official_version="${suite_suffix%.*}"
+		expected_installer_sha256="${suite_suffix##*.}"
 		semver_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
-		if ! LC_ALL=C grep -Eq "$semver_re" <<<"$official_version"; then
-			printf 'Invalid official Pi version in macOS suite: %s\n' "$suite" >&2
+		sha256_re='^[a-f0-9]{64}$'
+		if [ "$official_version" = "$suite_suffix" ] ||
+			! LC_ALL=C grep -Eq "$semver_re" <<<"$official_version" ||
+			! LC_ALL=C grep -Eq "$sha256_re" <<<"$expected_installer_sha256"; then
+			printf 'Invalid official Pi version or installer SHA-256 in macOS suite: %s\n' "$suite" >&2
 			exit 2
 		fi
 		;;
@@ -30,6 +36,9 @@ export PI_CURSOR_SETTING_SOURCES=none
 export GIT_TERMINAL_PROMPT=0
 if [ -z "${GH_TOKEN:-}" ]; then
 	unset GH_TOKEN
+fi
+if [ -n "${HTTP_PROXY:-}${HTTPS_PROXY:-}${http_proxy:-}${https_proxy:-}" ]; then
+	export NODE_USE_ENV_PROXY="${NODE_USE_ENV_PROXY:-1}"
 fi
 
 # Native host tests create nested Unix sockets; keep the POSIX root short on macOS.
@@ -83,15 +92,31 @@ git -C "$automation_dir" checkout --quiet --detach FETCH_HEAD
 npm ci --ignore-scripts --no-audit --no-fund
 
 installer_cache="$work_tmp/official-installer.json"
-resolved_installer="$(node scripts/ci-mac-installer-cache.mjs \
-	--automation "$automation_dir" \
-	--official-version "$official_version" \
-	--output "$installer_cache")"
+cache_args=(
+	scripts/ci-mac-installer-cache.mjs
+	--automation "$automation_dir"
+	--official-version "$official_version"
+	--output "$installer_cache"
+)
+if [ -n "$expected_installer_sha256" ]; then
+	cache_args+=(--expected-sha256 "$expected_installer_sha256")
+fi
+resolved_installer="$(node "${cache_args[@]}")"
 IFS=$'\t' read -r resolved_version installer_sha256 <<<"$resolved_installer"
+if [ -n "$expected_installer_sha256" ]; then
+	if [ "$installer_sha256" != "$expected_installer_sha256" ]; then
+		printf 'Official installer cache SHA-256 mismatch: expected %s, got %s\n' \
+			"$expected_installer_sha256" "$installer_sha256" >&2
+		exit 1
+	fi
+	verified_installer_sha256="$expected_installer_sha256"
+else
+	verified_installer_sha256="$installer_sha256"
+fi
 
 PI_COMPAT_EVIDENCE_DIR="$evidence_dir" \
 	PI_OFFICIAL_INSTALLER_CACHE="$installer_cache" \
-	PI_OFFICIAL_INSTALLER_SHA256="$installer_sha256" \
+	PI_OFFICIAL_INSTALLER_SHA256="$verified_installer_sha256" \
 	node scripts/ci-compatibility.mjs \
 	--automation "$automation_dir" \
 	--official-version "$resolved_version" \

@@ -140,7 +140,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  native-platforms:
+  native-platforms-macos:
     needs: resolve
     if: ${{ !cancelled() && needs.resolve.result == 'success' }}
     permissions:
@@ -150,10 +150,25 @@ jobs:
     uses: fitchmultz/.github/.github/workflows/macos-run.yml@6a5cf4bb8005666ec2d767a84d9eec3692c0ad43
     with:
       profile: macos-26
-      suite: native-platforms.${{ needs.resolve.outputs.official-version }}
+      suite: native-platforms.${{ needs.resolve.outputs.official-version }}.${{ needs.resolve.outputs.official-installer-sha256 }}
       workflow: pi-compatibility.yml
       mode: hosted-first
       timeout-minutes: 95
+
+  native-platforms:
+    name: native-platforms (macos-latest)
+    needs: [resolve, native-platforms-macos]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require resolved host and passing macOS route
+        env:
+          RESOLVE: ${{ needs.resolve.result }}
+          MACOS: ${{ needs.native-platforms-macos.result }}
+          MACOS_ROUTE: ${{ needs.native-platforms-macos.outputs.route }}
+        run: test "$RESOLVE" = success && test "$MACOS" = success && test -n "$MACOS_ROUTE"
 
   compatibility:
     needs: [resolve, linux, native-platforms]
@@ -168,8 +183,7 @@ jobs:
           RESOLVE: ${{ needs.resolve.result }}
           LINUX: ${{ needs.linux.result }}
           MACOS: ${{ needs.native-platforms.result }}
-          MACOS_ROUTE: ${{ needs.native-platforms.outputs.route }}
-        run: test "$RESOLVE" = success && test "$LINUX" = success && test "$MACOS" = success && test -n "$MACOS_ROUTE"
+        run: test "$RESOLVE" = success && test "$LINUX" = success && test "$MACOS" = success
       - name: Record the qualified pull request tree and frozen hosts
         if: github.event_name == 'pull_request'
         env:

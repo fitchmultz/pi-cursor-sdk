@@ -21,6 +21,7 @@ const PI_RAW_BASE = "https://raw.githubusercontent.com/earendil-works/pi";
 const INSTALLER_MANIFEST = "pi-coding-agent-install-package.json";
 const INSTALLER_LOCK = "pi-coding-agent-install-package-lock.json";
 const FULL_SHA_RE = /^[a-f0-9]{40}$/u;
+const SHA256_RE = /^[a-f0-9]{64}$/u;
 const COHORT_DECLARATIONS = [
 	"dependencies",
 	"optionalDependencies",
@@ -241,7 +242,7 @@ async function fetchBytes(releaseFetch, url) {
 
 /**
  * @param {readonly string[]} argv
- * @returns {{ automation: string; version: string; output: string }}
+ * @returns {{ automation: string; version: string; output: string; expectedSha256: string | undefined }}
  */
 function parseArgs(argv) {
 	/** @type {string | undefined} */
@@ -249,6 +250,8 @@ function parseArgs(argv) {
 	let version = "latest";
 	/** @type {string | undefined} */
 	let output;
+	/** @type {string | undefined} */
+	let expectedSha256;
 	for (let i = 0; i < argv.length; i += 1) {
 		const flag = argv[i];
 		const value = argv[i + 1];
@@ -261,6 +264,9 @@ function parseArgs(argv) {
 			version = value;
 		} else if (flag === "--output") {
 			output = resolve(value);
+		} else if (flag === "--expected-sha256") {
+			assert.ok(SHA256_RE.test(value), `Invalid --expected-sha256 digest: ${value}`);
+			expectedSha256 = value;
 		} else {
 			throw new Error(`Unknown flag: ${String(flag)}`);
 		}
@@ -268,12 +274,12 @@ function parseArgs(argv) {
 	}
 	assert.ok(
 		automation !== undefined && output !== undefined,
-		"Usage: --automation DIR --output FILE [--official-version VER]",
+		"Usage: --automation DIR --output FILE [--official-version VER] [--expected-sha256 SHA256]",
 	);
-	return { automation, version, output };
+	return { automation, version, output, expectedSha256 };
 }
 
-const { automation, version, output } = parseArgs(process.argv.slice(2));
+const { automation, version, output, expectedSha256 } = parseArgs(process.argv.slice(2));
 const { officialRelease, releaseFetch } = await loadAutomationHelpers(automation);
 const release = await officialRelease(version);
 const tag = `v${release.version}`;
@@ -341,6 +347,13 @@ const bundle = {
 };
 
 const bytes = Buffer.from(`${JSON.stringify(bundle)}\n`, "utf8");
+const actualSha256 = sha256Hex(bytes);
+if (expectedSha256 !== undefined) {
+	assert.ok(
+		actualSha256 === expectedSha256,
+		`Official installer cache SHA-256 mismatch: expected ${expectedSha256}, got ${actualSha256}`,
+	);
+}
 mkdirSync(dirname(output), { recursive: true });
 writeFileSync(output, bytes);
-process.stdout.write(`${release.version}\t${sha256Hex(bytes)}\n`);
+process.stdout.write(`${release.version}\t${actualSha256}\n`);

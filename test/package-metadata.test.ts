@@ -243,8 +243,13 @@ describe("release package contracts", () => {
 		const compatibility = workflow("pi-compatibility-check.yml").jobs;
 		expect(withInputValues(compatibility["resolve"], "automation-ref")).toEqual([inputRef]);
 		expect(automationCheckoutRefs(compatibility["linux"])).toEqual([[resolvedRef]]);
-		expect(withInputValues(compatibility["native-platforms"], "automation-ref")).toEqual([]);
-		expect(compatibility["native-platforms"]).toHaveProperty(["with", "workflow"], "pi-compatibility.yml");
+		expect(withInputValues(compatibility["native-platforms-macos"], "automation-ref")).toEqual([]);
+		expect(compatibility["native-platforms-macos"]).toHaveProperty(["with", "workflow"], "pi-compatibility.yml");
+		expect(compatibility["native-platforms-macos"]).toHaveProperty(
+			["with", "suite"],
+			"native-platforms.${{ needs.resolve.outputs.official-version }}.${{ needs.resolve.outputs.official-installer-sha256 }}",
+		);
+		expect(compatibility["native-platforms"]).toHaveProperty("name", "native-platforms (macos-latest)");
 		const summary = compatibility["compatibility"];
 		const steps: unknown[] = isRecord(summary) && Array.isArray(summary["steps"]) ? summary["steps"] : [];
 		const receipt = steps.find((step) => isRecord(step) && isRecord(step["env"]) && "AUTOMATION_REF" in step["env"]);

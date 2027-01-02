@@ -3,6 +3,27 @@ name: Pi compatibility
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      mac_worker:
+        description: Internal hosted macOS worker mode
+        type: boolean
+        default: false
+      mac_sha:
+        description: Tested commit SHA for hosted macOS worker mode
+        type: string
+        default: ""
+      mac_profile:
+        description: macOS runner profile for hosted macOS worker mode
+        type: string
+        default: ""
+      mac_suite:
+        description: Comma-separated macOS suites for hosted macOS worker mode
+        type: string
+        default: ""
+      mac_event:
+        description: Original triggering event for hosted macOS worker mode
+        type: string
+        default: ""
   workflow_call:
     inputs:
       automation-ref:
@@ -22,18 +43,37 @@ on:
         default: ""
 
 permissions:
-  actions: read
   contents: read
 
 concurrency:
-  group: pi-compatibility-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: >-
+    ${{ github.event_name == 'workflow_dispatch' && inputs.mac_worker &&
+      format('pi-compatibility-mac-worker-{0}-{1}-{2}', inputs.mac_sha, inputs.mac_profile, inputs.mac_suite) ||
+      format('pi-compatibility-{0}-{1}', github.workflow, github.ref) }}
+  cancel-in-progress: ${{ !(github.event_name == 'workflow_dispatch' && inputs.mac_worker) }}
 
 jobs:
   compatibility:
+    if: ${{ !inputs.mac_worker }}
+    permissions:
+      actions: write
+      contents: read
+      statuses: read
     uses: ./.github/workflows/pi-compatibility-check.yml
     with:
       automation-ref: ${{ inputs.automation-ref }}
       fork-artifact: ${{ inputs.fork-artifact }}
       official-version: ${{ inputs.official-version }}
       fork-ref: ${{ inputs.fork-ref }}
+
+  macos-worker:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mac_worker }}
+    permissions:
+      contents: read
+    uses: fitchmultz/.github/.github/workflows/macos-worker.yml@479405e1c4a4b93b22fdbaf66b756481f2803fe1
+    with:
+      sha: ${{ inputs.mac_sha }}
+      profile: ${{ inputs.mac_profile }}
+      suite: ${{ inputs.mac_suite }}
+      event: ${{ inputs.mac_event || 'workflow_dispatch' }}
+      timeout-minutes: 95

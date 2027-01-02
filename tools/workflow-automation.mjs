@@ -15,6 +15,8 @@ const sharedCallRefs = new Map([
 	["npm-release-prepare.yml", [planRef]],
 	["npm-release-qualified.yml", [planRef]],
 	["resolve-hosts.yml", [inputRef]],
+	["macos-run.yml", []],
+	["macos-worker.yml", []],
 ]);
 const checkoutRefs = new Map([
 	["npm-release.yml", planRef],

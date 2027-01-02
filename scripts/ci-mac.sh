@@ -56,14 +56,12 @@ cleanup() {
 				try {
 					const stat = fs.statSync(filePath);
 					if (!stat.isFile()) return null;
-					const text = fs.readFileSync(filePath, "utf8");
-					const clipped =
-						text.length <= maxBytes
-							? text
-							: fromEnd
-								? "...[truncated]\n" + text.slice(-maxBytes)
-								: text.slice(0, maxBytes) + "\n...[truncated]";
-					return scrubSensitiveText(clipped);
+					const text = scrubSensitiveText(fs.readFileSync(filePath, "utf8"));
+					return text.length <= maxBytes
+						? text
+						: fromEnd
+							? "...[truncated]\n" + text.slice(-maxBytes)
+							: text.slice(0, maxBytes) + "\n...[truncated]";
 				} catch {
 					return null;
 				}

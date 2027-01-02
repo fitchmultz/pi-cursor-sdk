@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { cp, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { createRequire, registerHooks } from "node:module";
+import { findPackageJSON, registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -23,6 +23,7 @@ function isRecord(value) {
 /**
  * @typedef {typeof import("@earendil-works/pi-coding-agent")} PiCodingAgentModule
  * @typedef {typeof import("@earendil-works/pi-agent-core")} PiAgentCoreModule
+ * @typedef {typeof import("@earendil-works/pi-ai")} PiAiModule
  */
 
 /**
@@ -49,8 +50,60 @@ function isPiAgentCoreModule(value) {
 	return isRecord(value) && typeof value["Agent"] === "function";
 }
 
+/**
+ * @param {unknown} value
+ * @returns {value is PiAiModule}
+ */
+function isPiAiModule(value) {
+	return isRecord(value) && typeof value["normalizeContext"] === "function";
+}
+
+/**
+ * @param {string | undefined} configuredHost
+ * @returns {string}
+ */
+function resolveHostModuleUrl(configuredHost) {
+	if (configuredHost === undefined || configuredHost === "") {
+		return import.meta.resolve("@earendil-works/pi-coding-agent");
+	}
+	return configuredHost.startsWith("file:") ? configuredHost : pathToFileURL(configuredHost).href;
+}
+
+/**
+ * @param {string} packageName
+ * @param {string} fromUrl
+ * @returns {Promise<string>}
+ */
+async function resolveHostPeerEntryUrl(packageName, fromUrl) {
+	const packagePath = findPackageJSON(packageName, fromUrl);
+	if (packagePath === undefined) {
+		throw new Error(`Unable to resolve ${packageName} relative to selected Pi host`);
+	}
+	/** @type {unknown} */
+	const manifest = JSON.parse(await readFile(packagePath, "utf8"));
+	if (!isRecord(manifest)) {
+		throw new Error(`Installed ${packageName} package.json is invalid`);
+	}
+	const rootExport = isRecord(manifest["exports"]) ? manifest["exports"]["."] : undefined;
+	/** @type {unknown} */
+	let entry;
+	if (typeof rootExport === "string") {
+		entry = rootExport;
+	} else if (isRecord(rootExport) && typeof rootExport["import"] === "string") {
+		entry = rootExport["import"];
+	} else {
+		entry = manifest["main"];
+	}
+	if (typeof entry !== "string" || entry === "") {
+		throw new Error(`Installed ${packageName} package.json exports/main changed`);
+	}
+	return pathToFileURL(join(dirname(packagePath), entry)).href;
+}
+
+const configuredTestHost = process.env["PI_CURSOR_TEST_HOST"];
+const hostModuleUrl = resolveHostModuleUrl(configuredTestHost);
 /** @type {unknown} */
-const rawHostModule = await import(process.env["PI_CURSOR_TEST_HOST"] ?? "@earendil-works/pi-coding-agent");
+const rawHostModule = await import(hostModuleUrl);
 if (!isPiCodingAgentModule(rawHostModule)) {
 	throw new Error("Installed Pi host module exports changed");
 }
@@ -62,29 +115,76 @@ export const {
 	SessionManager,
 	SettingsManager,
 } = rawHostModule;
-// Resolve the public Agent export relative to the actual selected host.
-const hostRequire = createRequire(
-	import.meta.resolve(process.env["PI_CURSOR_TEST_HOST"] ?? "@earendil-works/pi-coding-agent"),
-);
-const corePackagePath = hostRequire.resolve("@earendil-works/pi-agent-core/package.json");
+// Resolve the public Agent, pi-ai and pi-tui exports relative to the actual selected host.
+const [coreModuleUrl, piAiModuleUrl, piTuiModuleUrl] = await Promise.all([
+	resolveHostPeerEntryUrl("@earendil-works/pi-agent-core", hostModuleUrl),
+	resolveHostPeerEntryUrl("@earendil-works/pi-ai", hostModuleUrl),
+	resolveHostPeerEntryUrl("@earendil-works/pi-tui", hostModuleUrl),
+]);
 /** @type {unknown} */
-const corePackage = JSON.parse(await readFile(corePackagePath, "utf8"));
-if (
-	!isRecord(corePackage) ||
-	!isRecord(corePackage["exports"]) ||
-	!isRecord(corePackage["exports"]["."]) ||
-	typeof corePackage["exports"]["."]["import"] !== "string"
-) {
-	throw new Error("Installed @earendil-works/pi-agent-core package.json exports changed");
-}
-/** @type {unknown} */
-const rawCoreModule = await import(
-	pathToFileURL(join(dirname(corePackagePath), corePackage["exports"]["."]["import"])).href
-);
+const rawCoreModule = await import(coreModuleUrl);
 if (!isPiAgentCoreModule(rawCoreModule)) {
 	throw new Error("Installed @earendil-works/pi-agent-core exports changed");
 }
 export const { Agent: PiAgent } = rawCoreModule;
+
+/** @type {unknown} */
+const rawPiAiModule = await import(piAiModuleUrl);
+if (!isPiAiModule(rawPiAiModule)) {
+	throw new Error("Installed @earendil-works/pi-ai exports changed");
+}
+
+const hostPeerRedirects =
+	configuredTestHost !== undefined && configuredTestHost !== ""
+		? new Map([
+				["@earendil-works/pi-coding-agent", hostModuleUrl],
+				["@earendil-works/pi-agent-core", coreModuleUrl],
+				["@earendil-works/pi-ai", piAiModuleUrl],
+				["@earendil-works/pi-tui", piTuiModuleUrl],
+			])
+		: undefined;
+
+const expectsMessageOriginProjection =
+	process.env["PI_COMPAT_HOST"] === "fork" || typeof Reflect.get(rawPiAiModule, "projectUserMessage") === "function";
+
+/**
+ * Probe the selected host's `normalizeContext` once at load time:
+ * fail loudly if a fork host stops framing/stripping `MessageOrigin`, or if an
+ * official host without `MessageOrigin` unexpectedly mutates message content.
+ */
+export const hostProjectsMessageOrigins = (() => {
+	/** @type {import("@earendil-works/pi-ai").UserMessage} */
+	const probe = { role: "user", content: "probe", timestamp: 0 };
+	Reflect.set(probe, "origin", { kind: "extension", name: "probe-ext" });
+	const projected = rawPiAiModule.normalizeContext({ messages: [probe] }).messages[0];
+	assert.ok(projected?.role === "user" && typeof projected.content === "string", "Expected normalized user message");
+	if (expectsMessageOriginProjection) {
+		assert.equal(
+			projected.content,
+			"[extension:probe-ext] probe [/extension]",
+			"Selected Pi host with MessageOrigin support must project extension origin frames",
+		);
+		assert.equal("origin" in projected, false, "normalizeContext must strip MessageOrigin from model-facing copy");
+		return true;
+	}
+	assert.equal(
+		projected.content,
+		"probe",
+		"Official Pi host without MessageOrigin support unexpectedly altered user message content",
+	);
+	return false;
+})();
+
+/**
+ * Exact expected model-facing text for a single-text extension-origin message on the selected Pi host.
+ *
+ * @param {string} extensionName
+ * @param {string} text
+ * @returns {string}
+ */
+export function expectedExtensionMessageText(extensionName, text) {
+	return hostProjectsMessageOrigins ? `[extension:${extensionName}] ${text} [/extension]` : text;
+}
 
 export function setupNativeCursorHarness() {
 	beforeEach(resetNativeCursorState);
@@ -96,6 +196,10 @@ export function setupNativeCursorHarness() {
 		resolve(specifier, context, nextResolve) {
 			if (specifier === "@cursor/sdk" || specifier === "@cursor/sdk/sqlite") {
 				return { url: fixtureUrl, shortCircuit: true };
+			}
+			const redirectedHostPeer = hostPeerRedirects?.get(specifier);
+			if (redirectedHostPeer !== undefined) {
+				return { url: redirectedHostPeer, shortCircuit: true };
 			}
 			return nextResolve(specifier, context);
 		},

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { convertToLlm, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { Api, Context, Model } from "@earendil-works/pi-ai";
+import { normalizeContext, type Api, type Context, type Model } from "@earendil-works/pi-ai";
 import { serializeMessageForFingerprint, type CursorHistoryContext } from "./context.js";
 import { getCursorConversationMessages } from "./cursor-pi-context.js";
 
@@ -123,7 +123,7 @@ export function captureCursorRequestProjection(
 	const branch = manager.getBranch();
 	const projection = manager.buildSessionProjection();
 	const measurements = collectBranchMeasurements(branch, projection);
-	const converted = convertToLlm(projection.messages);
+	const converted = normalizeContext({ messages: convertToLlm(projection.messages) }).messages;
 	const messages = getCursorConversationMessages({ messages: converted });
 	const nativeSourceRoles = projection.messages.flatMap((message) =>
 		message.role === "system" ? [] : convertToLlm([message]).map(() => message.role),

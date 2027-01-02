@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
 	concurrentFixture,
+	expectedExtensionMessageText,
+	hostProjectsMessageOrigins,
 	retainNativeEvidence,
 	SessionManager,
 	setupNativeCursorHarness,
@@ -72,7 +74,8 @@ for (const scenario of ["custom", "native", "revert", "missing", "image", "queue
 					assertStopped(session);
 					const first = required(state.sends[0]);
 					const notice = "<notice>child finished</notice>";
-					assert.deepEqual(state.steers, canSteer ? [{ id: first.runId, text: notice }] : []);
+					const expectedNotice = expectedExtensionMessageText("notifications", notice);
+					assert.deepEqual(state.steers, canSteer ? [{ id: first.runId, text: expectedNotice }] : []);
 					assert.deepEqual(state.cancelled, []);
 					assert.deepEqual(state.disposed, []);
 					assert.equal(state.bridgeResults.length, native ? 0 : 1);
@@ -88,11 +91,25 @@ for (const scenario of ["custom", "native", "revert", "missing", "image", "queue
 						);
 						const message = required(state.sends[1]).message;
 						const { text } = message;
-						assert.ok(text.includes(notice));
 						assert.doesNotMatch(text, /REPLAY_FIXTURE|Historical tool/);
 						if (scenario === "image") {
+							const expectedImageText = hostProjectsMessageOrigins
+								? `[extension:notifications]\n${notice}\n[attached image]\n[/extension]`
+								: `${notice}\n[attached image]`;
+							assert.ok(
+								text.includes(expectedImageText),
+								`expected ${JSON.stringify(expectedImageText)} in ${JSON.stringify(text)}`,
+							);
+							if (!hostProjectsMessageOrigins) {
+								assert.doesNotMatch(text, /\[extension:notifications\]|\[\/extension\]/);
+							}
 							assert.ok("images" in message);
 							assert.deepEqual(message.images, [{ data: "AQID", mimeType: "image/png" }]);
+						} else {
+							assert.ok(
+								text.includes(expectedNotice),
+								`expected ${JSON.stringify(expectedNotice)} in ${JSON.stringify(text)}`,
+							);
 						}
 					}
 					const branch = SessionManager.open(sessionFile(manager)).getBranch();

@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { SessionManager, convertToLlm } from "@earendil-works/pi-coding-agent";
-import type { Context } from "@earendil-works/pi-ai";
+import { normalizeContext, type Context, type UserMessage } from "@earendil-works/pi-ai";
+import type * as PiAi from "@earendil-works/pi-ai";
 import { required } from "./helpers/required.js";
 import { makeAssistantMessage, makeModel } from "./helpers/pi-harness.js";
 import { captureCursorRequestProjection, resolveCursorRequestProvenance } from "../src/cursor-request-provenance.js";
@@ -12,9 +13,8 @@ function fixture() {
 	measured.usage.totalTokens = 100000;
 	measured.timestamp = Date.now() + 86400000;
 	const measuredId = manager.appendMessage(measured);
-	const context = (): Context => ({
-		messages: structuredClone(convertToLlm(manager.buildSessionProjection().messages)),
-	});
+	const context = (): Context =>
+		normalizeContext({ messages: structuredClone(convertToLlm(manager.buildSessionProjection().messages)) });
 	return { manager, measured, measuredId, context };
 }
 
@@ -123,7 +123,7 @@ describe("canonical native request provenance", () => {
 	});
 
 	it.each(["error", "aborted", "zero", "infinite"])("rejects an unusable canonical measurement: %s", (kind) => {
-		const { manager, measured } = fixture();
+		const { manager, measured, context } = fixture();
 		manager.appendContextEdit(required(manager.getLeafId()), null);
 		const ordinary = kind === "zero" ? 0 : 100000;
 		const invalid: typeof measured = {
@@ -133,12 +133,81 @@ describe("canonical native request provenance", () => {
 		};
 		manager.appendMessage(invalid);
 		expect(
-			resolveCursorRequestProvenance(
-				captureCursorRequestProjection(manager),
-				makeModel(),
-				{ messages: convertToLlm(manager.buildSessionProjection().messages) },
-				"normal",
-			).occupancyFloor,
+			resolveCursorRequestProvenance(captureCursorRequestProjection(manager), makeModel(), context(), "normal")
+				.occupancyFloor,
 		).toBeUndefined();
+	});
+
+	it("preserves provenance when normalizeContext strips and projects user origin metadata", async () => {
+		const withOrigin = (
+			message: UserMessage,
+			origin: { readonly kind: string; readonly name?: string },
+		): UserMessage => {
+			const tagged: UserMessage = { ...message };
+			Reflect.set(tagged, "origin", origin);
+			return tagged;
+		};
+		const manager = SessionManager.inMemory("/tmp/provenance-origin");
+		manager.appendMessage(withOrigin({ role: "user", content: "Hello", timestamp: 1 }, { kind: "human" }));
+		const measured = makeAssistantMessage("Hi", 2);
+		measured.usage.totalTokens = 100000;
+		manager.appendMessage(measured);
+		manager.appendMessage(
+			withOrigin({ role: "user", content: "Follow-up", timestamp: 3 }, { kind: "agent", name: "reviewer" }),
+		);
+		const raw: Context = { messages: structuredClone(convertToLlm(manager.buildSessionProjection().messages)) };
+		const projected: Context = {
+			messages: [
+				{ role: "user", content: "Hello", timestamp: 1 },
+				structuredClone(measured),
+				{ role: "user", content: "[agent:reviewer] Follow-up [/agent]", timestamp: 3 },
+			],
+		};
+		const actualPiAi = await vi.importActual<typeof PiAi>("@earendil-works/pi-ai");
+		const hostProjectsOrigins = typeof Reflect.get(actualPiAi, "projectUserMessage") === "function";
+		let normalizedInput: Context["messages"] | undefined = hostProjectsOrigins ? raw.messages : undefined;
+		if (!hostProjectsOrigins) {
+			vi.doMock("@earendil-works/pi-ai", () => ({
+				...actualPiAi,
+				normalizeContext: (ctx: Context) => {
+					normalizedInput = ctx.messages;
+					return structuredClone(projected);
+				},
+			}));
+			onTestFinished(() => {
+				vi.doUnmock("@earendil-works/pi-ai");
+				vi.resetModules();
+			});
+			vi.resetModules();
+		}
+		const provenance = hostProjectsOrigins
+			? { captureCursorRequestProjection, resolveCursorRequestProvenance }
+			: await import("../src/cursor-request-provenance.js");
+
+		const snapshot = provenance.captureCursorRequestProjection(manager);
+		expect(normalizedInput).toEqual(raw.messages);
+		const model = makeModel();
+
+		expect(provenance.resolveCursorRequestProvenance(snapshot, model, projected, "normal")).toMatchObject({
+			purpose: "normal",
+			occupancyFloor: 100000,
+			nativeSourceRoles: ["user", "assistant", "user"],
+		});
+		const rawResolved = provenance.resolveCursorRequestProvenance(snapshot, model, raw, "normal");
+		expect(rawResolved.purpose).toBe("normal");
+		expect(rawResolved.occupancyFloor).toBeUndefined();
+		expect(rawResolved.nativeSourceRoles).toBeUndefined();
+
+		const changedContent = structuredClone(projected);
+		const last = required(changedContent.messages.at(-1));
+		if (last.role === "user") {
+			last.content = "[agent:reviewer] Tampered [/agent]";
+		}
+		const changedOrder: Context = { messages: [...projected.messages].reverse() };
+		for (const mutated of [changedContent, changedOrder]) {
+			const resolved = provenance.resolveCursorRequestProvenance(snapshot, model, mutated, "normal");
+			expect(resolved.occupancyFloor).toBeUndefined();
+			expect(resolved.nativeSourceRoles).toBeUndefined();
+		}
 	});
 });

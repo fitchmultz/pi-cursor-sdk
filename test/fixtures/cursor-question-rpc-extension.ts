@@ -33,8 +33,15 @@ function isJsonObject(value: unknown): value is JsonObject {
 	return Object.values(value).every((entry) => entry === undefined || isJsonValue(entry));
 }
 
+const ORIGIN_FRAME_PATTERN = /^\[([a-z]+)(?::[^[\]\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+)?\]([\s\S]*)\[\/\1\]$/u;
+
+function unwrapOriginFrame(prompt: string): string {
+	const match = ORIGIN_FRAME_PATTERN.exec(prompt.trim());
+	return match?.[2]?.trim() ?? prompt;
+}
+
 function buildQuestionToolCall(prompt: string): Extract<AssistantMessage["content"][number], { type: "toolCall" }> {
-	const parsed: unknown = JSON.parse(prompt);
+	const parsed: unknown = JSON.parse(unwrapOriginFrame(prompt));
 	const toolCall: Extract<AssistantMessage["content"][number], { type: "toolCall" }> = {
 		type: "toolCall",
 		id: "question-rpc",

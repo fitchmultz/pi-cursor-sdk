@@ -6,6 +6,7 @@ import { z } from "zod";
 import { writeRawTestEvidence } from "./helpers/raw-test-evidence.mjs";
 import {
 	concurrentFixture,
+	expectedExtensionMessageText,
 	retainNativeEvidence,
 	setupNativeCursorHarness,
 	state,
@@ -168,16 +169,17 @@ registeredTests.push(
 					"installed Pi conversion erases custom origin before provider dispatch",
 				);
 				assert.ok(firstBoundary.customTypes.every((value) => value === null));
+				const hiddenNotice = `Background context: ${expectedExtensionMessageText("native-notice", "HIDDEN_NATIVE_NOTICE")}`;
+				const continuationNotice = `Background context: ${expectedExtensionMessageText("native-notice", "CUSTOM_ONLY_CONTINUATION")}`;
 				const originalAgent = firstSend.agentId;
 				await owner.session.prompt("LATEST_NATIVE_REQUEST", { images: [SECOND_PNG_IMAGE] });
 				assertLastTurnStopped(owner.session, "latest native prompt");
 				const send = requireDefined(state.sends.at(-1), "latest send");
 				assert.equal(send.agentId, originalAgent, "hidden notices must not force a new ordinary session agent");
 				assert.match(send.message.text, /User: LATEST_NATIVE_REQUEST/);
-				assert.match(send.message.text, /Background context: HIDDEN_NATIVE_NOTICE/);
+				assert.ok(send.message.text.includes(hiddenNotice), `expected ${hiddenNotice} in send payload`);
 				assert.ok(
-					send.message.text.indexOf("User: LATEST_NATIVE_REQUEST") <
-						send.message.text.indexOf("Background context: HIDDEN_NATIVE_NOTICE"),
+					send.message.text.indexOf("User: LATEST_NATIVE_REQUEST") < send.message.text.indexOf(hiddenNotice),
 					"actual native request precedes its pending notice in the SDK payload",
 				);
 				assert.doesNotMatch(send.message.text, /OLD_NATIVE_REQUEST/);
@@ -201,13 +203,16 @@ registeredTests.push(
 				assert.match(bootstrap.message.text, /Cursor SDK tool boundary:/);
 				assert.match(bootstrap.message.text, /Earlier transcript omitted/);
 				assert.match(bootstrap.message.text, /User: BUDGETED_NATIVE_REQUEST/);
-				assert.match(bootstrap.message.text, /Background context: HIDDEN_NATIVE_NOTICE/);
+				assert.ok(bootstrap.message.text.includes(hiddenNotice), `expected ${hiddenNotice} in bootstrap payload`);
 				assert.deepEqual(bootstrap.message.images, [
 					{ data: SECOND_PNG_IMAGE.data, mimeType: SECOND_PNG_IMAGE.mimeType },
 				]);
 				const continuation = requireDefined(sends.at(-1), "continuation send");
 				assert.equal(continuation.agentId, bootstrap.agentId);
-				assert.match(continuation.message.text, /Background context: CUSTOM_ONLY_CONTINUATION/);
+				assert.ok(
+					continuation.message.text.includes(continuationNotice),
+					`expected ${continuationNotice} in continuation payload`,
+				);
 				assert.doesNotMatch(continuation.message.text, /BUDGETED_NATIVE_REQUEST|HIDDEN_NATIVE_NOTICE/);
 				assert.equal(continuation.message.images, undefined, "no native user was submitted for this continuation");
 				await owner.session.prompt("RESET_ONLY_NATIVE_REQUEST", { images: [SECOND_PNG_IMAGE] });
@@ -221,7 +226,10 @@ registeredTests.push(
 					previousResetSend.agentId,
 					"the native context edit requires a fresh bootstrap",
 				);
-				assert.match(resetContinuation.message.text, /Background context: CUSTOM_ONLY_CONTINUATION/);
+				assert.ok(
+					resetContinuation.message.text.includes(continuationNotice),
+					`expected ${continuationNotice} in reset continuation payload`,
+				);
 				assert.match(
 					resetContinuation.message.text,
 					/No new user request was submitted; earlier user requests are history/,
@@ -310,11 +318,16 @@ for (const [transform, messages] of Object.entries({
 				assertLastTurnStopped(owner.session, `${transform} second prompt`);
 				const send = requireDefined(state.sends.at(-1), "second origin send");
 				assert.ok(send.message.text.includes(GITHUB_SOFT_GUIDANCE));
+				const noticeBody = transform === "changed order" ? "ORDERED_NOTICE" : "IDENTICAL_USER_AND_NOTICE";
+				const expectedNoticeText = expectedExtensionMessageText(
+					"origin-transform",
+					transform === "changed payload" ? "TRANSFORMED_NOTICE" : noticeBody,
+				);
 				if (transform === "equivalent conversion") {
 					assert.equal(send.agentId, firstAgent, "public conversion does not change canonical native source identity");
 					assert.equal(send.message.text.match(/User: IDENTICAL_USER_AND_NOTICE/g)?.length, 1);
 					assert.equal(
-						send.message.text.match(/Background context: IDENTICAL_USER_AND_NOTICE/g)?.length,
+						send.message.text.split(`Background context: ${expectedNoticeText}`).length - 1,
 						1,
 						"identical content cannot turn an injected notice into a native user submission",
 					);
@@ -324,10 +337,8 @@ for (const [transform, messages] of Object.entries({
 						firstAgent,
 						"unmatched transformed requests retain conservative bootstrap planning",
 					);
-					assert.match(
-						send.message.text,
-						transform === "changed order" ? /User: ORDERED_NOTICE/ : /User: TRANSFORMED_NOTICE/,
-					);
+					const expectedUserLine = `User: ${expectedNoticeText}`;
+					assert.ok(send.message.text.includes(expectedUserLine), `expected ${expectedUserLine} in fallback payload`);
 					assert.doesNotMatch(
 						send.message.text,
 						/Background context:/,
@@ -387,14 +398,19 @@ registeredTests.push(
 				assert.doesNotMatch(textOnlyCloudSend.message.text, /OLD_CLOUD_REQUEST/);
 				await owner.session.prompt("CURRENT_CLOUD_REQUEST", { images: [SECOND_PNG_IMAGE] });
 				assertLastTurnStopped(owner.session, "current cloud prompt");
+				const cloudNotice = `Background context: ${expectedExtensionMessageText("cloud-native-notice", "CLOUD_BACKGROUND_NOTICE")}`;
+				const cloudContinuation = `Background context: ${expectedExtensionMessageText("cloud-native-notice", "CLOUD_CUSTOM_ONLY_CONTINUATION")}`;
 				const current = requireDefined(state.sends.at(-2), "current cloud send");
 				assert.match(current.message.text, /User: CURRENT_CLOUD_REQUEST/);
-				assert.match(current.message.text, /Background context: CLOUD_BACKGROUND_NOTICE/);
+				assert.ok(current.message.text.includes(cloudNotice), `expected ${cloudNotice} in current cloud payload`);
 				assert.deepEqual(current.message.images, [
 					{ data: SECOND_PNG_IMAGE.data, mimeType: SECOND_PNG_IMAGE.mimeType },
 				]);
 				const continuation = requireDefined(state.sends.at(-1), "cloud continuation send");
-				assert.match(continuation.message.text, /Background context: CLOUD_CUSTOM_ONLY_CONTINUATION/);
+				assert.ok(
+					continuation.message.text.includes(cloudContinuation),
+					`expected ${cloudContinuation} in cloud continuation payload`,
+				);
 				assert.match(continuation.message.text, /No new user request was submitted/);
 				assert.doesNotMatch(
 					continuation.message.text,

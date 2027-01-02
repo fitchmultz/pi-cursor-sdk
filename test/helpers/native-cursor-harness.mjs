@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { cp, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { findPackageJSON, registerHooks } from "node:module";
+import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import { after, afterEach, beforeEach } from "node:test";
@@ -69,38 +69,18 @@ function resolveHostModuleUrl(configuredHost) {
 	return configuredHost.startsWith("file:") ? configuredHost : pathToFileURL(configuredHost).href;
 }
 
+const HOST_PEER_PACKAGES = ["@earendil-works/pi-agent-core", "@earendil-works/pi-ai", "@earendil-works/pi-tui"];
+
 /**
- * @param {string} packageName
- * @param {string} fromUrl
- * @returns {Promise<string>}
+ * @param {string} specifier
+ * @returns {boolean}
  */
-async function resolveHostPeerEntryUrl(packageName, fromUrl) {
-	const packagePath = findPackageJSON(packageName, fromUrl);
-	if (packagePath === undefined) {
-		throw new Error(`Unable to resolve ${packageName} relative to selected Pi host`);
-	}
-	/** @type {unknown} */
-	const manifest = JSON.parse(await readFile(packagePath, "utf8"));
-	if (!isRecord(manifest)) {
-		throw new Error(`Installed ${packageName} package.json is invalid`);
-	}
-	const rootExport = isRecord(manifest["exports"]) ? manifest["exports"]["."] : undefined;
-	/** @type {unknown} */
-	let entry;
-	if (typeof rootExport === "string") {
-		entry = rootExport;
-	} else if (isRecord(rootExport) && typeof rootExport["import"] === "string") {
-		entry = rootExport["import"];
-	} else {
-		entry = manifest["main"];
-	}
-	if (typeof entry !== "string" || entry === "") {
-		throw new Error(`Installed ${packageName} package.json exports/main changed`);
-	}
-	return pathToFileURL(join(dirname(packagePath), entry)).href;
+function isHostPeerSpecifier(specifier) {
+	return HOST_PEER_PACKAGES.some((pkg) => specifier === pkg || specifier.startsWith(`${pkg}/`));
 }
 
 const configuredTestHost = process.env["PI_CURSOR_TEST_HOST"];
+const hasConfiguredTestHost = configuredTestHost !== undefined && configuredTestHost !== "";
 const hostModuleUrl = resolveHostModuleUrl(configuredTestHost);
 /** @type {unknown} */
 const rawHostModule = await import(hostModuleUrl);
@@ -115,34 +95,31 @@ export const {
 	SessionManager,
 	SettingsManager,
 } = rawHostModule;
-// Resolve the public Agent, pi-ai and pi-tui exports relative to the actual selected host.
-const [coreModuleUrl, piAiModuleUrl, piTuiModuleUrl] = await Promise.all([
-	resolveHostPeerEntryUrl("@earendil-works/pi-agent-core", hostModuleUrl),
-	resolveHostPeerEntryUrl("@earendil-works/pi-ai", hostModuleUrl),
-	resolveHostPeerEntryUrl("@earendil-works/pi-tui", hostModuleUrl),
-]);
-/** @type {unknown} */
-const rawCoreModule = await import(coreModuleUrl);
+
+// Delegate peer resolution to Node's own resolver anchored at the selected Pi host.
+const hostPeerBootstrapHooks = registerHooks({
+	resolve(specifier, context, nextResolve) {
+		if (isHostPeerSpecifier(specifier)) {
+			return nextResolve(specifier, { ...context, parentURL: hostModuleUrl });
+		}
+		return nextResolve(specifier, context);
+	},
+});
+/** @type {readonly [unknown, unknown]} */
+let rawPeerModules;
+try {
+	rawPeerModules = await Promise.all([import("@earendil-works/pi-agent-core"), import("@earendil-works/pi-ai")]);
+} finally {
+	hostPeerBootstrapHooks.deregister();
+}
+const [rawCoreModule, rawPiAiModule] = rawPeerModules;
 if (!isPiAgentCoreModule(rawCoreModule)) {
 	throw new Error("Installed @earendil-works/pi-agent-core exports changed");
 }
 export const { Agent: PiAgent } = rawCoreModule;
-
-/** @type {unknown} */
-const rawPiAiModule = await import(piAiModuleUrl);
 if (!isPiAiModule(rawPiAiModule)) {
 	throw new Error("Installed @earendil-works/pi-ai exports changed");
 }
-
-const hostPeerRedirects =
-	configuredTestHost !== undefined && configuredTestHost !== ""
-		? new Map([
-				["@earendil-works/pi-coding-agent", hostModuleUrl],
-				["@earendil-works/pi-agent-core", coreModuleUrl],
-				["@earendil-works/pi-ai", piAiModuleUrl],
-				["@earendil-works/pi-tui", piTuiModuleUrl],
-			])
-		: undefined;
 
 const expectsMessageOriginProjection =
 	process.env["PI_COMPAT_HOST"] === "fork" || typeof Reflect.get(rawPiAiModule, "projectUserMessage") === "function";
@@ -197,9 +174,13 @@ export function setupNativeCursorHarness() {
 			if (specifier === "@cursor/sdk" || specifier === "@cursor/sdk/sqlite") {
 				return { url: fixtureUrl, shortCircuit: true };
 			}
-			const redirectedHostPeer = hostPeerRedirects?.get(specifier);
-			if (redirectedHostPeer !== undefined) {
-				return { url: redirectedHostPeer, shortCircuit: true };
+			if (hasConfiguredTestHost) {
+				if (specifier === "@earendil-works/pi-coding-agent") {
+					return { url: hostModuleUrl, shortCircuit: true };
+				}
+				if (isHostPeerSpecifier(specifier)) {
+					return nextResolve(specifier, { ...context, parentURL: hostModuleUrl });
+				}
 			}
 			return nextResolve(specifier, context);
 		},

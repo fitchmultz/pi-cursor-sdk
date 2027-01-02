@@ -23,7 +23,7 @@ jobs:
   resolve:
     permissions:
       contents: read
-    uses: fitchmultz/.github/.github/workflows/resolve-hosts.yml@e2b5b5675c6e40624bce6f5fbcd58087bc20b3d4
+    uses: fitchmultz/.github/.github/workflows/resolve-hosts.yml@479405e1c4a4b93b22fdbaf66b756481f2803fe1
     with:
       automation-ref: ${{ inputs.automation-ref }}
       official-version: ${{ inputs.official-version }}
@@ -147,7 +147,7 @@ jobs:
       actions: write
       contents: read
       statuses: read
-    uses: fitchmultz/.github/.github/workflows/macos-run.yml@e2b5b5675c6e40624bce6f5fbcd58087bc20b3d4
+    uses: fitchmultz/.github/.github/workflows/macos-run.yml@479405e1c4a4b93b22fdbaf66b756481f2803fe1
     with:
       profile: macos-26
       suite: native-platforms.${{ needs.resolve.outputs.official-version }}.${{ needs.resolve.outputs.official-installer-sha256 }}
